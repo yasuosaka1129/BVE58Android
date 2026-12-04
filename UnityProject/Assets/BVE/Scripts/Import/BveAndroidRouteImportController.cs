@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using BVE.Unity.Import;
 using UnityEngine;
 
@@ -18,6 +19,7 @@ namespace BVE.Unity
         private string message = "BVE路線ZIPを選択してください。";
         private bool pickerOpen;
         private bool installing;
+        private Task<BveRoutePackageInstaller.InstallResult> installTask;
 
         public void OpenZipPicker()
         {
@@ -40,6 +42,27 @@ namespace BVE.Unity
 #endif
         }
 
+        private void Update()
+        {
+            if (installTask == null || !installTask.IsCompleted) return;
+
+            Task<BveRoutePackageInstaller.InstallResult> completed = installTask;
+            installTask = null;
+            installing = false;
+            if (completed.IsFaulted)
+            {
+                message = "ZIPの展開に失敗しました: " +
+                    (completed.Exception == null ? "不明なエラー" : completed.Exception.GetBaseException().Message);
+                return;
+            }
+            if (completed.IsCanceled)
+            {
+                message = "ZIPの展開がキャンセルされました。";
+                return;
+            }
+            ShowInstallResult(completed.Result);
+        }
+
         // Called from the Android document-picker activity through UnitySendMessage.
         public void OnZipPicked(string result)
         {
@@ -57,13 +80,17 @@ namespace BVE.Unity
 
             installing = true;
             message = "BVEデータを展開しています...";
-            BveRoutePackageInstaller.InstallResult installed =
-                BveRoutePackageInstaller.InstallZip(result);
-            installing = false;
+            string persistentPath = Application.persistentDataPath;
+            installTask = Task.Run(() =>
+                BveRoutePackageInstaller.InstallZip(result, persistentPath));
+        }
 
-            if (!installed.Success)
+        private void ShowInstallResult(BveRoutePackageInstaller.InstallResult installed)
+        {
+            if (installed == null || !installed.Success)
             {
-                message = "読み込みに失敗しました: " +
+                message = installed == null ? "読み込み結果を取得できませんでした。" :
+                    "読み込みに失敗しました: " +
                     String.Join(" / ", installed.Diagnostics.ToArray());
                 return;
             }
