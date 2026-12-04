@@ -56,12 +56,33 @@ namespace BVE.Unity.Core
         public int SourceLine;
     }
 
+    [Serializable]
+    public sealed class BveStationListEntry
+    {
+        public string StationKey;
+        public string DisplayName;
+        public string ArrivalTime;
+        public string DepartureTime;
+        public double StoppageSeconds;
+        public string DefaultTime;
+        public bool SignalFlag;
+        public double AlightingSeconds;
+        public double PassengerRatio;
+        public string ArrivalSoundKey;
+        public string DepartureSoundKey;
+        public double DoorReopenProbability;
+        public double StuckInDoorSeconds;
+    }
+
     public sealed class BveRouteDocument
     {
         public string Title;
         public string ScenarioPath;
         public string VehicleFilePath;
         public readonly List<string> MapFiles = new List<string>();
+        public readonly Dictionary<string, BveStationListEntry> Stations =
+            new Dictionary<string, BveStationListEntry>(StringComparer.OrdinalIgnoreCase);
+        public readonly List<string> StationListFiles = new List<string>();
         public readonly List<BveRouteEvent> Events = new List<BveRouteEvent>();
         public readonly List<BveStructureAsset> StructureAssets = new List<BveStructureAsset>();
         public readonly List<BveStructurePlacement> StructurePlacements = new List<BveStructurePlacement>();
