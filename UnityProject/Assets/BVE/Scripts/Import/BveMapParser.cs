@@ -30,8 +30,6 @@ namespace BVE.Unity.Import
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> knownMapFiles =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        private readonly HashSet<string> parsedInstances =
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, double> variables =
             new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         private readonly BveRouteDocument route = new BveRouteDocument();
@@ -40,7 +38,6 @@ namespace BVE.Unity.Import
         {
             activeIncludes.Clear();
             knownMapFiles.Clear();
-            parsedInstances.Clear();
             variables.Clear();
             route.MapFiles.Clear();
             route.Events.Clear();
@@ -83,7 +80,7 @@ namespace BVE.Unity.Import
                     route.Diagnostics.Add("Route file not found or invalid path: " + relative);
                     continue;
                 }
-                ParseMap(mapPath, 0.0, 0);
+                ParseMap(mapPath, 0.0, 0, Path.GetDirectoryName(mapPath));
             }
 
             // LINQ OrderBy is stable: preserve source order for commands at the same chainage.
@@ -108,7 +105,6 @@ namespace BVE.Unity.Import
         {
             activeIncludes.Clear();
             knownMapFiles.Clear();
-            parsedInstances.Clear();
             variables.Clear();
             route.MapFiles.Clear();
             route.Events.Clear();
@@ -126,7 +122,7 @@ namespace BVE.Unity.Import
                 return route;
             }
 
-            ParseMap(route.ScenarioPath, 0.0, 0);
+            ParseMap(route.ScenarioPath, 0.0, 0, Path.GetDirectoryName(route.ScenarioPath));
             List<BveRouteEvent> orderedEvents = route.Events
                 .OrderBy(e => e.DistanceMeters).ToList();
             route.Events.Clear();
@@ -139,7 +135,7 @@ namespace BVE.Unity.Import
             return route;
         }
 
-        private void ParseMap(string path, double offset, int depth)
+        private void ParseMap(string path, double offset, int depth, string includeBaseDirectory)
         {
             if (depth > 64)
             {
@@ -148,15 +144,9 @@ namespace BVE.Unity.Import
             }
 
             string fullPath = Path.GetFullPath(path);
-            string instanceKey = fullPath + "|" + offset.ToString("R", CultureInfo.InvariantCulture);
             if (!activeIncludes.Add(fullPath))
             {
                 route.Diagnostics.Add("Recursive Include skipped: " + fullPath);
-                return;
-            }
-            if (!parsedInstances.Add(instanceKey))
-            {
-                activeIncludes.Remove(fullPath);
                 return;
             }
             if (knownMapFiles.Add(fullPath)) route.MapFiles.Add(fullPath);
@@ -172,7 +162,6 @@ namespace BVE.Unity.Import
                 }
 
                 double currentDistance = 0.0;
-                string directory = Path.GetDirectoryName(fullPath);
                 StringBuilder multiline = null;
                 int multilineStartLine = 0;
                 int multilineDepth = 0;
@@ -234,7 +223,7 @@ namespace BVE.Unity.Import
                             currentDistance = Math.Max(0.0, marker);
                             string remainder = line.Substring(markerEnd + 1).Trim();
                             if (remainder.Length > 0)
-                                ParseCommands(remainder, fullPath, directory, sourceLine,
+                                ParseCommands(remainder, fullPath, includeBaseDirectory, sourceLine,
                                     Math.Max(0.0, offset + currentDistance), depth);
                             continue;
                         }
@@ -248,14 +237,14 @@ namespace BVE.Unity.Import
                         if (TryEvaluate(line.Substring(0, comma).Trim(), out localDistance))
                         {
                             double distance = Math.Max(0.0, offset + localDistance);
-                            ParseCommands(line.Substring(comma + 1), fullPath, directory,
+                            ParseCommands(line.Substring(comma + 1), fullPath, includeBaseDirectory,
                                 sourceLine, distance, depth);
                             continue;
                         }
                     }
 
                     // Commands in Map 2.02 follow the most recent distance marker.
-                    ParseCommands(line, fullPath, directory, sourceLine,
+                    ParseCommands(line, fullPath, includeBaseDirectory, sourceLine,
                         Math.Max(0.0, offset + currentDistance), depth);
                 }
 
@@ -269,7 +258,7 @@ namespace BVE.Unity.Import
             }
         }
 
-        private void ParseCommands(string source, string sourceFile, string directory,
+        private void ParseCommands(string source, string sourceFile, string includeBaseDirectory,
             int lineNumber, double distance, int depth)
         {
             foreach (string commandText in SplitCommands(source))
@@ -282,12 +271,14 @@ namespace BVE.Unity.Import
                 {
                     string includeName = include.Groups[1].Success
                         ? include.Groups[1].Value : include.Groups[2].Value;
-                    string child = ResolveSafe(directory, includeName);
+                    string child = ResolveSafe(includeBaseDirectory, includeName);
                     if (child == null || !File.Exists(child))
                         route.Diagnostics.Add(Path.GetFileName(sourceFile) + ":" + lineNumber +
                             " Include not found or invalid path: " + includeName);
                     else
-                        ParseMap(child, distance, depth + 1);
+                        // Included Map files start their own distance marker state at 0 m.
+                        // The parent file's current distance is restored naturally on return.
+                        ParseMap(child, 0.0, depth + 1, includeBaseDirectory);
                     continue;
                 }
 
