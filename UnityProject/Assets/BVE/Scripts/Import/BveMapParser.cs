@@ -399,6 +399,8 @@ namespace BVE.Unity.Import
                     DisplayName = columns[1].Trim(),
                     ArrivalTime = CsvAt(columns, 2),
                     DepartureTime = CsvAt(columns, 3),
+                    ParsedArrivalTime = BveStationTime.Parse(CsvAt(columns, 2), true),
+                    ParsedDepartureTime = BveStationTime.Parse(CsvAt(columns, 3), false),
                     StoppageSeconds = ParseNonNegative(CsvAt(columns, 4)),
                     DefaultTime = CsvAt(columns, 5),
                     SignalFlag = CsvAt(columns, 6) == "1",
