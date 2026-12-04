@@ -35,17 +35,20 @@ namespace BVE.Unity.Geometry
             public double Radius;
             public double GradePermille;
             public double CantMeters;
+            public double GaugeMeters;
         }
 
         private readonly List<HorizontalElement> horizontal;
         private readonly List<ProfileElement> grades;
         private readonly List<ProfileElement> cants;
+        private readonly List<ProfileElement> gauges;
         private readonly List<TrackSample> sampleCache = new List<TrackSample>();
         private readonly double step;
 
         public BveTrackGeometry(IEnumerable<HorizontalElement> horizontalElements,
             IEnumerable<ProfileElement> gradeElements = null,
-            IEnumerable<ProfileElement> cantElements = null, double integrationStep = 0.25)
+            IEnumerable<ProfileElement> cantElements = null, double integrationStep = 0.25,
+            IEnumerable<ProfileElement> gaugeElements = null)
         {
             if (integrationStep < 0.02 || integrationStep > 2.0)
                 throw new ArgumentOutOfRangeException(nameof(integrationStep));
@@ -56,9 +59,12 @@ namespace BVE.Unity.Geometry
                 .OrderBy(e => e.Start).ToList();
             cants = (cantElements ?? Enumerable.Empty<ProfileElement>())
                 .OrderBy(e => e.Start).ToList();
+            gauges = (gaugeElements ?? Enumerable.Empty<ProfileElement>())
+                .OrderBy(e => e.Start).ToList();
             Validate(horizontal.Select(e => Tuple.Create(e.Start, e.End)));
             Validate(grades.Select(e => Tuple.Create(e.Start, e.End)));
             Validate(cants.Select(e => Tuple.Create(e.Start, e.End)));
+            Validate(gauges.Select(e => Tuple.Create(e.Start, e.End)));
 
             sampleCache.Add(new TrackSample {
                 Chainage = 0,
@@ -67,7 +73,8 @@ namespace BVE.Unity.Geometry
                 Curvature = CurvatureAt(0),
                 Radius = RadiusFromCurvature(CurvatureAt(0)),
                 GradePermille = GradeAt(0),
-                CantMeters = CantAt(0)
+                CantMeters = CantAt(0),
+                GaugeMeters = GaugeAt(0)
             });
         }
 
@@ -103,7 +110,8 @@ namespace BVE.Unity.Geometry
                 Curvature = curvature,
                 Radius = RadiusFromCurvature(curvature),
                 GradePermille = GradeAt(chainage),
-                CantMeters = CantAt(chainage)
+                CantMeters = CantAt(chainage),
+                GaugeMeters = GaugeAt(chainage)
             };
         }
 
@@ -130,7 +138,8 @@ namespace BVE.Unity.Geometry
                     Curvature = curvature,
                     Radius = RadiusFromCurvature(curvature),
                     GradePermille = GradeAt(nextChainage),
-                    CantMeters = CantAt(nextChainage)
+                    CantMeters = CantAt(nextChainage),
+                    GaugeMeters = GaugeAt(nextChainage)
                 });
             }
         }
@@ -151,6 +160,10 @@ namespace BVE.Unity.Geometry
 
         public double GradeAt(double distance) { return ProfileAt(grades, distance); }
         public double CantAt(double distance) { return ProfileAt(cants, distance); }
+        public double GaugeAt(double distance)
+        {
+            return gauges.Count == 0 ? 1.067 : ProfileAt(gauges, distance);
+        }
 
         private static double ProfileAt(List<ProfileElement> list, double distance)
         {
