@@ -40,6 +40,7 @@ namespace BVE.Unity
         private BveTrainDynamics trainDynamics;
         private BveControllerInputRouter inputRouter;
         private BvePanelOnGuiRenderer panelRenderer;
+        private BveRouteRuntimeProfile routeRuntimeProfile;
 
         private void Start()
         {
@@ -50,8 +51,13 @@ namespace BVE.Unity
         {
             if (!enablePrototypeDynamics || trainDynamics == null) return;
             if (inputRouter != null) inputRouter.ApplyTo(trainDynamics);
-            trainDynamics.Step(Time.deltaTime, previewGradePermille,
-                Mathf.Max(1f, previewSpeedLimitKmh));
+            float grade = routeRuntimeProfile != null
+                ? routeRuntimeProfile.GetGradePermille(trainDynamics.DistanceMeters)
+                : previewGradePermille;
+            float speedLimit = routeRuntimeProfile != null
+                ? routeRuntimeProfile.GetSpeedLimitKmh(trainDynamics.DistanceMeters, previewSpeedLimitKmh)
+                : Mathf.Max(1f, previewSpeedLimitKmh);
+            trainDynamics.Step(Time.deltaTime, grade, speedLimit);
         }
 
         private void InitializeTrainRuntime(BveVehiclePerformance performance)
@@ -99,6 +105,7 @@ namespace BVE.Unity
 
                 vehicleSummary = String.Empty;
                 trainDynamics = null;
+                routeRuntimeProfile = null;
                 if (!String.IsNullOrEmpty(route.VehicleFilePath))
                 {
                     BveVehicleDocument vehicle = new BveVehicleParser().Load(route.VehicleFilePath);
@@ -143,6 +150,7 @@ namespace BVE.Unity
                 }
 
                 BveTrackGeometry geometry = BveTrackGeometryBuilder.Build(route);
+                routeRuntimeProfile = new BveRouteRuntimeProfile(route, geometry);
                 statusMessage = "読み込み完了: " + route.Title + " / " + route.Events.Count + " commands";
                 BuildTrackPreview(geometry, route.LengthMeters);
                 if (createPreviewCameraIfMissing) EnsurePreviewCamera();
