@@ -22,21 +22,42 @@ namespace BVE.Unity.Simulation
         public float Evaluate(float speedKmh, float normalizedStep)
         {
             if (SpeedsKmh.Length == 0 || ValuesByCurve.Length == 0) return 0f;
-            int curveIndex = Mathf.Clamp(Mathf.RoundToInt(
-                Mathf.Clamp01(normalizedStep) * (ValuesByCurve.Length - 1)), 0, ValuesByCurve.Length - 1);
-            float[] values = ValuesByCurve[curveIndex];
+
+            // BVE force tables may contain a separate characteristic for each handle
+            // step. Blend adjacent curves instead of snapping to the nearest row.
+            float curvePosition = Mathf.Clamp01(normalizedStep) * (ValuesByCurve.Length - 1);
+            int lowerCurve = Mathf.FloorToInt(curvePosition);
+            int upperCurve = Mathf.Min(lowerCurve + 1, ValuesByCurve.Length - 1);
+            float curveBlend = curvePosition - lowerCurve;
+            float lowerValue = EvaluateSpeedRow(ValuesByCurve[lowerCurve], speedKmh);
+            if (upperCurve == lowerCurve) return lowerValue;
+            float upperValue = EvaluateSpeedRow(ValuesByCurve[upperCurve], speedKmh);
+            return Mathf.Lerp(lowerValue, upperValue, curveBlend);
+        }
+
+        private float EvaluateSpeedRow(float[] values, float speedKmh)
+        {
             if (values == null || values.Length != SpeedsKmh.Length) return 0f;
-            if (speedKmh <= SpeedsKmh[0]) return values[0];
             int last = SpeedsKmh.Length - 1;
+            if (speedKmh <= SpeedsKmh[0]) return values[0];
             if (speedKmh >= SpeedsKmh[last]) return values[last];
-            for (int i = 1; i < SpeedsKmh.Length; i++)
+
+            // The speed table is ordered by the parser; binary search keeps this
+            // lookup inexpensive even for dense vehicle performance tables.
+            int low = 1;
+            int high = last;
+            while (low < high)
             {
-                if (speedKmh > SpeedsKmh[i]) continue;
-                float span = SpeedsKmh[i] - SpeedsKmh[i - 1];
-                float t = span <= 0f ? 0f : (speedKmh - SpeedsKmh[i - 1]) / span;
-                return Mathf.Lerp(values[i - 1], values[i], t);
+                int middle = low + (high - low) / 2;
+                if (speedKmh <= SpeedsKmh[middle]) high = middle;
+                else low = middle + 1;
             }
-            return values[last];
+
+            int upper = low;
+            int lower = upper - 1;
+            float span = SpeedsKmh[upper] - SpeedsKmh[lower];
+            float t = span <= 0f ? 0f : (speedKmh - SpeedsKmh[lower]) / span;
+            return Mathf.Lerp(values[lower], values[upper], t);
         }
     }
 
@@ -66,7 +87,14 @@ namespace BVE.Unity.Simulation
         public bool DoorsClosed { get; private set; } = true;
 
         private readonly BveVehiclePerformance vehicle;
-        public BveTrainDynamics(BveVehiclePerformance performance) { vehicle = performance; }
+        public BveTrainDynamics(BveVehiclePerformance performance)
+        {
+            vehicle = performance ?? new BveVehiclePerformance();
+            vehicle.MassKg = Mathf.Max(1f, vehicle.MassKg);
+            vehicle.MaximumSpeedMps = Mathf.Max(0.1f, vehicle.MaximumSpeedMps);
+            vehicle.PowerNotches = Mathf.Max(1, vehicle.PowerNotches);
+            vehicle.BrakeNotches = Mathf.Max(1, vehicle.BrakeNotches);
+        }
 
         public void SetPower(int notch)
         {
@@ -115,7 +143,10 @@ namespace BVE.Unity.Simulation
             float force = traction - brake - resistance - gradeForce;
             float acceleration = Mathf.Clamp(force / Mathf.Max(1, vehicle.MassKg), -1.2f, 1.0f);
             float nextSpeed = Mathf.Max(0, SpeedMps + acceleration * dt);
-            nextSpeed = Mathf.Min(nextSpeed, Mathf.Min(vehicle.MaximumSpeedMps, speedLimitKmh / 3.6f));
+            // A route speed limit is a driving restriction, not an automatic speed
+            // governor. Keep the vehicle's physical maximum here; overspeed protection
+            // belongs to signal/ATS runtime systems and must apply an explicit brake.
+            nextSpeed = Mathf.Min(nextSpeed, vehicle.MaximumSpeedMps);
             DistanceMeters += (SpeedMps + nextSpeed) * 0.5f * dt;
             SpeedMps = nextSpeed;
             AccelerationMps2 = acceleration;
