@@ -106,7 +106,7 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
         var tractionForce = 150_000.0 * notch * (1.0 - min(0.75, s.speedMps / 55.0))
         var serviceBrakeForce = 260_000.0 * brake
         // Automatic approach brake keeps the train from passing a known station marker.
-        if (stationGap <= stoppingDistance + 12.0) {
+        if (stationGap > 1.5 && stationGap <= stoppingDistance + 1.0) {
             tractionForce = 0.0
             serviceBrakeForce = max(serviceBrakeForce, 115_000.0)
         }
@@ -130,7 +130,7 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
             if (doorTransitionSeconds >= 2.0) doors = if (doors == DoorState.OPENING) DoorState.OPEN else DoorState.CLOSED
         }
         val signal = signalAt(distance)
-        val atStation = nextStation?.takeIf { abs(it.distance - distance) < 8.0 && speed < 0.5 }
+        val atStation = nextStation?.takeIf { abs(it.distance - distance) < 5.0 && speed < 0.5 }
         s = s.copy(
             distance = distance,
             speedMps = speed,
