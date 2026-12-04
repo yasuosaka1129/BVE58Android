@@ -9,7 +9,8 @@ An incremental Android simulator prototype. It imports a BVE Scenarios directory
 - Parse Scenario Route references and recursively read Map Include files.
 - Build distance-indexed route events and sample an approximate track centerline from curve radius and gradient commands.
 - Apply a starter train dynamics model with traction, coasting resistance, gradient force, service braking and speed caps.
-- Add an approximate curve-speed envelope, approach braking for speed-limit changes, and braking toward section markers.
+- Add an approximate curve-speed envelope and approach braking for upcoming speed-limit changes.
+- Display a basic signal indication from the next section/signal marker; multi-train block occupancy is not implemented.
 - Add station marker detection, station approach braking and a door traction interlock.
 - Show a perspective track preview, speedometer, signal state, speed limit, position and basic cab controls.
 
