@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using BVE.Unity.Import;
+using BVE.Unity.Simulation;
 using UnityEngine;
 
 namespace BVE.Unity.Rendering
@@ -19,6 +20,7 @@ namespace BVE.Unity.Rendering
 
         private BvePanelDocument document;
         private BvePanelRuntimeState state;
+        private BveTrainDynamics trainDynamics;
         private Texture2D baseTexture;
         private readonly Dictionary<string, Texture2D> textures =
             new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
@@ -47,7 +49,26 @@ namespace BVE.Unity.Rendering
 
         public void SetRuntimeState(BvePanelRuntimeState runtimeState)
         {
-            if (runtimeState != null) state = runtimeState;
+            if (runtimeState != null)
+            {
+                state = runtimeState;
+                trainDynamics = null;
+            }
+        }
+
+        public void BindDynamics(BveTrainDynamics dynamics)
+        {
+            trainDynamics = dynamics;
+            if (trainDynamics != null)
+                state = BvePanelRuntimeState.FromDynamics(trainDynamics,
+                    state != null ? state.ElapsedSeconds : 0.0);
+        }
+
+        private void Update()
+        {
+            if (trainDynamics == null) return;
+            double elapsed = (state != null ? state.ElapsedSeconds : 0.0) + Time.deltaTime;
+            state = BvePanelRuntimeState.FromDynamics(trainDynamics, elapsed);
         }
 
         private void OnGUI()
