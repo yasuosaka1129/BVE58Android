@@ -71,8 +71,8 @@ namespace BVE.Unity.Rendering
             }
 
             // Rail ribbons; cant rotates the track cross-section around the tangent.
-            AddRail(samples, -gaugeMeters * 0.5f, vertices, triangles, uv);
-            AddRail(samples, gaugeMeters * 0.5f, vertices, triangles, uv);
+            AddRail(samples, -1f, vertices, triangles, uv);
+            AddRail(samples, 1f, vertices, triangles, uv);
 
             var mesh = new Mesh { name = "BVE Procedural Track" };
             if (vertices.Count > 65535) mesh.indexFormat = IndexFormat.UInt32;
@@ -87,7 +87,7 @@ namespace BVE.Unity.Rendering
             RebuildSleepers(geometry);
         }
 
-        private void AddRail(List<BveTrackGeometry.TrackSample> samples, float lateral,
+        private void AddRail(List<BveTrackGeometry.TrackSample> samples, float side,
             List<Vector3> vertices, List<int> triangles, List<Vector2> uv)
         {
             int start = vertices.Count;
@@ -95,8 +95,10 @@ namespace BVE.Unity.Rendering
             {
                 var s = samples[i];
                 Vector3 right = Right(s.HeadingRadians);
+                float localGauge = Mathf.Clamp((float)s.GaugeMeters, 0.3f, 2.5f);
+                float lateral = side * localGauge * 0.5f;
                 Vector3 center = s.Position + right * lateral + Vector3.up *
-                    (railHeightMeters + (float)(s.CantMeters * lateral / gaugeMeters));
+                    (railHeightMeters + (float)(s.CantMeters * lateral / localGauge));
                 Vector3 half = right * (railWidthMeters * 0.5f);
                 vertices.Add(center - half);
                 vertices.Add(center + half);
@@ -137,7 +139,7 @@ namespace BVE.Unity.Rendering
                     Mathf.Cos(sample.HeadingRadians)).normalized;
                 Vector3 right = Right(sample.HeadingRadians);
                 Vector3 crossAxis = (right + Vector3.up *
-                    (float)(sample.CantMeters / Mathf.Max(0.01f, gaugeMeters))).normalized;
+                    (float)(sample.CantMeters / Mathf.Max(0.3f, (float)sample.GaugeMeters))).normalized;
                 Vector3 upAxis = Vector3.Cross(forward, crossAxis).normalized;
                 Vector3 center = sample.Position - upAxis * (sleeperThicknessMeters * 0.5f);
                 AddSleeperBox(center, crossAxis, upAxis, forward, sleeperLengthMeters,
