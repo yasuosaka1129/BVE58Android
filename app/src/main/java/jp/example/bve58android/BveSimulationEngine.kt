@@ -49,7 +49,7 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
         val open = event.arguments.indexOf('(')
         val close = event.arguments.lastIndexOf(')')
         val values = if (open >= 0 && close > open) splitArgs(event.arguments.substring(open + 1, close)) else emptyList()
-        Change(event.distance, event.command.substringAfterLast('.').lowercase(), values, event.arguments)
+        Change(event.distance, event.command.lowercase(), values, event.arguments)
     }.sortedBy { it.distance }
 
     private val stations = mutableListOf<Station>()
@@ -167,9 +167,9 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
                 val n0 = v.getOrNull(0)?.toDoubleOrNull()
                 when {
                     c.command.contains("curve.begin") -> radius = n0 ?: radius
-                    c.command == "begin" && c.source.contains("Curve", true) -> radius = n0 ?: radius
+                    c.command.contains("curve.begintransition") -> radius = n0 ?: radius
                     c.command.contains("curve.end") -> radius = 0.0
-                    c.command.contains("gradient.begin") || c.command == "gradient" -> grade = n0 ?: grade
+                    c.command.contains("gradient.begin") -> grade = n0 ?: grade
                     c.command.contains("gradient.end") -> grade = 0.0
                     c.command.contains("speedlimit") -> speedLimit = (n0 ?: speedLimit).coerceIn(5.0, 200.0)
                     c.command.contains("station") -> {
@@ -194,10 +194,11 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
     private fun signalAt(distance: Double): Aspect {
         if (sectionMarkers.isEmpty()) return Aspect.GREEN
         val next = sectionMarkers.indexOfFirst { it > distance }
+        if (next < 0) return Aspect.GREEN
+        val distanceToNext = sectionMarkers[next] - distance
         return when {
-            next < 0 -> Aspect.GREEN
-            next == 0 -> Aspect.RED
-            next == 1 -> Aspect.YELLOW
+            distanceToNext <= 25.0 -> Aspect.RED
+            distanceToNext <= 120.0 -> Aspect.YELLOW
             else -> Aspect.GREEN
         }
     }
