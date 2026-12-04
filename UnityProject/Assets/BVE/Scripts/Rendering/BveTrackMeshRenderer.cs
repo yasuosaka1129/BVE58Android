@@ -28,6 +28,7 @@ namespace BVE.Unity.Rendering
         public BveTrackGeometry.HorizontalElement[] horizontal = new BveTrackGeometry.HorizontalElement[0];
         public BveTrackGeometry.ProfileElement[] grades = new BveTrackGeometry.ProfileElement[0];
         public BveTrackGeometry.ProfileElement[] cants = new BveTrackGeometry.ProfileElement[0];
+        public BveTrackGeometry.ProfileElement[] gaugeProfiles = new BveTrackGeometry.ProfileElement[0];
 
         private MeshFilter meshFilter;
         private GameObject sleeperObject;
@@ -44,7 +45,7 @@ namespace BVE.Unity.Rendering
         public void Rebuild()
         {
             if (meshFilter == null) meshFilter = GetComponent<MeshFilter>();
-            var geometry = new BveTrackGeometry(horizontal, grades, cants);
+            var geometry = new BveTrackGeometry(horizontal, grades, cants, 0.25, gaugeProfiles);
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
             var uv = new List<Vector2>();
