@@ -30,6 +30,15 @@ namespace BVE.Unity.Import
         /// </summary>
         public static InstallResult InstallZip(string zipPath)
         {
+            return InstallZip(zipPath, UnityEngine.Application.persistentDataPath);
+        }
+
+        /// <summary>
+        /// Worker-thread-safe overload. The caller supplies the Unity persistent-data path
+        /// captured on the main thread before starting background extraction.
+        /// </summary>
+        public static InstallResult InstallZip(string zipPath, string persistentDataPath)
+        {
             var result = new InstallResult();
             string installDirectory = null;
 
@@ -38,8 +47,10 @@ namespace BVE.Unity.Import
                 if (String.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
                     throw new FileNotFoundException("BVEデータのZIPファイルが見つかりません。", zipPath);
 
+                if (String.IsNullOrWhiteSpace(persistentDataPath))
+                    throw new InvalidOperationException("アプリの保存先が取得できません。");
                 string importRoot = Path.Combine(
-                    UnityEngine.Application.persistentDataPath, "BVE", "Imported");
+                    persistentDataPath, "BVE", "Imported");
                 Directory.CreateDirectory(importRoot);
 
                 string packageName = SanitizeName(Path.GetFileNameWithoutExtension(zipPath));
