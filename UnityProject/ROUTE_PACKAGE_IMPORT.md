@@ -12,6 +12,8 @@ if (result.Success)
 {
     // Scenario is preferred automatically; otherwise the first Map file is selected.
     string entryPoint = result.EntryPointPath;
+    FindObjectOfType<BVE.Unity.BveMapPreviewBootstrap>()
+        .LoadRoutePreviewFromPath(entryPoint);
 }
 else
 {
@@ -37,4 +39,4 @@ The installer preserves the ZIP's directory layout so relative BVE references (v
 
 ## Current limitation
 
-This is the package installation layer, not the Android document-picker UI. A caller must first obtain a ZIP path (for example, through an Android Storage Access Framework picker) and then pass that path to `InstallZip`. The Unity scene's current preview bootstrap still loads the configured route path; wiring a picker and route-selection screen is the next integration step.
+The installer and preview-loader connection are implemented, but the Android document-picker UI and route-selection screen are not yet implemented. A caller must first obtain a ZIP path (for example, through an Android Storage Access Framework picker), pass it to `InstallZip`, and then pass the returned `EntryPointPath` to `LoadRoutePreviewFromPath`.
