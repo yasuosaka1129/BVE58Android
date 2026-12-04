@@ -130,7 +130,9 @@ namespace BVE.Unity.Import
                 {
                     string raw = lines[lineIndex];
                     string line = StripComments(raw).Trim();
-                    if (line.Length == 0) continue;
+                    if (line.Length == 0 ||
+                        line.StartsWith("BveTs", StringComparison.OrdinalIgnoreCase))
+                        continue;
 
                     // BVE variables are numeric expressions, e.g. $a=42240; or $Cab16=11856;
                     Match assignment = VariableAssignment.Match(line);
