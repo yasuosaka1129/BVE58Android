@@ -95,7 +95,8 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
         val dt = deltaSeconds.coerceIn(0.001, 0.1)
         var s = state
         val track = trackAt(s.distance)
-        val speedLimit = track.speedLimitKmh.coerceAtLeast(5.0)
+        val curveLimit = if (abs(track.radius) > 1.0) kotlin.math.sqrt(0.65 * abs(track.radius)) * 3.6 else 200.0
+        val speedLimit = min(track.speedLimitKmh, curveLimit).coerceAtLeast(5.0)
         val maxSpeed = speedLimit / 3.6
         val mass = 180_000.0
         val notch = s.powerNotch / 5.0
@@ -109,6 +110,16 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
         if (stationGap > 1.5 && stationGap <= stoppingDistance + 1.0) {
             tractionForce = 0.0
             serviceBrakeForce = max(serviceBrakeForce, 115_000.0)
+        }
+        val nextLimit = changes.firstOrNull { it.command.contains("speedlimit") && it.distance > s.distance }
+        val upcomingLimitKmh = nextLimit?.values?.firstOrNull()?.toDoubleOrNull()
+        if (nextLimit != null && upcomingLimitKmh != null && upcomingLimitKmh < speedLimit) {
+            val targetMps = upcomingLimitKmh.coerceAtLeast(5.0) / 3.6
+            val requiredDistance = ((s.speedMps * s.speedMps - targetMps * targetMps).coerceAtLeast(0.0)) / (2.0 * 0.65)
+            if (nextLimit.distance - s.distance <= requiredDistance + 8.0) {
+                tractionForce = 0.0
+                serviceBrakeForce = max(serviceBrakeForce, 115_000.0)
+            }
         }
         val sectionGap = sectionMarkers.firstOrNull { it > s.distance }?.minus(s.distance) ?: Double.POSITIVE_INFINITY
         if (sectionGap <= stoppingDistance + 5.0) {
