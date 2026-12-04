@@ -1,0 +1,222 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using BVE.Unity.Core;
+
+namespace BVE.Unity.Geometry
+{
+    /// <summary>
+    /// Converts the supported BVE Map alignment commands into the runtime geometry model.
+    /// Handles the main-track Curve and Gradient command families. Other-track positioning,
+    /// branch geometry and plugin-defined commands remain separate follow-up work.
+    /// </summary>
+    public static class BveTrackGeometryBuilder
+    {
+        private static readonly Regex NumberPattern = new Regex(
+            @"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?",
+            RegexOptions.Compiled);
+
+        public static BveTrackGeometry Build(BveRouteDocument route, double integrationStep = 0.25)
+        {
+            if (route == null) throw new ArgumentNullException(nameof(route));
+
+            var horizontal = new List<BveTrackGeometry.HorizontalElement>();
+            var grades = new List<BveTrackGeometry.ProfileElement>();
+            var cants = new List<BveTrackGeometry.ProfileElement>();
+
+            BuildCurves(route.Events, route.LengthMeters, horizontal, cants);
+            BuildGradients(route.Events, route.LengthMeters, grades);
+
+            return new BveTrackGeometry(horizontal, grades, cants, integrationStep);
+        }
+
+        private static void BuildCurves(IEnumerable<BveRouteEvent> events, double routeLength,
+            List<BveTrackGeometry.HorizontalElement> horizontal,
+            List<BveTrackGeometry.ProfileElement> cants)
+        {
+            double currentRadius = 0.0, currentCant = 0.0;
+            double currentStart = 0.0;
+            double? pendingTransition = null;
+
+            foreach (BveRouteEvent item in events)
+            {
+                string command = (item.Command ?? "").Trim().ToLowerInvariant();
+                double distance = item.DistanceMeters;
+
+                if (command.EndsWith("curve.begintransition", StringComparison.Ordinal))
+                {
+                    AddHorizontalConstant(horizontal, currentStart, distance, currentRadius);
+                    AddProfileConstant(cants, currentStart, distance, currentCant);
+                    pendingTransition = distance;
+                    currentStart = distance;
+                }
+                else if (command.EndsWith("curve.begin", StringComparison.Ordinal) ||
+                         command.EndsWith("curve.begincircular", StringComparison.Ordinal) ||
+                         command.EndsWith("curve.change", StringComparison.Ordinal))
+                {
+                    List<double> args = ReadArguments(item.Arguments);
+                    double radius = args.Count > 0 ? args[0] : 0.0;
+                    double cant = args.Count > 1 ? args[1] : 0.0;
+
+                    if (pendingTransition.HasValue)
+                    {
+                        AddHorizontalTransition(horizontal, pendingTransition.Value, distance,
+                            currentRadius, radius);
+                        AddProfileTransition(cants, pendingTransition.Value, distance,
+                            currentCant, cant);
+                    }
+                    currentRadius = radius;
+                    currentCant = cant;
+                    currentStart = distance;
+                    pendingTransition = null;
+                }
+                else if (command.EndsWith("curve.end", StringComparison.Ordinal))
+                {
+                    if (pendingTransition.HasValue)
+                    {
+                        AddHorizontalTransition(horizontal, pendingTransition.Value, distance,
+                            currentRadius, 0.0);
+                        AddProfileTransition(cants, pendingTransition.Value, distance,
+                            currentCant, 0.0);
+                    }
+                    else
+                    {
+                        AddHorizontalConstant(horizontal, currentStart, distance, currentRadius);
+                        AddProfileConstant(cants, currentStart, distance, currentCant);
+                    }
+                    currentRadius = 0.0;
+                    currentCant = 0.0;
+                    currentStart = distance;
+                    pendingTransition = null;
+                }
+            }
+
+            double end = Math.Max(routeLength, currentStart);
+            if (pendingTransition.HasValue)
+            {
+                // An incomplete transition is retained as a diagnostic-free constant state
+                // rather than inventing an end point beyond the available route.
+                AddHorizontalConstant(horizontal, pendingTransition.Value, end, currentRadius);
+                AddProfileConstant(cants, pendingTransition.Value, end, currentCant);
+            }
+            else
+            {
+                AddHorizontalConstant(horizontal, currentStart, end, currentRadius);
+                AddProfileConstant(cants, currentStart, end, currentCant);
+            }
+        }
+
+        private static void BuildGradients(IEnumerable<BveRouteEvent> events, double routeLength,
+            List<BveTrackGeometry.ProfileElement> grades)
+        {
+            double currentGrade = 0.0;
+            double currentStart = 0.0;
+            double? pendingTransition = null;
+
+            foreach (BveRouteEvent item in events)
+            {
+                string command = (item.Command ?? "").Trim().ToLowerInvariant();
+                double distance = item.DistanceMeters;
+
+                if (command.EndsWith("gradient.begintransition", StringComparison.Ordinal))
+                {
+                    AddProfileConstant(grades, currentStart, distance, currentGrade);
+                    pendingTransition = distance;
+                    currentStart = distance;
+                }
+                else if (command.EndsWith("gradient.beginconst", StringComparison.Ordinal) ||
+                         command.EndsWith("gradient.begin", StringComparison.Ordinal))
+                {
+                    List<double> args = ReadArguments(item.Arguments);
+                    double nextGrade = args.Count > 0 ? args[0] : currentGrade;
+                    if (pendingTransition.HasValue)
+                        AddProfileTransition(grades, pendingTransition.Value, distance,
+                            currentGrade, nextGrade);
+                    currentGrade = nextGrade;
+                    currentStart = distance;
+                    pendingTransition = null;
+                }
+                else if (command.EndsWith("gradient.end", StringComparison.Ordinal))
+                {
+                    if (pendingTransition.HasValue)
+                        AddProfileTransition(grades, pendingTransition.Value, distance,
+                            currentGrade, 0.0);
+                    else
+                        AddProfileConstant(grades, currentStart, distance, currentGrade);
+
+                    currentGrade = 0.0;
+                    currentStart = distance;
+                    pendingTransition = null;
+                }
+            }
+
+            double end = Math.Max(routeLength, currentStart);
+            if (pendingTransition.HasValue)
+                AddProfileConstant(grades, pendingTransition.Value, end, currentGrade);
+            else
+                AddProfileConstant(grades, currentStart, end, currentGrade);
+        }
+
+        private static void AddHorizontalConstant(
+            List<BveTrackGeometry.HorizontalElement> list, double start, double end, double radius)
+        {
+            if (end <= start) return;
+            list.Add(new BveTrackGeometry.HorizontalElement {
+                Start = start, End = end,
+                StartRadius = radius, EndRadius = radius,
+                TransitionIn = 0, TransitionOut = 0
+            });
+        }
+
+        private static void AddHorizontalTransition(
+            List<BveTrackGeometry.HorizontalElement> list, double start, double end,
+            double fromRadius, double toRadius)
+        {
+            if (end <= start) return;
+            list.Add(new BveTrackGeometry.HorizontalElement {
+                Start = start, End = end,
+                StartRadius = fromRadius, EndRadius = toRadius,
+                TransitionIn = end - start, TransitionOut = 0
+            });
+        }
+
+        private static void AddProfileConstant(
+            List<BveTrackGeometry.ProfileElement> list, double start, double end, double value)
+        {
+            if (end <= start) return;
+            list.Add(new BveTrackGeometry.ProfileElement {
+                Start = start, End = end, StartValue = value, EndValue = value
+            });
+        }
+
+        private static void AddProfileTransition(
+            List<BveTrackGeometry.ProfileElement> list, double start, double end,
+            double fromValue, double toValue)
+        {
+            if (end <= start) return;
+            list.Add(new BveTrackGeometry.ProfileElement {
+                Start = start, End = end, StartValue = fromValue, EndValue = toValue
+            });
+        }
+
+        private static List<double> ReadArguments(string command)
+        {
+            var values = new List<double>();
+            if (String.IsNullOrEmpty(command)) return values;
+            int open = command.IndexOf('(');
+            int close = command.LastIndexOf(')');
+            if (open < 0 || close <= open) return values;
+
+            string body = command.Substring(open + 1, close - open - 1);
+            foreach (Match match in NumberPattern.Matches(body))
+            {
+                double value;
+                if (Double.TryParse(match.Value, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out value))
+                    values.Add(value);
+            }
+            return values;
+        }
+    }
+}
