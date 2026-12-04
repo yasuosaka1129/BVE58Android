@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using System.Collections.Generic;
 using BVE.Unity.Core;
 using BVE.Unity.Geometry;
 
@@ -11,6 +12,15 @@ namespace BVE.Unity.Simulation
     /// Grade comes from the same profile used to build the track geometry.
     /// Speed limits are applied from the most recent SpeedLimit.Begin/End event.
     /// </summary>
+    public sealed class BveStationStopInfo
+    {
+        public string StationKey;
+        public double DistanceMeters;
+        public int DoorSide;
+        public double RearToleranceMeters;
+        public double FrontToleranceMeters;
+    }
+
     public sealed class BveRouteRuntimeProfile
     {
         private static readonly Regex NumberPattern = new Regex(
@@ -21,6 +31,10 @@ namespace BVE.Unity.Simulation
         private readonly double[] speedLimitDistances;
         private readonly float[] speedLimitValues;
         private readonly bool[] speedLimitResets;
+        private readonly BveStationStopInfo[] stationStops;
+        private static readonly Regex StationPutPattern = new Regex(
+            @"(?i)Station\\s*\\[\\s*['""](?<key>[^'""]+)['""]\\s*\\]\\s*\\.\\s*Put\\s*\\((?<args>[^)]*)\\)",
+            RegexOptions.Compiled);
 
         public BveRouteRuntimeProfile(BveRouteDocument route, BveTrackGeometry geometry)
         {
@@ -30,9 +44,36 @@ namespace BVE.Unity.Simulation
             var distances = new System.Collections.Generic.List<double>();
             var values = new System.Collections.Generic.List<float>();
             var resets = new System.Collections.Generic.List<bool>();
+            var parsedStations = new List<BveStationStopInfo>();
             for (int i = 0; i < route.Events.Count; i++)
             {
                 BveRouteEvent item = route.Events[i];
+                if (item.Category == BveCommandCategory.Station ||
+                    (item.Command ?? String.Empty).IndexOf("Station[", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    Match stationMatch = StationPutPattern.Match(item.Arguments ?? String.Empty);
+                    if (stationMatch.Success)
+                    {
+                        string[] args = stationMatch.Groups["args"].Value.Split(',');
+                        double door, rear, front;
+                        if (args.Length >= 3 &&
+                            Double.TryParse(args[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out door) &&
+                            Double.TryParse(args[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out rear) &&
+                            Double.TryParse(args[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out front) &&
+                            !Double.IsNaN(rear) && !Double.IsInfinity(rear) &&
+                            !Double.IsNaN(front) && !Double.IsInfinity(front))
+                        {
+                            parsedStations.Add(new BveStationStopInfo
+                            {
+                                StationKey = stationMatch.Groups["key"].Value.Trim(),
+                                DistanceMeters = item.DistanceMeters,
+                                DoorSide = door < 0 ? -1 : (door > 0 ? 1 : 0),
+                                RearToleranceMeters = Math.Max(0.0, -rear),
+                                FrontToleranceMeters = Math.Max(0.0, front)
+                            });
+                        }
+                    }
+                }
                 string command = (item.Command ?? String.Empty).Trim();
                 if (!command.StartsWith("SpeedLimit.", StringComparison.OrdinalIgnoreCase))
                     continue;
@@ -63,6 +104,24 @@ namespace BVE.Unity.Simulation
             speedLimitDistances = distances.ToArray();
             speedLimitValues = values.ToArray();
             speedLimitResets = resets.ToArray();
+            stationStops = parsedStations.ToArray();
+        }
+
+        public bool TryGetNextStationStop(double trainDistanceMeters, out BveStationStopInfo station)
+        {
+            double distance = Math.Max(0.0, trainDistanceMeters);
+            for (int i = 0; i < stationStops.Length; i++)
+            {
+                BveStationStopInfo candidate = stationStops[i];
+                if (distance <= candidate.DistanceMeters + candidate.FrontToleranceMeters &&
+                    distance >= candidate.DistanceMeters - candidate.RearToleranceMeters)
+                {
+                    station = candidate;
+                    return true;
+                }
+            }
+            station = null;
+            return false;
         }
 
         public float GetGradePermille(double distanceMeters)
