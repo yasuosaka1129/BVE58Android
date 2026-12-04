@@ -158,9 +158,14 @@ namespace BVE.Unity.Import
 
         private static void FindRouteFiles(string root, List<string> output)
         {
-            string[] files = Directory.GetFiles(root, "*.txt", SearchOption.AllDirectories);
-            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-            for (int i = 0; i < files.Length; i++)
+            string[] allFiles = Directory.GetFiles(root, "*", SearchOption.AllDirectories);
+            var files = new List<string>();
+            for (int fileIndex = 0; fileIndex < allFiles.Length; fileIndex++)
+                if (String.Equals(Path.GetExtension(allFiles[fileIndex]), ".txt",
+                    StringComparison.OrdinalIgnoreCase))
+                    files.Add(allFiles[fileIndex]);
+            files.Sort(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < files.Count; i++)
             {
                 string firstLine;
                 using (var reader = new StreamReader(files[i], Encoding.UTF8, true))
