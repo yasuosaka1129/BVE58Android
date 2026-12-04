@@ -20,7 +20,7 @@ Open this folder as a Unity project using Unity 6 (6000.0.32f1 baseline) with th
 - `Curve.SetGauge` is retained as a chainage-based gauge profile; rail spacing and sleeper cant alignment use the local gauge sample instead of a single scene-wide gauge value. A route-loading adapter can pass the completed model directly with `trackRenderer.SetGeometry(BveTrackGeometryBuilder.Build(route))`.
 - Incrementally cached track geometry samples to avoid reintegrating from chainage zero on every query.
 - Procedural rail, ballast and cant-aligned sleeper mesh generation.
-- A starter train-dynamics class and normalized touch/controller input foundation. The route-preview bootstrap can now instantiate the prototype dynamics from parsed vehicle parameters, step it each frame, apply normalized controller inputs, and bind its speed/handle/door state to the cab panel.
+- A starter train-dynamics class and normalized touch/controller input foundation. The route-preview bootstrap instantiates prototype dynamics from parsed vehicle parameters, applies normalized controller inputs each frame, and binds speed/handle/door state to the cab panel. A route runtime profile supplies the train's current gradient and the active `SpeedLimit.Begin` / `SpeedLimit.End` limit; speed-limit events are precomputed, and track curvature/gradient profile sampling uses binary search instead of scanning every segment.
 - A non-fatal route validator that reports invalid chainage, event ordering, missing structure assets, unresolved structure keys, and geometry sampling errors without discarding parsed commands.
 
 ## Route validation
