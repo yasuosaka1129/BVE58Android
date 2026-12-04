@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
 
         scenarios.forEachIndexed { index, file ->
             val titleValue = runCatching {
-                Regex("""(?im)^\\s*Title\\s*=\\s*(.*?)\\s*$""")
+                Regex("""(?im)^\s*Title\s*=\s*(.*?)\s*$""")
                     .find(readBveText(file))?.groupValues?.get(1)?.trim()
             }.getOrNull().orEmpty().ifBlank { file.name }
 
