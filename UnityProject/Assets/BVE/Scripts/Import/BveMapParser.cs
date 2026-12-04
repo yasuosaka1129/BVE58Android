@@ -434,9 +434,7 @@ namespace BVE.Unity.Import
                 string normalized = relative.Replace('\\', Path.DirectorySeparatorChar)
                     .Replace('/', Path.DirectorySeparatorChar);
                 if (Path.IsPathRooted(normalized)) return null;
-                string root = Path.GetFullPath(directory) + Path.DirectorySeparatorChar;
-                string candidate = Path.GetFullPath(Path.Combine(directory, normalized));
-                return candidate.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? candidate : null;
+                return Path.GetFullPath(Path.Combine(directory, normalized));
             }
             catch { return null; }
         }
