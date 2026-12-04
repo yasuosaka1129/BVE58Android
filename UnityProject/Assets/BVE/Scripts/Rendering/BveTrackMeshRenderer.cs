@@ -34,11 +34,18 @@ namespace BVE.Unity.Rendering
         private GameObject sleeperObject;
         private MeshFilter sleeperFilter;
         private MeshRenderer sleeperRenderer;
+        private BveTrackGeometry runtimeGeometry;
 
         private void Awake()
         {
             meshFilter = GetComponent<MeshFilter>();
             Rebuild();
+        }
+
+        public void SetGeometry(BveTrackGeometry geometry)
+        {
+            runtimeGeometry = geometry;
+            if (runtimeGeometry != null) Rebuild();
         }
 
         [ContextMenu("Rebuild Track Mesh")]
@@ -53,7 +60,7 @@ namespace BVE.Unity.Rendering
                     StartValue = gaugeMeters, EndValue = gaugeMeters
                 } };
             }
-            var geometry = new BveTrackGeometry(horizontal, grades, cants, 0.25, effectiveGaugeProfiles);
+            var geometry = runtimeGeometry ?? new BveTrackGeometry(horizontal, grades, cants, 0.25, effectiveGaugeProfiles);
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
             var uv = new List<Vector2>();
