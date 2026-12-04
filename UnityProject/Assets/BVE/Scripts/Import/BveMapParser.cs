@@ -83,7 +83,11 @@ namespace BVE.Unity.Import
                 ParseMap(mapPath, 0.0, 0);
             }
 
-            route.Events.Sort((a, b) => a.DistanceMeters.CompareTo(b.DistanceMeters));
+            // LINQ OrderBy is stable: preserve source order for commands at the same chainage.
+            List<BveRouteEvent> orderedEvents = route.Events
+                .OrderBy(e => e.DistanceMeters).ToList();
+            route.Events.Clear();
+            route.Events.AddRange(orderedEvents);
             route.LengthMeters = route.Events.Count == 0 ? 0.0 :
                 route.Events.Max(e => e.DistanceMeters);
             if (route.Events.Count == 0)
