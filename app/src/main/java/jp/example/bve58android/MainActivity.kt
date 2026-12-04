@@ -285,8 +285,39 @@ class MainActivity : ComponentActivity() {
             isAllCaps = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setOnClickListener {
-                status.text = "選択中：${titleValue}"
-                details.text = "シナリオ：${relative}\nサムネイル：${thumbnail?.relativeTo(root)?.invariantSeparatorsPath ?: "見つかりません"}\n\n選択しました。"
+                status.text = "選択中：${titleValue} / 路線データ解析中..."
+                details.text = "シナリオ：${relative}\n路線データを解析しています..."
+                Thread {
+                    val route = BveRouteEngine.loadScenario(file)
+                    val counts = route.events.groupingBy { it.category }.eachCount()
+                    val summary = buildString {
+                        appendLine("シナリオ：${relative}")
+                        appendLine("サムネイル：${thumbnail?.relativeTo(root)?.invariantSeparatorsPath ?: "見つかりません"}")
+                        appendLine()
+                        appendLine("【路線エンジン解析結果】")
+                        appendLine("タイトル：${route.title}")
+                        appendLine("Mapファイル：${route.mapFiles.size}件")
+                        appendLine("路線イベント：${route.events.size}件")
+                        appendLine("解析上の路線距離：約${"%.1f".format(route.lengthMeters)} m")
+                        appendLine()
+                        appendLine("【命令分類】")
+                        BveRouteEngine.Category.values().forEach { category ->
+                            val count = counts[category] ?: 0
+                            if (count > 0) appendLine("${category.name}：${count}件")
+                        }
+                        if (route.diagnostics.isNotEmpty()) {
+                            appendLine()
+                            appendLine("【確認が必要な項目】")
+                            route.diagnostics.take(20).forEach { appendLine("・${it}") }
+                        }
+                        appendLine()
+                        appendLine("※現在は命令の読み取り・分類段階です。線路形状の描画や列車の物理計算はこれから実装します。")
+                    }
+                    runOnUiThread {
+                        status.text = "路線エンジン解析完了：${route.events.size}イベント"
+                        details.text = summary
+                    }
+                }.start()
             }
         }
         row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
