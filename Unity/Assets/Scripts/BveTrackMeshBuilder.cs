@@ -3,31 +3,32 @@ using UnityEngine.Rendering;
 
 namespace Bve.UnityRuntime
 {
+    // Osaka Monorail is a straddle-type monorail: render a concrete guideway beam
+    // and top running surfaces, not a conventional pair of railway rails.
+    // Dimensions below are initial visual placeholders and must be calibrated
+    // from route structure data / authorized reference measurements.
     public sealed class BveTrackMeshBuilder : MonoBehaviour
     {
-        [Header("Track dimensions (metres)")]
-        [SerializeField] private float bedWidth = 2.8f;
-        [SerializeField] private float bedThickness = 0.22f;
-        [SerializeField] private float railWidth = 0.07f;
-        [SerializeField] private float railHeight = 0.14f;
-        [SerializeField] private float sleeperSpacing = 0.6f;
-        [SerializeField] private float sleeperLength = 2.5f;
-        [SerializeField] private float sleeperWidth = 0.18f;
-        [SerializeField] private float sleeperHeight = 0.16f;
-        [SerializeField] private Material bedMaterial;
-        [SerializeField] private Material railMaterial;
-        [SerializeField] private Material sleeperMaterial;
+        [Header("Straddle beam dimensions (metres; provisional)")]
+        [SerializeField] private float beamWidth = 0.85f;
+        [SerializeField] private float beamDepth = 1.10f;
+        [SerializeField] private float runningLaneOffset = 0.22f;
+        [SerializeField] private float runningLaneWidth = 0.18f;
+        [SerializeField] private float runningLaneThickness = 0.035f;
+        [SerializeField] private Material concreteMaterial;
+        [SerializeField] private Material runningSurfaceMaterial;
 
         public void Build(BveTrackData data)
         {
             if (data == null || data.samples == null || data.samples.Length < 2)
                 throw new System.ArgumentException("A track with at least two samples is required.");
             ClearChildren();
-            float halfGauge = data.gauge * 0.5f;
-            CreateRibbon("TrackBed", data, 0f, bedWidth, -bedThickness * 0.5f, bedThickness, bedMaterial);
-            CreateRibbon("LeftRail", data, -halfGauge, railWidth, railHeight * 0.5f, railHeight, railMaterial);
-            CreateRibbon("RightRail", data, halfGauge, railWidth, railHeight * 0.5f, railHeight, railMaterial);
-            BuildSleepers(data);
+            CreateRibbon("ConcreteGuidewayBeam", data, 0f, beamWidth, -beamDepth * 0.5f,
+                beamDepth, concreteMaterial);
+            CreateRibbon("LeftRunningSurface", data, -runningLaneOffset, runningLaneWidth,
+                runningLaneThickness * 0.5f, runningLaneThickness, runningSurfaceMaterial);
+            CreateRibbon("RightRunningSurface", data, runningLaneOffset, runningLaneWidth,
+                runningLaneThickness * 0.5f, runningLaneThickness, runningSurfaceMaterial);
         }
 
         private void CreateRibbon(string objectName, BveTrackData data, float lateralOffset,
@@ -69,45 +70,6 @@ namespace Bve.UnityRuntime
             go.transform.SetParent(transform, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             go.AddComponent<MeshRenderer>().sharedMaterial = material;
-        }
-
-        private void BuildSleepers(BveTrackData data)
-        {
-            if (sleeperMaterial == null || sleeperSpacing <= 0f) return;
-            float next = data.samples[0].distance;
-            float end = data.samples[data.samples.Length - 1].distance;
-            while (next <= end)
-            {
-                var sample = SampleAt(data, next);
-                Frame(sample, out _, out var up);
-                var sleeper = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                sleeper.name = "Sleeper";
-                sleeper.transform.SetParent(transform, false);
-                sleeper.transform.position = sample.position - up * (bedThickness + sleeperHeight * 0.5f);
-                sleeper.transform.rotation = Quaternion.LookRotation(sample.forward.normalized, up);
-                sleeper.transform.localScale = new Vector3(sleeperLength, sleeperHeight, sleeperWidth);
-                sleeper.GetComponent<Renderer>().sharedMaterial = sleeperMaterial;
-                var collider = sleeper.GetComponent<Collider>();
-                if (collider != null) Destroy(collider);
-                next += sleeperSpacing;
-            }
-        }
-
-        private static BveTrackSample SampleAt(BveTrackData data, float distance)
-        {
-            var samples = data.samples;
-            int hi = 1;
-            while (hi < samples.Length - 1 && samples[hi].distance < distance) hi++;
-            var a = samples[hi - 1]; var b = samples[hi];
-            float span = Mathf.Max(0.0001f, b.distance - a.distance);
-            float t = Mathf.Clamp01((distance - a.distance) / span);
-            return new BveTrackSample {
-                distance = distance,
-                position = Vector3.Lerp(a.position, b.position, t),
-                forward = Vector3.Slerp(a.forward, b.forward, t).normalized,
-                cantRadians = Mathf.Lerp(a.cantRadians, b.cantRadians, t),
-                grade = Mathf.Lerp(a.grade, b.grade, t)
-            };
         }
 
         private static void Frame(BveTrackSample sample, out Vector3 right, out Vector3 up)
