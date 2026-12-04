@@ -146,8 +146,17 @@ namespace BVE.Unity.Geometry
 
         public double CurvatureAt(double distance)
         {
-            var e = horizontal.LastOrDefault(v => distance >= v.Start && distance <= v.End);
-            if (e.End <= e.Start) return 0;
+            int low = 0, high = horizontal.Count;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (horizontal[middle].Start <= distance) low = middle + 1;
+                else high = middle;
+            }
+            if (low == 0) return 0;
+            HorizontalElement e = horizontal[low - 1];
+            if (distance > e.End || e.End <= e.Start) return 0;
+
             double k0 = ToCurvature(e.StartRadius), k1 = ToCurvature(e.EndRadius);
             double entryEnd = e.Start + e.TransitionIn;
             double exitStart = e.End - e.TransitionOut;
@@ -167,13 +176,21 @@ namespace BVE.Unity.Geometry
 
         private static double ProfileAt(List<ProfileElement> list, double distance)
         {
-            var e = list.LastOrDefault(v => distance >= v.Start && distance <= v.End);
-            if (e.End <= e.Start)
+            int low = 0, high = list.Count;
+            while (low < high)
             {
-                var previous = list.LastOrDefault(v => v.End < distance);
-                return previous.End > previous.Start ? previous.EndValue : 0;
+                int middle = low + (high - low) / 2;
+                if (list[middle].Start <= distance) low = middle + 1;
+                else high = middle;
             }
-            return Lerp(e.StartValue, e.EndValue, Clamp01((distance - e.Start) / (e.End - e.Start)));
+            if (low == 0) return 0;
+
+            ProfileElement e = list[low - 1];
+            if (distance > e.End)
+                return e.End > e.Start ? e.EndValue : 0;
+            if (e.End <= e.Start) return 0;
+            return Lerp(e.StartValue, e.EndValue,
+                Clamp01((distance - e.Start) / (e.End - e.Start)));
         }
 
         private static double ToCurvature(double radius)
