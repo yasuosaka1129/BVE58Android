@@ -127,7 +127,7 @@ namespace BVE.Unity.Import
                 bool plugin = key.Equals("Ats", StringComparison.OrdinalIgnoreCase) ||
                     key.Equals("Ats32", StringComparison.OrdinalIgnoreCase) ||
                     key.Equals("Ats64", StringComparison.OrdinalIgnoreCase);
-                string resolved = ResolveInsideRoot(root, declared);
+                string resolved = ResolveRelative(root, declared);
                 var reference = new BveVehicleFileReference
                 {
                     Key = key,
@@ -190,7 +190,7 @@ namespace BVE.Unity.Import
                 if (key.Length == 0 || value.Length == 0) continue;
                 result.PerformanceSections[section][key] = value;
 
-                string resolved = ResolveInsideRoot(Path.GetDirectoryName(path), value);
+                string resolved = ResolveRelative(Path.GetDirectoryName(path), value);
                 if (resolved == null || !File.Exists(resolved))
                     result.Diagnostics.Add("WARNING: 性能テーブル参照が見つかりません: [" +
                         section + "] " + key + " = " + value);
@@ -202,22 +202,16 @@ namespace BVE.Unity.Import
                 result.Diagnostics.Add("INFO: 性能ファイルに [Brake] セクションがありません。");
         }
 
-        private static string ResolveInsideRoot(string root, string relative)
+        private static string ResolveRelative(string baseDirectory, string relative)
         {
             try
             {
-                if (String.IsNullOrWhiteSpace(root) || String.IsNullOrWhiteSpace(relative))
+                if (String.IsNullOrWhiteSpace(baseDirectory) || String.IsNullOrWhiteSpace(relative))
                     return null;
                 string normalized = relative.Replace('\\', Path.DirectorySeparatorChar)
                     .Replace('/', Path.DirectorySeparatorChar);
                 if (Path.IsPathRooted(normalized)) return null;
-                string rootPath = Path.GetFullPath(root);
-                string candidate = Path.GetFullPath(Path.Combine(rootPath, normalized));
-                string prefix = rootPath.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-                if (!candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
-                    !String.Equals(candidate, rootPath, StringComparison.OrdinalIgnoreCase))
-                    return null;
-                return candidate;
+                return Path.GetFullPath(Path.Combine(baseDirectory, normalized));
             }
             catch { return null; }
         }
