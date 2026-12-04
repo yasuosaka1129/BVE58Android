@@ -4,27 +4,34 @@ This folder starts the Unity-based rendering/runtime migration while the existin
 
 ## Open in Unity
 
-Create/open this folder as a Unity project using a current Unity 6 LTS editor with the Universal Render Pipeline (URP) package. The scripts are under `Assets/BVE/Scripts`. Create a scene with:
+Open this folder as a Unity project using Unity 6 with the Universal Render Pipeline (URP). The scripts are under `Assets/BVE/Scripts`. Create a scene with:
 - A GameObject containing `BveTrackMeshRenderer`, `MeshFilter` and `MeshRenderer`.
 - A URP/Lit material assigned to the MeshRenderer.
-- Alignment elements populated from parsed route commands by the route adapter (not yet implemented).
+- A route-loading adapter that calls `BveMapParser.LoadScenario`, then passes the parsed route to the geometry builder.
 
 ## Current migration foundation
 
-- BVE Scenario Route/Title discovery and recursive Map Include parsing.
-- A neutral route-event model with source file/line diagnostics.
-- Metric geometry sampling with curvature transitions, vertical grade and cant profiles.
+- Scenario title and Route field discovery.
+- BVE Map 2.02 distance-marker parsing (for example `9981;`) and legacy `distance, command` rows.
+- Numeric distance expressions and numeric variables such as `$a=42240;` and `$Cab16+7;`.
+- Include parsing for both `Include('file.txt');` and `include'file.txt';`, with recursion protection and duplicate-include handling.
+- Original command text, source filename and line number retained as route events.
+- Main-track `Curve.BeginTransition`, `Curve.Begin`, `Curve.BeginCircular`, `Curve.Change`, `Curve.End`, and main `Gradient.BeginTransition`, `Gradient.BeginConst`, `Gradient.Begin`, `Gradient.End` converted to alignment profiles.
+- Incrementally cached track geometry samples to avoid reintegrating from chainage zero on every query.
 - Procedural rail and ballast mesh generation.
-- A frame-rate independent starter train-dynamics class with replaceable vehicle parameters.
+- A starter train-dynamics class and normalized touch/controller input foundation.
 
 ## Compatibility status — important
 
-This is a migration foundation, **not yet a full BVE 5.8 player**. The parser currently preserves map command text and categorizes events; it does not yet implement the full BVE command grammar, exact command parameter semantics, legacy route encodings in every case, or all include/track-index rules. In particular:
-- BVE transition curves, transition gradients, cant and track-position commands still need command-specific adapters and validation against reference routes.
-- `.x` models and DDS textures need dedicated import/conversion support; this folder does not yet render them.
+This is a migration foundation, **not yet a full BVE 5.8 player**. The parser preserves many route commands but does not yet implement the complete BVE command grammar or all BVE 5.8 semantics. In particular:
+- Multiline commands, every expression/function, all scenario route-selection semantics, all track-index rules, and every legacy encoding edge case still need implementation and validation.
+- Main-track curve/gradient interpretation is an initial adapter. Other-track positioning/cant, switches, branches, vertical/horizontal transition-function variants, and route-specific edge cases need further work.
+- Station stop positions, signals, sections, speed limits, beacons, sounds, structures and repeaters are parsed as events but are not yet all interpreted by runtime systems.
+- `.x` models and DDS textures need dedicated import/conversion support; this folder does not yet render the route package's complete asset set.
 - Vehicle performance curves, motor characteristics, brake systems, pressure systems, and vehicle-specific control logic need proper parsers.
 - Signal aspects, block occupancy, ATS/ATC/other protection systems, station stop offsets, door sides and door timing need BVE-specific implementations.
 - Windows ATS/BveEx DLL plugins cannot execute directly on Android; equivalent native implementations are required.
+- JC-PS101U and Densha de GO! controller compatibility on the target Android device remains unverified until tested with the actual hardware.
 - The procedural track renderer currently builds rail/ballast ribbons. Sleepers, fasteners, switches, structures, scenery, catenary and shadows are next-stage work.
 
 ## Migration rule
