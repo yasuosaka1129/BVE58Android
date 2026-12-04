@@ -55,3 +55,6 @@ Never commit third-party route/vehicle packages without redistribution permissio
 
 
 Station runtime preview: `Station[key].Put(door, margin1, margin2)` markers are parsed into stop-position metadata. The HUD shows the next stop distance, expected door side and stop-tolerance state. This is guidance only; automatic station stopping, dwell-time/timetable handling and door-side interlocks are not implemented yet.
+
+
+Station approach HUD: the next station remains visible before the train enters its stop window, and is cleared after passing the configured stop boundary. The display is advisory only and does not command the brakes or doors.
