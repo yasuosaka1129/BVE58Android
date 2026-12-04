@@ -225,7 +225,7 @@ namespace BVE.Unity.Rendering
             }
             for (int y = 0; y < height; y++)
             {
-                int sourceY = topDown ? y : height - 1 - y;
+                int sourceY = topDown ? height - 1 - y : y;
                 int row = pixelOffset + sourceY * rowStride;
                 for (int x = 0; x < width; x++)
                 {
