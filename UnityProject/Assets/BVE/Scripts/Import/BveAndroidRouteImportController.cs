@@ -1,0 +1,125 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using BVE.Unity.Import;
+using UnityEngine;
+
+namespace BVE.Unity
+{
+    /// <summary>
+    /// Simple on-screen Android route importer. Opens the system document picker,
+    /// installs the selected ZIP and lets the user choose a Scenario or Map entry.
+    /// </summary>
+    public sealed class BveAndroidRouteImportController : MonoBehaviour
+    {
+        private const string Cancelled = "CANCELLED";
+        private readonly List<string> routeFiles = new List<string>();
+        private Vector2 routeScroll;
+        private string message = "BVE路線ZIPを選択してください。";
+        private bool pickerOpen;
+        private bool installing;
+
+        public void OpenZipPicker()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (pickerOpen || installing) return;
+            try
+            {
+                pickerOpen = true;
+                using (var picker = new AndroidJavaClass("com.bve.filepicker.BveDocumentPicker"))
+                    picker.CallStatic("OpenZipPicker", gameObject.name, "OnZipPicked");
+            }
+            catch (Exception ex)
+            {
+                pickerOpen = false;
+                message = "ファイル選択画面を開けません: " + ex.Message;
+                Debug.LogException(ex, this);
+            }
+#else
+            message = "ZIPファイル選択はAndroid実機で利用できます。";
+#endif
+        }
+
+        // Called from the Android document-picker activity through UnitySendMessage.
+        public void OnZipPicked(string result)
+        {
+            pickerOpen = false;
+            if (String.IsNullOrEmpty(result) || result == Cancelled)
+            {
+                message = "ファイル選択をキャンセルしました。";
+                return;
+            }
+            if (result.StartsWith("ERROR:", StringComparison.Ordinal))
+            {
+                message = "ファイル取得エラー: " + result.Substring(6);
+                return;
+            }
+
+            installing = true;
+            message = "BVEデータを展開しています...";
+            BveRoutePackageInstaller.InstallResult installed =
+                BveRoutePackageInstaller.InstallZip(result);
+            installing = false;
+
+            if (!installed.Success)
+            {
+                message = "読み込みに失敗しました: " +
+                    String.Join(" / ", installed.Diagnostics.ToArray());
+                return;
+            }
+
+            routeFiles.Clear();
+            routeFiles.AddRange(installed.RouteFiles);
+            message = "取り込み完了。読み込む路線を選択してください。";
+            Debug.Log("[BVE Import] " + installed.InstallDirectory +
+                " / entry=" + installed.EntryPointPath +
+                " / candidates=" + routeFiles.Count, this);
+        }
+
+        private void OnGUI()
+        {
+            float width = Mathf.Min(Screen.width - 20f, 520f);
+            if (width < 180f) return;
+            float left = 10f;
+            float top = 10f;
+            float buttonHeight = 48f;
+            GUI.Box(new Rect(left, top, width, 132f), "BVE 路線データ読み込み");
+            GUI.Label(new Rect(left + 10f, top + 25f, width - 20f, 36f), message);
+            GUI.enabled = !pickerOpen && !installing;
+            if (GUI.Button(new Rect(left + 10f, top + 68f, width - 20f, buttonHeight),
+                pickerOpen ? "ファイル選択中..." : "ZIPファイルを選択"))
+                OpenZipPicker();
+            GUI.enabled = true;
+
+            if (routeFiles.Count == 0) return;
+            float listTop = top + 150f;
+            float listHeight = Mathf.Min(300f, Screen.height - listTop - 10f);
+            if (listHeight < 70f) return;
+            GUI.Box(new Rect(left, listTop, width, listHeight), "読み込む路線を選択");
+            routeScroll = GUI.BeginScrollView(
+                new Rect(left + 6f, listTop + 28f, width - 12f, listHeight - 34f),
+                routeScroll,
+                new Rect(0f, 0f, width - 36f, routeFiles.Count * 54f));
+            for (int i = 0; i < routeFiles.Count; i++)
+            {
+                string path = routeFiles[i];
+                string label = Path.GetFileName(path);
+                if (GUI.Button(new Rect(0f, i * 54f, width - 42f, 48f), label))
+                {
+                    BveMapPreviewBootstrap bootstrap = FindObjectOfType<BveMapPreviewBootstrap>();
+                    if (bootstrap == null)
+                    {
+                        message = "路線読み込みコンポーネントがシーンにありません。";
+                    }
+                    else
+                    {
+                        message = "路線を読み込んでいます: " + label;
+                        bootstrap.LoadRoutePreviewFromPath(path);
+                        message = "路線の読み込み処理を実行しました: " + label;
+                    }
+                }
+            }
+            GUI.EndScrollView();
+        }
+    }
+}
