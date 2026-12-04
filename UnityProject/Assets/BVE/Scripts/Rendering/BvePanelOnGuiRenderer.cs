@@ -36,7 +36,7 @@ namespace BVE.Unity.Rendering
             diagnostics.Clear();
             if (document == null) return;
 
-            baseTexture = LoadTexture(document.DaytimeImagePath);
+            baseTexture = LoadTexture(document.DaytimeImagePath, GetBaseTransparentColor());
             if (baseTexture == null)
                 diagnostics.Add("運転台ベース画像を読み込めません。");
 
@@ -147,18 +147,22 @@ namespace BVE.Unity.Rendering
             string path;
             if (element == null || !element.ImagePaths.TryGetValue(key, out path))
                 return null;
-            return LoadTexture(path);
+            string transparentColor;
+            element.Values.TryGetValue("TransparentColor", out transparentColor);
+            return LoadTexture(path, transparentColor);
         }
 
-        private Texture2D LoadTexture(string path)
+        private Texture2D LoadTexture(string path, string transparentColor)
         {
             if (String.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+            string cacheKey = path + "|" + (transparentColor ?? String.Empty);
             Texture2D cached;
-            if (textures.TryGetValue(path, out cached)) return cached;
+            if (textures.TryGetValue(cacheKey, out cached)) return cached;
             try
             {
                 byte[] bytes = File.ReadAllBytes(path);
                 Texture2D texture = DecodeImage(bytes, path);
+                ApplyTransparentColor(texture, transparentColor);
                 if (texture == null)
                 {
                     diagnostics.Add("画像形式を読み込めません: " + Path.GetFileName(path));
@@ -167,7 +171,7 @@ namespace BVE.Unity.Rendering
                 texture.name = Path.GetFileName(path);
                 texture.filterMode = FilterMode.Bilinear;
                 texture.wrapMode = TextureWrapMode.Clamp;
-                textures[path] = texture;
+                textures[cacheKey] = texture;
                 return texture;
             }
             catch (Exception ex)
@@ -213,6 +217,12 @@ namespace BVE.Unity.Rendering
             int bytesPerPixel = bits / 8;
             int rowStride = (int)rowStrideLong;
             bool topDown = signedHeight < 0;
+            bool hasAlpha = false;
+            if (bits == 32)
+            {
+                for (int i = pixelOffset + 3; i < required; i += 4)
+                    if (bytes[i] != 0) { hasAlpha = true; break; }
+            }
             for (int y = 0; y < height; y++)
             {
                 int sourceY = topDown ? y : height - 1 - y;
@@ -220,13 +230,48 @@ namespace BVE.Unity.Rendering
                 for (int x = 0; x < width; x++)
                 {
                     int p = row + x * bytesPerPixel;
-                    byte alpha = bits == 32 ? bytes[p + 3] : (byte)255;
+                    byte alpha = bits == 32 && hasAlpha ? bytes[p + 3] : (byte)255;
                     pixels[y * width + x] = new Color32(bytes[p + 2], bytes[p + 1], bytes[p], alpha);
                 }
             }
             texture.SetPixels32(pixels);
             texture.Apply(false, false);
             return texture;
+        }
+
+        private string GetBaseTransparentColor()
+        {
+            string value;
+            return document != null && document.BaseSettings.TryGetValue("TransparentColor", out value)
+                ? value : null;
+        }
+
+        private static void ApplyTransparentColor(Texture2D texture, string colorText)
+        {
+            if (texture == null || String.IsNullOrWhiteSpace(colorText)) return;
+            string value = colorText.Trim().TrimStart('#');
+            if (value.Length != 6) return;
+            uint rgb;
+            if (!UInt32.TryParse(value, NumberStyles.HexNumber,
+                CultureInfo.InvariantCulture, out rgb)) return;
+            byte r = (byte)((rgb >> 16) & 255);
+            byte g = (byte)((rgb >> 8) & 255);
+            byte b = (byte)(rgb & 255);
+            Color32[] pixels = texture.GetPixels32();
+            bool changed = false;
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                if (pixels[i].r == r && pixels[i].g == g && pixels[i].b == b)
+                {
+                    pixels[i].a = 0;
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                texture.SetPixels32(pixels);
+                texture.Apply(false, false);
+            }
         }
 
         private static bool TryGetVector(BvePanelElement element, string key, out Vector2 value)
