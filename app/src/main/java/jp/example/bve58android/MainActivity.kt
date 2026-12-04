@@ -238,7 +238,7 @@ class MainActivity : ComponentActivity() {
                         files.forEach { addScenarioButton(root, it, card = false, images = images) }
                     }
             }
-            DisplayMode.LIST -> scenarios.forEach { addScenarioButton(root, it, card = false) }
+            DisplayMode.LIST -> scenarios.forEach { addScenarioButton(root, it, card = false, images = images) }
             DisplayMode.CARDS -> scenarios.forEach { addScenarioButton(root, it, card = true, images = images) }
         }
         status.text = "${scenarios.size}件のシナリオが見つかりました。表示方法：${when(displayMode) { DisplayMode.FOLDER -> "フォルダ"; DisplayMode.LIST -> "一覧"; DisplayMode.CARDS -> "カード" }}"
