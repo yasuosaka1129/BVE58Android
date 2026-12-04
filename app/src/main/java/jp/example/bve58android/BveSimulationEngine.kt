@@ -100,8 +100,21 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
         val mass = 180_000.0
         val notch = s.powerNotch / 5.0
         val brake = s.brakeNotch / 8.0
-        val tractionForce = 150_000.0 * notch * (1.0 - min(0.75, s.speedMps / 55.0))
-        val serviceBrakeForce = 260_000.0 * brake
+        val nextStation = stations.firstOrNull { it.distance >= s.distance + 1.0 }
+        val stationGap = nextStation?.let { it.distance - s.distance } ?: Double.POSITIVE_INFINITY
+        val stoppingDistance = (s.speedMps * s.speedMps) / (2.0 * 0.65)
+        var tractionForce = 150_000.0 * notch * (1.0 - min(0.75, s.speedMps / 55.0))
+        var serviceBrakeForce = 260_000.0 * brake
+        // Automatic approach brake keeps the train from passing a known station marker.
+        if (stationGap <= stoppingDistance + 12.0) {
+            tractionForce = 0.0
+            serviceBrakeForce = max(serviceBrakeForce, 115_000.0)
+        }
+        // Door interlock: traction is cut and holding brake is applied while doors are not closed.
+        if (s.doors != DoorState.CLOSED) {
+            tractionForce = 0.0
+            serviceBrakeForce = max(serviceBrakeForce, 180_000.0)
+        }
         val rollingResistance = 1_800.0 + 85.0 * s.speedMps
         val gradientForce = mass * 9.80665 * (track.gradePermille / 1000.0)
         var force = tractionForce - serviceBrakeForce - rollingResistance - gradientForce
@@ -111,14 +124,13 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
         var speed = max(0.0, s.speedMps + acceleration * dt)
         if (speed > maxSpeed) speed = maxSpeed
         val distance = min(routeLengthMeters, s.distance + (s.speedMps + speed) * 0.5 * dt)
-        val nextStation = stations.firstOrNull { it.distance >= s.distance - 1.0 && it.distance - distance <= 2.0 }
         var doors = s.doors
         if (doors == DoorState.OPENING || doors == DoorState.CLOSING) {
             doorTransitionSeconds += dt
             if (doorTransitionSeconds >= 2.0) doors = if (doors == DoorState.OPENING) DoorState.OPEN else DoorState.CLOSED
         }
         val signal = signalAt(distance)
-        val atStation = nextStation?.takeIf { abs(it.distance - distance) < 2.0 && speed < 0.3 }
+        val atStation = nextStation?.takeIf { abs(it.distance - distance) < 8.0 && speed < 0.5 }
         s = s.copy(
             distance = distance,
             speedMps = speed,
