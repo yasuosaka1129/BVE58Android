@@ -51,7 +51,7 @@ object BvePackageAnalyzer {
         scenarios.forEach { scenario ->
             out += ""
             out += "・${scenario.name}"
-            out += scenarioSummary(scenario, text)
+            out += scenarioSummary(scenario, ::text)
         }
         out += ""
         out += "互換性上の注意:"
