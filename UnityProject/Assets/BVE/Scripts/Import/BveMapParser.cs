@@ -99,6 +99,46 @@ namespace BVE.Unity.Import
             return route;
         }
 
+
+        /// <summary>
+        /// Loads a BVE Map file directly. This is required for legacy route packages whose
+        /// entry point is itself a "BveTs Map 2.02" file rather than a Route= scenario file.
+        /// </summary>
+        public BveRouteDocument LoadMapFile(string mapPath)
+        {
+            activeIncludes.Clear();
+            knownMapFiles.Clear();
+            parsedInstances.Clear();
+            variables.Clear();
+            route.MapFiles.Clear();
+            route.Events.Clear();
+            route.StructureAssets.Clear();
+            route.StructurePlacements.Clear();
+            route.RepeaterSegments.Clear();
+            route.Diagnostics.Clear();
+            route.LengthMeters = 0;
+            route.ScenarioPath = Path.GetFullPath(mapPath);
+            route.Title = Path.GetFileNameWithoutExtension(mapPath);
+
+            if (!File.Exists(mapPath))
+            {
+                route.Diagnostics.Add("Map file not found: " + mapPath);
+                return route;
+            }
+
+            ParseMap(route.ScenarioPath, 0.0, 0);
+            List<BveRouteEvent> orderedEvents = route.Events
+                .OrderBy(e => e.DistanceMeters).ToList();
+            route.Events.Clear();
+            route.Events.AddRange(orderedEvents);
+            route.LengthMeters = route.Events.Count == 0 ? 0.0 :
+                route.Events.Max(e => e.DistanceMeters);
+            BveStructureCommandBuilder.Build(route);
+            if (route.Events.Count == 0)
+                route.Diagnostics.Add("No route commands were parsed from the Map file.");
+            return route;
+        }
+
         private void ParseMap(string path, double offset, int depth)
         {
             if (depth > 64)
