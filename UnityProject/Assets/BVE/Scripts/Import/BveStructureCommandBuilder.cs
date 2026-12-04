@@ -1,0 +1,286 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using BVE.Unity.Core;
+
+namespace BVE.Unity.Import
+{
+    /// <summary>
+    /// Interprets BVE Structure.Put and Repeater.Begin/End commands.
+    /// Model decoding and final Unity GameObject creation are handled by later asset/rendering stages.
+    /// </summary>
+    public static class BveStructureCommandBuilder
+    {
+        private static readonly Regex TargetPattern = new Regex(
+            @"^(Structure|Repeater)\s*\[\s*(['""])(.*?)\2\s*\]\s*\.\s*([A-Za-z0-9_]+)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private sealed class OpenRepeater
+        {
+            public BveRepeaterSegment Segment;
+        }
+
+        public static void Build(BveRouteDocument route)
+        {
+            if (route == null) throw new ArgumentNullException(nameof(route));
+            route.StructurePlacements.Clear();
+            route.RepeaterSegments.Clear();
+
+            var active = new Dictionary<string, OpenRepeater>(StringComparer.OrdinalIgnoreCase);
+            foreach (BveRouteEvent item in route.Events)
+            {
+                Match target = TargetPattern.Match((item.Command ?? "").Trim());
+                if (!target.Success) continue;
+
+                string type = target.Groups[1].Value;
+                string key = target.Groups[3].Value;
+                string method = target.Groups[4].Value;
+                List<string> args = SplitArguments(item.Arguments);
+
+                if (type.Equals("Structure", StringComparison.OrdinalIgnoreCase))
+                {
+                    ParseStructure(route, item, key, method, args);
+                    continue;
+                }
+
+                string activeKey = key;
+                if (method.Equals("End", StringComparison.OrdinalIgnoreCase))
+                {
+                    OpenRepeater open;
+                    if (!active.TryGetValue(activeKey, out open))
+                    {
+                        route.Diagnostics.Add(Location(item) + " Repeater.End without matching Begin: " + key);
+                        continue;
+                    }
+                    open.Segment.EndMeters = Math.Max(open.Segment.StartMeters, item.DistanceMeters);
+                    route.RepeaterSegments.Add(open.Segment);
+                    active.Remove(activeKey);
+                }
+                else if (method.Equals("Begin", StringComparison.OrdinalIgnoreCase) ||
+                         method.Equals("Begin0", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (active.ContainsKey(activeKey))
+                    {
+                        route.Diagnostics.Add(Location(item) + " Repeater.Begin while already active: " + key);
+                        continue;
+                    }
+
+                    BveRepeaterSegment segment;
+                    if (!TryCreateRepeater(item, key, method, args, out segment))
+                    {
+                        route.Diagnostics.Add(Location(item) + " Unsupported Repeater arguments: " + item.Arguments);
+                        continue;
+                    }
+                    active.Add(activeKey, new OpenRepeater { Segment = segment });
+                }
+            }
+
+            foreach (var pair in active)
+            {
+                pair.Value.Segment.EndMeters = Math.Max(pair.Value.Segment.StartMeters, route.LengthMeters);
+                route.RepeaterSegments.Add(pair.Value.Segment);
+                route.Diagnostics.Add("Repeater was not ended; closed at route end: " + pair.Key);
+            }
+        }
+
+        private static void ParseStructure(BveRouteDocument route, BveRouteEvent item,
+            string key, string method, List<string> args)
+        {
+            BveStructurePlacement placement = new BveStructurePlacement {
+                StructureKey = key,
+                DistanceMeters = item.DistanceMeters,
+                TrackKey = "0",
+                SourceFile = item.SourceFile,
+                SourceLine = item.SourceLine
+            };
+
+            if (method.Equals("Put", StringComparison.OrdinalIgnoreCase))
+            {
+                if (args.Count < 9 || !TryTrackKey(args[0], out placement.TrackKey) ||
+                    !TryNumber(args[1], out placement.X) ||
+                    !TryNumber(args[2], out placement.Y) ||
+                    !TryNumber(args[3], out placement.Z) ||
+                    !TryNumber(args[4], out placement.RotationX) ||
+                    !TryNumber(args[5], out placement.RotationY) ||
+                    !TryNumber(args[6], out placement.RotationZ) ||
+                    !TryInteger(args[7], out placement.Tilt) ||
+                    !TryNumber(args[8], out placement.Span))
+                {
+                    route.Diagnostics.Add(Location(item) + " Could not decode Structure.Put: " + item.Arguments);
+                    return;
+                }
+            }
+            else if (method.Equals("Put0", StringComparison.OrdinalIgnoreCase))
+            {
+                if (args.Count < 3 || !TryTrackKey(args[0], out placement.TrackKey) ||
+                    !TryInteger(args[1], out placement.Tilt) ||
+                    !TryNumber(args[2], out placement.Span))
+                {
+                    route.Diagnostics.Add(Location(item) + " Could not decode Structure.Put0: " + item.Arguments);
+                    return;
+                }
+            }
+            else
+            {
+                // PutBetween and other variants need separate track/geometry semantics.
+                return;
+            }
+
+            // BVE's Z argument is relative to the command's current chainage.
+            placement.DistanceMeters += placement.Z;
+            route.StructurePlacements.Add(placement);
+        }
+
+        private static bool TryCreateRepeater(BveRouteEvent item, string key,
+            string method, List<string> args, out BveRepeaterSegment segment)
+        {
+            segment = null;
+            bool simplified = method.Equals("Begin0", StringComparison.OrdinalIgnoreCase);
+            int fixedCount = simplified ? 4 : 10;
+            if (args.Count <= fixedCount) return false;
+
+            var value = new BveRepeaterSegment {
+                RepeaterKey = key,
+                StartMeters = item.DistanceMeters,
+                EndMeters = item.DistanceMeters,
+                SourceFile = item.SourceFile,
+                SourceLine = item.SourceLine
+            };
+
+            if (!TryTrackKey(args[0], out value.TrackKey)) return false;
+            int keyStart;
+            if (simplified)
+            {
+                if (!TryInteger(args[1], out value.Tilt) ||
+                    !TryNumber(args[2], out value.Span) ||
+                    !TryNumber(args[3], out value.Interval)) return false;
+                keyStart = 4;
+            }
+            else
+            {
+                if (!TryNumber(args[1], out value.X) ||
+                    !TryNumber(args[2], out value.Y) ||
+                    !TryNumber(args[3], out value.Z) ||
+                    !TryNumber(args[4], out value.RotationX) ||
+                    !TryNumber(args[5], out value.RotationY) ||
+                    !TryNumber(args[6], out value.RotationZ) ||
+                    !TryInteger(args[7], out value.Tilt) ||
+                    !TryNumber(args[8], out value.Span) ||
+                    !TryNumber(args[9], out value.Interval)) return false;
+                keyStart = 10;
+            }
+
+            if (value.Interval <= 0 || value.Span < 0) return false;
+            var structureKeys = new List<string>();
+            for (int i = keyStart; i < args.Count; i++)
+            {
+                string structureKey = Unquote(args[i]);
+                if (structureKey.Length > 0) structureKeys.Add(structureKey);
+            }
+            if (structureKeys.Count == 0) return false;
+            value.StructureKeys = structureKeys.ToArray();
+            segment = value;
+            return true;
+        }
+
+        /// <summary>
+        /// Expands only the requested visible chainage window, avoiding a huge object list for long routes.
+        /// The caller still resolves each StructureKey to a model asset and applies track geometry.
+        /// </summary>
+        public static IEnumerable<BveStructurePlacement> EnumerateRepeaterPlacements(
+            BveRepeaterSegment segment, double fromMeters, double toMeters)
+        {
+            if (segment == null || segment.Interval <= 0 || segment.StructureKeys == null ||
+                segment.StructureKeys.Length == 0 || toMeters < fromMeters) yield break;
+
+            double firstIndex = Math.Max(0, Math.Ceiling(
+                (fromMeters - segment.StartMeters - segment.Z) / segment.Interval));
+            double lastIndex = Math.Floor(
+                (Math.Min(toMeters, segment.EndMeters) - segment.StartMeters - segment.Z) / segment.Interval);
+            if (lastIndex < firstIndex) yield break;
+
+            for (double index = firstIndex; index <= lastIndex; index++)
+            {
+                int keyIndex = ((int)index) % segment.StructureKeys.Length;
+                yield return new BveStructurePlacement {
+                    DistanceMeters = segment.StartMeters + index * segment.Interval + segment.Z,
+                    StructureKey = segment.StructureKeys[keyIndex],
+                    TrackKey = segment.TrackKey,
+                    X = segment.X, Y = segment.Y, Z = segment.Z,
+                    RotationX = segment.RotationX,
+                    RotationY = segment.RotationY,
+                    RotationZ = segment.RotationZ,
+                    Tilt = segment.Tilt,
+                    Span = segment.Span,
+                    SourceFile = segment.SourceFile,
+                    SourceLine = segment.SourceLine
+                };
+            }
+        }
+
+        private static List<string> SplitArguments(string command)
+        {
+            var result = new List<string>();
+            if (String.IsNullOrEmpty(command)) return result;
+            int open = command.IndexOf('(');
+            int close = command.LastIndexOf(')');
+            if (open < 0 || close <= open) return result;
+
+            string body = command.Substring(open + 1, close - open - 1);
+            int start = 0;
+            char quote = '\0';
+            for (int i = 0; i < body.Length; i++)
+            {
+                char c = body[i];
+                if (quote != '\0')
+                {
+                    if (c == quote && (i == 0 || body[i - 1] != '\\')) quote = '\0';
+                }
+                else if (c == '\'' || c == '"') quote = c;
+                else if (c == ',')
+                {
+                    result.Add(body.Substring(start, i - start).Trim());
+                    start = i + 1;
+                }
+            }
+            result.Add(body.Substring(start).Trim());
+            return result;
+        }
+
+        private static bool TryTrackKey(string source, out string value)
+        {
+            value = Unquote(source);
+            return value.Length > 0;
+        }
+
+        private static bool TryNumber(string source, out double value)
+        {
+            return Double.TryParse(Unquote(source), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out value);
+        }
+
+        private static bool TryInteger(string source, out int value)
+        {
+            double number;
+            if (TryNumber(source, out number) && number >= Int32.MinValue &&
+                number <= Int32.MaxValue && Math.Abs(number - Math.Round(number)) < 1e-8)
+            {
+                value = (int)Math.Round(number);
+                return true;
+            }
+            value = 0;
+            return false;
+        }
+
+        private static string Unquote(string source)
+        {
+            return (source ?? "").Trim().Trim('"', '\'').Trim();
+        }
+
+        private static string Location(BveRouteEvent item)
+        {
+            return System.IO.Path.GetFileName(item.SourceFile ?? "map") + ":" + item.SourceLine;
+        }
+    }
+}
