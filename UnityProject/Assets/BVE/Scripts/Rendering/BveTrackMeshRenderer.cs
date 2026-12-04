@@ -22,12 +22,17 @@ namespace BVE.Unity.Rendering
         public float ballastHalfWidthMeters = 1.6f;
         public float sleeperSpacingMeters = 0.6f;
         public float sleeperLengthMeters = 2.2f;
+        public float sleeperThicknessMeters = 0.16f;
+        public Material sleeperMaterial;
         [Header("Geometry")]
         public BveTrackGeometry.HorizontalElement[] horizontal = new BveTrackGeometry.HorizontalElement[0];
         public BveTrackGeometry.ProfileElement[] grades = new BveTrackGeometry.ProfileElement[0];
         public BveTrackGeometry.ProfileElement[] cants = new BveTrackGeometry.ProfileElement[0];
 
         private MeshFilter meshFilter;
+        private GameObject sleeperObject;
+        private MeshFilter sleeperFilter;
+        private MeshRenderer sleeperRenderer;
 
         private void Awake()
         {
@@ -79,6 +84,7 @@ namespace BVE.Unity.Rendering
             var old = meshFilter.sharedMesh;
             meshFilter.sharedMesh = mesh;
             if (old != null) Destroy(old);
+            RebuildSleepers(geometry);
         }
 
         private void AddRail(List<BveTrackGeometry.TrackSample> samples, float lateral,
@@ -89,7 +95,8 @@ namespace BVE.Unity.Rendering
             {
                 var s = samples[i];
                 Vector3 right = Right(s.HeadingRadians);
-                Vector3 center = s.Position + right * lateral + Vector3.up * railHeightMeters;
+                Vector3 center = s.Position + right * lateral + Vector3.up *
+                    (railHeightMeters + (float)(s.CantMeters * lateral / gaugeMeters));
                 Vector3 half = right * (railWidthMeters * 0.5f);
                 vertices.Add(center - half);
                 vertices.Add(center + half);
@@ -99,6 +106,83 @@ namespace BVE.Unity.Rendering
                 triangles.Add(a); triangles.Add(a + 2); triangles.Add(a + 1);
                 triangles.Add(a + 1); triangles.Add(a + 2); triangles.Add(a + 3);
             }
+        }
+
+
+        private void RebuildSleepers(BveTrackGeometry geometry)
+        {
+            if (sleeperObject == null)
+            {
+                sleeperObject = new GameObject("Generated Sleepers");
+                sleeperObject.transform.SetParent(transform, false);
+                sleeperFilter = sleeperObject.AddComponent<MeshFilter>();
+                sleeperRenderer = sleeperObject.AddComponent<MeshRenderer>();
+            }
+
+            if (sleeperSpacingMeters <= 0.05f || sleeperLengthMeters <= 0.1f ||
+                sleeperThicknessMeters <= 0.02f)
+            {
+                sleeperFilter.sharedMesh = null;
+                return;
+            }
+
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
+            int count = Mathf.FloorToInt(lengthMeters / sleeperSpacingMeters) + 1;
+            for (int i = 0; i < count; i++)
+            {
+                double distance = System.Math.Min(lengthMeters, i * sleeperSpacingMeters);
+                BveTrackGeometry.TrackSample sample = geometry.SampleAt(distance);
+                Vector3 forward = new Vector3(Mathf.Sin(sample.HeadingRadians), 0,
+                    Mathf.Cos(sample.HeadingRadians)).normalized;
+                Vector3 right = Right(sample.HeadingRadians);
+                Vector3 crossAxis = (right + Vector3.up *
+                    (float)(sample.CantMeters / Mathf.Max(0.01f, gaugeMeters))).normalized;
+                Vector3 upAxis = Vector3.Cross(forward, crossAxis).normalized;
+                Vector3 center = sample.Position - upAxis * (sleeperThicknessMeters * 0.5f);
+                AddSleeperBox(center, crossAxis, upAxis, forward, sleeperLengthMeters,
+                    sleeperThicknessMeters, 0.24f, vertices, triangles);
+            }
+
+            var mesh = new Mesh { name = "BVE Procedural Sleepers" };
+            if (vertices.Count > 65535) mesh.indexFormat = IndexFormat.UInt32;
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            Mesh previous = sleeperFilter.sharedMesh;
+            sleeperFilter.sharedMesh = mesh;
+            if (previous != null) Destroy(previous);
+
+            sleeperRenderer.sharedMaterial = sleeperMaterial != null
+                ? sleeperMaterial : GetComponent<MeshRenderer>().sharedMaterial;
+            sleeperRenderer.shadowCastingMode = ShadowCastingMode.On;
+            sleeperRenderer.receiveShadows = true;
+        }
+
+        private static void AddSleeperBox(Vector3 center, Vector3 crossAxis, Vector3 upAxis,
+            Vector3 forward, float length, float height, float width,
+            List<Vector3> vertices, List<int> triangles)
+        {
+            int start = vertices.Count;
+            Vector3 a = crossAxis * (length * 0.5f);
+            Vector3 b = upAxis * (height * 0.5f);
+            Vector3 c = forward * (width * 0.5f);
+            vertices.Add(center - a - b - c);
+            vertices.Add(center + a - b - c);
+            vertices.Add(center + a + b - c);
+            vertices.Add(center - a + b - c);
+            vertices.Add(center - a - b + c);
+            vertices.Add(center + a - b + c);
+            vertices.Add(center + a + b + c);
+            vertices.Add(center - a + b + c);
+
+            int[] faces = {
+                0,2,1, 0,3,2, 4,5,6, 4,6,7,
+                0,1,5, 0,5,4, 1,2,6, 1,6,5,
+                2,3,7, 2,7,6, 3,0,4, 3,4,7
+            };
+            for (int i = 0; i < faces.Length; i++) triangles.Add(start + faces[i]);
         }
 
         private static Vector3 Right(float heading)
