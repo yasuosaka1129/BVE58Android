@@ -86,10 +86,7 @@ namespace BVE.Unity
 
             generatedTrack.AddComponent<MeshFilter>();
             var renderer = generatedTrack.AddComponent<MeshRenderer>();
-            renderer.sharedMaterials = new[] {
-                CreatePreviewMaterial("BVE Ballast", new Color(0.28f, 0.29f, 0.30f)),
-                CreatePreviewMaterial("BVE Rails", new Color(0.30f, 0.31f, 0.33f))
-            };
+            renderer.sharedMaterial = CreatePreviewMaterial("BVE Track", new Color(0.28f, 0.29f, 0.30f));
 
             var track = generatedTrack.AddComponent<BveTrackMeshRenderer>();
             track.lengthMeters = Mathf.Max(10f, (float)Math.Max(routeLength, visibleEndMeters));
@@ -122,6 +119,15 @@ namespace BVE.Unity
             camera.nearClipPlane = 0.05f;
             camera.farClipPlane = 3000f;
             cameraObject.AddComponent<AudioListener>();
+            if (FindObjectOfType<Light>() == null)
+            {
+                var lightObject = new GameObject("BVE Preview Directional Light");
+                lightObject.transform.SetParent(transform, false);
+                lightObject.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+                var light = lightObject.AddComponent<Light>();
+                light.type = LightType.Directional;
+                light.intensity = 1.1f;
+            }
         }
 
         private void EnsureGround(double routeLength)
