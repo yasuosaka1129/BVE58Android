@@ -12,7 +12,7 @@ Open this folder as a Unity project using Unity 6 with the Universal Render Pipe
 ## Current migration foundation
 
 - Scenario title and Route field discovery.
-- BVE Map 2.02 distance-marker parsing (for example `9981;`) and legacy `distance, command` rows.
+- BVE Map 2.02 distance-marker parsing (for example `9981;`), inline multiple statements, multi-line command arguments, and legacy `distance, command` rows.
 - Numeric distance expressions and numeric variables such as `$a=42240;` and `$Cab16+7;`.
 - Include parsing for both `Include('file.txt');` and `include'file.txt';`, with recursion protection and duplicate-include handling.
 - Original command text, source filename and line number retained as route events.
@@ -24,7 +24,7 @@ Open this folder as a Unity project using Unity 6 with the Universal Render Pipe
 ## Compatibility status — important
 
 This is a migration foundation, **not yet a full BVE 5.8 player**. The parser preserves many route commands but does not yet implement the complete BVE command grammar or all BVE 5.8 semantics. In particular:
-- Multiline commands, every expression/function, all scenario route-selection semantics, all track-index rules, and every legacy encoding edge case still need implementation and validation.
+- Every expression/function, all scenario route-selection semantics, all track-index rules, and every legacy encoding edge case still need implementation and validation.
 - Main-track curve/gradient interpretation is an initial adapter. Other-track positioning/cant, switches, branches, vertical/horizontal transition-function variants, and route-specific edge cases need further work.
 - Station stop positions, signals, sections, speed limits, beacons, sounds, structures and repeaters are parsed as events but are not yet all interpreted by runtime systems.
 - `.x` models and DDS textures need dedicated import/conversion support; this folder does not yet render the route package's complete asset set.
