@@ -88,8 +88,15 @@ namespace BVE.Unity
                             availableImages += panel.Elements[i].ImagePaths.Count;
                         vehicleSummary += " / パネル計器 " + panel.Elements.Count +
                             " 件 / 画像参照 " + availableImages + " 件";
+                        BvePanelOnGuiRenderer panelRenderer =
+                            GetComponent<BvePanelOnGuiRenderer>();
+                        if (panelRenderer == null)
+                            panelRenderer = gameObject.AddComponent<BvePanelOnGuiRenderer>();
+                        panelRenderer.Configure(panel, new BvePanelRuntimeState());
                         foreach (string diagnostic in panel.Diagnostics)
                             Debug.LogWarning("[BVE Panel] " + diagnostic, this);
+                        foreach (string diagnostic in panelRenderer.Diagnostics)
+                            Debug.LogWarning("[BVE Panel Renderer] " + diagnostic, this);
                     }
                 }
                 foreach (string diagnostic in route.Diagnostics)
