@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Static integrity checks for the Unity project (does not replace a Unity build)."""
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PROJECT = ROOT / "UnityProject"
+errors: list[str] = []
+
+
+def require_file(relative: str) -> Path | None:
+    path = PROJECT / relative
+    if not path.is_file():
+        errors.append(f"Missing required file: UnityProject/{relative}")
+        return None
+    return path
+
+
+version_file = require_file("ProjectSettings/ProjectVersion.txt")
+manifest_file = require_file("Packages/manifest.json")
+build_settings_file = require_file("ProjectSettings/EditorBuildSettings.asset")
+if version_file:
+    version_text = version_file.read_text(encoding="utf-8")
+    if not re.search(r"^m_EditorVersion:\\s*6000\\.0\\.32f1\\s*$", version_text, re.M):
+        errors.append("Unity editor baseline must be 6000.0.32f1.")
+if manifest_file:
+    try:
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+        dependencies = manifest.get("dependencies", {})
+        for package, expected in (
+            ("com.unity.inputsystem", "1.11.2"),
+            ("com.unity.render-pipelines.universal", "17.0.3"),
+        ):
+            if dependencies.get(package) != expected:
+                errors.append(f"Package {package} must be pinned to {expected}.")
+    except (json.JSONDecodeError, AttributeError) as exc:
+        errors.append(f"Invalid Unity package manifest: {exc}")
+
+# Build settings must point to existing scenes whose .meta GUID matches.
+if build_settings_file:
+    settings = build_settings_file.read_text(encoding="utf-8")
+    scene_entries = re.findall(
+        r"- enabled:\\s*1\\s*\\n\\s*path:\\s*(.+?)\\s*\\n\\s*guid:\\s*([0-9a-fA-F]{32})",
+        settings,
+    )
+    if not scene_entries:
+        errors.append("No enabled scenes found in EditorBuildSettings.asset.")
+    for scene_path, expected_guid in scene_entries:
+        scene = PROJECT / scene_path.strip()
+        meta = Path(str(scene) + ".meta")
+        if not scene.is_file():
+            errors.append(f"Enabled scene is missing: {scene_path}")
+            continue
+        if not meta.is_file():
+            errors.append(f"Scene .meta file is missing: {scene_path}.meta")
+            continue
+        match = re.search(r"^guid:\\s*([0-9a-fA-F]{32})\\s*$", meta.read_text(encoding="utf-8"), re.M)
+        if not match or match.group(1).lower() != expected_guid.lower():
+            errors.append(f"Scene GUID mismatch: {scene_path}")
+
+# Every script GUID referenced by a scene must resolve to a tracked asset .meta.
+guid_to_path: dict[str, str] = {}
+for meta in (PROJECT / "Assets").rglob("*.meta"):
+    try:
+        content = meta.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        continue
+    match = re.search(r"^guid:\\s*([0-9a-fA-F]{32})\\s*$", content, re.M)
+    if match:
+        guid = match.group(1).lower()
+        if guid in guid_to_path:
+            errors.append(f"Duplicate asset GUID {guid}: {guid_to_path[guid]} and {meta}")
+        guid_to_path[guid] = str(meta.relative_to(PROJECT))
+
+for scene in (PROJECT / "Assets").rglob("*.unity"):
+    text = scene.read_text(encoding="utf-8")
+    for guid in re.findall(r"m_Script:\\s*\\{[^}]*guid:\\s*([0-9a-fA-F]{32})", text):
+        if guid.lower() not in guid_to_path:
+            errors.append(f"Unresolved script GUID {guid} in {scene.relative_to(PROJECT)}")
+
+if errors:
+    print("Unity project integrity check: FAILED")
+    for error in errors:
+        print(f"- {error}")
+    sys.exit(1)
+
+print("Unity project integrity check: PASSED")
+print("Checked editor/package settings, enabled scenes, scene GUIDs, and scene script references.")
+print("This is a static check only; Unity compilation and Android runtime testing are still required.")
