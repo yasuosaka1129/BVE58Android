@@ -100,7 +100,7 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
         val mass = 180_000.0
         val notch = s.powerNotch / 5.0
         val brake = s.brakeNotch / 8.0
-        val nextStation = stations.firstOrNull { it.distance >= s.distance + 1.0 }
+        val nextStation = stations.firstOrNull { it.distance >= s.distance - 1.0 }
         val stationGap = nextStation?.let { it.distance - s.distance } ?: Double.POSITIVE_INFINITY
         val stoppingDistance = (s.speedMps * s.speedMps) / (2.0 * 0.65)
         var tractionForce = 150_000.0 * notch * (1.0 - min(0.75, s.speedMps / 55.0))
@@ -109,6 +109,11 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
         if (stationGap > 1.5 && stationGap <= stoppingDistance + 1.0) {
             tractionForce = 0.0
             serviceBrakeForce = max(serviceBrakeForce, 115_000.0)
+        }
+        val sectionGap = sectionMarkers.firstOrNull { it > s.distance }?.minus(s.distance) ?: Double.POSITIVE_INFINITY
+        if (sectionGap <= stoppingDistance + 5.0) {
+            tractionForce = 0.0
+            serviceBrakeForce = max(serviceBrakeForce, 180_000.0)
         }
         // Door interlock: traction is cut and holding brake is applied while doors are not closed.
         if (s.doors != DoorState.CLOSED) {
@@ -136,7 +141,9 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
             speedMps = speed,
             acceleration = acceleration,
             doors = doors,
-            currentStation = atStation?.name ?: s.currentStation.takeIf { doors == DoorState.OPEN }.orEmpty(),
+            currentStation = atStation?.name ?: s.currentStation.takeIf {
+                s.targetDistance != null && distance <= s.targetDistance + 20.0
+            }.orEmpty(),
             signal = signal,
             speedLimitKmh = speedLimit,
             targetDistance = nextStation?.distance,
