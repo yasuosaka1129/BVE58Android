@@ -17,7 +17,7 @@ namespace BVE.Unity
     public sealed class BveMapPreviewBootstrap : MonoBehaviour
     {
         [Header("Route input")]
-        public string mapFilePath = "BVE/Routes/Train_1107_1.txt";
+        public string mapFilePath = "BVE/Routes/Train_1107_1.txt"; // Scenario file or direct Map file.
         public bool loadOnStart = true;
         [Header("Visible chainage window")]
         [Min(0f)] public float visibleStartMeters;
@@ -30,6 +30,7 @@ namespace BVE.Unity
         private GameObject generatedGround;
         private readonly List<Material> generatedMaterials = new List<Material>();
         private string statusMessage = "BVE路線データを確認しています...";
+        private string vehicleSummary = String.Empty;
 
         private void Start()
         {
@@ -60,7 +61,22 @@ namespace BVE.Unity
                     return;
                 }
                 var parser = new BveMapParser();
-                BveRouteDocument route = parser.LoadMapFile(resolvedMapPath);
+                string firstLine;
+                using (var reader = new StreamReader(resolvedMapPath, true))
+                    firstLine = (reader.ReadLine() ?? String.Empty).TrimStart('\uFEFF').Trim();
+                bool isScenario = firstLine.StartsWith("BveTs Scenario", StringComparison.OrdinalIgnoreCase);
+                BveRouteDocument route = isScenario
+                    ? parser.LoadScenario(resolvedMapPath)
+                    : parser.LoadMapFile(resolvedMapPath);
+
+                vehicleSummary = String.Empty;
+                if (!String.IsNullOrEmpty(route.VehicleFilePath))
+                {
+                    BveVehicleDocument vehicle = new BveVehicleParser().Load(route.VehicleFilePath);
+                    vehicleSummary = "車両: " + vehicle.Title + " / 参照 " + vehicle.References.Count + " 件";
+                    foreach (string diagnostic in vehicle.Diagnostics)
+                        Debug.LogWarning("[BVE Vehicle] " + diagnostic, this);
+                }
                 foreach (string diagnostic in route.Diagnostics)
                     Debug.LogWarning("[BVE Route] " + diagnostic, this);
 
@@ -118,7 +134,7 @@ namespace BVE.Unity
             style.alignment = TextAnchor.UpperLeft;
             style.wordWrap = true;
             float width = Mathf.Min(Screen.width - 32f, 760f);
-            GUI.Box(new Rect(16f, 16f, width, 130f), statusMessage, style);
+            GUI.Box(new Rect(16f, 16f, width, 160f), statusMessage + (String.IsNullOrEmpty(vehicleSummary) ? String.Empty : "\n" + vehicleSummary), style);
         }
         private void BuildTrackPreview(BveTrackGeometry geometry, double routeLength)
         {
