@@ -133,7 +133,7 @@ namespace BVE.Unity.Rendering
                 int interval = Mathf.Max(1, Mathf.RoundToInt((float)intervalValue));
                 int frameCount = texture.height / interval;
                 if (frameCount <= 0) return;
-                frame = Mathf.Clamp(frame, 0, frameCount - 1);
+                if (frame < 0 || frame >= frameCount) return;
                 float uvHeight = (float)interval / texture.height;
                 float uvBottom = 1f - ((frame + 1) * uvHeight);
                 Rect rect = new Rect(left + location.x * scale, top + location.y * scale,
