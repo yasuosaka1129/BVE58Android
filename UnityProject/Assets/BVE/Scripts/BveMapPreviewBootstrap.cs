@@ -228,8 +228,8 @@ namespace BVE.Unity
                             + "\n" + stationState;
                         if (!String.IsNullOrEmpty(station.ArrivalTime) ||
                             !String.IsNullOrEmpty(station.DepartureTime))
-                            drivingStatus += "\n到着 " + (String.IsNullOrEmpty(station.ArrivalTime) ? "--:--:--" : station.ArrivalTime)
-                                + "  発車 " + (String.IsNullOrEmpty(station.DepartureTime) ? "--:--:--" : station.DepartureTime);
+                            drivingStatus += "\n到着 " + station.ParsedArrivalTime.ToDisplayString()
+                                + "  発車 " + station.ParsedDepartureTime.ToDisplayString();
                         if (station.StoppageSeconds > 0.0)
                             drivingStatus += "\n標準停車 " + station.StoppageSeconds.ToString("0.#") + " 秒";
                     }
