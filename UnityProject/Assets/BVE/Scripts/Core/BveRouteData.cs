@@ -60,6 +60,7 @@ namespace BVE.Unity.Core
     {
         public string Title;
         public string ScenarioPath;
+        public string VehicleFilePath;
         public readonly List<string> MapFiles = new List<string>();
         public readonly List<BveRouteEvent> Events = new List<BveRouteEvent>();
         public readonly List<BveStructureAsset> StructureAssets = new List<BveStructureAsset>();
