@@ -232,8 +232,16 @@ namespace BVE.Unity.Import
             byte[] bytes = File.ReadAllBytes(path);
             if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
                 return new UTF8Encoding(true);
-            try { return new UTF8Encoding(false, true); }
-            catch { return Encoding.GetEncoding(932); }
+            try
+            {
+                new UTF8Encoding(false, true).GetString(bytes);
+                return new UTF8Encoding(false, true);
+            }
+            catch
+            {
+                // Legacy Japanese BVE route files are commonly encoded in Windows-932.
+                return Encoding.GetEncoding(932);
+            }
         }
 
         private static string ReadText(string path)
