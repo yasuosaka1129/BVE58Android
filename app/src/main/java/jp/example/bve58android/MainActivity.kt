@@ -319,7 +319,7 @@ class MainActivity : ComponentActivity() {
                         scenarioList.findViewWithTag<Button>("launch_sim")?.let { scenarioList.removeView(it) }
                         val launch = Button(this@MainActivity).apply {
                             tag = "launch_sim"
-                            text = "このシナリオで運転シミュレーションを開始"
+                            this.text = "このシナリオで運転シミュレーションを開始"
                             isAllCaps = false
                             setOnClickListener {
                                 startActivity(Intent(this@MainActivity, DrivingActivity::class.java)
