@@ -9,7 +9,7 @@ using BVE.Unity.Core;
 namespace BVE.Unity.Import
 {
     /// <summary>
-    /// Interprets BVE Structure.Put and Repeater.Begin/End commands.
+    /// Interprets BVE structure list, Structure.Put and Repeater.Begin/End commands.
     /// Model decoding and final Unity GameObject creation are handled by later asset/rendering stages.
     /// </summary>
     public static class BveStructureCommandBuilder
@@ -48,23 +48,22 @@ namespace BVE.Unity.Import
                     continue;
                 }
 
-                string activeKey = key;
                 if (method.Equals("End", StringComparison.OrdinalIgnoreCase))
                 {
                     OpenRepeater open;
-                    if (!active.TryGetValue(activeKey, out open))
+                    if (!active.TryGetValue(key, out open))
                     {
                         route.Diagnostics.Add(Location(item) + " Repeater.End without matching Begin: " + key);
                         continue;
                     }
                     open.Segment.EndMeters = Math.Max(open.Segment.StartMeters, item.DistanceMeters);
                     route.RepeaterSegments.Add(open.Segment);
-                    active.Remove(activeKey);
+                    active.Remove(key);
                 }
                 else if (method.Equals("Begin", StringComparison.OrdinalIgnoreCase) ||
                          method.Equals("Begin0", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (active.ContainsKey(activeKey))
+                    if (active.ContainsKey(key))
                     {
                         route.Diagnostics.Add(Location(item) + " Repeater.Begin while already active: " + key);
                         continue;
@@ -76,7 +75,7 @@ namespace BVE.Unity.Import
                         route.Diagnostics.Add(Location(item) + " Unsupported Repeater arguments: " + item.Arguments);
                         continue;
                     }
-                    active.Add(activeKey, new OpenRepeater { Segment = segment });
+                    active.Add(key, new OpenRepeater { Segment = segment });
                 }
             }
 
@@ -87,7 +86,6 @@ namespace BVE.Unity.Import
                 route.Diagnostics.Add("Repeater was not ended; closed at route end: " + pair.Key);
             }
         }
-
 
         private static void LoadStructureLists(BveRouteDocument route)
         {
@@ -163,14 +161,15 @@ namespace BVE.Unity.Import
         {
             try
             {
-                if (String.IsNullOrWhiteSpace(relative)) return null;
-                string normalized = relative.Replace('\\\\', Path.DirectorySeparatorChar)
+                if (String.IsNullOrWhiteSpace(relative) || String.IsNullOrEmpty(directory)) return null;
+                string normalized = relative.Replace('\\', Path.DirectorySeparatorChar)
                     .Replace('/', Path.DirectorySeparatorChar);
                 if (Path.IsPathRooted(normalized)) return null;
                 string candidate = Path.GetFullPath(Path.Combine(directory, normalized));
-                string rootPrefix = Path.GetFullPath(root) + Path.DirectorySeparatorChar;
+                string rootPath = Path.GetFullPath(root);
+                string rootPrefix = rootPath + Path.DirectorySeparatorChar;
                 return candidate.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase) ||
-                    String.Equals(candidate, Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase)
+                    String.Equals(candidate, rootPath, StringComparison.OrdinalIgnoreCase)
                     ? candidate : null;
             }
             catch { return null; }
@@ -178,15 +177,15 @@ namespace BVE.Unity.Import
 
         private static int FindCsvComma(string source)
         {
-            char quote = '\\0';
+            char quote = '\0';
             for (int i = 0; i < source.Length; i++)
             {
                 char c = source[i];
-                if (quote != '\\0')
+                if (quote != '\0')
                 {
-                    if (c == quote && (i == 0 || source[i - 1] != '\\\\')) quote = '\\0';
+                    if (c == quote && (i == 0 || source[i - 1] != '\\')) quote = '\0';
                 }
-                else if (c == '\\'' || c == '"') quote = c;
+                else if (c == '\'' || c == '"') quote = c;
                 else if (c == ',') return i;
             }
             return -1;
@@ -401,7 +400,7 @@ namespace BVE.Unity.Import
 
         private static string Location(BveRouteEvent item)
         {
-            return System.IO.Path.GetFileName(item.SourceFile ?? "map") + ":" + item.SourceLine;
+            return Path.GetFileName(item.SourceFile ?? "map") + ":" + item.SourceLine;
         }
     }
 }
