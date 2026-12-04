@@ -260,11 +260,12 @@ namespace BVE.Unity.Rendering
 
         private void ReleaseTextures()
         {
-            if (baseTexture != null) DestroyTexture(baseTexture);
-            baseTexture = null;
+            bool baseWasCached = baseTexture != null && textures.ContainsValue(baseTexture);
             foreach (Texture2D texture in textures.Values)
-                if (texture != null && texture != baseTexture) DestroyTexture(texture);
+                if (texture != null) DestroyTexture(texture);
             textures.Clear();
+            if (baseTexture != null && !baseWasCached) DestroyTexture(baseTexture);
+            baseTexture = null;
         }
 
         private static void DestroyTexture(Texture2D texture)
