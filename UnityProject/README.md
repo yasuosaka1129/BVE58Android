@@ -4,7 +4,7 @@ This folder starts the Unity-based rendering/runtime migration while the existin
 
 ## Open in Unity
 
-Open this folder as a Unity project using Unity 6 with the Universal Render Pipeline (URP). The scripts are under `Assets/BVE/Scripts`. Create a scene with:
+Open this folder as a Unity project using Unity 6 (6000.0.32f1 baseline) with the Universal Render Pipeline (URP). The scripts are under `Assets/BVE/Scripts`. Create a scene with:
 - A GameObject containing `BveTrackMeshRenderer`, `MeshFilter` and `MeshRenderer`.
 - A URP/Lit material assigned to the MeshRenderer.
 - A route-loading adapter that calls `BveMapParser.LoadScenario`, then passes the parsed route to the geometry builder.
@@ -16,9 +16,9 @@ Open this folder as a Unity project using Unity 6 with the Universal Render Pipe
 - Numeric distance expressions and numeric variables such as `$a=42240;` and `$Cab16+7;`.
 - Include parsing for both `Include('file.txt');` and `include'file.txt';`, with recursion protection and duplicate-include handling.
 - Original command text, source filename and line number retained as route events.
-- Main-track `Curve.BeginTransition`, `Curve.Begin`, `Curve.BeginCircular`, `Curve.Change`, `Curve.End`, and main `Gradient.BeginTransition`, `Gradient.BeginConst`, `Gradient.Begin`, `Gradient.End` converted to alignment profiles.
+- Main-track `Curve.BeginTransition`, `Curve.Begin`, `Curve.BeginCircular`, `Curve.Change`, `Curve.Interpolate`, `Curve.SetFunction`, `Curve.End`, and main `Gradient.BeginTransition`, `Gradient.BeginConst`, `Gradient.Begin`, `Gradient.Interpolate`, `Gradient.End` converted to alignment profiles.
 - Incrementally cached track geometry samples to avoid reintegrating from chainage zero on every query.
-- Procedural rail and ballast mesh generation.
+- Procedural rail, ballast and cant-aligned sleeper mesh generation.
 - A starter train-dynamics class and normalized touch/controller input foundation.
 - A non-fatal route validator that reports invalid chainage, event ordering, missing structure assets, unresolved structure keys, and geometry sampling errors without discarding parsed commands.
 
@@ -37,7 +37,7 @@ This is a migration foundation, **not yet a full BVE 5.8 player**. The parser pr
 - Signal aspects, block occupancy, ATS/ATC/other protection systems, station stop offsets, door sides and door timing need BVE-specific implementations.
 - Windows ATS/BveEx DLL plugins cannot execute directly on Android; equivalent native implementations are required.
 - JC-PS101U and Densha de GO! controller compatibility on the target Android device remains unverified until tested with the actual hardware.
-- The procedural track renderer currently builds rail/ballast ribbons. Sleepers, fasteners, switches, structures, scenery, catenary and shadows are next-stage work.
+- The procedural track renderer currently builds rail/ballast ribbons and basic cant-aligned sleeper boxes. Railhead/web/foot profiles, fasteners, switches, structures, scenery and catenary are next-stage work.
 
 ## Migration rule
 
