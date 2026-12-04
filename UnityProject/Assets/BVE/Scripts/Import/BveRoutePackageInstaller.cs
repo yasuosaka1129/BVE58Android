@@ -66,7 +66,17 @@ namespace BVE.Unity.Import
                             throw new InvalidDataException("ZIP内に不正なファイルパスがあります: " + entry.FullName);
 
                         bool isDirectory = normalized.EndsWith("/", StringComparison.Ordinal);
-                        string relativePath = normalized.TrimEnd('/');
+                        string[] pathParts = normalized.Split('/');
+                        var safeParts = new List<string>(pathParts.Length);
+                        for (int partIndex = 0; partIndex < pathParts.Length; partIndex++)
+                        {
+                            string part = pathParts[partIndex];
+                            if (part.Length == 0 || part == ".") continue;
+                            if (part == "..")
+                                throw new InvalidDataException("ZIP内に親フォルダを参照するパスがあります: " + entry.FullName);
+                            safeParts.Add(part);
+                        }
+                        string relativePath = String.Join("/", safeParts.ToArray());
                         if (relativePath.Length == 0) continue;
 
                         string destination = Path.GetFullPath(Path.Combine(
