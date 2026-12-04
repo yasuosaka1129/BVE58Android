@@ -138,6 +138,7 @@ namespace BVE.Unity.Import
                     string key = Unquote(line.Substring(0, comma));
                     string relativeAsset = Unquote(line.Substring(comma + 1));
                     string assetPath = ResolveWithinRoot(root, listDirectory, relativeAsset);
+                    if (assetPath != null) assetPath = ResolveCaseInsensitive(root, assetPath);
                     if (key.Length == 0 || assetPath == null)
                     {
                         route.Diagnostics.Add(Path.GetFileName(listPath) + ":" + (lineIndex + 1) +
@@ -149,8 +150,12 @@ namespace BVE.Unity.Import
                     int existing = route.StructureAssets.FindIndex(v =>
                         String.Equals(v.Key, key, StringComparison.OrdinalIgnoreCase));
                     var asset = new BveStructureAsset {
-                        Key = key, AssetPath = assetPath, ListFile = listPath
+                        Key = key, AssetPath = assetPath, ListFile = listPath,
+                        AssetExists = File.Exists(assetPath)
                     };
+                    if (!asset.AssetExists)
+                        route.Diagnostics.Add(Path.GetFileName(listPath) + ":" + (lineIndex + 1) +
+                            " Structure asset file not found: " + relativeAsset);
                     if (existing >= 0) route.StructureAssets[existing] = asset;
                     else route.StructureAssets.Add(asset);
                 }
@@ -173,6 +178,39 @@ namespace BVE.Unity.Import
                     ? candidate : null;
             }
             catch { return null; }
+        }
+
+
+        private static string ResolveCaseInsensitive(string root, string candidate)
+        {
+            try
+            {
+                string relative = candidate.Substring(Path.GetFullPath(root).Length)
+                    .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string current = Path.GetFullPath(root);
+                string[] parts = relative.Split(new[] {
+                    Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar
+                }, StringSplitOptions.RemoveEmptyEntries);
+
+                foreach (string part in parts)
+                {
+                    if (!Directory.Exists(current)) return candidate;
+                    string match = null;
+                    foreach (string entry in Directory.GetFileSystemEntries(current))
+                    {
+                        if (String.Equals(Path.GetFileName(entry), part,
+                            StringComparison.OrdinalIgnoreCase))
+                        {
+                            match = entry;
+                            break;
+                        }
+                    }
+                    if (match == null) return candidate;
+                    current = match;
+                }
+                return current;
+            }
+            catch { return candidate; }
         }
 
         private static int FindCsvComma(string source)
