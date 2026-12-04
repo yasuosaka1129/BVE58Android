@@ -17,7 +17,7 @@ Open this folder as a Unity project using Unity 6 (6000.0.32f1 baseline) with th
 - Include parsing for both `Include('file.txt');` and `include'file.txt';`, with recursion protection and duplicate-include handling.
 - Original command text, source filename and line number retained as route events.
 - Main-track `Curve.BeginTransition`, `Curve.Begin`, `Curve.BeginCircular`, `Curve.Change`, `Curve.Interpolate`, `Curve.SetFunction`, `Curve.SetGauge`, `Curve.End`, and main `Gradient.BeginTransition`, `Gradient.BeginConst`, `Gradient.Begin`, `Gradient.Interpolate`, `Gradient.End` converted to alignment profiles.
-- `Curve.SetGauge` is retained as a chainage-based gauge profile; rail spacing and sleeper cant alignment use the local gauge sample instead of a single scene-wide gauge value.
+- `Curve.SetGauge` is retained as a chainage-based gauge profile; rail spacing and sleeper cant alignment use the local gauge sample instead of a single scene-wide gauge value. A route-loading adapter can pass the completed model directly with `trackRenderer.SetGeometry(BveTrackGeometryBuilder.Build(route))`.
 - Incrementally cached track geometry samples to avoid reintegrating from chainage zero on every query.
 - Procedural rail, ballast and cant-aligned sleeper mesh generation.
 - A starter train-dynamics class and normalized touch/controller input foundation.
