@@ -10,7 +10,7 @@ This stage reads Structure.Load list files and converts Structure.Put / Repeater
 - Repeater['key'].Begin0(track, tilt, span, interval, structureKey...)
 - Repeater['key'].End()
 
-The structure and repeater keys are retained as strings. Explicit placement Z is treated as an offset from the command chainage. Repeater placement generation is lazy: callers can request only a visible chainage window instead of creating thousands of objects for an entire route.
+The structure and repeater keys are retained as strings. Explicit placement Z is treated as an offset from the command chainage. Repeater instances are aligned to integer multiples of the interval from route chainage zero; Begin and End only define the active range. Structure list model paths are resolved relative to the list file, with case-insensitive filename matching to accommodate case-only filename differences on Android. Repeater placement generation is lazy: callers can request only a visible chainage window instead of creating thousands of objects for an entire route.
 
 ## Current limitations
 
