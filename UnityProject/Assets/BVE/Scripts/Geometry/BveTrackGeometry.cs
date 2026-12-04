@@ -9,6 +9,8 @@ namespace BVE.Unity.Geometry
     /// Runtime alignment model. Chainage is metres; grade is per-mille; cant is metres.
     /// Transitions interpolate curvature linearly (Euler spiral approximation).
     /// A BVE command adapter must supply correctly interpreted elements.
+    /// Samples are cached incrementally so repeated train/camera queries do not reintegrate
+    /// the entire alignment from chainage zero every frame.
     /// </summary>
     public sealed class BveTrackGeometry
     {
@@ -38,6 +40,7 @@ namespace BVE.Unity.Geometry
         private readonly List<HorizontalElement> horizontal;
         private readonly List<ProfileElement> grades;
         private readonly List<ProfileElement> cants;
+        private readonly List<TrackSample> sampleCache = new List<TrackSample>();
         private readonly double step;
 
         public BveTrackGeometry(IEnumerable<HorizontalElement> horizontalElements,
@@ -56,6 +59,16 @@ namespace BVE.Unity.Geometry
             Validate(horizontal.Select(e => Tuple.Create(e.Start, e.End)));
             Validate(grades.Select(e => Tuple.Create(e.Start, e.End)));
             Validate(cants.Select(e => Tuple.Create(e.Start, e.End)));
+
+            sampleCache.Add(new TrackSample {
+                Chainage = 0,
+                Position = Vector3.zero,
+                HeadingRadians = 0,
+                Curvature = CurvatureAt(0),
+                Radius = RadiusFromCurvature(CurvatureAt(0)),
+                GradePermille = GradeAt(0),
+                CantMeters = CantAt(0)
+            });
         }
 
         public TrackSample SampleAt(double chainage)
@@ -63,30 +76,63 @@ namespace BVE.Unity.Geometry
             if (chainage < 0 || Double.IsNaN(chainage) || Double.IsInfinity(chainage))
                 throw new ArgumentOutOfRangeException(nameof(chainage));
 
-            double x = 0, z = 0, heading = 0;
-            double y = 0, cursor = 0;
-            while (cursor < chainage)
+            EnsureCached(chainage);
+
+            // Lower-bound binary search: first cached sample at or beyond the requested chainage.
+            int low = 0, high = sampleCache.Count - 1;
+            while (low < high)
             {
-                double ds = Math.Min(step, chainage - cursor);
-                double k = (CurvatureAt(cursor + ds * 0.25) + CurvatureAt(cursor + ds * 0.75)) * 0.5;
-                double mid = heading + k * ds * 0.5;
-                x += Math.Sin(mid) * ds;
-                z += Math.Cos(mid) * ds;
-                heading += k * ds;
-                y += GradeAt(cursor + ds * 0.5) / 1000.0 * ds;
-                cursor += ds;
+                int middle = low + (high - low) / 2;
+                if (sampleCache[middle].Chainage < chainage) low = middle + 1;
+                else high = middle;
             }
 
+            TrackSample upper = sampleCache[low];
+            if (low == 0 || Math.Abs(upper.Chainage - chainage) < 1e-9)
+                return upper;
+
+            TrackSample lower = sampleCache[low - 1];
+            double span = upper.Chainage - lower.Chainage;
+            float t = span <= 0 ? 0f : (float)((chainage - lower.Chainage) / span);
             double curvature = CurvatureAt(chainage);
+
             return new TrackSample {
                 Chainage = chainage,
-                Position = new Vector3((float)x, (float)y, (float)z),
-                HeadingRadians = (float)heading,
+                Position = Vector3.LerpUnclamped(lower.Position, upper.Position, t),
+                HeadingRadians = Mathf.LerpUnclamped(lower.HeadingRadians, upper.HeadingRadians, t),
                 Curvature = curvature,
-                Radius = Math.Abs(curvature) < 1e-12 ? Double.PositiveInfinity : 1.0 / curvature,
+                Radius = RadiusFromCurvature(curvature),
                 GradePermille = GradeAt(chainage),
                 CantMeters = CantAt(chainage)
             };
+        }
+
+        private void EnsureCached(double chainage)
+        {
+            while (sampleCache[sampleCache.Count - 1].Chainage < chainage)
+            {
+                TrackSample previous = sampleCache[sampleCache.Count - 1];
+                double cursor = previous.Chainage;
+                double k = (CurvatureAt(cursor + step * 0.25) +
+                    CurvatureAt(cursor + step * 0.75)) * 0.5;
+                double mid = previous.HeadingRadians + k * step * 0.5;
+                double x = previous.Position.x + Math.Sin(mid) * step;
+                double z = previous.Position.z + Math.Cos(mid) * step;
+                double y = previous.Position.y + GradeAt(cursor + step * 0.5) / 1000.0 * step;
+                double heading = previous.HeadingRadians + k * step;
+                double nextChainage = cursor + step;
+                double curvature = CurvatureAt(nextChainage);
+
+                sampleCache.Add(new TrackSample {
+                    Chainage = nextChainage,
+                    Position = new Vector3((float)x, (float)y, (float)z),
+                    HeadingRadians = (float)heading,
+                    Curvature = curvature,
+                    Radius = RadiusFromCurvature(curvature),
+                    GradePermille = GradeAt(nextChainage),
+                    CantMeters = CantAt(nextChainage)
+                });
+            }
         }
 
         public double CurvatureAt(double distance)
@@ -121,6 +167,12 @@ namespace BVE.Unity.Geometry
         {
             return Double.IsInfinity(radius) || Math.Abs(radius) < 1e-12 ? 0 : 1.0 / radius;
         }
+
+        private static double RadiusFromCurvature(double curvature)
+        {
+            return Math.Abs(curvature) < 1e-12 ? Double.PositiveInfinity : 1.0 / curvature;
+        }
+
         private static double Lerp(double a, double b, double t) { return a + (b - a) * t; }
         private static double Clamp01(double v) { return Math.Max(0, Math.Min(1, v)); }
 
