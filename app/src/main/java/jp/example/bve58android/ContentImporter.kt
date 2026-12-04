@@ -14,7 +14,7 @@ class ContentImporter(private val appFiles: File) {
     }
 
     fun importZip(resolver: ContentResolver, uri: Uri): ImportResult {
-        val target = File(appFiles, "content/imported").apply {
+        val target = File(appFiles, "BVEData/Scenarios").apply {
             deleteRecursively()
             mkdirs()
         }
