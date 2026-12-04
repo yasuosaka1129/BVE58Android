@@ -1,0 +1,177 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+
+namespace BVE.Unity.Import
+{
+    /// <summary>
+    /// Safely installs a BVE route package ZIP into the app's private storage.
+    /// The ZIP should contain a BVE Scenario or Map text file and its referenced assets.
+    /// </summary>
+    public static class BveRoutePackageInstaller
+    {
+        private const int MaximumEntries = 100000;
+        private const long MaximumUncompressedBytes = 2L * 1024L * 1024L * 1024L;
+
+        public sealed class InstallResult
+        {
+            public bool Success;
+            public string InstallDirectory;
+            public string EntryPointPath;
+            public readonly List<string> RouteFiles = new List<string>();
+            public readonly List<string> Diagnostics = new List<string>();
+        }
+
+        /// <summary>
+        /// Extracts a ZIP below persistentDataPath/BVE/Imported and finds route entry points.
+        /// Pass a ZIP path obtained from an Android document picker or copied into app storage.
+        /// </summary>
+        public static InstallResult InstallZip(string zipPath)
+        {
+            var result = new InstallResult();
+            string installDirectory = null;
+
+            try
+            {
+                if (String.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
+                    throw new FileNotFoundException("BVEデータのZIPファイルが見つかりません。", zipPath);
+
+                string importRoot = Path.Combine(
+                    UnityEngine.Application.persistentDataPath, "BVE", "Imported");
+                Directory.CreateDirectory(importRoot);
+
+                string packageName = SanitizeName(Path.GetFileNameWithoutExtension(zipPath));
+                string uniqueName = packageName + "_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                installDirectory = Path.Combine(importRoot, uniqueName);
+                Directory.CreateDirectory(installDirectory);
+
+                long totalBytes = 0;
+                int entryCount = 0;
+                var extractedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                using (var archive = ZipFile.OpenRead(zipPath))
+                {
+                    foreach (ZipArchiveEntry entry in archive.Entries)
+                    {
+                        entryCount++;
+                        if (entryCount > MaximumEntries)
+                            throw new InvalidDataException("ZIP内のファイル数が上限を超えています。");
+
+                        string normalized = (entry.FullName ?? String.Empty).Replace('\\', '/');
+                        if (String.IsNullOrWhiteSpace(normalized) ||
+                            normalized.StartsWith("/", StringComparison.Ordinal) ||
+                            normalized.IndexOf(':') >= 0)
+                            throw new InvalidDataException("ZIP内に不正なファイルパスがあります: " + entry.FullName);
+
+                        bool isDirectory = normalized.EndsWith("/", StringComparison.Ordinal);
+                        string relativePath = normalized.TrimEnd('/');
+                        if (relativePath.Length == 0) continue;
+
+                        string destination = Path.GetFullPath(Path.Combine(
+                            installDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar)));
+                        string rootPrefix = Path.GetFullPath(installDirectory) + Path.DirectorySeparatorChar;
+                        if (!destination.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("ZIPの展開先が許可されたフォルダ外です: " + entry.FullName);
+
+                        // Reject Unix symbolic-link entries rather than following or recreating them.
+                        int unixFileType = (entry.ExternalAttributes >> 16) & 0xF000;
+                        if (unixFileType == 0xA000)
+                            throw new InvalidDataException("ZIP内のシンボリックリンクには対応していません。");
+
+                        if (isDirectory)
+                        {
+                            Directory.CreateDirectory(destination);
+                            continue;
+                        }
+
+                        if (!extractedNames.Add(relativePath))
+                            throw new InvalidDataException("ZIP内に同じ名前のファイルが重複しています: " + relativePath);
+
+                        totalBytes += entry.Length;
+                        if (entry.Length < 0 || totalBytes > MaximumUncompressedBytes)
+                            throw new InvalidDataException("ZIPの展開サイズが上限を超えています。");
+
+                        string parent = Path.GetDirectoryName(destination);
+                        if (!String.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+
+                        using (Stream input = entry.Open())
+                        using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write))
+                            input.CopyTo(output);
+                    }
+                }
+
+                FindRouteFiles(installDirectory, result.RouteFiles);
+                if (result.RouteFiles.Count == 0)
+                    throw new InvalidDataException("ZIP内にBVE ScenarioまたはBVE MapのTXTファイルが見つかりません。");
+
+                result.EntryPointPath = SelectEntryPoint(result.RouteFiles);
+                result.InstallDirectory = installDirectory;
+                result.Success = true;
+                result.Diagnostics.Add("展開したファイル数: " + entryCount);
+                result.Diagnostics.Add("読み込み候補: " + result.RouteFiles.Count);
+                return result;
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.Diagnostics.Add(ex.GetType().Name + ": " + ex.Message);
+                if (!String.IsNullOrEmpty(installDirectory) && Directory.Exists(installDirectory))
+                {
+                    try { Directory.Delete(installDirectory, true); }
+                    catch (Exception cleanupError)
+                    {
+                        result.Diagnostics.Add("一時フォルダを削除できませんでした: " + cleanupError.Message);
+                    }
+                }
+                return result;
+            }
+        }
+
+        private static void FindRouteFiles(string root, List<string> output)
+        {
+            string[] files = Directory.GetFiles(root, "*.txt", SearchOption.AllDirectories);
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < files.Length; i++)
+            {
+                string firstLine;
+                using (var reader = new StreamReader(files[i], Encoding.UTF8, true))
+                    firstLine = (reader.ReadLine() ?? String.Empty).TrimStart('\uFEFF').Trim();
+
+                if (firstLine.StartsWith("BveTs Scenario", StringComparison.OrdinalIgnoreCase) ||
+                    firstLine.StartsWith("BveTs Map", StringComparison.OrdinalIgnoreCase))
+                    output.Add(files[i]);
+            }
+        }
+
+        private static string SelectEntryPoint(List<string> routeFiles)
+        {
+            for (int i = 0; i < routeFiles.Count; i++)
+            {
+                string firstLine;
+                using (var reader = new StreamReader(routeFiles[i], Encoding.UTF8, true))
+                    firstLine = (reader.ReadLine() ?? String.Empty).TrimStart('\uFEFF').Trim();
+                if (firstLine.StartsWith("BveTs Scenario", StringComparison.OrdinalIgnoreCase))
+                    return routeFiles[i];
+            }
+            return routeFiles[0];
+        }
+
+        private static string SanitizeName(string value)
+        {
+            if (String.IsNullOrWhiteSpace(value)) return "BVE_Route";
+            char[] invalid = Path.GetInvalidFileNameChars();
+            var builder = new StringBuilder(value.Length);
+            for (int i = 0; i < value.Length; i++)
+            {
+                bool isInvalid = false;
+                for (int j = 0; j < invalid.Length; j++)
+                    if (value[i] == invalid[j]) { isInvalid = true; break; }
+                if (!isInvalid && !Char.IsControl(value[i])) builder.Append(value[i]);
+            }
+            string name = builder.ToString().Trim();
+            return name.Length == 0 ? "BVE_Route" : name.Substring(0, Math.Min(name.Length, 48));
+        }
+    }
+}
