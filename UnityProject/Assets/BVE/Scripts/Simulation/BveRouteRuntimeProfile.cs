@@ -33,7 +33,7 @@ namespace BVE.Unity.Simulation
         private readonly bool[] speedLimitResets;
         private readonly BveStationStopInfo[] stationStops;
         private static readonly Regex StationPutPattern = new Regex(
-            @"(?i)Station\\s*\\[\\s*['""](?<key>[^'""]+)['""]\\s*\\]\\s*\\.\\s*Put\\s*\\((?<args>[^)]*)\\)",
+            @"(?i)Station\s*\[\s*['""](?<key>[^'""]+)['""]\s*\]\s*\.\s*Put\s*\((?<args>[^)]*)\)",
             RegexOptions.Compiled);
 
         public BveRouteRuntimeProfile(BveRouteDocument route, BveTrackGeometry geometry)
