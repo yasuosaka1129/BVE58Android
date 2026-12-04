@@ -1,0 +1,509 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using UnityEngine;
+
+namespace BVE.Unity.Import
+{
+    [Serializable]
+    public sealed class BveXMaterialData
+    {
+        public string Name;
+        public Color Diffuse = Color.white;
+        public float Power;
+        public Color Specular = Color.black;
+        public Color Emissive = Color.black;
+        public string TextureFile;
+    }
+
+    [Serializable]
+    public sealed class BveXMeshData
+    {
+        public string Name;
+        public Vector3[] Vertices = new Vector3[0];
+        public Vector2[] UV = new Vector2[0];
+        public Vector3[] Normals = new Vector3[0];
+        public int[][] SubmeshTriangles = new int[0][];
+        public BveXMaterialData[] Materials = new BveXMaterialData[0];
+    }
+
+    [Serializable]
+    public sealed class BveXModelData
+    {
+        public string SourcePath;
+        public readonly List<BveXMeshData> Meshes = new List<BveXMeshData>();
+        public readonly List<string> Diagnostics = new List<string>();
+    }
+
+    /// <summary>
+    /// Reads the text-encoded DirectX .x mesh subset used by the supplied Osaka Monorail assets.
+    /// Binary/compressed .x, animation, skinning, and arbitrary custom templates are intentionally
+    /// not interpreted by this first-stage reader.
+    /// </summary>
+    public static class BveXTextModelReader
+    {
+        private struct Token
+        {
+            public string Value;
+            public int Start;
+            public int End;
+            public Token(string value, int start, int end)
+            {
+                Value = value;
+                Start = start;
+                End = end;
+            }
+        }
+
+        private sealed class RawFace
+        {
+            public int[] Vertices;
+        }
+
+        private sealed class RawMesh
+        {
+            public string Name;
+            public Vector3[] Vertices;
+            public List<RawFace> Faces = new List<RawFace>();
+            public Vector2[] UV;
+            public Vector3[] Normals;
+            public List<int[]> FaceNormalIndices;
+            public int[] FaceMaterialIndices;
+            public List<BveXMaterialData> Materials = new List<BveXMaterialData>();
+        }
+
+        public static BveXModelData Load(string path)
+        {
+            var result = new BveXModelData { SourcePath = path };
+            if (String.IsNullOrEmpty(path) || !File.Exists(path))
+            {
+                result.Diagnostics.Add("X model file not found: " + path);
+                return result;
+            }
+
+            string text;
+            try { text = File.ReadAllText(path, DetectEncoding(path)); }
+            catch (Exception ex)
+            {
+                result.Diagnostics.Add("Cannot read X model: " + ex.Message);
+                return result;
+            }
+
+            string header = text.Length >= 16 ? text.Substring(0, 16) : text;
+            if (!header.StartsWith("xof ", StringComparison.OrdinalIgnoreCase) ||
+                header.IndexOf("txt", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                result.Diagnostics.Add("Only text-encoded DirectX .x files are supported by this reader.");
+                return result;
+            }
+
+            List<Token> tokens = Tokenize(text, result.Diagnostics);
+            for (int i = 0; i < tokens.Count; i++)
+            {
+                if (!EqualsToken(tokens[i], "Mesh") ||
+                    (i > 0 && EqualsToken(tokens[i - 1], "template"))) continue;
+
+                int open = i + 1;
+                string meshName = "";
+                if (open < tokens.Count && tokens[open].Value != "{")
+                {
+                    meshName = tokens[open].Value;
+                    open++;
+                }
+                if (open >= tokens.Count || tokens[open].Value != "{") continue;
+
+                int close = FindMatchingBrace(tokens, open);
+                if (close < 0)
+                {
+                    result.Diagnostics.Add("Unclosed Mesh block near token " + i);
+                    break;
+                }
+
+                RawMesh raw;
+                if (TryReadMesh(tokens, open, close, meshName, out raw))
+                {
+                    BveXMeshData built = BuildUnityMesh(raw, result.Diagnostics);
+                    if (built != null) result.Meshes.Add(built);
+                }
+                else
+                {
+                    result.Diagnostics.Add("Could not decode Mesh block: " +
+                        (String.IsNullOrEmpty(meshName) ? "(unnamed)" : meshName));
+                }
+                i = close;
+            }
+
+            if (result.Meshes.Count == 0)
+                result.Diagnostics.Add("No supported Mesh objects were found in the text .x file.");
+            return result;
+        }
+
+        private static bool TryReadMesh(List<Token> tokens, int open, int close,
+            string name, out RawMesh mesh)
+        {
+            mesh = new RawMesh { Name = name };
+            int cursor = open + 1;
+            int vertexCount;
+            if (!ReadInt(tokens, ref cursor, close, out vertexCount) ||
+                vertexCount < 1 || vertexCount > 2000000) return false;
+
+            mesh.Vertices = new Vector3[vertexCount];
+            for (int i = 0; i < vertexCount; i++)
+            {
+                double x, y, z;
+                if (!ReadDouble(tokens, ref cursor, close, out x) ||
+                    !ReadDouble(tokens, ref cursor, close, out y) ||
+                    !ReadDouble(tokens, ref cursor, close, out z)) return false;
+                mesh.Vertices[i] = new Vector3((float)x, (float)y, (float)z);
+            }
+
+            int faceCount;
+            if (!ReadInt(tokens, ref cursor, close, out faceCount) ||
+                faceCount < 1 || faceCount > 2000000) return false;
+
+            for (int f = 0; f < faceCount; f++)
+            {
+                int count;
+                if (!ReadInt(tokens, ref cursor, close, out count) ||
+                    count < 3 || count > 10000) return false;
+                var face = new RawFace { Vertices = new int[count] };
+                for (int v = 0; v < count; v++)
+                {
+                    if (!ReadInt(tokens, ref cursor, close, out face.Vertices[v])) return false;
+                }
+                mesh.Faces.Add(face);
+            }
+
+            ReadOptionalBlocks(tokens, cursor, close, mesh);
+            return true;
+        }
+
+        private static void ReadOptionalBlocks(List<Token> tokens, int start, int close, RawMesh mesh)
+        {
+            for (int i = start; i < close; i++)
+            {
+                string type = tokens[i].Value;
+                if (!IsOneOf(type, "MeshTextureCoords", "MeshNormals", "MeshMaterialList")) continue;
+                int open = i + 1;
+                if (open < close && tokens[open].Value != "{") open++;
+                if (open >= close || tokens[open].Value != "{") continue;
+                int end = FindMatchingBrace(tokens, open);
+                if (end < 0 || end > close) continue;
+
+                if (EqualsToken(tokens[i], "MeshTextureCoords"))
+                    ReadTextureCoords(tokens, open, end, mesh);
+                else if (EqualsToken(tokens[i], "MeshNormals"))
+                    ReadNormals(tokens, open, end, mesh);
+                else
+                    ReadMaterials(tokens, open, end, mesh);
+                i = end;
+            }
+        }
+
+        private static void ReadTextureCoords(List<Token> tokens, int open, int close, RawMesh mesh)
+        {
+            int cursor = open + 1, count;
+            if (!ReadInt(tokens, ref cursor, close, out count) || count < 0 || count > 2000000) return;
+            var uv = new Vector2[count];
+            for (int i = 0; i < count; i++)
+            {
+                double u, v;
+                if (!ReadDouble(tokens, ref cursor, close, out u) ||
+                    !ReadDouble(tokens, ref cursor, close, out v)) return;
+                uv[i] = new Vector2((float)u, 1f - (float)v);
+            }
+            mesh.UV = uv;
+        }
+
+        private static void ReadNormals(List<Token> tokens, int open, int close, RawMesh mesh)
+        {
+            int cursor = open + 1, count;
+            if (!ReadInt(tokens, ref cursor, close, out count) || count < 0 || count > 2000000) return;
+            var normals = new Vector3[count];
+            for (int i = 0; i < count; i++)
+            {
+                double x, y, z;
+                if (!ReadDouble(tokens, ref cursor, close, out x) ||
+                    !ReadDouble(tokens, ref cursor, close, out y) ||
+                    !ReadDouble(tokens, ref cursor, close, out z)) return;
+                normals[i] = new Vector3((float)x, (float)y, (float)z).normalized;
+            }
+
+            int faceCount;
+            if (!ReadInt(tokens, ref cursor, close, out faceCount) ||
+                faceCount < 0 || faceCount > 2000000) return;
+            var faceNormals = new List<int[]>(faceCount);
+            for (int f = 0; f < faceCount; f++)
+            {
+                int countForFace;
+                if (!ReadInt(tokens, ref cursor, close, out countForFace) ||
+                    countForFace < 0 || countForFace > 10000) return;
+                var indices = new int[countForFace];
+                for (int v = 0; v < countForFace; v++)
+                    if (!ReadInt(tokens, ref cursor, close, out indices[v])) return;
+                faceNormals.Add(indices);
+            }
+            mesh.Normals = normals;
+            mesh.FaceNormalIndices = faceNormals;
+        }
+
+        private static void ReadMaterials(List<Token> tokens, int open, int close, RawMesh mesh)
+        {
+            int cursor = open + 1, materialCount, faceCount;
+            if (!ReadInt(tokens, ref cursor, close, out materialCount) ||
+                !ReadInt(tokens, ref cursor, close, out faceCount) ||
+                materialCount < 0 || materialCount > 4096 ||
+                faceCount < 0 || faceCount > 2000000) return;
+
+            mesh.FaceMaterialIndices = new int[faceCount];
+            for (int i = 0; i < faceCount; i++)
+                if (!ReadInt(tokens, ref cursor, close, out mesh.FaceMaterialIndices[i])) return;
+
+            for (int i = cursor; i < close && mesh.Materials.Count < materialCount; i++)
+            {
+                if (!EqualsToken(tokens[i], "Material")) continue;
+                int blockOpen = i + 1;
+                if (blockOpen < close && tokens[blockOpen].Value != "{") blockOpen++;
+                if (blockOpen >= close || tokens[blockOpen].Value != "{") continue;
+                int blockClose = FindMatchingBrace(tokens, blockOpen);
+                if (blockClose < 0 || blockClose > close) continue;
+
+                var material = ReadMaterial(tokens, blockOpen, blockClose);
+                mesh.Materials.Add(material);
+                i = blockClose;
+            }
+
+            if (mesh.Materials.Count == 0)
+                mesh.Materials.Add(new BveXMaterialData { Name = "Default" });
+        }
+
+        private static BveXMaterialData ReadMaterial(List<Token> tokens, int open, int close)
+        {
+            int cursor = open + 1;
+            double r, g, b, a, power, sr, sg, sb, er, eg, eb;
+            var material = new BveXMaterialData { Name = "Material" };
+            if (ReadDouble(tokens, ref cursor, close, out r) &&
+                ReadDouble(tokens, ref cursor, close, out g) &&
+                ReadDouble(tokens, ref cursor, close, out b) &&
+                ReadDouble(tokens, ref cursor, close, out a))
+                material.Diffuse = new Color((float)r, (float)g, (float)b, (float)a);
+            if (ReadDouble(tokens, ref cursor, close, out power)) material.Power = (float)power;
+            if (ReadDouble(tokens, ref cursor, close, out sr) &&
+                ReadDouble(tokens, ref cursor, close, out sg) &&
+                ReadDouble(tokens, ref cursor, close, out sb))
+                material.Specular = new Color((float)sr, (float)sg, (float)sb, 1f);
+            if (ReadDouble(tokens, ref cursor, close, out er) &&
+                ReadDouble(tokens, ref cursor, close, out eg) &&
+                ReadDouble(tokens, ref cursor, close, out eb))
+                material.Emissive = new Color((float)er, (float)eg, (float)eb, 1f);
+
+            for (int i = open + 1; i < close; i++)
+            {
+                if (!EqualsToken(tokens[i], "TextureFilename")) continue;
+                int blockOpen = i + 1;
+                if (blockOpen < close && tokens[blockOpen].Value != "{") blockOpen++;
+                if (blockOpen < close && tokens[blockOpen].Value == "{" &&
+                    blockOpen + 1 < close)
+                {
+                    material.TextureFile = tokens[blockOpen + 1].Value;
+                    break;
+                }
+            }
+            return material;
+        }
+
+        private static BveXMeshData BuildUnityMesh(RawMesh raw, List<string> diagnostics)
+        {
+            if (raw == null || raw.Vertices == null || raw.Faces.Count == 0) return null;
+            int materialCount = Math.Max(1, raw.Materials.Count);
+            var vertices = new List<Vector3>();
+            var uv = new List<Vector2>();
+            var normals = new List<Vector3>();
+            var submeshes = new List<int>[materialCount];
+            for (int i = 0; i < materialCount; i++) submeshes[i] = new List<int>();
+
+            for (int faceIndex = 0; faceIndex < raw.Faces.Count; faceIndex++)
+            {
+                int materialIndex = raw.FaceMaterialIndices != null &&
+                    faceIndex < raw.FaceMaterialIndices.Length
+                    ? raw.FaceMaterialIndices[faceIndex] : 0;
+                if (materialIndex < 0 || materialIndex >= materialCount) materialIndex = 0;
+
+                int[] face = raw.Faces[faceIndex].Vertices;
+                int baseVertex = vertices.Count;
+                for (int corner = 0; corner < face.Length; corner++)
+                {
+                    int sourceIndex = face[corner];
+                    if (sourceIndex < 0 || sourceIndex >= raw.Vertices.Length)
+                    {
+                        diagnostics.Add("Mesh " + raw.Name + " contains an out-of-range vertex index.");
+                        return null;
+                    }
+                    vertices.Add(raw.Vertices[sourceIndex]);
+                    uv.Add(raw.UV != null && sourceIndex < raw.UV.Length
+                        ? raw.UV[sourceIndex] : Vector2.zero);
+
+                    int normalIndex = -1;
+                    if (raw.FaceNormalIndices != null && faceIndex < raw.FaceNormalIndices.Count &&
+                        corner < raw.FaceNormalIndices[faceIndex].Length)
+                        normalIndex = raw.FaceNormalIndices[faceIndex][corner];
+                    if (raw.Normals != null && normalIndex >= 0 && normalIndex < raw.Normals.Length)
+                        normals.Add(raw.Normals[normalIndex]);
+                    else
+                        normals.Add(Vector3.zero);
+                }
+
+                // Fan triangulation preserves convex polygons and is sufficient for the route assets inspected.
+                for (int corner = 1; corner < face.Length - 1; corner++)
+                {
+                    submeshes[materialIndex].Add(baseVertex);
+                    submeshes[materialIndex].Add(baseVertex + corner + 1);
+                    submeshes[materialIndex].Add(baseVertex + corner);
+                }
+            }
+
+            bool hasNormals = normals.Count == vertices.Count;
+            if (hasNormals)
+            {
+                for (int i = 0; i < normals.Count; i++)
+                    if (normals[i].sqrMagnitude < 1e-8f) { hasNormals = false; break; }
+            }
+
+            var output = new BveXMeshData {
+                Name = String.IsNullOrEmpty(raw.Name) ? "X Mesh" : raw.Name,
+                Vertices = vertices.ToArray(),
+                UV = uv.ToArray(),
+                Normals = hasNormals ? normals.ToArray() : new Vector3[0],
+                Materials = raw.Materials.ToArray(),
+                SubmeshTriangles = new int[materialCount][]
+            };
+            for (int i = 0; i < materialCount; i++)
+                output.SubmeshTriangles[i] = submeshes[i].ToArray();
+            return output;
+        }
+
+        private static List<Token> Tokenize(string source, List<string> diagnostics)
+        {
+            var result = new List<Token>();
+            int i = 0;
+            while (i < source.Length)
+            {
+                char c = source[i];
+                if (Char.IsWhiteSpace(c)) { i++; continue; }
+                if (c == '/' && i + 1 < source.Length && source[i + 1] == '/')
+                {
+                    i += 2;
+                    while (i < source.Length && source[i] != '\n') i++;
+                    continue;
+                }
+                if (c == '/' && i + 1 < source.Length && source[i + 1] == '*')
+                {
+                    int endComment = source.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                    if (endComment < 0) { diagnostics.Add("Unclosed block comment in .x file."); break; }
+                    i = endComment + 2;
+                    continue;
+                }
+                int start = i;
+                if (c == '"')
+                {
+                    i++;
+                    var value = new StringBuilder();
+                    while (i < source.Length && source[i] != '"')
+                    {
+                        if (source[i] == '\\' && i + 1 < source.Length) i++;
+                        value.Append(source[i++]);
+                    }
+                    if (i < source.Length) i++;
+                    result.Add(new Token(value.ToString(), start, i));
+                    continue;
+                }
+                if ("{};,<>".IndexOf(c) >= 0)
+                {
+                    result.Add(new Token(c.ToString(), i, i + 1));
+                    i++;
+                    continue;
+                }
+
+                i++;
+                while (i < source.Length && !Char.IsWhiteSpace(source[i]) &&
+                    "{};,<>\"".IndexOf(source[i]) < 0)
+                {
+                    if (source[i] == '/' && i + 1 < source.Length &&
+                        (source[i + 1] == '/' || source[i + 1] == '*')) break;
+                    i++;
+                }
+                result.Add(new Token(source.Substring(start, i - start), start, i));
+            }
+            return result;
+        }
+
+        private static int FindMatchingBrace(List<Token> tokens, int open)
+        {
+            int depth = 0;
+            for (int i = open; i < tokens.Count; i++)
+            {
+                if (tokens[i].Value == "{") depth++;
+                else if (tokens[i].Value == "}" && --depth == 0) return i;
+            }
+            return -1;
+        }
+
+        private static bool ReadInt(List<Token> tokens, ref int cursor, int limit, out int value)
+        {
+            double number;
+            if (!ReadDouble(tokens, ref cursor, limit, out number) ||
+                number < 0 || number > Int32.MaxValue ||
+                Math.Abs(number - Math.Round(number)) > 1e-6)
+            {
+                value = 0;
+                return false;
+            }
+            value = (int)Math.Round(number);
+            return true;
+        }
+
+        private static bool ReadDouble(List<Token> tokens, ref int cursor, int limit, out double value)
+        {
+            while (cursor < limit && IsSeparator(tokens[cursor].Value)) cursor++;
+            if (cursor >= limit ||
+                !Double.TryParse(tokens[cursor].Value, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out value)) return false;
+            cursor++;
+            while (cursor < limit && IsSeparator(tokens[cursor].Value)) cursor++;
+            return true;
+        }
+
+        private static bool IsSeparator(string value)
+        {
+            return value == ";" || value == ",";
+        }
+
+        private static bool EqualsToken(Token token, string value)
+        {
+            return String.Equals(token.Value, value, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsOneOf(string value, params string[] choices)
+        {
+            foreach (string choice in choices)
+                if (String.Equals(value, choice, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        private static System.Text.Encoding DetectEncoding(string path)
+        {
+            byte[] bytes = File.ReadAllBytes(path);
+            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+                return new UTF8Encoding(true);
+            try
+            {
+                new UTF8Encoding(false, true).GetString(bytes);
+                return new UTF8Encoding(false, true);
+            }
+            catch { return System.Text.Encoding.GetEncoding(932); }
+        }
+    }
+}
