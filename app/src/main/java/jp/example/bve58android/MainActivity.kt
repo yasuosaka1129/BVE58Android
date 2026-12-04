@@ -250,35 +250,37 @@ class MainActivity : ComponentActivity() {
         val titleValue = Regex("""(?im)^\s*Title\s*=\s*(.*?)\s*$""")
             .find(text)?.groupValues?.get(1)?.trim().orEmpty().ifBlank { file.nameWithoutExtension }
         val relative = file.relativeTo(root).invariantSeparatorsPath
-        val thumbnail = findScenarioThumbnail(file, text)
+        val thumbnail = findScenarioThumbnail(root, file)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(if (card) 12 else 4)
-            if (card) {
-                background = GradientDrawable().apply {
-                    setColor(Color.rgb(238, 242, 246))
-                    cornerRadius = 18f
-                    setStroke(1, Color.LTGRAY)
-                }
+            if (card) background = GradientDrawable().apply {
+                setColor(Color.rgb(238, 242, 246))
+                cornerRadius = 18f
+                setStroke(1, Color.LTGRAY)
             }
         }
         if (thumbnail != null) {
             val image = ImageView(this).apply {
-                setImageBitmap(BitmapFactory.decodeFile(thumbnail.absolutePath))
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(thumbnail.absolutePath, bounds)
+                val sample = maxOf(1, maxOf(bounds.outWidth / 480, bounds.outHeight / 320))
+                val bitmap = BitmapFactory.decodeFile(thumbnail.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                setImageBitmap(bitmap)
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                contentDescription = "${titleValue} のサムネイル"
+                contentDescription = "シナリオのサムネイル"
             }
             row.addView(image, LinearLayout.LayoutParams(if (card) 150 else 92, if (card) 96 else 62).apply { rightMargin = 12 })
         }
         val button = Button(this).apply {
-            this.text = if (card) "${titleValue}\n${file.parentFile?.name ?: "Scenarios"}  ・  ${relative}" else "${titleValue}\n${relative}"
+            this.text = if (card) "\${titleValue}\n\${file.parentFile?.name ?: "Scenarios"} ・ \${relative}" else "\${titleValue}\n\${relative}"
             textSize = if (card) 16f else 14f
             isAllCaps = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setOnClickListener {
-                status.text = "選択中：${titleValue}"
-                details.text = "シナリオ：${relative}\nサムネイル：${thumbnail?.name ?: "なし"}\n\n選択しました。現在はシナリオ選択まで実装済みです。列車の運転処理・3D描画は次の開発段階です。"
+                status.text = "選択中：\${titleValue}"
+                details.text = "シナリオ：\${relative}\nサムネイル：\${thumbnail?.relativeTo(root)?.invariantSeparatorsPath ?: "見つかりません"}\n\n選択しました。"
             }
         }
         row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -287,22 +289,41 @@ class MainActivity : ComponentActivity() {
         scenarioList.addView(row, params)
     }
 
-    private fun findScenarioThumbnail(scenario: File, scenarioText: String): File? {
-        val imageExtensions = listOf("png", "jpg", "jpeg", "webp", "bmp")
-        val declared = Regex("""(?im)^\s*(?:Image|Thumbnail)\s*=\s*["']?([^"'\r\n]+)["']?\s*$""")
-            .find(scenarioText)?.groupValues?.get(1)?.trim()
-        val candidates = mutableListOf<File>()
-        if (!declared.isNullOrBlank()) {
-            val normalized = declared.replace('\\', File.separatorChar).replace('/', File.separatorChar)
-            candidates += File(scenario.parentFile, normalized)
-            candidates += File(scenario.parentFile, normalized.substringAfterLast(File.separatorChar))
+    private fun findScenarioThumbnail(root: File, scenario: File): File? {
+        val extensions = setOf("png", "jpg", "jpeg", "webp", "bmp", "gif")
+        val images = root.walkTopDown()
+            .filter { it.isFile && it.extension.lowercase() in extensions && it.length() > 0L }
+            .toList()
+        if (images.isEmpty()) return null
+
+        val base = scenario.nameWithoutExtension.lowercase()
+        val parentName = scenario.parentFile?.name?.lowercase().orEmpty()
+        val tokens = (base + " " + parentName)
+            .split(Regex("[^a-z0-9ぁ-んァ-ヶ一-龠]+"))
+            .filter { it.length >= 2 }
+        val scenarioDir = scenario.parentFile?.relativeTo(root)?.invariantSeparatorsPath.orEmpty()
+
+        fun score(image: File): Int {
+            val name = image.nameWithoutExtension.lowercase()
+            val path = image.relativeTo(root).invariantSeparatorsPath.lowercase()
+            var points = 0
+            if (name == base) points += 5000
+            if (name.contains(base) || base.contains(name)) points += 1800
+            if (listOf("thumbnail", "thumb", "preview", "image", "logo").any { name.contains(it) }) points += 180
+            tokens.forEach { token ->
+                if (name.contains(token)) points += 300
+                if (path.contains(token)) points += 100
+            }
+            val imageDir = image.parentFile?.relativeTo(root)?.invariantSeparatorsPath.orEmpty()
+            if (imageDir == scenarioDir) points += 900
+            else if (scenarioDir.startsWith(imageDir) || imageDir.startsWith(scenarioDir)) points += 450
+            if (image.length() <= 1024L) points -= 100
+            return points
         }
-        imageExtensions.forEach { ext ->
-            candidates += File(scenario.parentFile, "${scenario.nameWithoutExtension}.${ext}")
-            candidates += File(scenario.parentFile, "thumbnail.${ext}")
-            candidates += File(scenario.parentFile, "preview.${ext}")
-        }
-        return candidates.firstOrNull { it.isFile && it.length() > 0L }
+
+        return images.map { it to score(it) }
+            .filter { it.second > 0 }
+            .maxByOrNull { it.second }?.first
     }
 
     private fun readBveText(file: File): String {
