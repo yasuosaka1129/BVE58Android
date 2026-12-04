@@ -19,6 +19,7 @@ The Unity route preview scene now adds `BveAndroidRouteImportController` automat
 - The route installer preserves package-relative paths and validates archive paths, duplicate entries, symbolic links, and actual extracted byte counts.
 - Route entry detection is case-insensitive for the `.txt` extension and recognizes BVE Scenario / Map headers.
 - The Unity-side controller presents the available entry points and connects the selected file to the existing route preview bootstrap.
+- ZIP extraction runs in a background task; the Unity main thread only receives the completed result and updates the UI.
 
 ## Important limitations
 
