@@ -210,6 +210,22 @@ namespace BVE.Unity
                     + "   制限 " + trainDynamics.CurrentSpeedLimitKmh.ToString("0") + " km/h"
                     + "\n力行 " + trainDynamics.PowerNotch
                     + "   ブレーキ " + trainDynamics.BrakeNotch;
+                if (routeRuntimeProfile != null)
+                {
+                    BveStationStopInfo station;
+                    if (routeRuntimeProfile.TryGetNextStationStop(trainDynamics.DistanceMeters, out station))
+                    {
+                        double remaining = station.DistanceMeters - trainDynamics.DistanceMeters;
+                        string door = station.DoorSide < 0 ? "左側" :
+                            (station.DoorSide > 0 ? "右側" : "開扉指定なし");
+                        bool withinStopArea = remaining >= -station.RearToleranceMeters &&
+                            remaining <= station.FrontToleranceMeters;
+                        string stationState = withinStopArea && trainDynamics.SpeedMps < 0.3f
+                            ? "停車範囲内・停車中" : "停車位置まで " + remaining.ToString("0") + " m";
+                        drivingStatus += "\n駅 " + station.StationKey + " / " + door
+                            + "\n" + stationState;
+                    }
+                }
                 GUIStyle driveStyle = new GUIStyle(GUI.skin.box);
                 driveStyle.fontSize = Mathf.Clamp(Screen.width / 36, 16, 26);
                 driveStyle.alignment = TextAnchor.MiddleLeft;
@@ -217,7 +233,7 @@ namespace BVE.Unity
                     ? new Color(1f, 0.35f, 0.25f) : Color.white;
                 driveStyle.wordWrap = true;
                 float driveWidth = Mathf.Min(Screen.width - 32f, 420f);
-                GUI.Box(new Rect(Screen.width - driveWidth - 16f, 16f, driveWidth, 88f),
+                GUI.Box(new Rect(Screen.width - driveWidth - 16f, 16f, driveWidth, 142f),
                     drivingStatus + (trainDynamics.IsOverspeed
                         ? "\n速度超過 +" + trainDynamics.OverspeedKmh.ToString("0.0") + " km/h"
                         : String.Empty), driveStyle);
