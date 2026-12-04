@@ -4,10 +4,10 @@ This folder starts the Unity-based rendering/runtime migration while the existin
 
 ## Open in Unity
 
-Open this folder as a Unity project using Unity 6 (6000.0.32f1 baseline) with the Universal Render Pipeline (URP). The scripts are under `Assets/BVE/Scripts`. Create a scene with:
-- A GameObject containing `BveTrackMeshRenderer`, `MeshFilter` and `MeshRenderer`.
+Open this folder as a Unity project using Unity 6 (6000.0.32f1 baseline) with the Universal Render Pipeline (URP). The initial Android preview scene is `Assets/Scenes/BvePreview.unity` and is already listed in `ProjectSettings/EditorBuildSettings.asset`. The scripts are under `Assets/BVE/Scripts`. To test the route preview on Android, extract an authorized BVE route package into `Application.persistentDataPath/BVE/Routes/` while preserving its folder structure; the initial scene looks for `BVE/Routes/Train_1107_1.txt`. Change `mapFilePath` in the Inspector if the route's entry Map filename differs. When no map is present, the scene shows a basic placeholder track and the expected file path. Create another scene with:
+- A GameObject containing `BveTrackMeshRenderer`, `MeshFilter` and `MeshRenderer` (the bootstrap creates this automatically after parsing a map).
 - A URP/Lit material assigned to the MeshRenderer.
-- A route-loading adapter that calls `BveMapParser.LoadScenario`, then passes the parsed route to the geometry builder.
+- `BveMapPreviewBootstrap` on a scene GameObject; it reads a direct Map 2.02 file, builds the alignment and passes the resulting geometry to the track renderer. This is currently a development preview path, not the finished in-app route import/menu.
 
 ## Current migration foundation
 
