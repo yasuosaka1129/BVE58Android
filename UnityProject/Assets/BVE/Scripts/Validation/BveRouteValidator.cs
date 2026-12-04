@@ -1,0 +1,116 @@
+using System;
+using System.Collections.Generic;
+using BVE.Unity.Core;
+using BVE.Unity.Geometry;
+
+namespace BVE.Unity.Validation
+{
+    /// <summary>
+    /// Performs a lightweight consistency check after parsing a BVE route.
+    /// Diagnostics are non-fatal: unsupported commands are reported rather than discarded.
+    /// </summary>
+    public static class BveRouteValidator
+    {
+        public static List<string> Validate(BveRouteDocument route, BveTrackGeometry geometry = null)
+        {
+            var messages = new List<string>();
+            if (route == null)
+            {
+                messages.Add("ERROR: Route document is null.");
+                return messages;
+            }
+
+            if (route.Events.Count == 0)
+                messages.Add("ERROR: No route events were parsed.");
+
+            double previousDistance = -1.0;
+            for (int i = 0; i < route.Events.Count; i++)
+            {
+                BveRouteEvent item = route.Events[i];
+                if (item == null)
+                {
+                    messages.Add("ERROR: Null route event at index " + i + ".");
+                    continue;
+                }
+
+                if (Double.IsNaN(item.DistanceMeters) || Double.IsInfinity(item.DistanceMeters) ||
+                    item.DistanceMeters < 0.0)
+                    messages.Add(Source(item) + "ERROR: Invalid chainage " + item.DistanceMeters + ".");
+                else if (item.DistanceMeters < previousDistance)
+                    messages.Add(Source(item) + "WARNING: Events are not ordered by chainage.");
+
+                previousDistance = Math.Max(previousDistance, item.DistanceMeters);
+                if (String.IsNullOrWhiteSpace(item.Command))
+                    messages.Add(Source(item) + "WARNING: Empty command name.");
+            }
+
+            if (route.LengthMeters < 0.0 || Double.IsNaN(route.LengthMeters) ||
+                Double.IsInfinity(route.LengthMeters))
+                messages.Add("ERROR: Route length is invalid.");
+            else if (route.Events.Count > 0 && route.LengthMeters + 0.001 < previousDistance)
+                messages.Add("WARNING: Declared route length is shorter than the final event.");
+
+            var assetKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (BveStructureAsset asset in route.StructureAssets)
+            {
+                if (asset == null) continue;
+                if (String.IsNullOrWhiteSpace(asset.Key))
+                    messages.Add("WARNING: A Structure.Load entry has an empty key.");
+                else if (!assetKeys.Add(asset.Key))
+                    messages.Add("WARNING: Duplicate Structure.Load key: " + asset.Key);
+
+                if (!asset.AssetExists)
+                    messages.Add("WARNING: Missing structure asset: " + asset.AssetPath);
+            }
+
+            foreach (BveStructurePlacement placement in route.StructurePlacements)
+            {
+                if (placement == null) continue;
+                if (!assetKeys.Contains(placement.StructureKey ?? String.Empty))
+                    messages.Add("WARNING: Structure placement references an unknown key: " +
+                        placement.StructureKey + " at " + placement.DistanceMeters + " m.");
+                if (!String.IsNullOrEmpty(placement.TrackKey) &&
+                    !String.Equals(placement.TrackKey, "0", StringComparison.OrdinalIgnoreCase))
+                    messages.Add("INFO: Placement uses non-main track " + placement.TrackKey +
+                        "; current preview renderer only displays Track 0.");
+            }
+
+            if (geometry != null && route.Events.Count > 0)
+            {
+                double lastChecked = -1.0;
+                foreach (BveRouteEvent item in route.Events)
+                {
+                    if (item == null || item.DistanceMeters < 0.0 ||
+                        Double.IsNaN(item.DistanceMeters) || Double.IsInfinity(item.DistanceMeters) ||
+                        Math.Abs(item.DistanceMeters - lastChecked) < 0.000001)
+                        continue;
+
+                    try
+                    {
+                        BveTrackGeometry.TrackSample sample = geometry.SampleAt(item.DistanceMeters);
+                        if (Single.IsNaN(sample.Position.x) || Single.IsInfinity(sample.Position.x) ||
+                            Single.IsNaN(sample.Position.y) || Single.IsInfinity(sample.Position.y) ||
+                            Single.IsNaN(sample.Position.z) || Single.IsInfinity(sample.Position.z))
+                            messages.Add(Source(item) + "ERROR: Geometry produced a non-finite position.");
+                    }
+                    catch (Exception ex)
+                    {
+                        messages.Add(Source(item) + "ERROR: Geometry sampling failed: " + ex.Message);
+                    }
+                    lastChecked = item.DistanceMeters;
+                }
+            }
+
+            if (messages.Count == 0)
+                messages.Add("OK: No route consistency problems were detected by the current validator.");
+
+            return messages;
+        }
+
+        private static string Source(BveRouteEvent item)
+        {
+            string file = String.IsNullOrEmpty(item.SourceFile) ? "<unknown>" : item.SourceFile;
+            return file + ":" + item.SourceLine + " (" + item.DistanceMeters + " m): ";
+        }
+    }
+}
