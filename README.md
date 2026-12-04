@@ -32,3 +32,6 @@ Open the project in Android Studio with JDK 17 and Android SDK Platform 35, or u
 Build success confirms compilation only. It does not prove route correctness or runtime compatibility. Test with route data that you are authorized to use, and report any parser diagnostics or unexpected behaviour so the supported command set can be expanded.
 
 Do not commit route or vehicle packages to this repository. Keep imported content on the device and respect the rights holders' redistribution terms.
+## Unity migration
+
+A Unity 6 + URP migration foundation is being developed alongside this prototype. The existing Kotlin Android implementation is intentionally retained as the compatibility reference until the Unity runtime passes route, vehicle, signalling, station and Android-device validation. See [UnityProject/README.md](UnityProject/README.md) and [the Unity migration pull request](https://github.com/yasuosaka1129/BVE58Android/pull/2).
