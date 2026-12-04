@@ -11,7 +11,7 @@ Open this folder as a Unity project using Unity 6 (6000.0.32f1 baseline) with th
 
 ## Current migration foundation
 
-- Scenario title and Route field discovery.
+- Scenario title, Route and Vehicle reference discovery. Scenario Vehicle paths are resolved relative to the scenario and recorded for the vehicle loader.
 - BVE Map 2.02 distance-marker parsing (for example `9981;`), inline multiple statements, multi-line command arguments, and legacy `distance, command` rows.
 - Numeric distance expressions and numeric variables such as `$a=42240;` and `$Cab16+7;`.
 - Include parsing for both `Include('file.txt');` and `include'file.txt';`, with recursion protection and duplicate-include handling.
@@ -34,7 +34,7 @@ This is a migration foundation, **not yet a full BVE 5.8 player**. The parser pr
 - Main-track curve/gradient interpretation is an initial adapter. `Curve.SetGauge` is supported as a piecewise-constant gauge profile, but curve center offsets, other-track positioning/cant, switches, branches, vertical/horizontal transition-function variants, and route-specific edge cases need further work.
 - Station stop positions, signals, sections, speed limits, beacons, sounds, structures and repeaters are parsed as events but are not yet all interpreted by runtime systems.
 - `.x` models and DDS textures need dedicated import/conversion support; this folder does not yet render the route package's complete asset set.
-- Vehicle performance curves, motor characteristics, brake systems, pressure systems, and vehicle-specific control logic need proper parsers.
+- A first BVE Vehicle 2.00 manifest parser now resolves PerformanceCurve, Parameters, Panel, Sound, MotorNoise and ATS plugin references, reads [Power]/[Brake] performance manifest sections, and reports missing dependencies. Detailed performance-table interpolation, physical parameter semantics, panel rendering, sound playback, and vehicle-specific control logic remain future work.
 - Signal aspects, block occupancy, ATS/ATC/other protection systems, station stop offsets, door sides and door timing need BVE-specific implementations.
 - Windows ATS/BveEx DLL plugins cannot execute directly on Android; equivalent native implementations are required.
 - JC-PS101U and Densha de GO! controller compatibility on the target Android device remains unverified until tested with the actual hardware.
