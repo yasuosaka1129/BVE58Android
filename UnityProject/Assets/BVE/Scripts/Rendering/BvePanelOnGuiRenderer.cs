@@ -22,6 +22,7 @@ namespace BVE.Unity.Rendering
         private BvePanelRuntimeState state;
         private BveTrainDynamics trainDynamics;
         private Texture2D baseTexture;
+        private Texture2D gaugeLineTexture;
         private readonly Dictionary<string, Texture2D> textures =
             new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
         private readonly List<BvePanelElement> orderedElements = new List<BvePanelElement>();
@@ -146,12 +147,48 @@ namespace BVE.Unity.Rendering
                 double value, angle;
                 if (!BvePanelRuntime.TryGetDigitalGaugeValue(element, state, out value, out angle))
                     return;
-                GUIStyle style = new GUIStyle(GUI.skin.label);
-                style.fontSize = Mathf.Clamp(Mathf.RoundToInt(18f * scale), 10, 32);
-                style.normal.textColor = Color.white;
-                GUI.Label(new Rect(left + location.x * scale, top + location.y * scale,
-                    100f * scale, 28f * scale), value.ToString("0.##", CultureInfo.InvariantCulture), style);
+                DrawDigitalGauge(element, location, left, top, scale, angle);
             }
+        }
+
+        private void DrawDigitalGauge(BvePanelElement element, Vector2 location,
+            float left, float top, float scale, double angle)
+        {
+            if (gaugeLineTexture == null)
+            {
+                gaugeLineTexture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+                gaugeLineTexture.SetPixel(0, 0, Color.white);
+                gaugeLineTexture.Apply(false, true);
+                gaugeLineTexture.name = "BVE DigitalGauge Line";
+            }
+
+            double radiusValue;
+            if (!TryGetNumber(element, "Radius", out radiusValue) || radiusValue <= 0.0)
+                radiusValue = 24.0;
+            float radius = (float)radiusValue * scale;
+            float thickness = Mathf.Max(1.5f, 2.0f * scale);
+            Vector2 pivot = new Vector2(left + location.x * scale, top + location.y * scale);
+            Rect needleRect = new Rect(pivot.x - thickness * 0.5f,
+                pivot.y - radius, thickness, radius);
+
+            string colorText;
+            Color gaugeColor = Color.white;
+            if (element.Values.TryGetValue("Color", out colorText) &&
+                !String.IsNullOrWhiteSpace(colorText))
+            {
+                string html = colorText.Trim();
+                if (!html.StartsWith("#", StringComparison.Ordinal)) html = "#" + html;
+                Color parsed;
+                if (ColorUtility.TryParseHtmlString(html, out parsed)) gaugeColor = parsed;
+            }
+
+            Color oldColor = GUI.color;
+            Matrix4x4 oldMatrix = GUI.matrix;
+            GUI.color = gaugeColor;
+            GUIUtility.RotateAroundPivot((float)angle, pivot);
+            GUI.DrawTexture(needleRect, gaugeLineTexture, ScaleMode.StretchToFill, true);
+            GUI.matrix = oldMatrix;
+            GUI.color = oldColor;
         }
 
         private void DrawElementImage(BvePanelElement element, string key,
@@ -344,6 +381,8 @@ namespace BVE.Unity.Rendering
         private void OnDestroy()
         {
             ReleaseTextures();
+            if (gaugeLineTexture != null) DestroyTexture(gaugeLineTexture);
+            gaugeLineTexture = null;
         }
     }
 }
