@@ -39,6 +39,8 @@ namespace BVE.Unity.Geometry
             double currentStart = 0.0;
             double? pendingTransition = null;
             int curveFunction = 0;
+            double lastInterpolatedRadius = currentRadius;
+            double lastInterpolatedCant = currentCant;
 
             foreach (BveRouteEvent item in events)
             {
@@ -83,6 +85,24 @@ namespace BVE.Unity.Geometry
                     }
                     currentRadius = radius;
                     currentCant = cant;
+                    lastInterpolatedRadius = radius;
+                    lastInterpolatedCant = cant;
+                    currentStart = distance;
+                    pendingTransition = null;
+                }
+                else if (command.EndsWith("curve.interpolate", StringComparison.Ordinal))
+                {
+                    List<double> args = ReadArguments(item.Arguments);
+                    double nextRadius = args.Count > 0 ? args[0] : lastInterpolatedRadius;
+                    double nextCant = args.Count > 1 ? args[1] : lastInterpolatedCant;
+                    AddHorizontalTransition(horizontal, currentStart, distance,
+                        currentRadius, nextRadius, curveFunction);
+                    AddProfileTransition(cants, currentStart, distance,
+                        currentCant, nextCant, curveFunction);
+                    currentRadius = nextRadius;
+                    currentCant = nextCant;
+                    lastInterpolatedRadius = nextRadius;
+                    lastInterpolatedCant = nextCant;
                     currentStart = distance;
                     pendingTransition = null;
                 }
@@ -102,6 +122,8 @@ namespace BVE.Unity.Geometry
                     }
                     currentRadius = 0.0;
                     currentCant = 0.0;
+                    lastInterpolatedRadius = 0.0;
+                    lastInterpolatedCant = 0.0;
                     currentStart = distance;
                     pendingTransition = null;
                 }
@@ -128,6 +150,7 @@ namespace BVE.Unity.Geometry
             double currentGrade = 0.0;
             double currentStart = 0.0;
             double? pendingTransition = null;
+            double lastInterpolatedGrade = currentGrade;
 
             foreach (BveRouteEvent item in events)
             {
@@ -147,10 +170,22 @@ namespace BVE.Unity.Geometry
                     double nextGrade = args.Count > 0 ? args[0] : currentGrade;
                     if (pendingTransition.HasValue)
                         AddProfileTransition(grades, pendingTransition.Value, distance,
-                            currentGrade, nextGrade);
+                            currentGrade, nextGrade, 1);
                     else
                         AddProfileConstant(grades, currentStart, distance, currentGrade);
                     currentGrade = nextGrade;
+                    lastInterpolatedGrade = nextGrade;
+                    currentStart = distance;
+                    pendingTransition = null;
+                }
+                else if (command.EndsWith("gradient.interpolate", StringComparison.Ordinal))
+                {
+                    List<double> args = ReadArguments(item.Arguments);
+                    double nextGrade = args.Count > 0 ? args[0] : lastInterpolatedGrade;
+                    AddProfileTransition(grades, currentStart, distance,
+                        currentGrade, nextGrade, 1);
+                    currentGrade = nextGrade;
+                    lastInterpolatedGrade = nextGrade;
                     currentStart = distance;
                     pendingTransition = null;
                 }
@@ -158,7 +193,7 @@ namespace BVE.Unity.Geometry
                 {
                     if (pendingTransition.HasValue)
                         AddProfileTransition(grades, pendingTransition.Value, distance,
-                            currentGrade, 0.0);
+                            currentGrade, 0.0, 1);
                     else
                         AddProfileConstant(grades, currentStart, distance, currentGrade);
 
