@@ -1,0 +1,147 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
+
+namespace BVE.Unity.Input
+{
+    /// <summary>
+    /// Converts Unity Input System devices into normalized train controls.
+    /// Device-specific mappings are configurable so adapters such as ELECOM JC-PS101U
+    /// can be calibrated without changing the simulation engine.
+    /// </summary>
+    public sealed class BveControllerInputRouter : MonoBehaviour
+    {
+        [Header("Controller control paths")]
+        [SerializeField] private string gamepadPowerPath = "<Gamepad>/leftStick/y";
+        [SerializeField] private string gamepadBrakePath = "<Gamepad>/rightTrigger";
+        [SerializeField] private string joystickPowerPath = "<Joystick>/stick/y";
+        [SerializeField] private string joystickBrakePath = "<Joystick>/trigger";
+        [SerializeField] private string emergencyBrakeButtonPath = "";
+
+        [Header("Axis calibration")]
+        [SerializeField] private float powerAxisMin = -1f;
+        [SerializeField] private float powerAxisMax = 1f;
+        [SerializeField] private bool invertPowerAxis;
+        [SerializeField] private float brakeAxisMin = 0f;
+        [SerializeField] private float brakeAxisMax = 1f;
+        [SerializeField] private bool invertBrakeAxis;
+        [SerializeField, Range(0f, 0.3f)] private float deadZone = 0.06f;
+
+        [Header("Notch mapping")]
+        [SerializeField, Min(1)] private int powerNotches = 5;
+        [SerializeField, Min(1)] private int brakeNotches = 8;
+
+        public BveTrainInputState CurrentState { get; private set; } = BveTrainInputState.Neutral;
+        public string ActiveDeviceName { get; private set; } = "Touch / no controller";
+
+        private InputControl<float> powerControl;
+        private InputControl<float> brakeControl;
+        private ButtonControl emergencyButton;
+        private string resolvedDeviceId = "";
+        private BveTrainInputState touchState = BveTrainInputState.Neutral;
+
+        /// <summary>Called by the touch cab UI. Values are normalized from 0 to 1.</summary>
+        public void SetTouchInput(float power, float brake, bool emergencyBrake = false)
+        {
+            touchState.Power = Mathf.Clamp01(power);
+            touchState.Brake = Mathf.Clamp01(brake);
+            touchState.EmergencyBrake = emergencyBrake;
+        }
+
+        /// <summary>Reset touch controls when a pointer is released or the cab UI closes.</summary>
+        public void ClearTouchInput()
+        {
+            touchState = BveTrainInputState.Neutral;
+        }
+
+        private void Update()
+        {
+            ResolveDeviceIfNeeded();
+
+            if (powerControl != null && brakeControl != null)
+            {
+                CurrentState = new BveTrainInputState
+                {
+                    Power = Mathf.Clamp01(ReadAxis(powerControl.ReadValue(), powerAxisMin, powerAxisMax, invertPowerAxis)),
+                    Brake = Mathf.Clamp01(ReadAxis(brakeControl.ReadValue(), brakeAxisMin, brakeAxisMax, invertBrakeAxis)),
+                    EmergencyBrake = emergencyButton != null && emergencyButton.isPressed
+                };
+            }
+            else
+            {
+                CurrentState = touchState;
+            }
+        }
+
+        private void ResolveDeviceIfNeeded()
+        {
+            InputDevice device = null;
+            string powerPath = null;
+            string brakePath = null;
+
+            // Prefer a generic HID joystick: many PS/PS2-to-USB adapters enumerate this way.
+            if (Joystick.current != null)
+            {
+                device = Joystick.current;
+                powerPath = joystickPowerPath;
+                brakePath = joystickBrakePath;
+            }
+            else if (Gamepad.current != null)
+            {
+                device = Gamepad.current;
+                powerPath = gamepadPowerPath;
+                brakePath = gamepadBrakePath;
+            }
+
+            string deviceId = device == null ? "" : device.deviceId.ToString();
+            if (deviceId == resolvedDeviceId) return;
+
+            resolvedDeviceId = deviceId;
+            powerControl = null;
+            brakeControl = null;
+            emergencyButton = null;
+            ActiveDeviceName = device == null ? "Touch / no controller" : device.displayName;
+
+            if (device == null) return;
+
+            powerControl = InputSystem.FindControl(powerPath) as InputControl<float>;
+            brakeControl = InputSystem.FindControl(brakePath) as InputControl<float>;
+            if (!string.IsNullOrWhiteSpace(emergencyBrakeButtonPath))
+                emergencyButton = InputSystem.FindControl(emergencyBrakeButtonPath) as ButtonControl;
+
+            // A path can be valid on another device. Reject controls that belong to a different device.
+            if (powerControl != null && powerControl.device != device) powerControl = null;
+            if (brakeControl != null && brakeControl.device != device) brakeControl = null;
+            if (emergencyButton != null && emergencyButton.device != device) emergencyButton = null;
+        }
+
+        private float ReadAxis(float raw, float min, float max, bool invert)
+        {
+            float range = max - min;
+            if (Mathf.Abs(range) < 0.0001f) return 0f;
+
+            float value = Mathf.Clamp01((raw - min) / range);
+            if (invert) value = 1f - value;
+            if (value <= deadZone) return 0f;
+            return Mathf.Clamp01((value - deadZone) / (1f - deadZone));
+        }
+
+        /// <summary>Converts normalized input to the current prototype dynamics notch API.</summary>
+        public void ApplyTo(BVE.Unity.Simulation.BveTrainDynamics dynamics)
+        {
+            if (dynamics == null) return;
+
+            int brake = CurrentState.EmergencyBrake
+                ? brakeNotches
+                : Mathf.RoundToInt(CurrentState.Brake * brakeNotches);
+            int power = brake > 0 ? 0 : Mathf.RoundToInt(CurrentState.Power * powerNotches);
+
+            if (brake > 0) dynamics.SetBrake(brake);
+            else
+            {
+                dynamics.SetBrake(0);
+                dynamics.SetPower(power);
+            }
+        }
+    }
+}
