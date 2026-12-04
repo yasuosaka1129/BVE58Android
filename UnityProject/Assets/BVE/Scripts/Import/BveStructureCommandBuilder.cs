@@ -352,17 +352,22 @@ namespace BVE.Unity.Import
             if (segment == null || segment.Interval <= 0 || segment.StructureKeys == null ||
                 segment.StructureKeys.Length == 0 || toMeters < fromMeters) yield break;
 
-            double firstIndex = Math.Max(0, Math.Ceiling(
-                (fromMeters - segment.StartMeters - segment.Z) / segment.Interval));
-            double lastIndex = Math.Floor(
-                (Math.Min(toMeters, segment.EndMeters) - segment.StartMeters - segment.Z) / segment.Interval);
+            // BVE aligns repeaters to integer multiples of Interval from route chainage zero.
+            // Begin/End define the active range; they do not reset the interval phase.
+            double firstIndex = Math.Max(
+                Math.Ceiling(segment.StartMeters / segment.Interval),
+                Math.Ceiling((fromMeters - segment.Z) / segment.Interval));
+            double lastIndex = Math.Min(
+                Math.Floor(segment.EndMeters / segment.Interval),
+                Math.Floor((toMeters - segment.Z) / segment.Interval));
             if (lastIndex < firstIndex) yield break;
 
             for (double index = firstIndex; index <= lastIndex; index++)
             {
-                int keyIndex = ((int)index) % segment.StructureKeys.Length;
+                int keyIndex = ((int)index % segment.StructureKeys.Length +
+                    segment.StructureKeys.Length) % segment.StructureKeys.Length;
                 yield return new BveStructurePlacement {
-                    DistanceMeters = segment.StartMeters + index * segment.Interval + segment.Z,
+                    DistanceMeters = index * segment.Interval + segment.Z,
                     StructureKey = segment.StructureKeys[keyIndex],
                     TrackKey = segment.TrackKey,
                     X = segment.X, Y = segment.Y, Z = segment.Z,
