@@ -1,0 +1,267 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+namespace BVE.Unity.Import
+{
+    [Serializable]
+    public sealed class BvePanelElement
+    {
+        public string Type;
+        public string Subject = "true";
+        public int Layer;
+        public readonly Dictionary<string, string> Values =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, string> ImagePaths =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Serializable]
+    public sealed class BvePanelDocument
+    {
+        public string FilePath;
+        public string Header;
+        public readonly Dictionary<string, string> BaseSettings =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        public readonly List<BvePanelElement> Elements = new List<BvePanelElement>();
+        public readonly List<string> Diagnostics = new List<string>();
+        public int Resolution = 1024;
+        public string DaytimeImagePath;
+        public string NighttimeImagePath;
+    }
+
+    /// <summary>
+    /// Reads BVE Trainsim Instrument Panel 2.01 settings and validates referenced images.
+    /// This parser creates a platform-neutral description; Unity rendering is a separate step.
+    /// </summary>
+    public sealed class BvePanelParser
+    {
+        private static readonly string[] ImageKeys =
+        {
+            "DaytimeImage", "NighttimeImage"
+        };
+
+        public BvePanelDocument Load(string panelFilePath, string vehicleRootDirectory)
+        {
+            var result = new BvePanelDocument();
+            if (String.IsNullOrWhiteSpace(panelFilePath) || !File.Exists(panelFilePath))
+            {
+                result.Diagnostics.Add("ERROR: 運転台パネルファイルが見つかりません。");
+                return result;
+            }
+
+            string fullPath = Path.GetFullPath(panelFilePath);
+            string root = String.IsNullOrWhiteSpace(vehicleRootDirectory)
+                ? Path.GetDirectoryName(fullPath) : Path.GetFullPath(vehicleRootDirectory);
+            result.FilePath = fullPath;
+
+            string[] lines;
+            try { lines = ReadLines(fullPath); }
+            catch (Exception ex)
+            {
+                result.Diagnostics.Add("ERROR: パネルファイルを読み込めません: " + ex.Message);
+                return result;
+            }
+
+            int first = FirstMeaningfulLine(lines);
+            if (first < 0 || !lines[first].TrimStart('\uFEFF').Trim().StartsWith(
+                "BveTs Instrument Panel 2.01", StringComparison.OrdinalIgnoreCase))
+            {
+                result.Diagnostics.Add("WARNING: BveTs Instrument Panel 2.01 ヘッダーがありません。");
+            }
+            else result.Header = lines[first].Trim();
+
+            string sectionName = String.Empty;
+            BvePanelElement current = null;
+            for (int i = first + 1; i < lines.Length; i++)
+            {
+                string line = StripComment(lines[i]).Trim();
+                if (line.Length == 0) continue;
+                if (line.StartsWith("[") && line.EndsWith("]"))
+                {
+                    sectionName = line.Substring(1, line.Length - 2).Trim();
+                    if (sectionName.Equals("This", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (current != null) result.Elements.Add(current);
+                        current = null;
+                        if (result.BaseSettings.Count > 0)
+                            result.Diagnostics.Add("WARNING: [This] セクションが複数あります。最初の設定を優先します。");
+                    }
+                    else if (IsElementSection(sectionName))
+                    {
+                        if (current != null) result.Elements.Add(current);
+                        current = new BvePanelElement { Type = sectionName };
+                    }
+                    else
+                    {
+                        if (current != null) result.Elements.Add(current);
+                        current = null;
+                        result.Diagnostics.Add("INFO: 未対応のパネルセクションを読み飛ばしました: " + sectionName);
+                    }
+                    continue;
+                }
+
+                int equals = line.IndexOf('=');
+                if (equals <= 0) continue;
+                string key = line.Substring(0, equals).Trim();
+                string value = Unquote(line.Substring(equals + 1).Trim());
+                if (key.Length == 0) continue;
+
+                if (sectionName.Equals("This", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!result.BaseSettings.ContainsKey(key)) result.BaseSettings.Add(key, value);
+                }
+                else if (current != null)
+                {
+                    current.Values[key] = value;
+                    if (key.Equals("Subject", StringComparison.OrdinalIgnoreCase))
+                        current.Subject = value;
+                    else if (key.Equals("Layer", StringComparison.OrdinalIgnoreCase))
+                    {
+                        int layer;
+                        if (Int32.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out layer))
+                            current.Layer = layer;
+                    }
+                }
+            }
+            if (current != null) result.Elements.Add(current);
+
+            string resolution;
+            if (result.BaseSettings.TryGetValue("Resolution", out resolution))
+            {
+                int parsed;
+                if (Int32.TryParse(resolution, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed) && parsed > 0)
+                    result.Resolution = parsed;
+                else result.Diagnostics.Add("WARNING: [This] Resolution の値が不正です。");
+            }
+
+            result.DaytimeImagePath = ResolveImage(result, root, fullPath, "This", "DaytimeImage");
+            result.NighttimeImagePath = ResolveImage(result, root, fullPath, "This", "NighttimeImage");
+
+            for (int i = 0; i < result.Elements.Count; i++)
+            {
+                BvePanelElement element = result.Elements[i];
+                for (int k = 0; k < ImageKeys.Length; k++)
+                {
+                    string key = ImageKeys[k];
+                    string declared;
+                    if (!element.Values.TryGetValue(key, out declared) || String.IsNullOrWhiteSpace(declared))
+                        continue;
+                    string resolved = ResolveAssetPath(root, Path.GetDirectoryName(fullPath), declared);
+                    element.ImagePaths[key] = resolved ?? String.Empty;
+                    if (resolved == null || !File.Exists(resolved))
+                        result.Diagnostics.Add("WARNING: パネル画像が見つからないか車両フォルダ外です: " +
+                            element.Type + "." + key + " = " + declared);
+                }
+                if (element.Type.Equals("PilotLamp", StringComparison.OrdinalIgnoreCase) ||
+                    element.Type.Equals("Needle", StringComparison.OrdinalIgnoreCase) ||
+                    element.Type.Equals("DigitalNumber", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!element.ImagePaths.ContainsKey("DaytimeImage"))
+                        result.Diagnostics.Add("WARNING: " + element.Type + " に DaytimeImage がありません。");
+                }
+            }
+
+            if (String.IsNullOrEmpty(result.DaytimeImagePath))
+                result.Diagnostics.Add("WARNING: パネルのベース DaytimeImage が指定されていません。");
+            result.Diagnostics.Add("INFO: 運転台パネル設定を読み込みました。計器要素=" +
+                result.Elements.Count + " 件。");
+            return result;
+        }
+
+        private static bool IsElementSection(string name)
+        {
+            return name.Equals("PilotLamp", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("Needle", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("DigitalGauge", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("DigitalNumber", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string ResolveImage(BvePanelDocument result, string root,
+            string panelDirectory, string section, string key)
+        {
+            string value;
+            if (!result.BaseSettings.TryGetValue(key, out value)) return null;
+            string path = ResolveAssetPath(root, panelDirectory, value);
+            if (path == null || !File.Exists(path))
+                result.Diagnostics.Add("WARNING: [This] " + key + " が見つからないか車両フォルダ外です: " + value);
+            return path;
+        }
+
+        private static string ResolveAssetPath(string root, string panelDirectory, string declared)
+        {
+            try
+            {
+                if (String.IsNullOrWhiteSpace(declared) || Path.IsPathRooted(declared)) return null;
+                string normalized = declared.Replace('\\', Path.DirectorySeparatorChar)
+                    .Replace('/', Path.DirectorySeparatorChar);
+                string path = Path.GetFullPath(Path.Combine(panelDirectory, normalized));
+                string rootFull = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) +
+                    Path.DirectorySeparatorChar;
+                if (!path.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) return null;
+                return path;
+            }
+            catch { return null; }
+        }
+
+        private static int FirstMeaningfulLine(string[] lines)
+        {
+            for (int i = 0; i < lines.Length; i++)
+                if (StripComment(lines[i]).Trim().Length > 0) return i;
+            return -1;
+        }
+
+        private static string[] ReadLines(string path)
+        {
+            byte[] bytes = File.ReadAllBytes(path);
+            string value;
+            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+                value = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+            else
+            {
+                try { value = new UTF8Encoding(false, true).GetString(bytes); }
+                catch
+                {
+                    try { value = Encoding.GetEncoding(932).GetString(bytes); }
+                    catch { value = Encoding.Default.GetString(bytes); }
+                }
+            }
+            return value.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        }
+
+        private static string StripComment(string line)
+        {
+            if (line == null) return String.Empty;
+            bool quoted = false;
+            char quote = '\0';
+            for (int i = 0; i < line.Length; i++)
+            {
+                char c = line[i];
+                if (quoted)
+                {
+                    if (c == quote) quoted = false;
+                }
+                else if (c == '"' || c == '\'')
+                {
+                    quoted = true;
+                    quote = c;
+                }
+                else if (c == '#' || c == ';') return line.Substring(0, i);
+            }
+            return line;
+        }
+
+        private static string Unquote(string value)
+        {
+            if (value == null) return String.Empty;
+            value = value.Trim();
+            if (value.Length >= 2 &&
+                ((value[0] == '"' && value[value.Length - 1] == '"') ||
+                 (value[0] == '\'' && value[value.Length - 1] == '\'')))
+                return value.Substring(1, value.Length - 2).Trim();
+            return value;
+        }
+    }
+}
