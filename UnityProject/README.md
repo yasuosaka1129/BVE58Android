@@ -52,3 +52,6 @@ Keep the Kotlin prototype available until the Unity runtime has:
 6. Built and run on a real Android device with a measured frame-time and memory budget.
 
 Never commit third-party route/vehicle packages without redistribution permission.
+
+
+Station runtime preview: `Station[key].Put(door, margin1, margin2)` markers are parsed into stop-position metadata. The HUD shows the next stop distance, expected door side and stop-tolerance state. This is guidance only; automatic station stopping, dwell-time/timetable handling and door-side interlocks are not implemented yet.
