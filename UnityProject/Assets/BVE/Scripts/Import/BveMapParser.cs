@@ -17,7 +17,7 @@ namespace BVE.Unity.Import
     public sealed class BveMapParser
     {
         private static readonly Regex ScenarioField = new Regex(
-            @"(?im)^\s*(Route|Title)\s*=\s*(.*?)\s*$", RegexOptions.Compiled);
+            @"(?im)^\s*(Route|Title|Vehicle)\s*=\s*(.*?)\s*$", RegexOptions.Compiled);
         private static readonly Regex IncludeCall = new Regex(
             @"(?i)\bInclude\s*(?:\(\s*[""']([^""']+)[""']\s*\)|[""']([^""']+)[""'])",
             RegexOptions.Compiled);
@@ -47,6 +47,7 @@ namespace BVE.Unity.Import
             route.Diagnostics.Clear();
             route.LengthMeters = 0;
             route.ScenarioPath = Path.GetFullPath(scenarioPath);
+            route.VehicleFilePath = String.Empty;
 
             if (!File.Exists(scenarioPath))
             {
@@ -61,6 +62,18 @@ namespace BVE.Unity.Import
 
             route.Title = fields.ContainsKey("Title") && !String.IsNullOrWhiteSpace(fields["Title"])
                 ? fields["Title"] : Path.GetFileNameWithoutExtension(scenarioPath);
+
+            if (fields.ContainsKey("Vehicle") && !String.IsNullOrWhiteSpace(fields["Vehicle"]))
+            {
+                string vehicleReference = fields["Vehicle"].Trim();
+                string vehiclePath = ResolveSafe(Path.GetDirectoryName(Path.GetFullPath(scenarioPath)), vehicleReference);
+                if (vehiclePath == null || !File.Exists(vehiclePath))
+                    route.Diagnostics.Add("Vehicle file not found or invalid path: " + vehicleReference);
+                else
+                    route.VehicleFilePath = vehiclePath;
+            }
+            else
+                route.Diagnostics.Add("Scenario has no Vehicle assignment; fallback vehicle parameters will be required.");
 
             if (!fields.ContainsKey("Route") || String.IsNullOrWhiteSpace(fields["Route"]))
             {
