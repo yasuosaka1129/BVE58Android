@@ -181,9 +181,17 @@ namespace BVE.Unity.Import
         {
             try
             {
-                string relative = candidate.Substring(Path.GetFullPath(root).Length)
+                string rootPath = Path.GetFullPath(root);
+                string fullCandidate = Path.GetFullPath(candidate);
+                string rootPrefix = rootPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    + Path.DirectorySeparatorChar;
+                if (!fullCandidate.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase) &&
+                    !String.Equals(fullCandidate, rootPath, StringComparison.OrdinalIgnoreCase))
+                    return candidate;
+
+                string relative = fullCandidate.Substring(rootPath.Length)
                     .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                string current = Path.GetFullPath(root);
+                string current = rootPath;
                 string[] parts = relative.Split(new[] {
                     Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar
                 }, StringSplitOptions.RemoveEmptyEntries);
