@@ -98,7 +98,7 @@ namespace BVE.Unity.Rendering
                 Debug.LogError("No supported Unity shader was found for BVE model rendering.", this);
                 shader = Shader.Find("Sprites/Default");
             }
-            if (shader == null) return new Material(Shader.Find("Hidden/InternalErrorShader"));
+            if (shader == null) return null;
             var material = new Material(shader);
             if (source != null)
             {
