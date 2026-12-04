@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Globalization;
 using BVE.Unity.Simulation;
 
 namespace BVE.Unity.Import
@@ -17,6 +18,23 @@ namespace BVE.Unity.Import
     }
 
     [Serializable]
+    public sealed class BveVehicleParameters
+    {
+        public float MotorcarWeightKg = 31500f;
+        public float TrailerWeightKg = 31500f;
+        public int MotorcarCount = 5;
+        public int TrailerCount = 5;
+        public float MotorcarInertiaFactor = 0.1f;
+        public float TrailerInertiaFactor = 0.05f;
+        public int PowerNotchCount = 5;
+        public int BrakeNotchCount = 8;
+        public float MaximumBrakePressurePa = 440000f;
+        public float DoorCloseTimeSeconds = 5f;
+        public float TotalMassKg = 315000f;
+        public string BrakeSystemType = String.Empty;
+    }
+
+    [Serializable]
     public sealed class BveVehicleDocument
     {
         public string VehicleFilePath;
@@ -26,6 +44,9 @@ namespace BVE.Unity.Import
             new List<BveVehicleFileReference>();
         public readonly Dictionary<string, Dictionary<string, string>> PerformanceSections =
             new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, Dictionary<string, string>> ParameterSections =
+            new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        public BveVehicleParameters Parameters = new BveVehicleParameters();
         public readonly List<string> Diagnostics = new List<string>();
         public BveVehiclePerformance FallbackPerformance = new BveVehiclePerformance();
 
@@ -150,6 +171,10 @@ namespace BVE.Unity.Import
             if (performance != null && performance.Exists)
                 ReadPerformanceManifest(result, performance.ResolvedPath);
 
+            BveVehicleFileReference parameters = result.FindReference("Parameters");
+            if (parameters != null && parameters.Exists)
+                ReadParameterManifest(result, parameters.ResolvedPath);
+
             if (result.FindReference("PerformanceCurve") == null)
                 result.Diagnostics.Add("WARNING: PerformanceCurve が指定されていません。仮の車両性能値での動作は実車両特性と一致しません。");
 
@@ -157,6 +182,107 @@ namespace BVE.Unity.Import
                 result.Diagnostics.Add("INFO: Parameters が指定されていません。車両質量・ブレーキ等は未確定です。");
 
             return result;
+        }
+
+        private static void ReadParameterManifest(BveVehicleDocument result, string path)
+        {
+            string[] lines;
+            try { lines = ReadLines(path); }
+            catch (Exception ex)
+            {
+                result.Diagnostics.Add("WARNING: 車両パラメーターファイルを読めません: " + ex.Message);
+                return;
+            }
+
+            string section = String.Empty;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = StripComment(lines[i]).Trim();
+                if (line.Length == 0 || line.StartsWith("BveTs", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (line.StartsWith("[") && line.EndsWith("]"))
+                {
+                    section = line.Substring(1, line.Length - 2).Trim();
+                    if (!result.ParameterSections.ContainsKey(section))
+                        result.ParameterSections.Add(section,
+                            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+                    continue;
+                }
+
+                int equals = line.IndexOf('=');
+                if (equals <= 0) continue;
+                string key = line.Substring(0, equals).Trim();
+                string value = Unquote(line.Substring(equals + 1).Trim());
+                if (key.Length == 0 || value.Length == 0) continue;
+                if (!result.ParameterSections.ContainsKey(section))
+                    result.ParameterSections.Add(section,
+                        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+                result.ParameterSections[section][key] = value;
+            }
+
+            var p = result.Parameters;
+            p.MotorcarWeightKg = ReadFloat(result, "Dynamics", "MotorcarWeight", p.MotorcarWeightKg);
+            p.TrailerWeightKg = ReadFloat(result, "Dynamics", "TrailerWeight", p.TrailerWeightKg);
+            p.MotorcarCount = ReadInt(result, "Dynamics", "MotorcarCount", p.MotorcarCount);
+            p.TrailerCount = ReadInt(result, "Dynamics", "TrailerCount", p.TrailerCount);
+            p.MotorcarInertiaFactor = ReadFloat(result, "Dynamics", "MotorcarInertiaFactor", p.MotorcarInertiaFactor);
+            p.TrailerInertiaFactor = ReadFloat(result, "Dynamics", "TrailerInertiaFactor", p.TrailerInertiaFactor);
+
+            string cabSection = result.ParameterSections.ContainsKey("Cab") ? "Cab" :
+                (result.ParameterSections.ContainsKey("OneLeverCab") ? "OneLeverCab" : String.Empty);
+            if (cabSection.Length > 0)
+            {
+                p.PowerNotchCount = ReadInt(result, cabSection, "PowerNotchCount", p.PowerNotchCount);
+                p.BrakeNotchCount = ReadInt(result, cabSection, "BrakeNotchCount", p.BrakeNotchCount);
+            }
+
+            string[] brakeTypes = { "Ecb", "Smee", "Cl" };
+            for (int i = 0; i < brakeTypes.Length; i++)
+            {
+                if (!result.ParameterSections.ContainsKey(brakeTypes[i])) continue;
+                p.BrakeSystemType = brakeTypes[i];
+                p.MaximumBrakePressurePa = ReadFloat(result, brakeTypes[i],
+                    "MaximumPressure", p.MaximumBrakePressurePa);
+                break;
+            }
+
+            p.DoorCloseTimeSeconds = ReadFloat(result, "Door", "CloseTime", p.DoorCloseTimeSeconds);
+            p.TotalMassKg = p.MotorcarWeightKg * p.MotorcarCount +
+                p.TrailerWeightKg * p.TrailerCount;
+
+            // These values are the documented vehicle-level mass and handle counts. Force,
+            // pressure dynamics and rotating-mass effects are still not fully simulated.
+            result.FallbackPerformance.MassKg = Math.Max(1f, p.TotalMassKg);
+            result.FallbackPerformance.PowerNotches = Math.Max(1, p.PowerNotchCount);
+            result.FallbackPerformance.BrakeNotches = Math.Max(1, p.BrakeNotchCount);
+            result.Diagnostics.Add("INFO: 車両パラメーターを読み込みました。編成質量=" +
+                p.TotalMassKg.ToString("0", CultureInfo.InvariantCulture) + " kg / 力行=" +
+                p.PowerNotchCount + " 段 / 常用ブレーキ=" + p.BrakeNotchCount + " 段。");
+        }
+
+        private static float ReadFloat(BveVehicleDocument result, string section, string key, float fallback)
+        {
+            Dictionary<string, string> values;
+            string raw;
+            float parsed;
+            if (result.ParameterSections.TryGetValue(section, out values) &&
+                values.TryGetValue(key, out raw) &&
+                Single.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) &&
+                !Single.IsNaN(parsed) && !Single.IsInfinity(parsed))
+                return parsed;
+            return fallback;
+        }
+
+        private static int ReadInt(BveVehicleDocument result, string section, string key, int fallback)
+        {
+            Dictionary<string, string> values;
+            string raw;
+            int parsed;
+            if (result.ParameterSections.TryGetValue(section, out values) &&
+                values.TryGetValue(key, out raw) &&
+                Int32.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed))
+                return parsed;
+            return fallback;
         }
 
         private static void ReadPerformanceManifest(BveVehicleDocument result, string path)
