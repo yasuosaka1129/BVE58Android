@@ -170,13 +170,6 @@ namespace BVE.Unity
 
         private void DestroyGeneratedMaterials()
         {
-            DestroyGeneratedMaterials();
-        }
-
-        private void OnDestroy()
-        {
-            if (generatedTrack != null) DestroyGenerated(generatedTrack);
-            if (generatedGround != null) DestroyGenerated(generatedGround);
             for (int i = 0; i < generatedMaterials.Count; i++)
                 if (generatedMaterials[i] != null)
                 {
@@ -184,6 +177,13 @@ namespace BVE.Unity
                     else DestroyImmediate(generatedMaterials[i]);
                 }
             generatedMaterials.Clear();
+        }
+
+        private void OnDestroy()
+        {
+            if (generatedTrack != null) DestroyGenerated(generatedTrack);
+            if (generatedGround != null) DestroyGenerated(generatedGround);
+            DestroyGeneratedMaterials();
         }
 
     }
