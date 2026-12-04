@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
         scenarioList.removeAllViews()
         Thread {
             val result = importer.importZip(contentResolver, uri)
-            val root = File(filesDir, "content/imported")
+            val root = File(filesDir, "BVEData/Scenarios")
             runOnUiThread {
                 scenarioRoot = root
                 status.text = result.message
@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
         updateModeButtons()
 
         // 以前取り込んだシナリオをアプリ起動時に再表示
-        val imported = File(filesDir, "Scenarios")
+        val imported = File(filesDir, "BVEData/Scenarios")
         val zipped = File(filesDir, "content/imported")
         val savedRoot = if (imported.exists() && imported.walkTopDown().any { it.isFile }) imported else zipped
         if (savedRoot.exists()) {
