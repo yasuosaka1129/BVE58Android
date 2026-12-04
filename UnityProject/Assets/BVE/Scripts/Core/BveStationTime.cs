@@ -27,15 +27,32 @@ namespace BVE.Unity.Core
             if (!arrival && String.Equals(text, "t", StringComparison.OrdinalIgnoreCase))
                 return new BveStationTime { Kind = BveStationTimeKind.Terminal };
 
-            TimeSpan parsed;
-            string[] formats = { @"h\:mm\:ss", @"hh\:mm\:ss" };
-            if (TimeSpan.TryParseExact(text, formats, CultureInfo.InvariantCulture, out parsed) &&
-                parsed >= TimeSpan.Zero && parsed < TimeSpan.FromDays(1))
+            // Parse the three numeric fields directly instead of relying on
+            // TimeSpan.TryParseExact overloads that vary between .NET profiles.
+            // BVE station-list clock values use H:mm:ss or HH:mm:ss.
+            string[] fields = text.Split(':');
+            int hours;
+            int minutes;
+            int seconds;
+            bool valid =
+                fields.Length == 3 &&
+                (fields[0].Length == 1 || fields[0].Length == 2) &&
+                fields[1].Length == 2 &&
+                fields[2].Length == 2 &&
+                Int32.TryParse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture, out hours) &&
+                Int32.TryParse(fields[1], NumberStyles.None, CultureInfo.InvariantCulture, out minutes) &&
+                Int32.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out seconds) &&
+                hours >= 0 && hours < 24 &&
+                minutes >= 0 && minutes < 60 &&
+                seconds >= 0 && seconds < 60;
+
+            if (valid)
                 return new BveStationTime
                 {
                     Kind = BveStationTimeKind.ClockTime,
-                    SecondsSinceMidnight = (int)parsed.TotalSeconds
+                    SecondsSinceMidnight = hours * 3600 + minutes * 60 + seconds
                 };
+
             return new BveStationTime { Kind = BveStationTimeKind.Invalid };
         }
 
@@ -45,10 +62,12 @@ namespace BVE.Unity.Core
             if (Kind == BveStationTimeKind.Terminal) return "終着";
             if (Kind == BveStationTimeKind.Unspecified) return "--:--:--";
             if (Kind == BveStationTimeKind.Invalid) return "時刻形式不明";
-            TimeSpan time = TimeSpan.FromSeconds(SecondsSinceMidnight);
-            return ((int)time.TotalHours).ToString("00", CultureInfo.InvariantCulture) +
-                ":" + time.Minutes.ToString("00", CultureInfo.InvariantCulture) +
-                ":" + time.Seconds.ToString("00", CultureInfo.InvariantCulture);
+            int hours = SecondsSinceMidnight / 3600;
+            int minutes = (SecondsSinceMidnight / 60) % 60;
+            int seconds = SecondsSinceMidnight % 60;
+            return hours.ToString("00", CultureInfo.InvariantCulture) +
+                ":" + minutes.ToString("00", CultureInfo.InvariantCulture) +
+                ":" + seconds.ToString("00", CultureInfo.InvariantCulture);
         }
     }
 }
