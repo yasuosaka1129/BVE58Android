@@ -1,0 +1,19 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+android {
+    namespace = "jp.example.bve58android"
+    compileSdk = 35
+    defaultConfig {
+        applicationId = "jp.example.bve58android"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 3
+        versionName = "0.2.1"
+    }
+}
+dependencies {
+    implementation("androidx.activity:activity-ktx:1.9.3")
+    implementation("androidx.core:core-ktx:1.15.0")
+}
