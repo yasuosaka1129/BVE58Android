@@ -29,6 +29,7 @@ namespace BVE.Unity
         private GameObject generatedTrack;
         private GameObject generatedGround;
         private readonly List<Material> generatedMaterials = new List<Material>();
+        private string statusMessage = "BVE路線データを確認しています...";
 
         private void Start()
         {
@@ -46,13 +47,16 @@ namespace BVE.Unity
 
             try
             {
+                if (createPreviewCameraIfMissing) EnsurePreviewCamera();
                 string resolvedMapPath = Path.IsPathRooted(mapFilePath)
                     ? mapFilePath : Path.Combine(Application.persistentDataPath, mapFilePath);
                 if (!File.Exists(resolvedMapPath))
                 {
-                    Debug.LogWarning("BVE Map file not found. Copy the extracted route to " +
-                        Path.Combine(Application.persistentDataPath, "BVE/Routes") +
-                        " and set mapFilePath to its relative path.", this);
+                    statusMessage = "路線ファイルが見つかりません。\n" +
+                        Path.Combine(Application.persistentDataPath, mapFilePath) +
+                        "\n\nBVE/Routes フォルダへ路線データを配置してください。";
+                    BuildFallbackPreview();
+                    Debug.LogWarning(statusMessage, this);
                     return;
                 }
                 var parser = new BveMapParser();
@@ -67,6 +71,7 @@ namespace BVE.Unity
                 }
 
                 BveTrackGeometry geometry = BveTrackGeometryBuilder.Build(route);
+                statusMessage = "読み込み完了: " + route.Title + " / " + route.Events.Count + " commands";
                 BuildTrackPreview(geometry, route.LengthMeters);
                 if (createPreviewCameraIfMissing) EnsurePreviewCamera();
                 if (createGround) EnsureGround(route.LengthMeters);
@@ -90,10 +95,31 @@ namespace BVE.Unity
             }
             catch (Exception ex)
             {
+                statusMessage = "路線の読み込みに失敗しました: " + ex.Message;
                 Debug.LogException(ex, this);
             }
         }
 
+        private void BuildFallbackPreview()
+        {
+            var geometry = new BveTrackGeometry(
+                new BveTrackGeometry.HorizontalElement[0],
+                new BveTrackGeometry.ProfileElement[0],
+                new BveTrackGeometry.ProfileElement[0]);
+            BuildTrackPreview(geometry, 1500.0);
+            if (createGround) EnsureGround(1500.0);
+        }
+
+        private void OnGUI()
+        {
+            if (String.IsNullOrEmpty(statusMessage)) return;
+            GUIStyle style = new GUIStyle(GUI.skin.box);
+            style.fontSize = Mathf.Clamp(Screen.width / 32, 18, 30);
+            style.alignment = TextAnchor.UpperLeft;
+            style.wordWrap = true;
+            float width = Mathf.Min(Screen.width - 32f, 760f);
+            GUI.Box(new Rect(16f, 16f, width, 130f), statusMessage, style);
+        }
         private void BuildTrackPreview(BveTrackGeometry geometry, double routeLength)
         {
             if (generatedTrack != null) DestroyGenerated(generatedTrack);
