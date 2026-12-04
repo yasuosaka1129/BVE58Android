@@ -1,6 +1,6 @@
 # BVE structure command import
 
-This stage converts route commands into data records. It does not yet decode .x meshes, load DDS textures, or create visible Unity objects.
+This stage reads Structure.Load list files and converts Structure.Put / Repeater commands into route data. It resolves model file paths (including case-only filename mismatches) but does not yet decode .x meshes, load DDS textures, or create visible Unity objects.
 
 ## Supported commands
 
@@ -17,7 +17,7 @@ The structure and repeater keys are retained as strings. Explicit placement Z is
 - PutBetween, track-branch geometry, variable/string expansion in structure keys, and all BVE expression forms are not implemented here.
 - Track identifiers are preserved, but non-main-track geometry is not yet resolved.
 - Span and Tilt are retained as metadata; curved-model deformation and tilt behavior still need to be implemented in the renderer.
-- Structure list files are not yet resolved to model paths. .x model decoding, DDS texture import, material conversion, and Unity object instantiation remain future work.
+- Structure.Load list files are resolved into key-to-file references. Missing assets are reported, and case-only filename mismatches are resolved where the actual file can be found. .x model decoding, DDS texture import, material conversion, and Unity object instantiation remain future work.
 - This parser does not execute Windows plugin DLLs.
 
 ## Osaka Monorail route inspection
