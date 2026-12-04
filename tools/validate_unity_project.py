@@ -78,6 +78,30 @@ for meta in (PROJECT / "Assets").rglob("*.meta"):
             errors.append(f"Duplicate asset GUID {guid}: {guid_to_path[guid]} and {meta}")
         guid_to_path[guid] = str(meta.relative_to(PROJECT))
 
+# Android Storage Access Framework picker integration.
+android_plugin = PROJECT / "Assets/Plugins/Android/BVEFilePicker.androidlib"
+picker_manifest = android_plugin / "AndroidManifest.xml"
+picker_bridge = android_plugin / "src/com/bve/filepicker/BveDocumentPicker.java"
+picker_activity = android_plugin / "src/com/bve/filepicker/BveDocumentPickerActivity.java"
+picker_controller = PROJECT / "Assets/BVE/Scripts/Import/BveAndroidRouteImportController.cs"
+for required in (picker_manifest, picker_bridge, picker_activity, picker_controller):
+    if not required.is_file():
+        errors.append(f"Android route picker file is missing: {required.relative_to(PROJECT)}")
+if picker_manifest.is_file():
+    manifest_text = picker_manifest.read_text(encoding="utf-8")
+    if "com.bve.filepicker.BveDocumentPickerActivity" not in manifest_text:
+        errors.append("Android picker activity is not registered in its library manifest.")
+if picker_bridge.is_file() and picker_activity.is_file() and picker_controller.is_file():
+    bridge_text = picker_bridge.read_text(encoding="utf-8")
+    activity_text = picker_activity.read_text(encoding="utf-8")
+    controller_text = picker_controller.read_text(encoding="utf-8")
+    if "UnitySendMessage" not in activity_text:
+        errors.append("Android picker activity does not return its result to Unity.")
+    if "OpenZipPicker" not in bridge_text or "OnZipPicked" not in controller_text:
+        errors.append("Android picker bridge/controller callback wiring is incomplete.")
+    if "ACTION_OPEN_DOCUMENT" not in activity_text:
+        errors.append("Android picker must use the system document picker.")
+
 for scene in (PROJECT / "Assets").rglob("*.unity"):
     text = scene.read_text(encoding="utf-8")
     for guid in re.findall(r"m_Script:\s*\{[^}]*guid:\s*([0-9a-fA-F]{32})", text):
