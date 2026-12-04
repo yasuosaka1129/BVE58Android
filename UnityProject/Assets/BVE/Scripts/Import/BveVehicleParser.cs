@@ -256,7 +256,7 @@ namespace BVE.Unity.Import
             result.FallbackPerformance.PowerNotches = Math.Max(1, p.PowerNotchCount);
             result.FallbackPerformance.BrakeNotches = Math.Max(1, p.BrakeNotchCount);
             result.FallbackPerformance.MotorcarCount = Math.Max(1, p.MotorcarCount);
-            result.Diagnostics.Add("INFO: 車両パラメーターを読み込みました。編成質量="
+            result.Diagnostics.Add("INFO: 車両パラメーターを読み込みました。編成質量=" +
                 p.TotalMassKg.ToString("0", CultureInfo.InvariantCulture) + " kg / 力行=" +
                 p.PowerNotchCount + " 段 / 常用ブレーキ=" + p.BrakeNotchCount + " 段。");
         }
