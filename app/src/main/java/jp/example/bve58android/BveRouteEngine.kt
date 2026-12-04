@@ -167,14 +167,22 @@ object BveRouteEngine {
     }
 
     private fun stripComment(source: String): String {
+        // Semicolons separate BVE map commands; only strip // comments here.
         var quote: Char? = null
-        source.forEachIndexed { i, c ->
+        var i = 0
+        while (i < source.length) {
+            val c = source[i]
             if (quote != null) {
                 if (c == quote && (i == 0 || source[i - 1] != '\\')) quote = null
-            } else when (c) {
-                '"', '\'' -> quote = c
-                ';' -> return source.substring(0, i)
+            } else {
+                when (c) {
+                    '"', '\'' -> quote = c
+                    '/' -> if (i + 1 < source.length && source[i + 1] == '/') {
+                        return source.substring(0, i)
+                    }
+                }
             }
+            i++
         }
         return source
     }
