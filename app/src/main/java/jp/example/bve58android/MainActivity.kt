@@ -4,6 +4,8 @@ import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.BitmapFactory
+import android.widget.ImageView
 import android.os.Bundle
 import android.view.Gravity
 import android.view.ViewGroup
@@ -23,6 +25,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var details: TextView
     private lateinit var scenarioList: LinearLayout
     private lateinit var modeButtons: LinearLayout
+    private lateinit var importPanel: LinearLayout
+    private var importPanelExpanded = true
     private lateinit var importer: ContentImporter
     private var scenarioRoot: File? = null
     private var displayMode = DisplayMode.FOLDER
@@ -85,6 +89,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        importPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        importPanel.addView(folderButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        importPanel.addView(refreshButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        importPanel.addView(zipButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        val importPanelToggle = Button(this).apply {
+            text = "▼ データ取り込み・フォルダ設定"
+            isAllCaps = false
+            setOnClickListener {
+                importPanelExpanded = !importPanelExpanded
+                importPanel.visibility = if (importPanelExpanded) android.view.View.VISIBLE else android.view.View.GONE
+                text = if (importPanelExpanded) "▼ データ取り込み・フォルダ設定" else "▶ データ取り込み・フォルダ設定"
+            }
+        }
         val modeHeading = TextView(this).apply {
             text = "シナリオの表示方法"
             textSize = 19f
@@ -107,9 +124,8 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(16)
             addView(title, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            addView(folderButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            addView(refreshButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            addView(zipButton, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            addView(importPanelToggle, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            addView(importPanel, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             addView(status, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             addView(modeHeading, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             addView(modeButtons, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -136,7 +152,7 @@ class MainActivity : ComponentActivity() {
             try {
                 val source = DocumentFile.fromTreeUri(this, uri)
                     ?: throw IllegalStateException("選択したフォルダを開けません。")
-                val target = File(filesDir, "Scenarios")
+                val target = File(filesDir, "BVEData/Scenarios")
                 target.deleteRecursively()
                 target.mkdirs()
                 var copied = 0
