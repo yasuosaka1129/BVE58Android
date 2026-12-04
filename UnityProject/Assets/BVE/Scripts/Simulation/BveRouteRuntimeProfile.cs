@@ -17,6 +17,10 @@ namespace BVE.Unity.Simulation
         public string StationKey;
         public double DistanceMeters;
         public int DoorSide;
+        public string DisplayName;
+        public string ArrivalTime;
+        public string DepartureTime;
+        public double StoppageSeconds;
         public double RearToleranceMeters;
         public double FrontToleranceMeters;
     }
@@ -63,9 +67,16 @@ namespace BVE.Unity.Simulation
                             !Double.IsNaN(rear) && !Double.IsInfinity(rear) &&
                             !Double.IsNaN(front) && !Double.IsInfinity(front))
                         {
+                            string stationKey = stationMatch.Groups["key"].Value.Trim();
+                            BveStationListEntry metadata;
+                            route.Stations.TryGetValue(stationKey, out metadata);
                             parsedStations.Add(new BveStationStopInfo
                             {
-                                StationKey = stationMatch.Groups["key"].Value.Trim(),
+                                StationKey = stationKey,
+                                DisplayName = metadata == null ? stationKey : metadata.DisplayName,
+                                ArrivalTime = metadata == null ? String.Empty : metadata.ArrivalTime,
+                                DepartureTime = metadata == null ? String.Empty : metadata.DepartureTime,
+                                StoppageSeconds = metadata == null ? 0.0 : metadata.StoppageSeconds,
                                 DistanceMeters = item.DistanceMeters,
                                 DoorSide = door < 0 ? -1 : (door > 0 ? 1 : 0),
                                 RearToleranceMeters = Math.Max(0.0, -rear),
