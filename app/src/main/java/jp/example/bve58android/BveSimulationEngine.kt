@@ -121,11 +121,6 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
                 serviceBrakeForce = max(serviceBrakeForce, 115_000.0)
             }
         }
-        val sectionGap = sectionMarkers.firstOrNull { it > s.distance }?.minus(s.distance) ?: Double.POSITIVE_INFINITY
-        if (sectionGap <= stoppingDistance + 5.0) {
-            tractionForce = 0.0
-            serviceBrakeForce = max(serviceBrakeForce, 180_000.0)
-        }
         // Door interlock: traction is cut and holding brake is applied while doors are not closed.
         if (s.doors != DoorState.CLOSED) {
             tractionForce = 0.0
