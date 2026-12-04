@@ -129,13 +129,40 @@ namespace BVE.Unity.Import
 
                 double currentDistance = 0.0;
                 string directory = Path.GetDirectoryName(fullPath);
+                StringBuilder multiline = null;
+                int multilineStartLine = 0;
+                int multilineDepth = 0;
 
                 for (int lineIndex = 0; lineIndex < lines.Length; lineIndex++)
                 {
                     string raw = lines[lineIndex];
                     string line = StripComments(raw).Trim();
-                    if (line.Length == 0 ||
-                        line.StartsWith("BveTs", StringComparison.OrdinalIgnoreCase))
+                    if (line.Length == 0) continue;
+
+                    int sourceLine = lineIndex + 1;
+                    if (multiline != null)
+                    {
+                        multiline.Append(' ').Append(line);
+                        multilineDepth += ParenthesisDelta(line);
+                        line = multiline.ToString();
+                        sourceLine = multilineStartLine;
+                        if (multilineDepth > 0) continue;
+                        multiline = null;
+                        multilineDepth = 0;
+                    }
+                    else
+                    {
+                        int depthDelta = ParenthesisDelta(line);
+                        if (depthDelta > 0)
+                        {
+                            multiline = new StringBuilder(line);
+                            multilineStartLine = sourceLine;
+                            multilineDepth = depthDelta;
+                            continue;
+                        }
+                    }
+
+                    if (line.StartsWith("BveTs", StringComparison.OrdinalIgnoreCase))
                         continue;
 
                     // BVE variables are numeric expressions, e.g. $a=42240; or $Cab16=11856;
@@ -146,7 +173,7 @@ namespace BVE.Unity.Import
                         if (TryEvaluate(assignment.Groups[2].Value, out variableValue))
                             variables[assignment.Groups[1].Value] = variableValue;
                         else
-                            route.Diagnostics.Add(Path.GetFileName(fullPath) + ":" + (lineIndex + 1) +
+                            route.Diagnostics.Add(Path.GetFileName(fullPath) + ":" + sourceLine +
                                 " Unsupported variable expression: " + assignment.Groups[2].Value);
                         continue;
                     }
@@ -163,7 +190,7 @@ namespace BVE.Unity.Import
                             currentDistance = Math.Max(0.0, marker);
                             string remainder = line.Substring(markerEnd + 1).Trim();
                             if (remainder.Length > 0)
-                                ParseCommands(remainder, fullPath, directory, lineIndex + 1,
+                                ParseCommands(remainder, fullPath, directory, sourceLine,
                                     Math.Max(0.0, offset + currentDistance), depth);
                             continue;
                         }
@@ -178,15 +205,19 @@ namespace BVE.Unity.Import
                         {
                             double distance = Math.Max(0.0, offset + localDistance);
                             ParseCommands(line.Substring(comma + 1), fullPath, directory,
-                                lineIndex + 1, distance, depth);
+                                sourceLine, distance, depth);
                             continue;
                         }
                     }
 
                     // Commands in Map 2.02 follow the most recent distance marker.
-                    ParseCommands(line, fullPath, directory, lineIndex + 1,
+                    ParseCommands(line, fullPath, directory, sourceLine,
                         Math.Max(0.0, offset + currentDistance), depth);
                 }
+
+                if (multiline != null)
+                    route.Diagnostics.Add("Unclosed multi-line command in " + fullPath +
+                        ":" + multilineStartLine);
             }
             finally
             {
@@ -259,6 +290,26 @@ namespace BVE.Unity.Import
                 value = 0.0;
                 return false;
             }
+        }
+
+
+        private static int ParenthesisDelta(string source)
+        {
+            int depth = 0;
+            char quote = '\0';
+            for (int i = 0; i < source.Length; i++)
+            {
+                char c = source[i];
+                if (quote != '\0')
+                {
+                    if (c == quote && (i == 0 || source[i - 1] != '\\')) quote = '\0';
+                    continue;
+                }
+                if (c == '"' || c == '\'') quote = c;
+                else if (c == '(') depth++;
+                else if (c == ')') depth--;
+            }
+            return depth;
         }
 
         private static IEnumerable<string> SplitCommands(string source)
