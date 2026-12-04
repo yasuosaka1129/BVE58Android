@@ -1,4 +1,4 @@
-name: Unity project integrity
+name: Unity project integrity (Unity only)
 
 on:
   push:
