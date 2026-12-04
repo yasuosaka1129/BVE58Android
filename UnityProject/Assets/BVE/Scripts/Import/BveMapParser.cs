@@ -44,6 +44,7 @@ namespace BVE.Unity.Import
             variables.Clear();
             route.MapFiles.Clear();
             route.Events.Clear();
+            route.StructureAssets.Clear();
             route.StructurePlacements.Clear();
             route.RepeaterSegments.Clear();
             route.Diagnostics.Clear();
