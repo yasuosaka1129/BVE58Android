@@ -3,6 +3,7 @@ package jp.example.bve58android
 import android.content.ContentResolver
 import android.net.Uri
 import java.io.File
+import java.nio.charset.Charset
 import java.util.zip.ZipInputStream
 
 data class ImportResult(val message: String, val details: String)
@@ -22,7 +23,9 @@ class ContentImporter(private val appFiles: File) {
         try {
             val input = resolver.openInputStream(uri)
                 ?: return ImportResult("読み込み失敗", "ファイルを開けませんでした。")
-            ZipInputStream(input.buffered()).use { zip ->
+            // BVEデータのZIPでは日本語ファイル名にWindows系文字コードが使われる場合がある。
+            // UTF-8フラグ付きエントリはUTF-8のまま扱われる。
+            ZipInputStream(input.buffered(), Charset.forName("MS932")).use { zip ->
                 var entry = zip.nextEntry
                 while (entry != null) {
                     val normalized = entry.name.replace('\\', '/')
