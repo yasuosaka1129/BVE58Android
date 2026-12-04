@@ -88,8 +88,8 @@ namespace BVE.Unity.Import
                 .OrderBy(e => e.DistanceMeters).ToList();
             route.Events.Clear();
             route.Events.AddRange(orderedEvents);
-            route.LengthMeters = route.Events.Count == 0 ? 0.0 :
-                route.Events.Max(e => e.DistanceMeters);
+            route.LengthMeters = Math.Max(route.LengthMeters, route.Events.Count == 0 ? 0.0 :
+                route.Events.Max(e => e.DistanceMeters));
             BveStructureCommandBuilder.Build(route);
             if (route.Events.Count == 0)
                 route.Diagnostics.Add("No route commands were parsed. Check the map syntax and encoding.");
@@ -251,6 +251,9 @@ namespace BVE.Unity.Import
                 if (multiline != null)
                     route.Diagnostics.Add("Unclosed multi-line command in " + fullPath +
                         ":" + multilineStartLine);
+
+                // Preserve a final distance marker even when no command follows it.
+                route.LengthMeters = Math.Max(route.LengthMeters, offset + currentDistance);
             }
             finally
             {
@@ -278,7 +281,7 @@ namespace BVE.Unity.Import
                     else
                         // Included Map files start their own distance marker state at 0 m.
                         // The parent file's current distance is restored naturally on return.
-                        ParseMap(child, 0.0, depth + 1, includeBaseDirectory);
+                        ParseMap(child, 0.0, depth + 1, Path.GetDirectoryName(child));
                     continue;
                 }
 
