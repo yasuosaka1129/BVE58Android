@@ -63,6 +63,8 @@ namespace BVE.Unity.Core
         public string DisplayName;
         public string ArrivalTime;
         public string DepartureTime;
+        public BveStationTime ParsedArrivalTime;
+        public BveStationTime ParsedDepartureTime;
         public double StoppageSeconds;
         public string DefaultTime;
         public bool SignalFlag;
