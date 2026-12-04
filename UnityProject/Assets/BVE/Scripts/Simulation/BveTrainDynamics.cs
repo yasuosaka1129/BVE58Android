@@ -85,6 +85,9 @@ namespace BVE.Unity.Simulation
         public int PowerNotch { get; private set; }
         public int BrakeNotch { get; private set; }
         public bool DoorsClosed { get; private set; } = true;
+        public float CurrentSpeedLimitKmh { get; private set; } = 120f;
+        public float OverspeedKmh { get; private set; }
+        public bool IsOverspeed { get; private set; }
 
         private readonly BveVehiclePerformance vehicle;
         public BveTrainDynamics(BveVehiclePerformance performance)
@@ -119,6 +122,10 @@ namespace BVE.Unity.Simulation
         public void Step(float deltaTime, float gradePermille, float speedLimitKmh)
         {
             float dt = Mathf.Clamp(deltaTime, 0.001f, 0.05f);
+            CurrentSpeedLimitKmh = Single.IsNaN(speedLimitKmh) || Single.IsInfinity(speedLimitKmh)
+                ? 120f : Mathf.Max(1f, speedLimitKmh);
+            OverspeedKmh = Mathf.Max(0f, SpeedMps * 3.6f - CurrentSpeedLimitKmh);
+            IsOverspeed = OverspeedKmh > 0.5f;
             float powerRatio = (float)PowerNotch / Mathf.Max(1, vehicle.PowerNotches);
             float brakeRatio = (float)BrakeNotch / Mathf.Max(1, vehicle.BrakeNotches);
             float speedKmh = SpeedMps * 3.6f;
