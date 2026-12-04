@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using BVE.Unity.Simulation;
 
 namespace BVE.Unity.Import
 {
@@ -15,6 +16,19 @@ namespace BVE.Unity.Import
         public int BrakeNotch;
         public bool AllDoorsClosed = true;
         public double ElapsedSeconds;
+
+        public static BvePanelRuntimeState FromDynamics(BveTrainDynamics dynamics, double elapsedSeconds)
+        {
+            if (dynamics == null) return new BvePanelRuntimeState { ElapsedSeconds = elapsedSeconds };
+            return new BvePanelRuntimeState
+            {
+                SpeedKmph = dynamics.SpeedMps * 3.6,
+                PowerNotch = dynamics.PowerNotch,
+                BrakeNotch = dynamics.BrakeNotch,
+                AllDoorsClosed = dynamics.DoorsClosed,
+                ElapsedSeconds = elapsedSeconds
+            };
+        }
     }
 
     /// <summary>
