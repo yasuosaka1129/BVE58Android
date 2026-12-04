@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace BVE.Unity.Import
@@ -11,6 +12,13 @@ namespace BVE.Unity.Import
     public static class BveDdsTextureReader
     {
         private const int HeaderSize = 128;
+        private sealed class CacheEntry
+        {
+            public Texture2D Texture;
+            public int References;
+        }
+        private static readonly Dictionary<string, CacheEntry> Cache =
+            new Dictionary<string, CacheEntry>(StringComparer.OrdinalIgnoreCase);
 
         public static Texture2D Load(string path, out string error)
         {
@@ -21,8 +29,18 @@ namespace BVE.Unity.Import
                 return null;
             }
 
+            string cacheKey;
+            try { cacheKey = Path.GetFullPath(path); }
+            catch (Exception ex) { error = "Invalid DDS path: " + ex.Message; return null; }
+            CacheEntry cached;
+            if (Cache.TryGetValue(cacheKey, out cached))
+            {
+                cached.References++;
+                return cached.Texture;
+            }
+
             byte[] bytes;
-            try { bytes = File.ReadAllBytes(path); }
+            try { bytes = File.ReadAllBytes(cacheKey); }
             catch (Exception ex)
             {
                 error = "Cannot read DDS file: " + ex.Message;
@@ -85,7 +103,29 @@ namespace BVE.Unity.Import
             texture.filterMode = FilterMode.Bilinear;
             texture.SetPixels32(pixels);
             texture.Apply(false, true);
+            Cache[cacheKey] = new CacheEntry { Texture = texture, References = 1 };
             return texture;
+        }
+
+
+        public static void Release(string path)
+        {
+            if (String.IsNullOrEmpty(path)) return;
+            string cacheKey;
+            try { cacheKey = Path.GetFullPath(path); }
+            catch { return; }
+
+            CacheEntry entry;
+            if (!Cache.TryGetValue(cacheKey, out entry)) return;
+            entry.References--;
+            if (entry.References > 0) return;
+
+            Cache.Remove(cacheKey);
+            if (entry.Texture != null)
+            {
+                if (Application.isPlaying) UnityEngine.Object.Destroy(entry.Texture);
+                else UnityEngine.Object.DestroyImmediate(entry.Texture);
+            }
         }
 
         private static void DecodeDxt1Block(byte[] data, int offset, int width, int height,
