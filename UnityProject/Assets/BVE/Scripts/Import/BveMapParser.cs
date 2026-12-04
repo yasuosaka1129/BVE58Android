@@ -124,6 +124,8 @@ namespace BVE.Unity.Import
             knownMapFiles.Clear();
             variables.Clear();
             route.MapFiles.Clear();
+            route.Stations.Clear();
+            route.StationListFiles.Clear();
             route.Events.Clear();
             route.StructureAssets.Clear();
             route.StructurePlacements.Clear();
