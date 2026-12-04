@@ -24,11 +24,36 @@ namespace BVE.Unity.Geometry
             var horizontal = new List<BveTrackGeometry.HorizontalElement>();
             var grades = new List<BveTrackGeometry.ProfileElement>();
             var cants = new List<BveTrackGeometry.ProfileElement>();
+            var gauges = new List<BveTrackGeometry.ProfileElement>();
 
+            BuildGaugeProfiles(route.Events, route.LengthMeters, gauges);
             BuildCurves(route.Events, route.LengthMeters, horizontal, cants);
             BuildGradients(route.Events, route.LengthMeters, grades);
 
-            return new BveTrackGeometry(horizontal, grades, cants, integrationStep);
+            return new BveTrackGeometry(horizontal, grades, cants, integrationStep, gauges);
+        }
+
+        private static void BuildGaugeProfiles(IEnumerable<BveRouteEvent> events, double routeLength,
+            List<BveTrackGeometry.ProfileElement> gauges)
+        {
+            // BVE's standard-gauge fallback is 1.067 m. Curve.SetGauge changes the
+            // gauge from its command chainage onward; each interval is kept explicit.
+            double currentGauge = 1.067;
+            double currentStart = 0.0;
+            foreach (BveRouteEvent item in events)
+            {
+                string command = (item.Command ?? "").Trim().ToLowerInvariant();
+                if (!command.EndsWith("curve.setgauge", StringComparison.Ordinal)) continue;
+
+                List<double> args = ReadArguments(item.Arguments);
+                if (args.Count == 0 || args[0] <= 0.1 || args[0] > 3.0) continue;
+
+                AddProfileConstant(gauges, currentStart, item.DistanceMeters, currentGauge);
+                currentGauge = args[0];
+                currentStart = item.DistanceMeters;
+            }
+
+            AddProfileConstant(gauges, currentStart, Math.Max(routeLength, currentStart), currentGauge);
         }
 
         private static void BuildCurves(IEnumerable<BveRouteEvent> events, double routeLength,
