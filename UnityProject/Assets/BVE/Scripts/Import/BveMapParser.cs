@@ -19,7 +19,7 @@ namespace BVE.Unity.Import
         private static readonly Regex ScenarioField = new Regex(
             @"(?im)^\s*(Route|Title|Vehicle)\s*=\s*(.*?)\s*$", RegexOptions.Compiled);
         private static readonly Regex StationLoadCall = new Regex(
-            @"(?i)^\\s*Station\\s*\\.\\s*Load\\s*\\(\\s*['""]([^'""]+)['""]\\s*\\)\\s*$", RegexOptions.Compiled);
+            @"(?i)^\s*Station\s*\.\s*Load\s*\(\s*['""]([^'""]+)['""]\s*\)\s*$", RegexOptions.Compiled);
         private static readonly Regex IncludeCall = new Regex(
             @"(?i)\bInclude\s*(?:\(\s*[""']([^""']+)[""']\s*\)|[""']([^""']+)[""'])",
             RegexOptions.Compiled);
