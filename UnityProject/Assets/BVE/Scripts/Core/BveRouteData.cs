@@ -26,6 +26,7 @@ namespace BVE.Unity.Core
         public string Key;
         public string AssetPath;
         public string ListFile;
+        public bool AssetExists;
     }
 
     [Serializable]
