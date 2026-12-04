@@ -2,6 +2,8 @@ using System;
 using BVE.Unity.Core;
 using BVE.Unity.Geometry;
 using BVE.Unity.Import;
+using BVE.Unity.Input;
+using BVE.Unity.Simulation;
 using BVE.Unity.Rendering;
 using System.Collections.Generic;
 using System.IO;
@@ -26,15 +28,41 @@ namespace BVE.Unity
         public bool createPreviewCameraIfMissing = true;
         public bool createGround = true;
         public float trackSampleSpacingMeters = 0.5f;
+        [Header("Prototype train simulation")]
+        public bool enablePrototypeDynamics = true;
+        [Min(1f)] public float previewSpeedLimitKmh = 120f;
+        public float previewGradePermille;
         private GameObject generatedTrack;
         private GameObject generatedGround;
         private readonly List<Material> generatedMaterials = new List<Material>();
         private string statusMessage = "BVE路線データを確認しています...";
         private string vehicleSummary = String.Empty;
+        private BveTrainDynamics trainDynamics;
+        private BveControllerInputRouter inputRouter;
+        private BvePanelOnGuiRenderer panelRenderer;
 
         private void Start()
         {
             if (loadOnStart) LoadRoutePreview();
+        }
+
+        private void Update()
+        {
+            if (!enablePrototypeDynamics || trainDynamics == null) return;
+            if (inputRouter != null) inputRouter.ApplyTo(trainDynamics);
+            trainDynamics.Step(Time.deltaTime, previewGradePermille,
+                Mathf.Max(1f, previewSpeedLimitKmh));
+        }
+
+        private void InitializeTrainRuntime(BveVehiclePerformance performance)
+        {
+            if (!enablePrototypeDynamics) return;
+            trainDynamics = new BveTrainDynamics(performance ?? new BveVehiclePerformance());
+            inputRouter = GetComponent<BveControllerInputRouter>();
+            if (inputRouter == null)
+                inputRouter = gameObject.AddComponent<BveControllerInputRouter>();
+            if (panelRenderer != null)
+                panelRenderer.BindDynamics(trainDynamics);
         }
 
         [ContextMenu("Load BVE Map Preview")]
@@ -70,9 +98,11 @@ namespace BVE.Unity
                     : parser.LoadMapFile(resolvedMapPath);
 
                 vehicleSummary = String.Empty;
+                trainDynamics = null;
                 if (!String.IsNullOrEmpty(route.VehicleFilePath))
                 {
                     BveVehicleDocument vehicle = new BveVehicleParser().Load(route.VehicleFilePath);
+                    InitializeTrainRuntime(vehicle.FallbackPerformance);
                     vehicleSummary = "車両: " + vehicle.Title + " / 参照 " + vehicle.References.Count + " 件";
                     foreach (string diagnostic in vehicle.Diagnostics)
                         Debug.LogWarning("[BVE Vehicle] " + diagnostic, this);
@@ -88,16 +118,20 @@ namespace BVE.Unity
                             availableImages += panel.Elements[i].ImagePaths.Count;
                         vehicleSummary += " / パネル計器 " + panel.Elements.Count +
                             " 件 / 画像参照 " + availableImages + " 件";
-                        BvePanelOnGuiRenderer panelRenderer =
-                            GetComponent<BvePanelOnGuiRenderer>();
+                        panelRenderer = GetComponent<BvePanelOnGuiRenderer>();
                         if (panelRenderer == null)
                             panelRenderer = gameObject.AddComponent<BvePanelOnGuiRenderer>();
                         panelRenderer.Configure(panel, new BvePanelRuntimeState());
+                        if (trainDynamics != null) panelRenderer.BindDynamics(trainDynamics);
                         foreach (string diagnostic in panel.Diagnostics)
                             Debug.LogWarning("[BVE Panel] " + diagnostic, this);
                         foreach (string diagnostic in panelRenderer.Diagnostics)
                             Debug.LogWarning("[BVE Panel Renderer] " + diagnostic, this);
                     }
+                }
+                else
+                {
+                    InitializeTrainRuntime(new BveVehiclePerformance());
                 }
                 foreach (string diagnostic in route.Diagnostics)
                     Debug.LogWarning("[BVE Route] " + diagnostic, this);
