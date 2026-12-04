@@ -147,17 +147,20 @@ namespace BVE.Unity.Import
                         continue;
                     }
 
-                    // BVE 2.02: a standalone distance marker such as "9981;" or "$Cab16+7;"
-                    // sets the distance for following commands until the next marker.
-                    if (line.EndsWith(";", StringComparison.Ordinal) &&
-                        NumericStart.IsMatch(line) &&
-                        line.IndexOf('(') < 0 &&
-                        line.IndexOf('=') < 0)
+                    // BVE 2.02 distance markers may stand alone ("9981;") or share a
+                    // line with commands ("9981; Curve.BeginTransition(); SpeedLimit.Begin(90);").
+                    int markerEnd = line.IndexOf(';');
+                    if (markerEnd > 0 && NumericStart.IsMatch(line.Substring(0, markerEnd)) &&
+                        line.Substring(0, markerEnd).IndexOf('=') < 0)
                     {
                         double marker;
-                        if (TryEvaluate(line.Substring(0, line.Length - 1), out marker))
+                        if (TryEvaluate(line.Substring(0, markerEnd), out marker))
                         {
                             currentDistance = Math.Max(0.0, marker);
+                            string remainder = line.Substring(markerEnd + 1).Trim();
+                            if (remainder.Length > 0)
+                                ParseCommands(remainder, fullPath, directory, lineIndex + 1,
+                                    Math.Max(0.0, offset + currentDistance), depth);
                             continue;
                         }
                     }
