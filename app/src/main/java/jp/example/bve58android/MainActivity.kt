@@ -267,18 +267,18 @@ class MainActivity : ComponentActivity() {
             val image = ImageView(this).apply {
                 setImageBitmap(BitmapFactory.decodeFile(thumbnail.absolutePath))
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                contentDescription = "\${titleValue} のサムネイル"
+                contentDescription = "${titleValue} のサムネイル"
             }
             row.addView(image, LinearLayout.LayoutParams(if (card) 150 else 92, if (card) 96 else 62).apply { rightMargin = 12 })
         }
         val button = Button(this).apply {
-            this.text = if (card) "\${titleValue}\n\${file.parentFile?.name ?: "Scenarios"}  ・  \${relative}" else "\${titleValue}\n\${relative}"
+            this.text = if (card) "${titleValue}\n${file.parentFile?.name ?: "Scenarios"}  ・  ${relative}" else "${titleValue}\n${relative}"
             textSize = if (card) 16f else 14f
             isAllCaps = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setOnClickListener {
-                status.text = "選択中：\${titleValue}"
-                details.text = "シナリオ：\${relative}\nサムネイル：\${thumbnail?.name ?: "なし"}\n\n選択しました。現在はシナリオ選択まで実装済みです。列車の運転処理・3D描画は次の開発段階です。"
+                status.text = "選択中：${titleValue}"
+                details.text = "シナリオ：${relative}\nサムネイル：${thumbnail?.name ?: "なし"}\n\n選択しました。現在はシナリオ選択まで実装済みです。列車の運転処理・3D描画は次の開発段階です。"
             }
         }
         row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -298,9 +298,9 @@ class MainActivity : ComponentActivity() {
             candidates += File(scenario.parentFile, normalized.substringAfterLast(File.separatorChar))
         }
         imageExtensions.forEach { ext ->
-            candidates += File(scenario.parentFile, "\${scenario.nameWithoutExtension}.\${ext}")
-            candidates += File(scenario.parentFile, "thumbnail.\${ext}")
-            candidates += File(scenario.parentFile, "preview.\${ext}")
+            candidates += File(scenario.parentFile, "${scenario.nameWithoutExtension}.${ext}")
+            candidates += File(scenario.parentFile, "thumbnail.${ext}")
+            candidates += File(scenario.parentFile, "preview.${ext}")
         }
         return candidates.firstOrNull { it.isFile && it.length() > 0L }
     }
