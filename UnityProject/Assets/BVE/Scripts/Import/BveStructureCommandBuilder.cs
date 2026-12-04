@@ -171,11 +171,7 @@ namespace BVE.Unity.Import
                     .Replace('/', Path.DirectorySeparatorChar);
                 if (Path.IsPathRooted(normalized)) return null;
                 string candidate = Path.GetFullPath(Path.Combine(directory, normalized));
-                string rootPath = Path.GetFullPath(root);
-                string rootPrefix = rootPath + Path.DirectorySeparatorChar;
-                return candidate.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase) ||
-                    String.Equals(candidate, rootPath, StringComparison.OrdinalIgnoreCase)
-                    ? candidate : null;
+                return candidate;
             }
             catch { return null; }
         }
