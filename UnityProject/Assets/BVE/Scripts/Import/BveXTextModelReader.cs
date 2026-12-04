@@ -467,6 +467,7 @@ namespace BVE.Unity.Import
 
         private static bool ReadDouble(List<Token> tokens, ref int cursor, int limit, out double value)
         {
+            value = 0.0;
             while (cursor < limit && IsSeparator(tokens[cursor].Value)) cursor++;
             if (cursor >= limit ||
                 !Double.TryParse(tokens[cursor].Value, NumberStyles.Float,
