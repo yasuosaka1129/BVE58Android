@@ -93,6 +93,12 @@ namespace BVE.Unity.Rendering
             if (shader == null) shader = Shader.Find("Universal Render Pipeline/Unlit");
             if (shader == null) shader = Shader.Find("Unlit/Color");
 
+            if (shader == null)
+            {
+                Debug.LogError("No supported Unity shader was found for BVE model rendering.", this);
+                shader = Shader.Find("Sprites/Default");
+            }
+            if (shader == null) return new Material(Shader.Find("Hidden/InternalErrorShader"));
             var material = new Material(shader);
             if (source != null)
             {
@@ -109,8 +115,8 @@ namespace BVE.Unity.Rendering
 
         private static void DestroyObject(Object value)
         {
-            if (Application.isPlaying) Destroy(value);
-            else DestroyImmediate(value);
+            if (Application.isPlaying) UnityEngine.Object.Destroy(value);
+            else UnityEngine.Object.DestroyImmediate(value);
         }
 
         private void OnDestroy()
