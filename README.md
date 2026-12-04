@@ -1,21 +1,33 @@
-# BVE 5.8 Android Simulator — prototype 0.2.1
+# BVE 5.8 Android Simulator — prototype 0.3.0
 
-Android Studio project scaffold for importing and pre-analyzing BVE scenario ZIP packages.
+An incremental Android simulator prototype. It imports a BVE Scenarios directory into app-private storage, discovers scenario files and provides an initial route-analysis and driving preview.
 
-## Current status
-- Select and import a ZIP using Android Storage Access Framework.
-- Scan scenario, route include, vehicle, model, texture, audio and Windows DLL references.
-- Try UTF-8 and Shift_JIS text decoding.
+## Implemented prototype features
 
-## Not implemented yet
-- Actual train driving / simulation loop.
-- Full BVE 5.8 grammar and execution compatibility.
-- DirectX `.x` / DDS rendering, vehicle physics, panel and sound engine.
-- Windows ATS/BveEx/DetailManager/MotorMaster DLL execution.
+- Import ZIP packages or a selected Scenarios folder while preserving relative folder structure.
+- Discover BVE Scenario files and show folder, list or card layouts with recursively indexed thumbnails.
+- Parse Scenario Route references and recursively read Map Include files.
+- Build distance-indexed route events and sample an approximate track centerline from curve radius and gradient commands.
+- Apply a starter train dynamics model with traction, coasting resistance, gradient force, service braking and speed caps.
+- Add an approximate curve-speed envelope, approach braking for speed-limit changes, and braking toward section markers.
+- Add station marker detection, station approach braking and a door traction interlock.
+- Show a perspective track preview, speedometer, signal state, speed limit, position and basic cab controls.
 
-This is an early prototype, not a complete BVE-compatible simulator. APK compilation and physical-device testing have not yet been completed.
+## Important compatibility limits
 
-## Build
-Open this project in Android Studio with JDK 17 and Android SDK Platform 35, or run the **Build Android APK** GitHub Actions workflow. A successful workflow uploads a debug APK artifact.
+This is **not** a full BVE 5.8 implementation. The current parser and simulation engine support only a subset and interpret some command parameters approximately. In particular:
 
-Do not upload route or vehicle packages to this repository. Keep user-provided content on the device and respect the rights holders' redistribution terms.
+- Transition curves and transition gradients are not yet modelled with full BVE semantics.
+- Track structures, scenery, animated objects, detailed cant/superelevation, accurate signal block logic and multiple-train occupancy are not implemented.
+- The train model currently uses prototype mass, traction and brake values; it does not yet load all vehicle performance, motor, brake and timetable parameters from vehicle data.
+- Station stopping, door operation and signal aspects are starter approximations and require validation against actual route files.
+- The perspective track view draws a simplified track preview; it does not yet render BVE .x models, DDS textures, vehicles or full scenery.
+- Windows ATS/BveEx/DetailManager/MotorMaster DLLs cannot be loaded directly on Android and require compatible native replacements.
+
+## Build and test
+
+Open the project in Android Studio with JDK 17 and Android SDK Platform 35, or use the **Build Android APK** GitHub Actions workflow. A successful workflow uploads a debug APK artifact.
+
+Build success confirms compilation only. It does not prove route correctness or runtime compatibility. Test with route data that you are authorized to use, and report any parser diagnostics or unexpected behaviour so the supported command set can be expanded.
+
+Do not commit route or vehicle packages to this repository. Keep imported content on the device and respect the rights holders' redistribution terms.
