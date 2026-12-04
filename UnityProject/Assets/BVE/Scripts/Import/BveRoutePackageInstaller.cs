@@ -48,10 +48,12 @@ namespace BVE.Unity.Import
                 Directory.CreateDirectory(installDirectory);
 
                 long totalBytes = 0;
+                long totalWrittenBytes = 0;
                 int entryCount = 0;
                 var extractedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-                using (var archive = ZipFile.OpenRead(zipPath))
+                using (var zipStream = new FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Read))
                 {
                     foreach (ZipArchiveEntry entry in archive.Entries)
                     {
@@ -108,7 +110,22 @@ namespace BVE.Unity.Import
 
                         using (Stream input = entry.Open())
                         using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write))
-                            input.CopyTo(output);
+                        {
+                            byte[] buffer = new byte[81920];
+                            long entryWrittenBytes = 0;
+                            int bytesRead;
+                            while ((bytesRead = input.Read(buffer, 0, buffer.Length)) > 0)
+                            {
+                                entryWrittenBytes += bytesRead;
+                                totalWrittenBytes += bytesRead;
+                                if (entryWrittenBytes > entry.Length ||
+                                    totalWrittenBytes > MaximumUncompressedBytes)
+                                    throw new InvalidDataException("ZIPの実際の展開サイズが上限を超えています。");
+                                output.Write(buffer, 0, bytesRead);
+                            }
+                            if (entryWrittenBytes != entry.Length)
+                                throw new InvalidDataException("ZIP内のファイルサイズが一致しません: " + relativePath);
+                        }
                     }
                 }
 
