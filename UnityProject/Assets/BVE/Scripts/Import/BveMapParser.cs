@@ -10,24 +10,35 @@ using BVE.Unity.Core;
 namespace BVE.Unity.Import
 {
     /// <summary>
-    /// Conservative BVE Scenario/Map reader. It parses data commands only;
-    /// it never executes scripts or Windows plugin DLLs.
+    /// Conservative BVE Scenario/Map reader.
+    /// Supports legacy distance,command rows and BVE Map 2.02 distance-marker rows.
+    /// It preserves command text; it does not execute route scripts or Windows plugin DLLs.
     /// </summary>
     public sealed class BveMapParser
     {
         private static readonly Regex ScenarioField = new Regex(
-            @"(?im)^\s*(Route|Title)\s*=\s*(.*?)\s*$",
-            RegexOptions.Compiled);
+            @"(?im)^\s*(Route|Title)\s*=\s*(.*?)\s*$", RegexOptions.Compiled);
         private static readonly Regex IncludeCall = new Regex(
-            @"(?i)\bInclude\s*\(\s*[""']([^""']+)[""']\s*\)",
+            @"(?i)\bInclude\s*(?:\(\s*[""']([^""']+)[""']\s*\)|[""']([^""']+)[""'])",
             RegexOptions.Compiled);
+        private static readonly Regex VariableAssignment = new Regex(
+            @"^\s*\$([A-Za-z0-9_]+)\s*=\s*(.*?)\s*;?\s*$", RegexOptions.Compiled);
+        private static readonly Regex NumericStart = new Regex(
+            @"^\s*(?:\$[A-Za-z0-9_]+|[+\-]?(?:\d|\.\d))", RegexOptions.Compiled);
 
-        private readonly HashSet<string> visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> activeIncludes =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> knownMapFiles =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, double> variables =
+            new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         private readonly BveRouteDocument route = new BveRouteDocument();
 
         public BveRouteDocument LoadScenario(string scenarioPath)
         {
-            visited.Clear();
+            activeIncludes.Clear();
+            knownMapFiles.Clear();
+            variables.Clear();
             route.MapFiles.Clear();
             route.Events.Clear();
             route.Diagnostics.Clear();
@@ -57,6 +68,7 @@ namespace BVE.Unity.Import
             string baseDirectory = Path.GetDirectoryName(Path.GetFullPath(scenarioPath));
             foreach (string reference in fields["Route"].Split('|'))
             {
+                // Scenario route entries may include a BVE weight suffix (for example "* 1").
                 string relative = reference.Split('*')[0].Trim();
                 if (relative.Length == 0) continue;
                 string mapPath = ResolveSafe(baseDirectory, relative);
@@ -71,6 +83,8 @@ namespace BVE.Unity.Import
             route.Events.Sort((a, b) => a.DistanceMeters.CompareTo(b.DistanceMeters));
             route.LengthMeters = route.Events.Count == 0 ? 0.0 :
                 route.Events.Max(e => e.DistanceMeters);
+            if (route.Events.Count == 0)
+                route.Diagnostics.Add("No route commands were parsed. Check the map syntax and encoding.");
             return route;
         }
 
@@ -83,57 +97,118 @@ namespace BVE.Unity.Import
             }
 
             string fullPath = Path.GetFullPath(path);
-            if (!visited.Add(fullPath)) return;
-            route.MapFiles.Add(fullPath);
-
-            string[] lines;
-            try { lines = File.ReadAllLines(fullPath, DetectEncoding(fullPath)); }
-            catch (Exception ex)
+            if (!activeIncludes.Add(fullPath))
             {
-                route.Diagnostics.Add("Cannot read map " + fullPath + ": " + ex.Message);
+                route.Diagnostics.Add("Recursive Include skipped: " + fullPath);
                 return;
             }
+            if (knownMapFiles.Add(fullPath)) route.MapFiles.Add(fullPath);
 
-            for (int lineIndex = 0; lineIndex < lines.Length; lineIndex++)
+            try
             {
-                string line = StripSlashComment(lines[lineIndex]).Trim();
-                if (line.Length == 0 || line.StartsWith(";")) continue;
-
-                int comma = FindOutsideQuotes(line, ',');
-                if (comma < 0) continue;
-
-                double localDistance;
-                if (!Double.TryParse(line.Substring(0, comma).Trim(),
-                    NumberStyles.Float, CultureInfo.InvariantCulture, out localDistance) ||
-                    Double.IsNaN(localDistance) || Double.IsInfinity(localDistance))
-                    continue;
-
-                double distance = Math.Max(0.0, offset + localDistance);
-                foreach (string commandText in SplitCommands(line.Substring(comma + 1)))
+                string[] lines;
+                try { lines = File.ReadAllLines(fullPath, DetectEncoding(fullPath)); }
+                catch (Exception ex)
                 {
-                    Match include = IncludeCall.Match(commandText);
-                    if (include.Success)
+                    route.Diagnostics.Add("Cannot read map " + fullPath + ": " + ex.Message);
+                    return;
+                }
+
+                double currentDistance = 0.0;
+                string directory = Path.GetDirectoryName(fullPath);
+
+                for (int lineIndex = 0; lineIndex < lines.Length; lineIndex++)
+                {
+                    string raw = lines[lineIndex];
+                    string line = StripComments(raw).Trim();
+                    if (line.Length == 0) continue;
+
+                    // BVE variables are numeric expressions, e.g. $a=42240; or $Cab16=11856;
+                    Match assignment = VariableAssignment.Match(line);
+                    if (assignment.Success)
                     {
-                        string child = ResolveSafe(Path.GetDirectoryName(fullPath), include.Groups[1].Value);
-                        if (child == null || !File.Exists(child))
-                            route.Diagnostics.Add(Path.GetFileName(fullPath) + ":" + (lineIndex + 1) +
-                                " Include not found: " + include.Groups[1].Value);
+                        double variableValue;
+                        if (TryEvaluate(assignment.Groups[2].Value, out variableValue))
+                            variables[assignment.Groups[1].Value] = variableValue;
                         else
-                            ParseMap(child, distance, depth + 1);
+                            route.Diagnostics.Add(Path.GetFileName(fullPath) + ":" + (lineIndex + 1) +
+                                " Unsupported variable expression: " + assignment.Groups[2].Value);
                         continue;
                     }
 
-                    string command = commandText.Split('(')[0].Split('=')[0].Trim();
-                    if (command.Length == 0) continue;
-                    route.Events.Add(new BveRouteEvent {
-                        DistanceMeters = distance,
-                        Command = command,
-                        Arguments = commandText,
-                        SourceFile = fullPath,
-                        SourceLine = lineIndex + 1,
-                        Category = Classify(command)
-                    });
+                    // BVE 2.02: a standalone distance marker such as "9981;" or "$Cab16+7;"
+                    // sets the distance for following commands until the next marker.
+                    if (line.EndsWith(";", StringComparison.Ordinal) &&
+                        NumericStart.IsMatch(line) &&
+                        line.IndexOf('(') < 0 &&
+                        line.IndexOf('=') < 0)
+                    {
+                        double marker;
+                        if (TryEvaluate(line.Substring(0, line.Length - 1), out marker))
+                        {
+                            currentDistance = Math.Max(0.0, marker);
+                            continue;
+                        }
+                    }
+
+                    // Legacy BVE row form: distance, command[; command...]
+                    int comma = FindOutsideQuotes(line, ',');
+                    if (comma >= 0)
+                    {
+                        double localDistance;
+                        if (TryEvaluate(line.Substring(0, comma).Trim(), out localDistance))
+                        {
+                            double distance = Math.Max(0.0, offset + localDistance);
+                            ParseCommands(line.Substring(comma + 1), fullPath, directory,
+                                lineIndex + 1, distance, depth);
+                            continue;
+                        }
+                    }
+
+                    // Commands in Map 2.02 follow the most recent distance marker.
+                    ParseCommands(line, fullPath, directory, lineIndex + 1,
+                        Math.Max(0.0, offset + currentDistance), depth);
                 }
+            }
+            finally
+            {
+                activeIncludes.Remove(fullPath);
+            }
+        }
+
+        private void ParseCommands(string source, string sourceFile, string directory,
+            int lineNumber, double distance, int depth)
+        {
+            foreach (string commandText in SplitCommands(source))
+            {
+                string commandLine = commandText.Trim().TrimEnd(';').Trim();
+                if (commandLine.Length == 0) continue;
+
+                Match include = IncludeCall.Match(commandLine);
+                if (include.Success)
+                {
+                    string includeName = include.Groups[1].Success
+                        ? include.Groups[1].Value : include.Groups[2].Value;
+                    string child = ResolveSafe(directory, includeName);
+                    if (child == null || !File.Exists(child))
+                        route.Diagnostics.Add(Path.GetFileName(sourceFile) + ":" + lineNumber +
+                            " Include not found or invalid path: " + includeName);
+                    else
+                        ParseMap(child, distance, depth + 1);
+                    continue;
+                }
+
+                string command = commandLine.Split('(')[0].Split('=')[0].Trim();
+                if (command.Length == 0) continue;
+
+                route.Events.Add(new BveRouteEvent {
+                    DistanceMeters = distance,
+                    Command = command,
+                    Arguments = commandLine,
+                    SourceFile = sourceFile,
+                    SourceLine = lineNumber,
+                    Category = Classify(command)
+                });
             }
         }
 
@@ -147,10 +222,25 @@ namespace BVE.Unity.Import
             if (name.Contains("speedlimit")) return BveCommandCategory.SpeedLimit;
             if (name.Contains("section")) return BveCommandCategory.Section;
             if (name.Contains("beacon")) return BveCommandCategory.Beacon;
-            if (name.Contains("structure")) return BveCommandCategory.Structure;
+            if (name.Contains("structure") || name.Contains("repeater")) return BveCommandCategory.Structure;
             if (name.Contains("sound")) return BveCommandCategory.Sound;
-            if (name.Contains("track")) return BveCommandCategory.Track;
+            if (name.Contains("track") || name.StartsWith("curve.")) return BveCommandCategory.Track;
             return BveCommandCategory.Other;
+        }
+
+        private bool TryEvaluate(string expression, out double value)
+        {
+            try
+            {
+                var parser = new NumericExpressionParser(expression, variables);
+                value = parser.Parse();
+                return !Double.IsNaN(value) && !Double.IsInfinity(value);
+            }
+            catch
+            {
+                value = 0.0;
+                return false;
+            }
         }
 
         private static IEnumerable<string> SplitCommands(string source)
@@ -197,18 +287,22 @@ namespace BVE.Unity.Import
             return -1;
         }
 
-        private static string StripSlashComment(string source)
+        private static string StripComments(string source)
         {
             char quote = '\0';
-            for (int i = 0; i + 1 < source.Length; i++)
+            for (int i = 0; i < source.Length; i++)
             {
                 char c = source[i];
                 if (quote != '\0')
                 {
                     if (c == quote && (i == 0 || source[i - 1] != '\\')) quote = '\0';
+                    continue;
                 }
-                else if (c == '"' || c == '\'') quote = c;
-                else if (c == '/' && source[i + 1] == '/') return source.Substring(0, i);
+                if (c == '"' || c == '\'') quote = c;
+                else if (c == '/' && i + 1 < source.Length && source[i + 1] == '/')
+                    return source.Substring(0, i);
+                else if (c == '#')
+                    return source.Substring(0, i);
             }
             return source;
         }
@@ -239,7 +333,6 @@ namespace BVE.Unity.Import
             }
             catch
             {
-                // Legacy Japanese BVE route files are commonly encoded in Windows-932.
                 return Encoding.GetEncoding(932);
             }
         }
@@ -256,6 +349,115 @@ namespace BVE.Unity.Import
         private static string Unquote(string value)
         {
             return value.Trim().Trim('"', '\'');
+        }
+
+        /// <summary>Small arithmetic evaluator for BVE distance and numeric variable expressions.</summary>
+        private sealed class NumericExpressionParser
+        {
+            private readonly string text;
+            private readonly IDictionary<string, double> values;
+            private int position;
+
+            public NumericExpressionParser(string expression, IDictionary<string, double> variables)
+            {
+                text = expression ?? "";
+                values = variables;
+            }
+
+            public double Parse()
+            {
+                double result = ParseAddSubtract();
+                SkipSpaces();
+                if (position != text.Length) throw new FormatException("Unexpected token");
+                return result;
+            }
+
+            private double ParseAddSubtract()
+            {
+                double value = ParseMultiplyDivide();
+                while (true)
+                {
+                    SkipSpaces();
+                    if (Take('+')) value += ParseMultiplyDivide();
+                    else if (Take('-')) value -= ParseMultiplyDivide();
+                    else return value;
+                }
+            }
+
+            private double ParseMultiplyDivide()
+            {
+                double value = ParseUnary();
+                while (true)
+                {
+                    SkipSpaces();
+                    if (Take('*')) value *= ParseUnary();
+                    else if (Take('/')) value /= ParseUnary();
+                    else return value;
+                }
+            }
+
+            private double ParseUnary()
+            {
+                SkipSpaces();
+                if (Take('+')) return ParseUnary();
+                if (Take('-')) return -ParseUnary();
+                if (Take('('))
+                {
+                    double value = ParseAddSubtract();
+                    SkipSpaces();
+                    if (!Take(')')) throw new FormatException("Missing closing parenthesis");
+                    return value;
+                }
+                if (Take('$'))
+                {
+                    string name = ReadIdentifier();
+                    double value;
+                    if (!values.TryGetValue(name, out value)) throw new FormatException("Unknown variable $" + name);
+                    return value;
+                }
+                return ReadNumber();
+            }
+
+            private double ReadNumber()
+            {
+                SkipSpaces();
+                int start = position;
+                bool dot = false;
+                while (position < text.Length)
+                {
+                    char c = text[position];
+                    if (Char.IsDigit(c)) { position++; continue; }
+                    if (c == '.' && !dot) { dot = true; position++; continue; }
+                    break;
+                }
+                if (start == position) throw new FormatException("Number expected");
+                double value;
+                if (!Double.TryParse(text.Substring(start, position - start),
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+                    throw new FormatException("Invalid number");
+                return value;
+            }
+
+            private string ReadIdentifier()
+            {
+                int start = position;
+                while (position < text.Length &&
+                    (Char.IsLetterOrDigit(text[position]) || text[position] == '_'))
+                    position++;
+                if (start == position) throw new FormatException("Variable name expected");
+                return text.Substring(start, position - start);
+            }
+
+            private bool Take(char c)
+            {
+                if (position < text.Length && text[position] == c) { position++; return true; }
+                return false;
+            }
+
+            private void SkipSpaces()
+            {
+                while (position < text.Length && Char.IsWhiteSpace(text[position])) position++;
+            }
         }
     }
 }
