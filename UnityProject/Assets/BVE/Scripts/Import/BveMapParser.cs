@@ -412,6 +412,12 @@ namespace BVE.Unity.Import
                     StuckInDoorSeconds = ParseNonNegative(CsvAt(columns, 12))
                 };
                 route.Stations[key] = entry;
+                if (entry.ParsedArrivalTime.Kind == BveStationTimeKind.Invalid)
+                    route.Diagnostics.Add(Path.GetFileName(fullPath) + ":" + (i + 1) +
+                        " Invalid arrivalTime; expected HH:mm:ss, p, or blank.");
+                if (entry.ParsedDepartureTime.Kind == BveStationTimeKind.Invalid)
+                    route.Diagnostics.Add(Path.GetFileName(fullPath) + ":" + (i + 1) +
+                        " Invalid depertureTime; expected HH:mm:ss, t, or blank.");
                 if (columns.Count > 13)
                     route.Diagnostics.Add(Path.GetFileName(fullPath) + ":" + (i + 1) +
                         " Station list has extra columns; trailing values were ignored.");
