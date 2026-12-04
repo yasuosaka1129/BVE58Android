@@ -1,0 +1,25 @@
+# BVE structure command import
+
+This stage converts route commands into data records. It does not yet decode .x meshes, load DDS textures, or create visible Unity objects.
+
+## Supported commands
+
+- Structure['key'].Put(track, x, y, z, rx, ry, rz, tilt, span)
+- Structure['key'].Put0(track, tilt, span)
+- Repeater['key'].Begin(track, x, y, z, rx, ry, rz, tilt, span, interval, structureKey...)
+- Repeater['key'].Begin0(track, tilt, span, interval, structureKey...)
+- Repeater['key'].End()
+
+The structure and repeater keys are retained as strings. Explicit placement Z is treated as an offset from the command chainage. Repeater placement generation is lazy: callers can request only a visible chainage window instead of creating thousands of objects for an entire route.
+
+## Current limitations
+
+- PutBetween, track-branch geometry, variable/string expansion in structure keys, and all BVE expression forms are not implemented here.
+- Track identifiers are preserved, but non-main-track geometry is not yet resolved.
+- Span and Tilt are retained as metadata; curved-model deformation and tilt behavior still need to be implemented in the renderer.
+- Structure list files are not yet resolved to model paths. .x model decoding, DDS texture import, material conversion, and Unity object instantiation remain future work.
+- This parser does not execute Windows plugin DLLs.
+
+## Osaka Monorail route inspection
+
+The supplied Osaka Monorail Ver. 1.2 archive contains active Structure.Put, Repeater.Begin, and Repeater.End commands in its map fragments. The import layer now extracts those commands into route data, but visual placement is not complete until the asset pipeline is implemented and tested in Unity.
