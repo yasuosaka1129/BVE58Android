@@ -71,6 +71,21 @@ namespace BVE.Unity
                 panelRenderer.BindDynamics(trainDynamics);
         }
 
+        /// <summary>
+        /// Loads a route entry point returned by BveRoutePackageInstaller.
+        /// The path is absolute so the installed package's relative references remain rooted correctly.
+        /// </summary>
+        public void LoadRoutePreviewFromPath(string absoluteMapPath)
+        {
+            if (String.IsNullOrWhiteSpace(absoluteMapPath))
+            {
+                statusMessage = "読み込む路線ファイルが指定されていません。";
+                return;
+            }
+            mapFilePath = absoluteMapPath;
+            LoadRoutePreview();
+        }
+
         [ContextMenu("Load BVE Map Preview")]
         public void LoadRoutePreview()
         {
