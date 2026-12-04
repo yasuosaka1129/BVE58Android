@@ -21,6 +21,14 @@ namespace BVE.Unity.Core
     }
 
     [Serializable]
+    public sealed class BveStructureAsset
+    {
+        public string Key;
+        public string AssetPath;
+        public string ListFile;
+    }
+
+    [Serializable]
     public sealed class BveStructurePlacement
     {
         public double DistanceMeters;
@@ -53,6 +61,7 @@ namespace BVE.Unity.Core
         public string ScenarioPath;
         public readonly List<string> MapFiles = new List<string>();
         public readonly List<BveRouteEvent> Events = new List<BveRouteEvent>();
+        public readonly List<BveStructureAsset> StructureAssets = new List<BveStructureAsset>();
         public readonly List<BveStructurePlacement> StructurePlacements = new List<BveStructurePlacement>();
         public readonly List<BveRepeaterSegment> RepeaterSegments = new List<BveRepeaterSegment>();
         public readonly List<string> Diagnostics = new List<string>();
