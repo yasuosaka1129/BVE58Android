@@ -192,13 +192,36 @@ namespace BVE.Unity
 
         private void OnGUI()
         {
-            if (String.IsNullOrEmpty(statusMessage)) return;
-            GUIStyle style = new GUIStyle(GUI.skin.box);
-            style.fontSize = Mathf.Clamp(Screen.width / 32, 18, 30);
-            style.alignment = TextAnchor.UpperLeft;
-            style.wordWrap = true;
-            float width = Mathf.Min(Screen.width - 32f, 760f);
-            GUI.Box(new Rect(16f, 16f, width, 160f), statusMessage + (String.IsNullOrEmpty(vehicleSummary) ? String.Empty : "\n" + vehicleSummary), style);
+            if (!String.IsNullOrEmpty(statusMessage))
+            {
+                GUIStyle style = new GUIStyle(GUI.skin.box);
+                style.fontSize = Mathf.Clamp(Screen.width / 32, 18, 30);
+                style.alignment = TextAnchor.UpperLeft;
+                style.wordWrap = true;
+                float width = Mathf.Min(Screen.width - 32f, 760f);
+                GUI.Box(new Rect(16f, 16f, width, 160f),
+                    statusMessage + (String.IsNullOrEmpty(vehicleSummary) ? String.Empty : "\n" + vehicleSummary), style);
+            }
+
+            if (trainDynamics != null)
+            {
+                float speedKmh = trainDynamics.SpeedMps * 3.6f;
+                string drivingStatus = "速度 " + speedKmh.ToString("0.0") + " km/h"
+                    + "   制限 " + trainDynamics.CurrentSpeedLimitKmh.ToString("0") + " km/h"
+                    + "\n力行 " + trainDynamics.PowerNotch
+                    + "   ブレーキ " + trainDynamics.BrakeNotch;
+                GUIStyle driveStyle = new GUIStyle(GUI.skin.box);
+                driveStyle.fontSize = Mathf.Clamp(Screen.width / 36, 16, 26);
+                driveStyle.alignment = TextAnchor.MiddleLeft;
+                driveStyle.normal.textColor = trainDynamics.IsOverspeed
+                    ? new Color(1f, 0.35f, 0.25f) : Color.white;
+                driveStyle.wordWrap = true;
+                float driveWidth = Mathf.Min(Screen.width - 32f, 420f);
+                GUI.Box(new Rect(Screen.width - driveWidth - 16f, 16f, driveWidth, 88f),
+                    drivingStatus + (trainDynamics.IsOverspeed
+                        ? "\n速度超過 +" + trainDynamics.OverspeedKmh.ToString("0.0") + " km/h"
+                        : String.Empty), driveStyle);
+            }
         }
         private void BuildTrackPreview(BveTrackGeometry geometry, double routeLength)
         {
