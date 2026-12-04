@@ -34,7 +34,7 @@ The archive inspection found 478 distinct texture filename references. Some refe
 3. Set `Visible Start Meters` and `Visible End Meters` to the chainage range to preview.
 4. Open the component context menu and run `Load BVE Map Preview`.
 
-The preview currently renders supported structures on Track 0 only. It does not yet generate the complete route scene, resolve branch tracks, or create a final Android-ready route package. On Android, the route files must first be copied/extracted to a normal readable app file location; automatic archive import is a separate task.
+The direct Map loader expands Include files as inserted map content: each included file starts its own distance-marker state at 0 m, the parent distance state resumes after the include, and nested include paths are resolved from the entry map directory. This matches the inspected BVE Map include behavior. The preview currently renders supported structures on Track 0 only. It does not yet generate the complete route scene, resolve branch tracks, or create a final Android-ready route package. On Android, the route files must first be copied/extracted to a normal readable app file location; automatic archive import is a separate task.
 
 ## Coordinate and geometry notes
 
