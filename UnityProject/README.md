@@ -16,7 +16,8 @@ Open this folder as a Unity project using Unity 6 (6000.0.32f1 baseline) with th
 - Numeric distance expressions and numeric variables such as `$a=42240;` and `$Cab16+7;`.
 - Include parsing for both `Include('file.txt');` and `include'file.txt';`, with recursion protection and duplicate-include handling.
 - Original command text, source filename and line number retained as route events.
-- Main-track `Curve.BeginTransition`, `Curve.Begin`, `Curve.BeginCircular`, `Curve.Change`, `Curve.Interpolate`, `Curve.SetFunction`, `Curve.End`, and main `Gradient.BeginTransition`, `Gradient.BeginConst`, `Gradient.Begin`, `Gradient.Interpolate`, `Gradient.End` converted to alignment profiles.
+- Main-track `Curve.BeginTransition`, `Curve.Begin`, `Curve.BeginCircular`, `Curve.Change`, `Curve.Interpolate`, `Curve.SetFunction`, `Curve.SetGauge`, `Curve.End`, and main `Gradient.BeginTransition`, `Gradient.BeginConst`, `Gradient.Begin`, `Gradient.Interpolate`, `Gradient.End` converted to alignment profiles.
+- `Curve.SetGauge` is retained as a chainage-based gauge profile; rail spacing and sleeper cant alignment use the local gauge sample instead of a single scene-wide gauge value.
 - Incrementally cached track geometry samples to avoid reintegrating from chainage zero on every query.
 - Procedural rail, ballast and cant-aligned sleeper mesh generation.
 - A starter train-dynamics class and normalized touch/controller input foundation.
@@ -30,7 +31,7 @@ After parsing a route, call `BveRouteValidator.Validate(route, geometry)` from n
 
 This is a migration foundation, **not yet a full BVE 5.8 player**. The parser preserves many route commands but does not yet implement the complete BVE command grammar or all BVE 5.8 semantics. In particular:
 - Every expression/function, all scenario route-selection semantics, all track-index rules, and every legacy encoding edge case still need implementation and validation.
-- Main-track curve/gradient interpretation is an initial adapter. Other-track positioning/cant, switches, branches, vertical/horizontal transition-function variants, and route-specific edge cases need further work.
+- Main-track curve/gradient interpretation is an initial adapter. `Curve.SetGauge` is supported as a piecewise-constant gauge profile, but curve center offsets, other-track positioning/cant, switches, branches, vertical/horizontal transition-function variants, and route-specific edge cases need further work.
 - Station stop positions, signals, sections, speed limits, beacons, sounds, structures and repeaters are parsed as events but are not yet all interpreted by runtime systems.
 - `.x` models and DDS textures need dedicated import/conversion support; this folder does not yet render the route package's complete asset set.
 - Vehicle performance curves, motor characteristics, brake systems, pressure systems, and vehicle-specific control logic need proper parsers.
