@@ -14,6 +14,9 @@ The supplied Osaka Monorail Main Line Ver. 1.2 archive contains 409 `.x` files. 
 - Shares decoded textures through a reference-counted cache so repeated structure instances do not duplicate the same texture in memory.
 - Expands face corners into Unity vertices so UVs and per-corner normals can be retained, then triangulates polygons.
 - Creates Unity child MeshFilter / MeshRenderer objects and material instances.
+- Resolves referenced DDS paths relative to the `.x` file (including case-only filename differences), then assigns decoded DXT1/DXT5 textures.
+- Uses a shared reference-counted texture cache so repeated route structures reuse texture memory.
+- Adds a first-pass route scene renderer and a `BveMapPreviewBootstrap` component that can load a direct BVE Map 2.02 file and display supported structures in a chosen chainage window.
 
 ## Not yet implemented
 
@@ -23,6 +26,15 @@ The supplied Osaka Monorail Main Line Ver. 1.2 archive contains 409 `.x` files. 
 - Automated Unity Editor or Android build verification. The current environment did not have Unity or a C# compiler available, so this code is committed as an implementation stage and must be compiled/tested in Unity before use.
 
 The archive inspection found 478 distinct texture filename references. Some referenced files are absent or misnamed in the archive (including repeated references to `2117m.dds`); those are reported as missing rather than silently substituted.
+
+## Quick preview setup
+
+1. In a Unity scene, create an empty GameObject and add `BveMapPreviewBootstrap`.
+2. Set `Map File Path` to the extracted `Train_1107_1.txt` file (or another direct `BveTs Map 2.02` entry file).
+3. Set `Visible Start Meters` and `Visible End Meters` to the chainage range to preview.
+4. Open the component context menu and run `Load BVE Map Preview`.
+
+The preview currently renders supported structures on Track 0 only. It does not yet generate the complete route scene, resolve branch tracks, or create a final Android-ready route package. On Android, the route files must first be copied/extracted to a normal readable app file location; automatic archive import is a separate task.
 
 ## Coordinate and geometry notes
 
