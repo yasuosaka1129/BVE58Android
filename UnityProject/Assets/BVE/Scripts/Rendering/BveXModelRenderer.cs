@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using BVE.Unity.Import;
@@ -8,7 +9,7 @@ namespace BVE.Unity.Rendering
 {
     /// <summary>
     /// Loads supported text .x meshes into child GameObjects.
-    /// Texture filenames are retained by the reader, but DDS decoding is a separate stage.
+    /// Supports text .x meshes and the DXT1/DXT5 DDS textures referenced by their materials.
     /// </summary>
     public sealed class BveXModelRenderer : MonoBehaviour
     {
@@ -18,6 +19,8 @@ namespace BVE.Unity.Rendering
         private readonly List<Mesh> generatedMeshes = new List<Mesh>();
         private readonly List<Material> generatedMaterials = new List<Material>();
         private readonly List<GameObject> generatedObjects = new List<GameObject>();
+        private readonly Dictionary<string, Texture2D> textureCache =
+            new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
 
         public bool LoadModel(string modelPath)
         {
@@ -29,6 +32,7 @@ namespace BVE.Unity.Rendering
                     Debug.LogWarning("[BVE .x] " + diagnostic, this);
             }
             if (model.Meshes.Count == 0) return false;
+            string modelDirectory = Path.GetDirectoryName(Path.GetFullPath(modelPath));
 
             for (int i = 0; i < model.Meshes.Count; i++)
             {
@@ -62,7 +66,7 @@ namespace BVE.Unity.Rendering
                 {
                     BveXMaterialData sourceMaterial = source.Materials != null &&
                         sub < source.Materials.Length ? source.Materials[sub] : null;
-                    materials[sub] = CreateMaterial(sourceMaterial);
+                    materials[sub] = CreateMaterial(sourceMaterial, modelDirectory);
                     generatedMaterials.Add(materials[sub]);
                 }
                 renderer.sharedMaterials = materials;
@@ -82,9 +86,12 @@ namespace BVE.Unity.Rendering
             generatedObjects.Clear();
             generatedMeshes.Clear();
             generatedMaterials.Clear();
+            foreach (Texture2D texture in textureCache.Values)
+                if (texture != null) DestroyObject(texture);
+            textureCache.Clear();
         }
 
-        private Material CreateMaterial(BveXMaterialData source)
+        private Material CreateMaterial(BveXMaterialData source, string modelDirectory)
         {
             Shader shader = null;
             if (!useUnlitFallback)
@@ -104,6 +111,16 @@ namespace BVE.Unity.Rendering
             {
                 material.color = source.Diffuse;
                 material.name = source.Name;
+                if (!String.IsNullOrEmpty(source.TextureFile))
+                {
+                    Texture2D texture = LoadReferencedTexture(modelDirectory, source.TextureFile);
+                    if (texture != null)
+                    {
+                        material.mainTexture = texture;
+                        if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", texture);
+                        if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", texture);
+                    }
+                }
             }
             else
             {
@@ -111,6 +128,68 @@ namespace BVE.Unity.Rendering
                 material.name = "BVE X Default";
             }
             return material;
+        }
+
+
+        private Texture2D LoadReferencedTexture(string modelDirectory, string textureReference)
+        {
+            string path = ResolveTexturePath(modelDirectory, textureReference);
+            if (String.IsNullOrEmpty(path) || !File.Exists(path))
+            {
+                if (logDiagnostics)
+                    Debug.LogWarning("[BVE DDS] Texture file not found: " + textureReference, this);
+                return null;
+            }
+
+            Texture2D cached;
+            if (textureCache.TryGetValue(path, out cached)) return cached;
+
+            string error;
+            Texture2D texture = BveDdsTextureReader.Load(path, out error);
+            if (texture == null)
+            {
+                if (logDiagnostics) Debug.LogWarning("[BVE DDS] " + error, this);
+                return null;
+            }
+            textureCache.Add(path, texture);
+            return texture;
+        }
+
+        private static string ResolveTexturePath(string directory, string relativePath)
+        {
+            try
+            {
+                string normalized = relativePath.Replace('\\', Path.DirectorySeparatorChar)
+                    .Replace('/', Path.DirectorySeparatorChar);
+                string candidate = Path.GetFullPath(Path.Combine(directory, normalized));
+                if (File.Exists(candidate)) return candidate;
+
+                string root = Path.GetPathRoot(candidate);
+                string current = root;
+                string remainder = candidate.Substring(root.Length);
+                string[] parts = remainder.Split(new[] {
+                    Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar
+                }, StringSplitOptions.RemoveEmptyEntries);
+
+                foreach (string part in parts)
+                {
+                    if (!Directory.Exists(current)) return candidate;
+                    string match = null;
+                    foreach (string entry in Directory.GetFileSystemEntries(current))
+                    {
+                        if (String.Equals(Path.GetFileName(entry), part,
+                            StringComparison.OrdinalIgnoreCase))
+                        {
+                            match = entry;
+                            break;
+                        }
+                    }
+                    if (match == null) return candidate;
+                    current = match;
+                }
+                return current;
+            }
+            catch { return null; }
         }
 
         private static void DestroyObject(Object value)
