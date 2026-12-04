@@ -222,8 +222,16 @@ namespace BVE.Unity
                             remaining >= -station.FrontToleranceMeters;
                         string stationState = withinStopArea && trainDynamics.SpeedMps < 0.3f
                             ? "停車範囲内・停車中" : "停車位置まで " + remaining.ToString("0") + " m";
-                        drivingStatus += "\n駅 " + station.StationKey + " / " + door
+                        string stationName = String.IsNullOrEmpty(station.DisplayName)
+                            ? station.StationKey : station.DisplayName;
+                        drivingStatus += "\n駅 " + stationName + " / " + door
                             + "\n" + stationState;
+                        if (!String.IsNullOrEmpty(station.ArrivalTime) ||
+                            !String.IsNullOrEmpty(station.DepartureTime))
+                            drivingStatus += "\n到着 " + (String.IsNullOrEmpty(station.ArrivalTime) ? "--:--:--" : station.ArrivalTime)
+                                + "  発車 " + (String.IsNullOrEmpty(station.DepartureTime) ? "--:--:--" : station.DepartureTime);
+                        if (station.StoppageSeconds > 0.0)
+                            drivingStatus += "\n標準停車 " + station.StoppageSeconds.ToString("0.#") + " 秒";
                     }
                 }
                 GUIStyle driveStyle = new GUIStyle(GUI.skin.box);
@@ -233,7 +241,7 @@ namespace BVE.Unity
                     ? new Color(1f, 0.35f, 0.25f) : Color.white;
                 driveStyle.wordWrap = true;
                 float driveWidth = Mathf.Min(Screen.width - 32f, 420f);
-                GUI.Box(new Rect(Screen.width - driveWidth - 16f, 16f, driveWidth, 142f),
+                GUI.Box(new Rect(Screen.width - driveWidth - 16f, 16f, driveWidth, 210f),
                     drivingStatus + (trainDynamics.IsOverspeed
                         ? "\n速度超過 +" + trainDynamics.OverspeedKmh.ToString("0.0") + " km/h"
                         : String.Empty), driveStyle);
