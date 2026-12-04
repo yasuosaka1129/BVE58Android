@@ -4,6 +4,7 @@ using BVE.Unity.Geometry;
 using BVE.Unity.Import;
 using BVE.Unity.Rendering;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 
 namespace BVE.Unity
@@ -16,7 +17,8 @@ namespace BVE.Unity
     public sealed class BveMapPreviewBootstrap : MonoBehaviour
     {
         [Header("Route input")]
-        public string mapFilePath;
+        public string mapFilePath = "BVE/Routes/Train_1107_1.txt";
+        public bool loadOnStart = true;
         [Header("Visible chainage window")]
         [Min(0f)] public float visibleStartMeters;
         [Min(1f)] public float visibleEndMeters = 1500f;
@@ -27,6 +29,11 @@ namespace BVE.Unity
         private GameObject generatedTrack;
         private GameObject generatedGround;
         private readonly List<Material> generatedMaterials = new List<Material>();
+
+        private void Start()
+        {
+            if (loadOnStart) LoadRoutePreview();
+        }
 
         [ContextMenu("Load BVE Map Preview")]
         public void LoadRoutePreview()
@@ -39,8 +46,17 @@ namespace BVE.Unity
 
             try
             {
+                string resolvedMapPath = Path.IsPathRooted(mapFilePath)
+                    ? mapFilePath : Path.Combine(Application.persistentDataPath, mapFilePath);
+                if (!File.Exists(resolvedMapPath))
+                {
+                    Debug.LogWarning("BVE Map file not found. Copy the extracted route to " +
+                        Path.Combine(Application.persistentDataPath, "BVE/Routes") +
+                        " and set mapFilePath to its relative path.", this);
+                    return;
+                }
                 var parser = new BveMapParser();
-                BveRouteDocument route = parser.LoadMapFile(mapFilePath);
+                BveRouteDocument route = parser.LoadMapFile(resolvedMapPath);
                 foreach (string diagnostic in route.Diagnostics)
                     Debug.LogWarning("[BVE Route] " + diagnostic, this);
 
@@ -81,6 +97,7 @@ namespace BVE.Unity
         private void BuildTrackPreview(BveTrackGeometry geometry, double routeLength)
         {
             if (generatedTrack != null) DestroyGenerated(generatedTrack);
+            DestroyGeneratedMaterials();
             generatedTrack = new GameObject("BVE Generated Track");
             generatedTrack.transform.SetParent(transform, false);
 
@@ -108,7 +125,8 @@ namespace BVE.Unity
 
         private void EnsurePreviewCamera()
         {
-            if (Camera.main != null) return;
+            if (Camera.main == null)
+            {
             var cameraObject = new GameObject("BVE Preview Camera");
             cameraObject.transform.SetParent(transform, false);
             cameraObject.transform.position = new Vector3(0f, 3.2f, -8f);
@@ -119,6 +137,7 @@ namespace BVE.Unity
             camera.nearClipPlane = 0.05f;
             camera.farClipPlane = 3000f;
             cameraObject.AddComponent<AudioListener>();
+            }
             if (FindObjectOfType<Light>() == null)
             {
                 var lightObject = new GameObject("BVE Preview Directional Light");
@@ -147,6 +166,11 @@ namespace BVE.Unity
             if (value == null) return;
             if (Application.isPlaying) Destroy(value);
             else DestroyImmediate(value);
+        }
+
+        private void DestroyGeneratedMaterials()
+        {
+            DestroyGeneratedMaterials();
         }
 
         private void OnDestroy()
