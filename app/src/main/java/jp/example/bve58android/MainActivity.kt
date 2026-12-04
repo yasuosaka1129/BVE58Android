@@ -274,13 +274,13 @@ class MainActivity : ComponentActivity() {
             row.addView(image, LinearLayout.LayoutParams(if (card) 150 else 92, if (card) 96 else 62).apply { rightMargin = 12 })
         }
         val button = Button(this).apply {
-            this.text = if (card) "\${titleValue}\n\${file.parentFile?.name ?: "Scenarios"} ・ \${relative}" else "\${titleValue}\n\${relative}"
+            this.text = if (card) "${titleValue}\n${file.parentFile?.name ?: "Scenarios"} ・ ${relative}" else "${titleValue}\n${relative}"
             textSize = if (card) 16f else 14f
             isAllCaps = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setOnClickListener {
-                status.text = "選択中：\${titleValue}"
-                details.text = "シナリオ：\${relative}\nサムネイル：\${thumbnail?.relativeTo(root)?.invariantSeparatorsPath ?: "見つかりません"}\n\n選択しました。"
+                status.text = "選択中：${titleValue}"
+                details.text = "シナリオ：${relative}\nサムネイル：${thumbnail?.relativeTo(root)?.invariantSeparatorsPath ?: "見つかりません"}\n\n選択しました。"
             }
         }
         row.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
