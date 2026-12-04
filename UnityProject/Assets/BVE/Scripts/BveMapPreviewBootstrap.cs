@@ -44,6 +44,10 @@ namespace BVE.Unity
 
         private void Start()
         {
+            if (Application.platform == RuntimePlatform.Android &&
+                GetComponent<BveAndroidRouteImportController>() == null)
+                gameObject.AddComponent<BveAndroidRouteImportController>();
+
             if (loadOnStart) LoadRoutePreview();
         }
 
