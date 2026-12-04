@@ -103,7 +103,12 @@ namespace BVE.Unity.Simulation
                 : vehicle.MaximumServiceBrakeForceN * brakeRatio;
             float motorCount = Mathf.Max(1, vehicle.MotorcarCount);
             float traction = tractionPerMotor * motorCount;
-            float brake = brakePerMotor * motorCount;
+            // The BVE Brake/Force table describes the electric-brake characteristic.
+            // Until pneumatic brake-system dynamics are implemented, retain the starter
+            // service-brake floor rather than allowing a low-speed electric-brake taper
+            // to remove all service braking.
+            float brake = Mathf.Max(vehicle.MaximumServiceBrakeForceN * brakeRatio,
+                brakePerMotor * motorCount);
             if (!DoorsClosed) { traction = 0; brake = Mathf.Max(brake, vehicle.MaximumServiceBrakeForceN * 0.7f); }
             float resistance = vehicle.RollingResistanceN + vehicle.SpeedResistanceNsPerM * SpeedMps;
             float gradeForce = vehicle.MassKg * 9.80665f * gradePermille / 1000f;
