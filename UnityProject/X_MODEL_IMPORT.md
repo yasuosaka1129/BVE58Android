@@ -10,15 +10,19 @@ The supplied Osaka Monorail Main Line Ver. 1.2 archive contains 409 `.x` files. 
 - Reads mesh vertex arrays and polygon face indices.
 - Reads UV coordinates, normal arrays and per-face normal indices.
 - Reads material diffuse/specular/emissive values and texture filename references.
+- Decodes DDS DXT1/BC1 and DXT5/BC3 base-level texture data into Unity RGBA textures.
+- Shares decoded textures through a reference-counted cache so repeated structure instances do not duplicate the same texture in memory.
 - Expands face corners into Unity vertices so UVs and per-corner normals can be retained, then triangulates polygons.
 - Creates Unity child MeshFilter / MeshRenderer objects and material instances.
 
 ## Not yet implemented
 
-- DDS decoding and texture assignment. Texture file names are parsed and retained, but the current renderer displays diffuse material colors only.
+- Additional DDS formats, DX10 headers, and mip-level upload. The inspected archive's 523 DDS files are DXT5 (467) or DXT1 (56), and both formats are supported for the first mip level.
 - Binary or compressed `.x` files, animation, skinning, arbitrary custom templates, vertex colors, and Frame hierarchies/transforms.
 - Full BVE-specific model positioning, span deformation, track-relative orientation, and batching/LOD/culling.
 - Automated Unity Editor or Android build verification. The current environment did not have Unity or a C# compiler available, so this code is committed as an implementation stage and must be compiled/tested in Unity before use.
+
+The archive inspection found 478 distinct texture filename references. Some referenced files are absent or misnamed in the archive (including repeated references to `2117m.dds`); those are reported as missing rather than silently substituted.
 
 ## Coordinate and geometry notes
 
