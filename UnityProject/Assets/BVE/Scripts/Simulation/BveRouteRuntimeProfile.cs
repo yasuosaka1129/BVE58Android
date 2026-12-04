@@ -17,13 +17,52 @@ namespace BVE.Unity.Simulation
             @"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?",
             RegexOptions.Compiled);
 
-        private readonly BveRouteDocument route;
         private readonly BveTrackGeometry geometry;
+        private readonly double[] speedLimitDistances;
+        private readonly float[] speedLimitValues;
+        private readonly bool[] speedLimitResets;
 
         public BveRouteRuntimeProfile(BveRouteDocument route, BveTrackGeometry geometry)
         {
-            this.route = route ?? throw new ArgumentNullException(nameof(route));
+            if (route == null) throw new ArgumentNullException(nameof(route));
             this.geometry = geometry ?? throw new ArgumentNullException(nameof(geometry));
+
+            var distances = new System.Collections.Generic.List<double>();
+            var values = new System.Collections.Generic.List<float>();
+            var resets = new System.Collections.Generic.List<bool>();
+            for (int i = 0; i < route.Events.Count; i++)
+            {
+                BveRouteEvent item = route.Events[i];
+                string command = (item.Command ?? String.Empty).Trim();
+                if (!command.StartsWith("SpeedLimit.", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                distances.Add(item.DistanceMeters);
+                bool reset = command.EndsWith(".End", StringComparison.OrdinalIgnoreCase);
+                resets.Add(reset);
+                float limit = 0f;
+                if (!reset && command.EndsWith(".Begin", StringComparison.OrdinalIgnoreCase))
+                {
+                    Match match = NumberPattern.Match(item.Arguments ?? String.Empty);
+                    double parsed;
+                    if (match.Success &&
+                        Double.TryParse(match.Value, NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out parsed) &&
+                        !Double.IsNaN(parsed) && !Double.IsInfinity(parsed) &&
+                        parsed > 0.0 && parsed <= 1000.0)
+                        limit = (float)parsed;
+                    else
+                        reset = true;
+                }
+                else if (!reset)
+                    reset = true;
+
+                values.Add(limit);
+                resets[resets.Count - 1] = reset;
+            }
+            speedLimitDistances = distances.ToArray();
+            speedLimitValues = values.ToArray();
+            speedLimitResets = resets.ToArray();
         }
 
         public float GetGradePermille(double distanceMeters)
@@ -35,40 +74,18 @@ namespace BVE.Unity.Simulation
         {
             double distance = Math.Max(0.0, distanceMeters);
             int low = 0;
-            int high = route.Events.Count;
-            // Upper bound: the last event at this chainage wins, preserving source order.
+            int high = speedLimitDistances.Length;
+            // Upper bound: the last limit event at this chainage wins.
             while (low < high)
             {
                 int middle = low + (high - low) / 2;
-                if (route.Events[middle].DistanceMeters <= distance) low = middle + 1;
+                if (speedLimitDistances[middle] <= distance) low = middle + 1;
                 else high = middle;
             }
 
-            for (int i = low - 1; i >= 0; i--)
-            {
-                BveRouteEvent item = route.Events[i];
-                string command = (item.Command ?? String.Empty).Trim();
-                if (!command.StartsWith("SpeedLimit.", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                if (command.EndsWith(".End", StringComparison.OrdinalIgnoreCase))
-                    return MathfSafeFallback(fallbackKmh);
-
-                if (command.EndsWith(".Begin", StringComparison.OrdinalIgnoreCase))
-                {
-                    Match match = NumberPattern.Match(item.Arguments ?? String.Empty);
-                    double value;
-                    if (match.Success &&
-                        Double.TryParse(match.Value, NumberStyles.Float,
-                            CultureInfo.InvariantCulture, out value) &&
-                        !Double.IsNaN(value) && !Double.IsInfinity(value) &&
-                        value > 0.0 && value <= 1000.0)
-                        return (float)value;
-                    return MathfSafeFallback(fallbackKmh);
-                }
-            }
-
-            return MathfSafeFallback(fallbackKmh);
+            if (low == 0 || speedLimitResets[low - 1])
+                return MathfSafeFallback(fallbackKmh);
+            return speedLimitValues[low - 1];
         }
 
         private static float MathfSafeFallback(float value)
