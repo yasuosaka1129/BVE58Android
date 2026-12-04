@@ -20,6 +20,8 @@ namespace BVE.Unity.Simulation
         public string DisplayName;
         public string ArrivalTime;
         public string DepartureTime;
+        public BveStationTime ParsedArrivalTime;
+        public BveStationTime ParsedDepartureTime;
         public double StoppageSeconds;
         public double RearToleranceMeters;
         public double FrontToleranceMeters;
@@ -76,6 +78,8 @@ namespace BVE.Unity.Simulation
                                 DisplayName = metadata == null ? stationKey : metadata.DisplayName,
                                 ArrivalTime = metadata == null ? String.Empty : metadata.ArrivalTime,
                                 DepartureTime = metadata == null ? String.Empty : metadata.DepartureTime,
+                                ParsedArrivalTime = metadata == null ? new BveStationTime { Kind = BveStationTimeKind.Unspecified } : metadata.ParsedArrivalTime,
+                                ParsedDepartureTime = metadata == null ? new BveStationTime { Kind = BveStationTimeKind.Unspecified } : metadata.ParsedDepartureTime,
                                 StoppageSeconds = metadata == null ? 0.0 : metadata.StoppageSeconds,
                                 DistanceMeters = item.DistanceMeters,
                                 DoorSide = door < 0 ? -1 : (door > 0 ? 1 : 0),
