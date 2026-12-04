@@ -38,13 +38,23 @@ namespace BVE.Unity.Geometry
             double currentRadius = 0.0, currentCant = 0.0;
             double currentStart = 0.0;
             double? pendingTransition = null;
+            int curveFunction = 0;
 
             foreach (BveRouteEvent item in events)
             {
                 string command = (item.Command ?? "").Trim().ToLowerInvariant();
                 double distance = item.DistanceMeters;
 
-                if (command.EndsWith("curve.begintransition", StringComparison.Ordinal))
+                if (command.EndsWith("curve.setfunction", StringComparison.Ordinal))
+                {
+                    List<double> functionArgs = ReadArguments(item.Arguments);
+                    if (functionArgs.Count > 0)
+                    {
+                        int selected = (int)Math.Round(functionArgs[0]);
+                        if (selected == 0 || selected == 1) curveFunction = selected;
+                    }
+                }
+                else if (command.EndsWith("curve.begintransition", StringComparison.Ordinal))
                 {
                     AddHorizontalConstant(horizontal, currentStart, distance, currentRadius);
                     AddProfileConstant(cants, currentStart, distance, currentCant);
@@ -62,9 +72,9 @@ namespace BVE.Unity.Geometry
                     if (pendingTransition.HasValue)
                     {
                         AddHorizontalTransition(horizontal, pendingTransition.Value, distance,
-                            currentRadius, radius);
+                            currentRadius, radius, curveFunction);
                         AddProfileTransition(cants, pendingTransition.Value, distance,
-                            currentCant, cant);
+                            currentCant, cant, curveFunction);
                     }
                     else
                     {
@@ -81,9 +91,9 @@ namespace BVE.Unity.Geometry
                     if (pendingTransition.HasValue)
                     {
                         AddHorizontalTransition(horizontal, pendingTransition.Value, distance,
-                            currentRadius, 0.0);
+                            currentRadius, 0.0, curveFunction);
                         AddProfileTransition(cants, pendingTransition.Value, distance,
-                            currentCant, 0.0);
+                            currentCant, 0.0, curveFunction);
                     }
                     else
                     {
@@ -178,14 +188,33 @@ namespace BVE.Unity.Geometry
 
         private static void AddHorizontalTransition(
             List<BveTrackGeometry.HorizontalElement> list, double start, double end,
-            double fromRadius, double toRadius)
+            double fromRadius, double toRadius, int function)
         {
             if (end <= start) return;
-            list.Add(new BveTrackGeometry.HorizontalElement {
-                Start = start, End = end,
-                StartRadius = fromRadius, EndRadius = toRadius,
-                TransitionIn = end - start, TransitionOut = 0
-            });
+
+            // Subdivide the selected BVE transition function into short linear-curvature
+            // elements. This keeps the geometry sampler simple while preserving the
+            // half-sine (0) or linear (1) transition profile at useful visual precision.
+            const int segments = 32;
+            double fromCurvature = ToCurvature(fromRadius);
+            double toCurvature = ToCurvature(toRadius);
+            double length = end - start;
+            for (int i = 0; i < segments; i++)
+            {
+                double t0 = TransitionFactor((double)i / segments, function);
+                double t1 = TransitionFactor((double)(i + 1) / segments, function);
+                double r0 = RadiusFromCurvature(fromCurvature +
+                    (toCurvature - fromCurvature) * t0);
+                double r1 = RadiusFromCurvature(fromCurvature +
+                    (toCurvature - fromCurvature) * t1);
+                double segmentStart = start + length * i / segments;
+                double segmentEnd = start + length * (i + 1) / segments;
+                list.Add(new BveTrackGeometry.HorizontalElement {
+                    Start = segmentStart, End = segmentEnd,
+                    StartRadius = r0, EndRadius = r1,
+                    TransitionIn = segmentEnd - segmentStart, TransitionOut = 0
+                });
+            }
         }
 
         private static void AddProfileConstant(
@@ -199,12 +228,38 @@ namespace BVE.Unity.Geometry
 
         private static void AddProfileTransition(
             List<BveTrackGeometry.ProfileElement> list, double start, double end,
-            double fromValue, double toValue)
+            double fromValue, double toValue, int function)
         {
             if (end <= start) return;
-            list.Add(new BveTrackGeometry.ProfileElement {
-                Start = start, End = end, StartValue = fromValue, EndValue = toValue
-            });
+            const int segments = 32;
+            double length = end - start;
+            for (int i = 0; i < segments; i++)
+            {
+                double t0 = TransitionFactor((double)i / segments, function);
+                double t1 = TransitionFactor((double)(i + 1) / segments, function);
+                list.Add(new BveTrackGeometry.ProfileElement {
+                    Start = start + length * i / segments,
+                    End = start + length * (i + 1) / segments,
+                    StartValue = fromValue + (toValue - fromValue) * t0,
+                    EndValue = fromValue + (toValue - fromValue) * t1
+                });
+            }
+        }
+
+        private static double TransitionFactor(double t, int function)
+        {
+            t = Math.Max(0.0, Math.Min(1.0, t));
+            return function == 1 ? t : 0.5 - 0.5 * Math.Cos(Math.PI * t);
+        }
+
+        private static double ToCurvature(double radius)
+        {
+            return Math.Abs(radius) < 1e-12 || Double.IsInfinity(radius) ? 0.0 : 1.0 / radius;
+        }
+
+        private static double RadiusFromCurvature(double curvature)
+        {
+            return Math.Abs(curvature) < 1e-12 ? 0.0 : 1.0 / curvature;
         }
 
         private static List<double> ReadArguments(string command)
