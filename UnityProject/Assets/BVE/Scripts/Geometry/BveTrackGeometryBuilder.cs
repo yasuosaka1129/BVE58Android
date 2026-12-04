@@ -66,6 +66,11 @@ namespace BVE.Unity.Geometry
                         AddProfileTransition(cants, pendingTransition.Value, distance,
                             currentCant, cant);
                     }
+                    else
+                    {
+                        AddHorizontalConstant(horizontal, currentStart, distance, currentRadius);
+                        AddProfileConstant(cants, currentStart, distance, currentCant);
+                    }
                     currentRadius = radius;
                     currentCant = cant;
                     currentStart = distance;
@@ -133,6 +138,8 @@ namespace BVE.Unity.Geometry
                     if (pendingTransition.HasValue)
                         AddProfileTransition(grades, pendingTransition.Value, distance,
                             currentGrade, nextGrade);
+                    else
+                        AddProfileConstant(grades, currentStart, distance, currentGrade);
                     currentGrade = nextGrade;
                     currentStart = distance;
                     pendingTransition = null;
