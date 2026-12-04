@@ -137,8 +137,8 @@ namespace BVE.Unity.Import
                 else result.Diagnostics.Add("WARNING: [This] Resolution の値が不正です。");
             }
 
-            result.DaytimeImagePath = ResolveImage(result, root, fullPath, "This", "DaytimeImage");
-            result.NighttimeImagePath = ResolveImage(result, root, fullPath, "This", "NighttimeImage");
+            result.DaytimeImagePath = ResolveImage(result, root, Path.GetDirectoryName(fullPath), "This", "DaytimeImage");
+            result.NighttimeImagePath = ResolveImage(result, root, Path.GetDirectoryName(fullPath), "This", "NighttimeImage");
 
             for (int i = 0; i < result.Elements.Count; i++)
             {
