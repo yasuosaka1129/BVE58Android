@@ -15,9 +15,14 @@ object BvePackageAnalyzer {
         val all = root.walkTopDown().filter { it.isFile }.toList()
         val scenarios = all.filter { file ->
             file.extension.equals("txt", true) &&
-                runCatching { readText(file).lineSequence().firstOrNull()?.startsWith("BveTs Scenario", true) == true }.getOrDefault(false)
+                runCatching { readText(file).lineSequence().firstOrNull()?.trim()?.startsWith("BveTs Scenario", true) == true }.getOrDefault(false)
         }
-        val maps = all.filter { it.extension.equals("map", true) }
+        val maps = all.filter { file ->
+            file.extension.equals("map", true) ||
+                (file.extension.equals("txt", true) && runCatching {
+                    readText(file).lineSequence().firstOrNull()?.trim()?.startsWith("BveTs Map", true) == true
+                }.getOrDefault(false))
+        }
         val dlls = all.filter { it.extension.equals("dll", true) }
         val xModels = all.filter { it.extension.equals("x", true) }
         val textures = all.filter { it.extension.lowercase() in setOf("dds", "png", "jpg", "jpeg") }
@@ -28,7 +33,7 @@ object BvePackageAnalyzer {
         out += "================"
         out += "総ファイル数: ${all.size}"
         out += "シナリオ候補: ${scenarios.size}"
-        out += "Map拡張子ファイル: ${maps.size}"
+        out += "Mapファイル（.map / BveTs Map形式）: ${maps.size}"
         out += "3Dモデル(.x): ${xModels.size}"
         out += "テクスチャ: ${textures.size}"
         out += "音声(.wav): ${wavs.size}"
@@ -68,7 +73,7 @@ object BvePackageAnalyzer {
             }
         }
         val mapFiles = visited.filter { it.isFile && it.extension.equals("txt", true) }
-            .filter { runCatching { readText(it).lineSequence().firstOrNull()?.startsWith("BveTs Map", true) == true }.getOrDefault(false) }
+            .filter { runCatching { readText(it).lineSequence().firstOrNull()?.trim()?.startsWith("BveTs Map", true) == true }.getOrDefault(false) }
         out += "  Include先ファイル: ${visited.size}件（Map形式 ${mapFiles.size}件）"
         if (mapFiles.isNotEmpty()) {
             val counts = mutableMapOf<String, Int>()
