@@ -45,7 +45,15 @@ namespace BVE.Unity.Rendering
         public void Rebuild()
         {
             if (meshFilter == null) meshFilter = GetComponent<MeshFilter>();
-            var geometry = new BveTrackGeometry(horizontal, grades, cants, 0.25, gaugeProfiles);
+            var effectiveGaugeProfiles = gaugeProfiles;
+            if (effectiveGaugeProfiles == null || effectiveGaugeProfiles.Length == 0)
+            {
+                effectiveGaugeProfiles = new[] { new BveTrackGeometry.ProfileElement {
+                    Start = 0, End = Mathf.Max(0.01f, lengthMeters),
+                    StartValue = gaugeMeters, EndValue = gaugeMeters
+                } };
+            }
+            var geometry = new BveTrackGeometry(horizontal, grades, cants, 0.25, effectiveGaugeProfiles);
             var vertices = new List<Vector3>();
             var triangles = new List<int>();
             var uv = new List<Vector2>();
