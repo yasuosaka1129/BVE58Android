@@ -30,6 +30,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var importer: ContentImporter
     private var scenarioRoot: File? = null
     private var displayMode = DisplayMode.FOLDER
+    private var thumbnailIndexRoot: String? = null
+    private var thumbnailIndex: List<File> = emptyList()
 
     private enum class DisplayMode { FOLDER, LIST, CARDS }
 
@@ -44,6 +46,7 @@ class MainActivity : ComponentActivity() {
             val root = File(filesDir, "BVEData/Scenarios")
             runOnUiThread {
                 scenarioRoot = root
+                thumbnailIndexRoot = null
                 status.text = result.message
                 details.text = result.details
                 showScenarioChoices(root)
@@ -175,6 +178,7 @@ class MainActivity : ComponentActivity() {
                 copyChildren(source, target)
                 runOnUiThread {
                     scenarioRoot = target
+                    thumbnailIndexRoot = null
                     status.text = "Scenariosフォルダ取り込み完了：${copied}ファイル"
                     details.text = "元のフォルダ構成を保ってアプリ内に読み込みました。\n次回からは「再読み込み」で更新できます。"
                     showScenarioChoices(target)
@@ -224,16 +228,18 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        val images = getThumbnailIndex(root)
+
         when (displayMode) {
             DisplayMode.FOLDER -> {
                 scenarios.groupBy { it.parentFile?.relativeTo(root)?.invariantSeparatorsPath ?: "" }
                     .toSortedMap().forEach { (folder, files) ->
                         scenarioList.addView(sectionTitle(if (folder.isBlank()) "Scenarios直下" else folder))
-                        files.forEach { addScenarioButton(root, it, card = false) }
+                        files.forEach { addScenarioButton(root, it, card = false, images = images) }
                     }
             }
             DisplayMode.LIST -> scenarios.forEach { addScenarioButton(root, it, card = false) }
-            DisplayMode.CARDS -> scenarios.forEach { addScenarioButton(root, it, card = true) }
+            DisplayMode.CARDS -> scenarios.forEach { addScenarioButton(root, it, card = true, images = images) }
         }
         status.text = "${scenarios.size}件のシナリオが見つかりました。表示方法：${when(displayMode) { DisplayMode.FOLDER -> "フォルダ"; DisplayMode.LIST -> "一覧"; DisplayMode.CARDS -> "カード" }}"
     }
@@ -245,12 +251,12 @@ class MainActivity : ComponentActivity() {
         setPadding(12)
     }
 
-    private fun addScenarioButton(root: File, file: File, card: Boolean) {
+    private fun addScenarioButton(root: File, file: File, card: Boolean, images: List<File>) {
         val text = readBveText(file)
         val titleValue = Regex("""(?im)^\s*Title\s*=\s*(.*?)\s*$""")
             .find(text)?.groupValues?.get(1)?.trim().orEmpty().ifBlank { file.nameWithoutExtension }
         val relative = file.relativeTo(root).invariantSeparatorsPath
-        val thumbnail = findScenarioThumbnail(root, file)
+        val thumbnail = findScenarioThumbnail(root, file, images)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -289,11 +295,19 @@ class MainActivity : ComponentActivity() {
         scenarioList.addView(row, params)
     }
 
-    private fun findScenarioThumbnail(root: File, scenario: File): File? {
-        val extensions = setOf("png", "jpg", "jpeg", "webp", "bmp", "gif")
-        val images = root.walkTopDown()
-            .filter { it.isFile && it.extension.lowercase() in extensions && it.length() > 0L }
-            .toList()
+    private fun getThumbnailIndex(root: File): List<File> {
+        val key = root.canonicalPath
+        if (thumbnailIndexRoot != key) {
+            val extensions = setOf("png", "jpg", "jpeg", "webp", "bmp", "gif")
+            thumbnailIndex = root.walkTopDown()
+                .filter { it.isFile && it.extension.lowercase() in extensions && it.length() > 0L }
+                .toList()
+            thumbnailIndexRoot = key
+        }
+        return thumbnailIndex
+    }
+
+    private fun findScenarioThumbnail(root: File, scenario: File, images: List<File>): File? {
         if (images.isEmpty()) return null
 
         val base = scenario.nameWithoutExtension.lowercase()
