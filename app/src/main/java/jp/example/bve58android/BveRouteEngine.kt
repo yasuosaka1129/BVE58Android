@@ -36,19 +36,19 @@ object BveRouteEngine {
             events.filter { it.distance >= fromMeters && it.distance <= toMeters }
     }
 
-    private val scenarioValue = Regex("""(?im)^\\s*(Route|Title)\\s*=\\s*(.*?)\\s*$""")
-    private val includeCall = Regex("""(?i)\\bInclude\\s*\\(\\s*["']([^"']+)["']\\s*\\)""")
+    private val scenarioValue = Regex("""(?im)^\s*(Route|Title)\s*=\s*(.*?)\s*$""")
+    private val includeCall = Regex("""(?i)\bInclude\s*\(\s*["']([^"']+)["']\s*\)""")
     private val categoryRules = listOf(
-        Category.CURVE to Regex("""(?i)\\bCurve\\b"""),
-        Category.GRADIENT to Regex("""(?i)\\bGradient\\b"""),
-        Category.STATION to Regex("""(?i)\\bStation\\b"""),
-        Category.SIGNAL to Regex("""(?i)\\bSignal\\b"""),
-        Category.SPEED_LIMIT to Regex("""(?i)\\bSpeedLimit\\b"""),
-        Category.STRUCTURE to Regex("""(?i)\\bStructure\\b"""),
-        Category.SOUND to Regex("""(?i)\\bSound\\b"""),
-        Category.BEACON to Regex("""(?i)\\bBeacon\\b"""),
-        Category.SECTION to Regex("""(?i)\\bSection\\b"""),
-        Category.TRACK to Regex("""(?i)\\bTrack\\b""")
+        Category.CURVE to Regex("""(?i)\bCurve\b"""),
+        Category.GRADIENT to Regex("""(?i)\bGradient\b"""),
+        Category.STATION to Regex("""(?i)\bStation\b"""),
+        Category.SIGNAL to Regex("""(?i)\bSignal\b"""),
+        Category.SPEED_LIMIT to Regex("""(?i)\bSpeedLimit\b"""),
+        Category.STRUCTURE to Regex("""(?i)\bStructure\b"""),
+        Category.SOUND to Regex("""(?i)\bSound\b"""),
+        Category.BEACON to Regex("""(?i)\bBeacon\b"""),
+        Category.SECTION to Regex("""(?i)\bSection\b"""),
+        Category.TRACK to Regex("""(?i)\bTrack\b""")
     )
 
     fun loadScenario(scenario: File): RouteDocument {
@@ -109,7 +109,7 @@ object BveRouteEngine {
 
         lines.forEachIndexed { index, original ->
             val line = stripComment(original).trim()
-            if (line.isBlank()) return@forEachIndexed
+            if (line.isBlank() || line.startsWith(";")) return@forEachIndexed
             val comma = findOutsideQuotes(line, ',')
             if (comma < 0) {
                 // BVE map header and legacy standalone directives are ignored here.
