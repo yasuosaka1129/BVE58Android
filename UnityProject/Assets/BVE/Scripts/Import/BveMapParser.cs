@@ -44,6 +44,8 @@ namespace BVE.Unity.Import
             variables.Clear();
             route.MapFiles.Clear();
             route.Events.Clear();
+            route.StructurePlacements.Clear();
+            route.RepeaterSegments.Clear();
             route.Diagnostics.Clear();
             route.LengthMeters = 0;
             route.ScenarioPath = Path.GetFullPath(scenarioPath);
@@ -90,6 +92,7 @@ namespace BVE.Unity.Import
             route.Events.AddRange(orderedEvents);
             route.LengthMeters = route.Events.Count == 0 ? 0.0 :
                 route.Events.Max(e => e.DistanceMeters);
+            BveStructureCommandBuilder.Build(route);
             if (route.Events.Count == 0)
                 route.Diagnostics.Add("No route commands were parsed. Check the map syntax and encoding.");
             return route;
