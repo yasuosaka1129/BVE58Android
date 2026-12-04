@@ -19,8 +19,7 @@ namespace BVE.Unity.Rendering
         private readonly List<Mesh> generatedMeshes = new List<Mesh>();
         private readonly List<Material> generatedMaterials = new List<Material>();
         private readonly List<GameObject> generatedObjects = new List<GameObject>();
-        private readonly Dictionary<string, Texture2D> textureCache =
-            new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
+        private readonly List<string> acquiredTexturePaths = new List<string>();
 
         public bool LoadModel(string modelPath)
         {
@@ -86,9 +85,9 @@ namespace BVE.Unity.Rendering
             generatedObjects.Clear();
             generatedMeshes.Clear();
             generatedMaterials.Clear();
-            foreach (Texture2D texture in textureCache.Values)
-                if (texture != null) DestroyObject(texture);
-            textureCache.Clear();
+            for (int i = 0; i < acquiredTexturePaths.Count; i++)
+                BveDdsTextureReader.Release(acquiredTexturePaths[i]);
+            acquiredTexturePaths.Clear();
         }
 
         private Material CreateMaterial(BveXMaterialData source, string modelDirectory)
@@ -141,9 +140,6 @@ namespace BVE.Unity.Rendering
                 return null;
             }
 
-            Texture2D cached;
-            if (textureCache.TryGetValue(path, out cached)) return cached;
-
             string error;
             Texture2D texture = BveDdsTextureReader.Load(path, out error);
             if (texture == null)
@@ -151,7 +147,7 @@ namespace BVE.Unity.Rendering
                 if (logDiagnostics) Debug.LogWarning("[BVE DDS] " + error, this);
                 return null;
             }
-            textureCache.Add(path, texture);
+            acquiredTexturePaths.Add(path);
             return texture;
         }
 
