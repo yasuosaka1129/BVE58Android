@@ -18,6 +18,8 @@ namespace BVE.Unity.Import
     {
         private static readonly Regex ScenarioField = new Regex(
             @"(?im)^\s*(Route|Title|Vehicle)\s*=\s*(.*?)\s*$", RegexOptions.Compiled);
+        private static readonly Regex StationLoadCall = new Regex(
+            @"(?i)^\\s*Station\\s*\\.\\s*Load\\s*\\(\\s*['""]([^'""]+)['""]\\s*\\)\\s*$", RegexOptions.Compiled);
         private static readonly Regex IncludeCall = new Regex(
             @"(?i)\bInclude\s*(?:\(\s*[""']([^""']+)[""']\s*\)|[""']([^""']+)[""'])",
             RegexOptions.Compiled);
@@ -40,6 +42,8 @@ namespace BVE.Unity.Import
             knownMapFiles.Clear();
             variables.Clear();
             route.MapFiles.Clear();
+            route.Stations.Clear();
+            route.StationListFiles.Clear();
             route.Events.Clear();
             route.StructureAssets.Clear();
             route.StructurePlacements.Clear();
@@ -283,6 +287,22 @@ namespace BVE.Unity.Import
                 string commandLine = commandText.Trim().TrimEnd(';').Trim();
                 if (commandLine.Length == 0) continue;
 
+                Match stationLoad = StationLoadCall.Match(commandLine);
+                if (stationLoad.Success)
+                {
+                    string stationFile = ResolveSafe(Path.GetDirectoryName(sourceFile), stationLoad.Groups[1].Value);
+                    if (stationFile == null || !File.Exists(stationFile))
+                        route.Diagnostics.Add(Path.GetFileName(sourceFile) + ":" + lineNumber +
+                            " Station list not found or invalid path: " + stationLoad.Groups[1].Value);
+                    else
+                        LoadStationList(stationFile);
+                    route.Events.Add(new BveRouteEvent {
+                        DistanceMeters = distance, Command = "Station.Load", Arguments = commandLine,
+                        SourceFile = sourceFile, SourceLine = lineNumber, Category = BveCommandCategory.Station
+                    });
+                    continue;
+                }
+
                 Match include = IncludeCall.Match(commandLine);
                 if (include.Success)
                 {
@@ -344,6 +364,89 @@ namespace BVE.Unity.Import
             }
         }
 
+
+        private void LoadStationList(string path)
+        {
+            string fullPath = Path.GetFullPath(path);
+            if (route.StationListFiles.Contains(fullPath, StringComparer.OrdinalIgnoreCase)) return;
+            route.StationListFiles.Add(fullPath);
+            string[] lines;
+            try { lines = File.ReadAllLines(fullPath, DetectEncoding(fullPath)); }
+            catch (Exception ex)
+            {
+                route.Diagnostics.Add("Cannot read station list " + fullPath + ": " + ex.Message);
+                return;
+            }
+            bool headerSeen = false;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = StripComments(lines[i]).Trim();
+                if (line.Length == 0) continue;
+                if (!headerSeen)
+                {
+                    headerSeen = true;
+                    if (line.StartsWith("BveTs Station List", StringComparison.OrdinalIgnoreCase)) continue;
+                }
+                List<string> columns = SplitCsv(line);
+                if (columns.Count < 2) continue;
+                string key = columns[0].Trim();
+                if (key.Length == 0) continue;
+                BveStationListEntry entry = new BveStationListEntry
+                {
+                    StationKey = key,
+                    DisplayName = columns[1].Trim(),
+                    ArrivalTime = CsvAt(columns, 2),
+                    DepartureTime = CsvAt(columns, 3),
+                    StoppageSeconds = ParseNonNegative(CsvAt(columns, 4)),
+                    DefaultTime = CsvAt(columns, 5),
+                    SignalFlag = CsvAt(columns, 6) == "1",
+                    AlightingSeconds = ParseNonNegative(CsvAt(columns, 7)),
+                    PassengerRatio = ParseNonNegative(CsvAt(columns, 8)),
+                    ArrivalSoundKey = CsvAt(columns, 9),
+                    DepartureSoundKey = CsvAt(columns, 10),
+                    DoorReopenProbability = ParseNonNegative(CsvAt(columns, 11)),
+                    StuckInDoorSeconds = ParseNonNegative(CsvAt(columns, 12))
+                };
+                route.Stations[key] = entry;
+                if (columns.Count > 13)
+                    route.Diagnostics.Add(Path.GetFileName(fullPath) + ":" + (i + 1) +
+                        " Station list has extra columns; trailing values were ignored.");
+            }
+            if (!headerSeen)
+                route.Diagnostics.Add("Station list is empty: " + fullPath);
+        }
+
+        private static List<string> SplitCsv(string line)
+        {
+            var fields = new List<string>();
+            var field = new StringBuilder();
+            bool quoted = false;
+            for (int i = 0; i < line.Length; i++)
+            {
+                char c = line[i];
+                if (c == '"')
+                {
+                    if (quoted && i + 1 < line.Length && line[i + 1] == '"')
+                    { field.Append('"'); i++; }
+                    else quoted = !quoted;
+                }
+                else if (c == ',' && !quoted)
+                { fields.Add(field.ToString()); field.Length = 0; }
+                else field.Append(c);
+            }
+            fields.Add(field.ToString());
+            return fields;
+        }
+
+        private static string CsvAt(List<string> columns, int index)
+        { return index < columns.Count ? columns[index].Trim() : String.Empty; }
+
+        private static double ParseNonNegative(string value)
+        {
+            double parsed;
+            return Double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) &&
+                !Double.IsNaN(parsed) && !Double.IsInfinity(parsed) ? Math.Max(0.0, parsed) : 0.0;
+        }
 
         private static int ParenthesisDelta(string source)
         {
