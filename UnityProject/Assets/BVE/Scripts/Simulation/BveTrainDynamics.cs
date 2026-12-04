@@ -8,8 +8,44 @@ namespace BVE.Unity.Simulation
     /// these fallback values; this class is not a claim of full BVE vehicle compatibility.
     /// </summary>
     [Serializable]
+    public sealed class BveVehiclePerformanceCurve
+    {
+        public readonly float[] SpeedsKmh;
+        public readonly float[][] ValuesByCurve;
+
+        public BveVehiclePerformanceCurve(float[] speedsKmh, float[][] valuesByCurve)
+        {
+            SpeedsKmh = speedsKmh ?? new float[0];
+            ValuesByCurve = valuesByCurve ?? new float[0][];
+        }
+
+        public float Evaluate(float speedKmh, float normalizedStep)
+        {
+            if (SpeedsKmh.Length == 0 || ValuesByCurve.Length == 0) return 0f;
+            int curveIndex = Mathf.Clamp(Mathf.RoundToInt(
+                Mathf.Clamp01(normalizedStep) * (ValuesByCurve.Length - 1)), 0, ValuesByCurve.Length - 1);
+            float[] values = ValuesByCurve[curveIndex];
+            if (values == null || values.Length != SpeedsKmh.Length) return 0f;
+            if (speedKmh <= SpeedsKmh[0]) return values[0];
+            int last = SpeedsKmh.Length - 1;
+            if (speedKmh >= SpeedsKmh[last]) return values[last];
+            for (int i = 1; i < SpeedsKmh.Length; i++)
+            {
+                if (speedKmh > SpeedsKmh[i]) continue;
+                float span = SpeedsKmh[i] - SpeedsKmh[i - 1];
+                float t = span <= 0f ? 0f : (speedKmh - SpeedsKmh[i - 1]) / span;
+                return Mathf.Lerp(values[i - 1], values[i], t);
+            }
+            return values[last];
+        }
+    }
+
+    [Serializable]
     public sealed class BveVehiclePerformance
     {
+        public BveVehiclePerformanceCurve TractiveForceCurve;
+        public BveVehiclePerformanceCurve ElectricBrakeForceCurve;
+        public int MotorcarCount = 1;
         public float MassKg = 180000f;
         public float MaximumTractiveEffortN = 150000f;
         public float MaximumServiceBrakeForceN = 260000f;
@@ -57,9 +93,17 @@ namespace BVE.Unity.Simulation
             float dt = Mathf.Clamp(deltaTime, 0.001f, 0.05f);
             float powerRatio = (float)PowerNotch / Mathf.Max(1, vehicle.PowerNotches);
             float brakeRatio = (float)BrakeNotch / Mathf.Max(1, vehicle.BrakeNotches);
-            float traction = vehicle.MaximumTractiveEffortN * powerRatio *
-                (1f - Mathf.Clamp01(SpeedMps / vehicle.MaximumSpeedMps) * 0.75f);
-            float brake = vehicle.MaximumServiceBrakeForceN * brakeRatio;
+            float speedKmh = SpeedMps * 3.6f;
+            float tractionPerMotor = vehicle.TractiveForceCurve != null
+                ? vehicle.TractiveForceCurve.Evaluate(speedKmh, powerRatio)
+                : vehicle.MaximumTractiveEffortN * powerRatio *
+                    (1f - Mathf.Clamp01(SpeedMps / vehicle.MaximumSpeedMps) * 0.75f);
+            float brakePerMotor = vehicle.ElectricBrakeForceCurve != null
+                ? vehicle.ElectricBrakeForceCurve.Evaluate(speedKmh, brakeRatio)
+                : vehicle.MaximumServiceBrakeForceN * brakeRatio;
+            float motorCount = Mathf.Max(1, vehicle.MotorcarCount);
+            float traction = tractionPerMotor * motorCount;
+            float brake = brakePerMotor * motorCount;
             if (!DoorsClosed) { traction = 0; brake = Mathf.Max(brake, vehicle.MaximumServiceBrakeForceN * 0.7f); }
             float resistance = vehicle.RollingResistanceN + vehicle.SpeedResistanceNsPerM * SpeedMps;
             float gradeForce = vehicle.MassKg * 9.80665f * gradePermille / 1000f;
