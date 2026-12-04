@@ -20,6 +20,11 @@ Open this folder as a Unity project using Unity 6 with the Universal Render Pipe
 - Incrementally cached track geometry samples to avoid reintegrating from chainage zero on every query.
 - Procedural rail and ballast mesh generation.
 - A starter train-dynamics class and normalized touch/controller input foundation.
+- A non-fatal route validator that reports invalid chainage, event ordering, missing structure assets, unresolved structure keys, and geometry sampling errors without discarding parsed commands.
+
+## Route validation
+
+After parsing a route, call `BveRouteValidator.Validate(route, geometry)` from namespace `BVE.Unity.Validation`. The returned strings are diagnostics, not a certification of full BVE compatibility. Warnings and informational messages do not stop the route from loading. The validator checks the data currently represented by the migration model; it cannot detect unsupported BVE semantics that have not yet been parsed.
 
 ## Compatibility status — important
 
