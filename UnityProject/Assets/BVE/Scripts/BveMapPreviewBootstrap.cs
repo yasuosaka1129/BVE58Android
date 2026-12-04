@@ -218,8 +218,8 @@ namespace BVE.Unity
                         double remaining = station.DistanceMeters - trainDynamics.DistanceMeters;
                         string door = station.DoorSide < 0 ? "左側" :
                             (station.DoorSide > 0 ? "右側" : "開扉指定なし");
-                        bool withinStopArea = remaining >= -station.RearToleranceMeters &&
-                            remaining <= station.FrontToleranceMeters;
+                        bool withinStopArea = remaining <= station.RearToleranceMeters &&
+                            remaining >= -station.FrontToleranceMeters;
                         string stationState = withinStopArea && trainDynamics.SpeedMps < 0.3f
                             ? "停車範囲内・停車中" : "停車位置まで " + remaining.ToString("0") + " m";
                         drivingStatus += "\n駅 " + station.StationKey + " / " + door
