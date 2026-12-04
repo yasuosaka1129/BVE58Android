@@ -30,6 +30,8 @@ namespace BVE.Unity.Import
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> knownMapFiles =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> parsedInstances =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, double> variables =
             new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         private readonly BveRouteDocument route = new BveRouteDocument();
@@ -38,6 +40,7 @@ namespace BVE.Unity.Import
         {
             activeIncludes.Clear();
             knownMapFiles.Clear();
+            parsedInstances.Clear();
             variables.Clear();
             route.MapFiles.Clear();
             route.Events.Clear();
@@ -97,9 +100,15 @@ namespace BVE.Unity.Import
             }
 
             string fullPath = Path.GetFullPath(path);
+            string instanceKey = fullPath + "|" + offset.ToString("R", CultureInfo.InvariantCulture);
             if (!activeIncludes.Add(fullPath))
             {
                 route.Diagnostics.Add("Recursive Include skipped: " + fullPath);
+                return;
+            }
+            if (!parsedInstances.Add(instanceKey))
+            {
+                activeIncludes.Remove(fullPath);
                 return;
             }
             if (knownMapFiles.Add(fullPath)) route.MapFiles.Add(fullPath);
