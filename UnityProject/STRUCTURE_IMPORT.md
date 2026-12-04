@@ -22,4 +22,4 @@ The structure and repeater keys are retained as strings. Explicit placement Z is
 
 ## Osaka Monorail route inspection
 
-The supplied Osaka Monorail Ver. 1.2 archive contains active Structure.Put, Repeater.Begin, and Repeater.End commands in its map fragments. The import layer extracts those commands into route data. A first-pass scene renderer now places supported text `.x` models along the main track and applies DXT1/DXT5 textures; branch-track placement, span deformation, and Unity/Android verification remain incomplete.
+The supplied Osaka Monorail Ver. 1.2 archive contains active Structure.Put, Repeater.Begin, and Repeater.End commands in its map fragments. The import layer extracts those commands into route data. `BveMapParser.LoadMapFile` now accepts a direct `BveTs Map 2.02` entry file such as the supplied `Train_1107_1.txt`. A first-pass scene renderer places supported text `.x` models along the main track and applies DXT1/DXT5 textures; branch-track placement, span deformation, and Unity/Android verification remain incomplete.
