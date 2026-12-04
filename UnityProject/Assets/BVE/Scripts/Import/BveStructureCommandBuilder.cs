@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.Text;
 using System.Text.RegularExpressions;
 using BVE.Unity.Core;
 
@@ -24,8 +26,10 @@ namespace BVE.Unity.Import
         public static void Build(BveRouteDocument route)
         {
             if (route == null) throw new ArgumentNullException(nameof(route));
+            route.StructureAssets.Clear();
             route.StructurePlacements.Clear();
             route.RepeaterSegments.Clear();
+            LoadStructureLists(route);
 
             var active = new Dictionary<string, OpenRepeater>(StringComparer.OrdinalIgnoreCase);
             foreach (BveRouteEvent item in route.Events)
@@ -82,6 +86,123 @@ namespace BVE.Unity.Import
                 route.RepeaterSegments.Add(pair.Value.Segment);
                 route.Diagnostics.Add("Repeater was not ended; closed at route end: " + pair.Key);
             }
+        }
+
+
+        private static void LoadStructureLists(BveRouteDocument route)
+        {
+            if (String.IsNullOrEmpty(route.ScenarioPath)) return;
+            string root = Path.GetFullPath(Path.GetDirectoryName(route.ScenarioPath));
+
+            foreach (BveRouteEvent item in route.Events)
+            {
+                if (!String.Equals((item.Command ?? "").Trim(), "Structure.Load",
+                    StringComparison.OrdinalIgnoreCase)) continue;
+
+                List<string> args = SplitArguments(item.Arguments);
+                if (args.Count == 0)
+                {
+                    route.Diagnostics.Add(Location(item) + " Structure.Load has no file path.");
+                    continue;
+                }
+
+                string mapDirectory = Path.GetDirectoryName(item.SourceFile);
+                string listPath = ResolveWithinRoot(root, mapDirectory, Unquote(args[0]));
+                if (listPath == null || !File.Exists(listPath))
+                {
+                    route.Diagnostics.Add(Location(item) + " Structure list not found: " + args[0]);
+                    continue;
+                }
+
+                string[] lines;
+                try { lines = File.ReadAllLines(listPath, DetectEncoding(listPath)); }
+                catch (Exception ex)
+                {
+                    route.Diagnostics.Add("Cannot read structure list " + listPath + ": " + ex.Message);
+                    continue;
+                }
+
+                string listDirectory = Path.GetDirectoryName(listPath);
+                for (int lineIndex = 0; lineIndex < lines.Length; lineIndex++)
+                {
+                    string line = lines[lineIndex].Trim();
+                    if (line.Length == 0 || line.StartsWith("#") || line.StartsWith("//") ||
+                        line.StartsWith("BveTs", StringComparison.OrdinalIgnoreCase)) continue;
+
+                    int comma = FindCsvComma(line);
+                    if (comma < 0)
+                    {
+                        route.Diagnostics.Add(Path.GetFileName(listPath) + ":" + (lineIndex + 1) +
+                            " Invalid structure list row: " + line);
+                        continue;
+                    }
+
+                    string key = Unquote(line.Substring(0, comma));
+                    string relativeAsset = Unquote(line.Substring(comma + 1));
+                    string assetPath = ResolveWithinRoot(root, listDirectory, relativeAsset);
+                    if (key.Length == 0 || assetPath == null)
+                    {
+                        route.Diagnostics.Add(Path.GetFileName(listPath) + ":" + (lineIndex + 1) +
+                            " Invalid structure key or asset path: " + line);
+                        continue;
+                    }
+
+                    // Later Structure.Load definitions replace an earlier key of the same name.
+                    int existing = route.StructureAssets.FindIndex(v =>
+                        String.Equals(v.Key, key, StringComparison.OrdinalIgnoreCase));
+                    var asset = new BveStructureAsset {
+                        Key = key, AssetPath = assetPath, ListFile = listPath
+                    };
+                    if (existing >= 0) route.StructureAssets[existing] = asset;
+                    else route.StructureAssets.Add(asset);
+                }
+            }
+        }
+
+        private static string ResolveWithinRoot(string root, string directory, string relative)
+        {
+            try
+            {
+                if (String.IsNullOrWhiteSpace(relative)) return null;
+                string normalized = relative.Replace('\\\\', Path.DirectorySeparatorChar)
+                    .Replace('/', Path.DirectorySeparatorChar);
+                if (Path.IsPathRooted(normalized)) return null;
+                string candidate = Path.GetFullPath(Path.Combine(directory, normalized));
+                string rootPrefix = Path.GetFullPath(root) + Path.DirectorySeparatorChar;
+                return candidate.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals(candidate, Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase)
+                    ? candidate : null;
+            }
+            catch { return null; }
+        }
+
+        private static int FindCsvComma(string source)
+        {
+            char quote = '\\0';
+            for (int i = 0; i < source.Length; i++)
+            {
+                char c = source[i];
+                if (quote != '\\0')
+                {
+                    if (c == quote && (i == 0 || source[i - 1] != '\\\\')) quote = '\\0';
+                }
+                else if (c == '\\'' || c == '"') quote = c;
+                else if (c == ',') return i;
+            }
+            return -1;
+        }
+
+        private static Encoding DetectEncoding(string path)
+        {
+            byte[] bytes = File.ReadAllBytes(path);
+            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+                return new UTF8Encoding(true);
+            try
+            {
+                new UTF8Encoding(false, true).GetString(bytes);
+                return new UTF8Encoding(false, true);
+            }
+            catch { return Encoding.GetEncoding(932); }
         }
 
         private static void ParseStructure(BveRouteDocument route, BveRouteEvent item,
