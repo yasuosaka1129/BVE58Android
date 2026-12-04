@@ -61,6 +61,10 @@ if build_settings_file:
         if not match or match.group(1).lower() != expected_guid.lower():
             errors.append(f"Scene GUID mismatch: {scene_path}")
 
+for script in (PROJECT / "Assets").rglob("*.cs"):
+    if not Path(str(script) + ".meta").is_file():
+        errors.append(f"Unity C# script is missing its .meta file: {script.relative_to(PROJECT)}")
+
 guid_to_path: dict[str, str] = {}
 for meta in (PROJECT / "Assets").rglob("*.meta"):
     try:
