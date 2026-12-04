@@ -255,7 +255,8 @@ namespace BVE.Unity.Import
             result.FallbackPerformance.MassKg = Math.Max(1f, p.TotalMassKg);
             result.FallbackPerformance.PowerNotches = Math.Max(1, p.PowerNotchCount);
             result.FallbackPerformance.BrakeNotches = Math.Max(1, p.BrakeNotchCount);
-            result.Diagnostics.Add("INFO: 車両パラメーターを読み込みました。編成質量=" +
+            result.FallbackPerformance.MotorcarCount = Math.Max(1, p.MotorcarCount);
+            result.Diagnostics.Add("INFO: 車両パラメーターを読み込みました。編成質量="
                 p.TotalMassKg.ToString("0", CultureInfo.InvariantCulture) + " kg / 力行=" +
                 p.PowerNotchCount + " 段 / 常用ブレーキ=" + p.BrakeNotchCount + " 段。");
         }
@@ -322,10 +323,112 @@ namespace BVE.Unity.Import
                         section + "] " + key + " = " + value);
             }
 
+            BveVehiclePerformanceCurve powerCurve = ReadForceTable(result, path, "Power");
+            if (powerCurve != null)
+            {
+                result.FallbackPerformance.TractiveForceCurve = powerCurve;
+                result.Diagnostics.Add("INFO: 力行引張力テーブルを読み込みました（速度補間・" +
+                    powerCurve.ValuesByCurve.Length + " 本の特性曲線）。");
+            }
+
+            BveVehiclePerformanceCurve brakeCurve = ReadForceTable(result, path, "Brake");
+            if (brakeCurve != null)
+            {
+                result.FallbackPerformance.ElectricBrakeForceCurve = brakeCurve;
+                result.Diagnostics.Add("INFO: 電気ブレーキ引張力テーブルを読み込みました（速度補間・" +
+                    brakeCurve.ValuesByCurve.Length + " 本の特性曲線）。");
+            }
+
             if (!result.PerformanceSections.ContainsKey("Power"))
                 result.Diagnostics.Add("WARNING: 性能ファイルに [Power] セクションがありません。");
             if (!result.PerformanceSections.ContainsKey("Brake"))
                 result.Diagnostics.Add("INFO: 性能ファイルに [Brake] セクションがありません。");
+        }
+
+
+        private static BveVehiclePerformanceCurve ReadForceTable(
+            BveVehicleDocument result, string performanceFile, string sectionName)
+        {
+            Dictionary<string, string> section;
+            string declaredPath;
+            if (!result.PerformanceSections.TryGetValue(sectionName, out section) ||
+                !section.TryGetValue("Force", out declaredPath)) return null;
+
+            string tablePath = ResolveRelative(Path.GetDirectoryName(performanceFile), declaredPath);
+            if (tablePath == null || !File.Exists(tablePath)) return null;
+
+            string[] lines;
+            try { lines = ReadLines(tablePath); }
+            catch (Exception ex)
+            {
+                result.Diagnostics.Add("WARNING: " + sectionName + " Force テーブルを読み込めません: " + ex.Message);
+                return null;
+            }
+
+            var speeds = new List<float>();
+            var columns = new List<List<float>>();
+            bool headerSeen = false;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i] ?? String.Empty;
+                int comment = line.IndexOf('#');
+                if (comment >= 0) line = line.Substring(0, comment);
+                line = line.Trim();
+                if (line.Length == 0) continue;
+                if (!headerSeen)
+                {
+                    headerSeen = true;
+                    if (!line.StartsWith("BveTs Vehicle Performance Table", StringComparison.OrdinalIgnoreCase))
+                    {
+                        result.Diagnostics.Add("WARNING: 性能テーブルのヘッダーが不正です: " + tablePath);
+                        return null;
+                    }
+                    continue;
+                }
+
+                string[] cells = line.Split(',');
+                if (cells.Length < 2)
+                {
+                    result.Diagnostics.Add("WARNING: 性能テーブル " + (i + 1) + " 行目の列数が不足しています。");
+                    return null;
+                }
+                float speed;
+                if (!Single.TryParse(cells[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out speed) ||
+                    Single.IsNaN(speed) || Single.IsInfinity(speed) || speed < 0f ||
+                    (speeds.Count > 0 && speed <= speeds[speeds.Count - 1]))
+                {
+                    result.Diagnostics.Add("WARNING: 性能テーブルの速度は0以上の昇順数値である必要があります: " + tablePath);
+                    return null;
+                }
+                if (columns.Count == 0)
+                    for (int c = 1; c < cells.Length; c++) columns.Add(new List<float>());
+                if (cells.Length != columns.Count + 1)
+                {
+                    result.Diagnostics.Add("WARNING: 性能テーブルの列数が行ごとに一致しません: " + tablePath);
+                    return null;
+                }
+                for (int c = 1; c < cells.Length; c++)
+                {
+                    float value;
+                    if (!Single.TryParse(cells[c].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
+                        Single.IsNaN(value) || Single.IsInfinity(value) || value < 0f)
+                    {
+                        result.Diagnostics.Add("WARNING: 性能テーブルに不正な引張力があります: " + tablePath + ":" + (i + 1));
+                        return null;
+                    }
+                    columns[c - 1].Add(value);
+                }
+                speeds.Add(speed);
+            }
+
+            if (speeds.Count < 2 || columns.Count == 0)
+            {
+                result.Diagnostics.Add("WARNING: 性能テーブルに有効なデータ行が2行以上ありません: " + tablePath);
+                return null;
+            }
+            var valuesByCurve = new float[columns.Count][];
+            for (int c = 0; c < columns.Count; c++) valuesByCurve[c] = columns[c].ToArray();
+            return new BveVehiclePerformanceCurve(speeds.ToArray(), valuesByCurve);
         }
 
         private static string ResolveRelative(string baseDirectory, string relative)
