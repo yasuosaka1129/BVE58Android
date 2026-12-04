@@ -76,6 +76,21 @@ namespace BVE.Unity
                     vehicleSummary = "車両: " + vehicle.Title + " / 参照 " + vehicle.References.Count + " 件";
                     foreach (string diagnostic in vehicle.Diagnostics)
                         Debug.LogWarning("[BVE Vehicle] " + diagnostic, this);
+
+                    BveVehicleFileReference panelReference = vehicle.FindReference("Panel");
+                    if (panelReference != null && panelReference.Exists)
+                    {
+                        string vehicleRoot = Path.GetDirectoryName(route.VehicleFilePath);
+                        BvePanelDocument panel = new BvePanelParser().Load(
+                            panelReference.ResolvedPath, vehicleRoot);
+                        int availableImages = 0;
+                        for (int i = 0; i < panel.Elements.Count; i++)
+                            availableImages += panel.Elements[i].ImagePaths.Count;
+                        vehicleSummary += " / パネル計器 " + panel.Elements.Count +
+                            " 件 / 画像参照 " + availableImages + " 件";
+                        foreach (string diagnostic in panel.Diagnostics)
+                            Debug.LogWarning("[BVE Panel] " + diagnostic, this);
+                    }
                 }
                 foreach (string diagnostic in route.Diagnostics)
                     Debug.LogWarning("[BVE Route] " + diagnostic, this);
