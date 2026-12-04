@@ -110,11 +110,14 @@ namespace BVE.Unity.Simulation
         public bool TryGetNextStationStop(double trainDistanceMeters, out BveStationStopInfo station)
         {
             double distance = Math.Max(0.0, trainDistanceMeters);
+            // Return the next not-yet-cleared station, not only a station whose
+            // stopping window currently contains the train. This lets the HUD show
+            // the approach distance throughout the preceding station interval.
             for (int i = 0; i < stationStops.Length; i++)
             {
                 BveStationStopInfo candidate = stationStops[i];
-                if (distance <= candidate.DistanceMeters + candidate.FrontToleranceMeters &&
-                    distance >= candidate.DistanceMeters - candidate.RearToleranceMeters)
+                double passedStopBoundary = candidate.DistanceMeters + candidate.FrontToleranceMeters;
+                if (distance <= passedStopBoundary)
                 {
                     station = candidate;
                     return true;
