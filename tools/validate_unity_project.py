@@ -25,7 +25,7 @@ manifest_file = require_file("Packages/manifest.json")
 build_settings_file = require_file("ProjectSettings/EditorBuildSettings.asset")
 if version_file:
     version_text = version_file.read_text(encoding="utf-8")
-    if not re.search(r"^m_EditorVersion:\\s*6000\\.0\\.32f1\\s*$", version_text, re.M):
+    if not re.search(r"^m_EditorVersion:\s*6000\.0\.32f1\s*$", version_text, re.M):
         errors.append("Unity editor baseline must be 6000.0.32f1.")
 if manifest_file:
     try:
@@ -40,11 +40,10 @@ if manifest_file:
     except (json.JSONDecodeError, AttributeError) as exc:
         errors.append(f"Invalid Unity package manifest: {exc}")
 
-# Build settings must point to existing scenes whose .meta GUID matches.
 if build_settings_file:
     settings = build_settings_file.read_text(encoding="utf-8")
     scene_entries = re.findall(
-        r"- enabled:\\s*1\\s*\\n\\s*path:\\s*(.+?)\\s*\\n\\s*guid:\\s*([0-9a-fA-F]{32})",
+        r"- enabled:\s*1\s*\n\s*path:\s*(.+?)\s*\n\s*guid:\s*([0-9a-fA-F]{32})",
         settings,
     )
     if not scene_entries:
@@ -58,18 +57,17 @@ if build_settings_file:
         if not meta.is_file():
             errors.append(f"Scene .meta file is missing: {scene_path}.meta")
             continue
-        match = re.search(r"^guid:\\s*([0-9a-fA-F]{32})\\s*$", meta.read_text(encoding="utf-8"), re.M)
+        match = re.search(r"^guid:\s*([0-9a-fA-F]{32})\s*$", meta.read_text(encoding="utf-8"), re.M)
         if not match or match.group(1).lower() != expected_guid.lower():
             errors.append(f"Scene GUID mismatch: {scene_path}")
 
-# Every script GUID referenced by a scene must resolve to a tracked asset .meta.
 guid_to_path: dict[str, str] = {}
 for meta in (PROJECT / "Assets").rglob("*.meta"):
     try:
         content = meta.read_text(encoding="utf-8")
     except UnicodeDecodeError:
         continue
-    match = re.search(r"^guid:\\s*([0-9a-fA-F]{32})\\s*$", content, re.M)
+    match = re.search(r"^guid:\s*([0-9a-fA-F]{32})\s*$", content, re.M)
     if match:
         guid = match.group(1).lower()
         if guid in guid_to_path:
@@ -78,7 +76,7 @@ for meta in (PROJECT / "Assets").rglob("*.meta"):
 
 for scene in (PROJECT / "Assets").rglob("*.unity"):
     text = scene.read_text(encoding="utf-8")
-    for guid in re.findall(r"m_Script:\\s*\\{[^}]*guid:\\s*([0-9a-fA-F]{32})", text):
+    for guid in re.findall(r"m_Script:\s*\{[^}]*guid:\s*([0-9a-fA-F]{32})", text):
         if guid.lower() not in guid_to_path:
             errors.append(f"Unresolved script GUID {guid} in {scene.relative_to(PROJECT)}")
 
