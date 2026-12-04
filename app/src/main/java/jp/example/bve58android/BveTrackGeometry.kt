@@ -129,21 +129,25 @@ class BveTrackGeometry(
     }
 
     fun gradeAt(distanceMeters: Double): Double {
-        val e = verticalElements.lastOrNull {
+        val active = verticalElements.lastOrNull {
             distanceMeters >= it.startMeters && distanceMeters <= it.endMeters
-        } ?: verticalElements.lastOrNull { it.endMeters < distanceMeters }?.endGradePermille ?: 0.0
-        if (distanceMeters > e.endMeters) return e.endGradePermille
-        val t = ((distanceMeters - e.startMeters) / (e.endMeters - e.startMeters)).coerceIn(0.0, 1.0)
-        return lerp(e.startGradePermille, e.endGradePermille, t)
+        }
+        if (active == null) {
+            return verticalElements.lastOrNull { it.endMeters < distanceMeters }?.endGradePermille ?: 0.0
+        }
+        val t = ((distanceMeters - active.startMeters) / (active.endMeters - active.startMeters)).coerceIn(0.0, 1.0)
+        return lerp(active.startGradePermille, active.endGradePermille, t)
     }
 
     fun cantAt(distanceMeters: Double): Double {
-        val e = cantElements.lastOrNull {
+        val active = cantElements.lastOrNull {
             distanceMeters >= it.startMeters && distanceMeters <= it.endMeters
-        } ?: cantElements.lastOrNull { it.endMeters < distanceMeters }?.endCantMeters ?: 0.0
-        if (distanceMeters > e.endMeters) return e.endCantMeters
-        val t = ((distanceMeters - e.startMeters) / (e.endMeters - e.startMeters)).coerceIn(0.0, 1.0)
-        return lerp(e.startCantMeters, e.endCantMeters, t)
+        }
+        if (active == null) {
+            return cantElements.lastOrNull { it.endMeters < distanceMeters }?.endCantMeters ?: 0.0
+        }
+        val t = ((distanceMeters - active.startMeters) / (active.endMeters - active.startMeters)).coerceIn(0.0, 1.0)
+        return lerp(active.startCantMeters, active.endCantMeters, t)
     }
 
     private fun integrateGrade(toMeters: Double): Double {
