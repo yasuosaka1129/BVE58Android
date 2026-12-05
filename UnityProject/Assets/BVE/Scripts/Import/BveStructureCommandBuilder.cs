@@ -283,9 +283,33 @@ namespace BVE.Unity.Import
                     return;
                 }
             }
+            else if (method.Equals("PutBetween", StringComparison.OrdinalIgnoreCase))
+            {
+                if ((args.Count != 2 && args.Count != 3) ||
+                    !TryTrackKey(args[0], out placement.TrackKey) ||
+                    !TryTrackKey(args[1], out placement.SecondTrackKey))
+                {
+                    route.Diagnostics.Add(Location(item) + " Could not decode Structure.PutBetween: " + item.Arguments);
+                    return;
+                }
+
+                placement.IsBetweenTracks = true;
+                placement.BetweenTracksFlag = 0;
+                if (args.Count == 3 && !TryInteger(args[2], out placement.BetweenTracksFlag))
+                {
+                    route.Diagnostics.Add(Location(item) + " Invalid PutBetween deformation flag: " + item.Arguments);
+                    return;
+                }
+                if (placement.BetweenTracksFlag != 0 && placement.BetweenTracksFlag != 1)
+                {
+                    route.Diagnostics.Add(Location(item) + " PutBetween flag must be 0 or 1: " + item.Arguments);
+                    return;
+                }
+            }
             else
             {
-                // PutBetween and other variants need separate track/geometry semantics.
+                // Unknown structure placement variants are intentionally not guessed.
+                route.Diagnostics.Add(Location(item) + " Unsupported Structure placement method: " + method);
                 return;
             }
 
