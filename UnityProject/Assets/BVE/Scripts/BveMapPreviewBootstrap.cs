@@ -74,6 +74,7 @@ namespace BVE.Unity
         private bool hornButtonActive;
         private bool headlightsEnabled;
         private string stationDwellStationKey = String.Empty;
+        private double stationDwellDistanceMeters = Double.NaN;
         private float stationDwellRemainingSeconds;
         private bool stationDwellStarted;
 
@@ -198,12 +199,22 @@ namespace BVE.Unity
             return Mathf.Clamp01(requestedForce / Mathf.Max(1f, trainDynamics.MaximumServiceBrakeForceN));
         }
 
+        private bool IsSameDwellStation(BveStationStopInfo station)
+        {
+            return station != null &&
+                String.Equals(stationDwellStationKey, station.StationKey,
+                    StringComparison.OrdinalIgnoreCase) &&
+                !Double.IsNaN(stationDwellDistanceMeters) &&
+                Math.Abs(stationDwellDistanceMeters - station.DistanceMeters) < 0.01;
+        }
+
         private void UpdateStationDwell(float deltaTime)
         {
             if (automaticBrakeMode == BveAutomaticBrakeMode.Off ||
                 routeRuntimeProfile == null || trainDynamics == null)
             {
                 stationDwellStationKey = String.Empty;
+                stationDwellDistanceMeters = Double.NaN;
                 stationDwellRemainingSeconds = 0f;
                 stationDwellStarted = false;
                 return;
@@ -226,20 +237,20 @@ namespace BVE.Unity
                 remaining >= -station.FrontToleranceMeters;
             if (!insideStopArea)
             {
-                if (!String.Equals(stationDwellStationKey, station.StationKey,
-                    StringComparison.OrdinalIgnoreCase))
+                if (!IsSameDwellStation(station))
                 {
                     stationDwellStationKey = String.Empty;
+                    stationDwellDistanceMeters = Double.NaN;
                     stationDwellRemainingSeconds = 0f;
                     stationDwellStarted = false;
                 }
                 return;
             }
 
-            if (!String.Equals(stationDwellStationKey, station.StationKey,
-                StringComparison.OrdinalIgnoreCase))
+            if (!IsSameDwellStation(station))
             {
                 stationDwellStationKey = station.StationKey ?? String.Empty;
+                stationDwellDistanceMeters = station.DistanceMeters;
                 stationDwellRemainingSeconds = 0f;
                 stationDwellStarted = false;
             }
