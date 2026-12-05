@@ -294,8 +294,16 @@ namespace BVE.Unity.Simulation
             // Split a rendered frame into small physics steps. Previously deltaTime
             // was clamped to 0.05 s, which silently discarded elapsed time on slower
             // Android devices and made the train run slower at low frame rates.
+            // Unity reports zero delta time while paused or when a frame is not
+            // advancing. Do not manufacture a minimum step in that case: doing so
+            // would let the train creep forward while the simulation is paused.
+            if (IsFinite(deltaTime) && deltaTime <= 0f)
+                return;
+
+            // A non-finite frame duration is treated as a small fallback tick;
+            // unusually long stalls are capped to avoid a large unstable catch-up.
             float remaining = IsFinite(deltaTime)
-                ? Mathf.Clamp(deltaTime, 0.001f, 0.25f) : 0.02f;
+                ? Mathf.Min(deltaTime, 0.25f) : 0.02f;
             while (remaining > 0f)
             {
                 float step = Mathf.Min(remaining, 0.05f);
