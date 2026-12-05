@@ -337,13 +337,19 @@ namespace BVE.Unity.Simulation
 
             float brakeRatio = ServiceBrakePressureRatio;
             float speedKmh = SpeedMps * 3.6f;
-            float tractionPerMotor = vehicle.TractiveForceCurve != null
-                ? vehicle.TractiveForceCurve.Evaluate(speedKmh, powerRatio)
-                : vehicle.MaximumTractiveEffortN * powerRatio *
-                    (1f - Mathf.Clamp01(SpeedMps / vehicle.MaximumSpeedMps) * 0.75f);
-            float brakePerMotor = vehicle.ElectricBrakeForceCurve != null
-                ? vehicle.ElectricBrakeForceCurve.Evaluate(speedKmh, brakeRatio)
-                : vehicle.MaximumServiceBrakeForceN * brakeRatio;
+            // A performance table's first characteristic curve can contain a
+            // non-zero value. A zero handle command must nevertheless produce no
+            // tractive or electric-braking effort; do not evaluate the table at
+            // normalized step zero and accidentally apply its first curve.
+            float tractionPerMotor = powerRatio <= 0f ? 0f :
+                (vehicle.TractiveForceCurve != null
+                    ? vehicle.TractiveForceCurve.Evaluate(speedKmh, powerRatio)
+                    : vehicle.MaximumTractiveEffortN * powerRatio *
+                        (1f - Mathf.Clamp01(SpeedMps / vehicle.MaximumSpeedMps) * 0.75f));
+            float brakePerMotor = brakeRatio <= 0f ? 0f :
+                (vehicle.ElectricBrakeForceCurve != null
+                    ? vehicle.ElectricBrakeForceCurve.Evaluate(speedKmh, brakeRatio)
+                    : vehicle.MaximumServiceBrakeForceN * brakeRatio);
             // A trailer-only consist has no traction motors. Keep zero here rather
             // than silently treating it as a single powered car.
             float motorCount = Mathf.Clamp(vehicle.MotorcarCount, 0, 100);
