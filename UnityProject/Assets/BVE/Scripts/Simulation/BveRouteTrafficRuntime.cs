@@ -122,10 +122,6 @@ namespace BVE.Unity.Simulation
         /// dwell for at least the station-list stoppage duration, and can wait for a
         /// configured timetable departure. Timetable clocks are opt-in per train.
         /// </summary>
-        public void Step(float deltaTime, double routeLengthMeters) They stop at parsed non-pass stations,
-        /// dwell for the station-list stoppage duration, and remain stopped at terminals.
-        /// Timetable clock synchronization is not implemented yet.
-        /// </summary>
         public void Step(float deltaTime, double routeLengthMeters)
         {
             if (Single.IsNaN(deltaTime) || Single.IsInfinity(deltaTime) ||
