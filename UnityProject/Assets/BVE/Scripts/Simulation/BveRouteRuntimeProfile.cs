@@ -449,6 +449,28 @@ namespace BVE.Unity.Simulation
         }
 
         /// <summary>
+        /// Resolves the clear-ahead signal structure for a placement using the
+        /// most recent Section.Begin boundary. This is a static preview fallback;
+        /// occupied-block aspects require traffic occupancy data.
+        /// </summary>
+        public bool TryGetClearSignalStructureKeys(BveRouteSignalPlacementInfo placement,
+            out int signalIndex, out string structureKey, out string glareStructureKey)
+        {
+            signalIndex = -1;
+            structureKey = String.Empty;
+            glareStructureKey = String.Empty;
+            if (placement == null || placement.AspectDefinition == null) return false;
+
+            BveRouteBlockSectionInfo section;
+            if (!TryGetCurrentBlockSection(placement.DistanceMeters, out section) ||
+                section == null) return false;
+
+            signalIndex = section.GetClearSignalIndex();
+            return TryGetSignalStructureKeys(placement, signalIndex,
+                out structureKey, out glareStructureKey);
+        }
+
+        /// <summary>
         /// Finds the next placed ground signal at or ahead of the supplied route distance.
         /// This is placement metadata only; it does not calculate the displayed aspect.
         /// </summary>
