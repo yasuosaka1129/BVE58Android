@@ -16,6 +16,7 @@ namespace UnityEngine
 
     public class MonoBehaviour : Object
     {
+        public Transform transform { get; } = new Transform();
         protected void StopAllCoroutines() { }
         protected Coroutine StartCoroutine(IEnumerator routine) { return new Coroutine(); }
     }
