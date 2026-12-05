@@ -44,6 +44,21 @@ namespace BVE.Unity.Simulation
         public int SourceOrder;
     }
 
+    /// <summary>
+    /// Parsed BVE Section.Begin / Section.BeginNew boundary.
+    /// SignalIndices[n] is the route-defined signal index for a preceding train
+    /// occupying the section n blocks ahead. Occupancy and aspect names are resolved
+    /// separately; this record deliberately does not invent either.
+    /// </summary>
+    public sealed class BveRouteBlockSectionInfo
+    {
+        public double DistanceMeters;
+        public string Command;
+        public int[] SignalIndices;
+        public int SourceOrder;
+        public bool StartsNewSection;
+    }
+
     public sealed class BveRouteRuntimeProfile
     {
         private static readonly Regex NumberPattern = new Regex(
@@ -56,6 +71,7 @@ namespace BVE.Unity.Simulation
         private readonly bool[] speedLimitResets;
         private readonly BveStationStopInfo[] stationStops;
         private readonly BveRouteSignalEventInfo[] signalEvents;
+        private readonly BveRouteBlockSectionInfo[] blockSections;
         private static readonly Regex StationPutPattern = new Regex(
             @"(?i)Station\s*\[\s*['""](?<key>[^'""]+)['""]\s*\]\s*\.\s*Put\s*\((?<args>[^)]*)\)",
             RegexOptions.Compiled);
@@ -70,6 +86,7 @@ namespace BVE.Unity.Simulation
             var resets = new System.Collections.Generic.List<bool>();
             var parsedStations = new List<BveStationStopInfo>();
             var parsedSignals = new List<BveRouteSignalEventInfo>();
+            var parsedBlockSections = new List<BveRouteBlockSectionInfo>();
             for (int i = 0; i < route.Events.Count; i++)
             {
                 BveRouteEvent item = route.Events[i];
@@ -86,6 +103,27 @@ namespace BVE.Unity.Simulation
                         Arguments = item.Arguments ?? String.Empty,
                         Category = item.Category,
                         SourceOrder = i
+                    });
+                }
+                string sectionCommand = (item.Command ?? String.Empty).Trim();
+                bool isSectionBegin = sectionCommand.Equals("Section.Begin",
+                    StringComparison.OrdinalIgnoreCase);
+                bool isSectionBeginNew = sectionCommand.Equals("Section.BeginNew",
+                    StringComparison.OrdinalIgnoreCase);
+                int[] sectionSignalIndices;
+                if ((isSectionBegin || isSectionBeginNew) &&
+                    !Double.IsNaN(item.DistanceMeters) &&
+                    !Double.IsInfinity(item.DistanceMeters) &&
+                    item.DistanceMeters >= 0.0 &&
+                    TryParseSectionSignalIndices(item.Arguments, out sectionSignalIndices))
+                {
+                    parsedBlockSections.Add(new BveRouteBlockSectionInfo
+                    {
+                        DistanceMeters = item.DistanceMeters,
+                        Command = sectionCommand,
+                        SignalIndices = sectionSignalIndices,
+                        SourceOrder = i,
+                        StartsNewSection = isSectionBeginNew
                     });
                 }
                 if (item.Category == BveCommandCategory.Station ||
@@ -191,6 +229,91 @@ namespace BVE.Unity.Simulation
                 return byDistance != 0 ? byDistance : a.SourceOrder.CompareTo(b.SourceOrder);
             });
             signalEvents = parsedSignals.ToArray();
+
+            parsedBlockSections.Sort((a, b) =>
+            {
+                int byDistance = a.DistanceMeters.CompareTo(b.DistanceMeters);
+                return byDistance != 0 ? byDistance : a.SourceOrder.CompareTo(b.SourceOrder);
+            });
+            blockSections = parsedBlockSections.ToArray();
+        }
+
+        private static bool TryParseSectionSignalIndices(string commandArguments,
+            out int[] signalIndices)
+        {
+            signalIndices = null;
+            if (String.IsNullOrWhiteSpace(commandArguments)) return false;
+            string source = commandArguments.Trim();
+            int open = source.IndexOf('(');
+            int close = source.LastIndexOf(')');
+            if (open < 0 || close <= open) return false;
+
+            string body = source.Substring(open + 1, close - open - 1);
+            string[] tokens = body.Split(',');
+            if (tokens.Length == 0) return false;
+            var parsed = new int[tokens.Length];
+            for (int i = 0; i < tokens.Length; i++)
+            {
+                int value;
+                if (!Int32.TryParse(tokens[i].Trim(), NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out value) || value < 0)
+                    return false;
+                parsed[i] = value;
+            }
+            signalIndices = parsed;
+            return true;
+        }
+
+        /// <summary>
+        /// Gets the most recent parsed Section.Begin boundary at or before the
+        /// supplied route distance. Returns false before the first boundary.
+        /// </summary>
+        public bool TryGetCurrentBlockSection(double trainDistanceMeters,
+            out BveRouteBlockSectionInfo section)
+        {
+            double distance = Math.Max(0.0, trainDistanceMeters);
+            int low = 0;
+            int high = blockSections.Length;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (blockSections[middle].DistanceMeters <= distance) low = middle + 1;
+                else high = middle;
+            }
+
+            if (low > 0)
+            {
+                section = blockSections[low - 1];
+                return true;
+            }
+            section = null;
+            return false;
+        }
+
+        /// <summary>
+        /// Gets the next parsed Section.Begin boundary strictly ahead of the
+        /// supplied route distance.
+        /// </summary>
+        public bool TryGetNextBlockSection(double trainDistanceMeters,
+            out BveRouteBlockSectionInfo section)
+        {
+            double distance = Math.Max(0.0, trainDistanceMeters);
+            int low = 0;
+            int high = blockSections.Length;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (blockSections[middle].DistanceMeters <= distance) low = middle + 1;
+                else high = middle;
+            }
+
+            if (low < blockSections.Length)
+            {
+                section = blockSections[low];
+                return true;
+            }
+            section = null;
+            return false;
         }
 
         /// <summary>
