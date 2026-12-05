@@ -129,9 +129,9 @@ namespace BVE.Unity.Simulation
                         train.IsTerminal = station.ParsedDepartureTime.Kind == BveStationTimeKind.Terminal;
                         continue;
                     }
-                    const double stationBrakingMps2 = 0.8;
+                    const double stationBrakingMps2 = 1.0;
                     targetSpeed = Math.Min(targetSpeed,
-                        Math.Sqrt(2.0 * stationBrakingMps2 * Math.Max(0.0, remaining - 0.25)));
+                        Math.Sqrt(2.0 * stationBrakingMps2 * Math.Max(0.0, remaining - 0.1)));
                 }
 
                 double oldSpeed = train.SpeedMetersPerSecond;
@@ -171,7 +171,7 @@ namespace BVE.Unity.Simulation
             while (train.NextStationIndex < stationStops.Count)
             {
                 BveStationStopInfo station = stationStops[train.NextStationIndex];
-                if (station == null || station.DistanceMeters <= train.FrontChainageMeters ||
+                if (station == null || station.DistanceMeters < train.FrontChainageMeters - 0.75 ||
                     station.ParsedArrivalTime.Kind == BveStationTimeKind.Pass)
                 {
                     train.NextStationIndex++;
