@@ -72,6 +72,7 @@ namespace BVE.Unity
         private int touchBrakeNotch;
         private int reverserPosition;
         private bool hornButtonActive;
+        private bool touchEmergencyBrake;
         private bool headlightsEnabled;
         private string stationDwellStationKey = String.Empty;
         private double stationDwellDistanceMeters = Double.NaN;
@@ -1089,6 +1090,27 @@ namespace BVE.Unity
                     (insideDoorStation && allowedDoorSide >= 0));
             if (GUI.Button(rightDoorRect, rightDoorLabel, controlStyle))
                 trainDynamics.SetDoorSideClosed(1, !trainDynamics.RightDoorsClosed);
+            // A dedicated latched emergency-brake control is kept separate from
+            // the normal service-brake notches, matching the dynamics API.
+            Rect emergencyRect = new Rect(centerX, doorY - 46f * scale,
+                centerWidth, 42f * scale);
+            Color previousControlColor = GUI.backgroundColor;
+            GUI.backgroundColor = touchEmergencyBrake
+                ? new Color(0.85f, 0.22f, 0.18f)
+                : new Color(0.55f, 0.55f, 0.55f);
+            if (GUI.Button(emergencyRect,
+                touchEmergencyBrake ? "非常ブレーキ ON（解除）" : "非常ブレーキ", controlStyle))
+            {
+                touchEmergencyBrake = !touchEmergencyBrake;
+                if (touchEmergencyBrake)
+                {
+                    touchPowerNotch = 0;
+                    touchBrakeNotch = 0;
+                }
+                ApplyTouchControls();
+            }
+            GUI.backgroundColor = previousControlColor;
+
             GUI.enabled = previousGuiEnabled;
 
             if (trainDynamics != null && trainDynamics.SpeedMps > 0.15f)
@@ -1671,7 +1693,7 @@ namespace BVE.Unity
             inputRouter.SetTouchInput(
                 touchPowerNotch / (float)Math.Max(1, trainDynamics != null ? trainDynamics.PowerNotches : 5),
                 touchBrakeNotch / (float)Math.Max(1, trainDynamics != null ? trainDynamics.BrakeNotches : 8),
-                false);
+                touchEmergencyBrake);
         }
 
         private void DrawSettingsWindow(float scale)
