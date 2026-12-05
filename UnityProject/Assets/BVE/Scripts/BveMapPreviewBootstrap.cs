@@ -438,14 +438,13 @@ namespace BVE.Unity
                 trainDynamics != null && trainDynamics.SetReverser(1))
                 reverserPosition = trainDynamics.ReverserPosition;
 
-            if (trainDynamics != null && trainDynamics.SpeedMps > 0.15f &&
-                reverserPosition != 0)
+            if (trainDynamics != null && trainDynamics.SpeedMps > 0.15f)
             {
                 GUIStyle interlockStyle = new GUIStyle(GUI.skin.label);
                 interlockStyle.fontSize = Mathf.Clamp(Screen.width / 62, 10, 14);
                 interlockStyle.alignment = TextAnchor.MiddleCenter;
                 GUI.Label(new Rect(centerX, reverseRect.yMax, centerWidth,
-                    18f * scale), "反対方向への切替は停車後に行ってください", interlockStyle);
+                    18f * scale), "方向の選択・反転は停車後に行ってください", interlockStyle);
             }
             Rect hornRect = new Rect(centerX, centerY,
                 centerButtonWidth, 48f * scale);
