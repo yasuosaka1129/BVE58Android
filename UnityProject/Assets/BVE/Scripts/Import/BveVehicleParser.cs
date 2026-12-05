@@ -482,8 +482,7 @@ namespace BVE.Unity.Import
                 try { text = new UTF8Encoding(false, true).GetString(bytes); }
                 catch
                 {
-                    try { text = Encoding.GetEncoding(932).GetString(bytes); }
-                    catch { text = Encoding.Default.GetString(bytes); }
+                    text = BveTextEncoding.GetCp932().GetString(bytes);
                 }
             }
             return text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
