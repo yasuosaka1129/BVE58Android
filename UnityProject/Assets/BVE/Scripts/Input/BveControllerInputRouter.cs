@@ -107,7 +107,11 @@ namespace BVE.Unity.Input
             {
                 CurrentState = new BveTrainInputState
                 {
-                    Power = Mathf.Clamp01(ReadAxis(powerControl.ReadValue(), powerAxisMin, powerAxisMax, invertPowerAxis)),
+                    // Stick-style axes are centred at zero. Mapping -1..1
+                    // directly to 0..1 would produce half power at the released
+                    // centre position on common gamepads and HID adapters.
+                    Power = ReadCenteredPowerAxis(
+                        powerControl.ReadValue(), powerAxisMin, powerAxisMax, invertPowerAxis),
                     Brake = Mathf.Clamp01(ReadAxis(brakeControl.ReadValue(), brakeAxisMin, brakeAxisMax, invertBrakeAxis)),
                     EmergencyBrake = emergencyButton != null && emergencyButton.isPressed
                 };
@@ -174,6 +178,17 @@ namespace BVE.Unity.Input
             if (powerControl != null && powerControl.device != device) powerControl = null;
             if (brakeControl != null && brakeControl.device != device) brakeControl = null;
             if (emergencyButton != null && emergencyButton.device != device) emergencyButton = null;
+        }
+
+        private float ReadCenteredPowerAxis(float raw, float min, float max, bool invert)
+        {
+            float range = max - min;
+            if (Mathf.Abs(range) < 0.0001f) return 0f;
+
+            float centered = Mathf.Clamp((raw - min) / range * 2f - 1f, -1f, 1f);
+            if (invert) centered = -centered;
+            if (centered <= deadZone) return 0f;
+            return Mathf.Clamp01((centered - deadZone) / (1f - deadZone));
         }
 
         private float ReadAxis(float raw, float min, float max, bool invert)
