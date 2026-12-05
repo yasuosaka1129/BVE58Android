@@ -77,6 +77,7 @@ namespace BVE.Unity
         private double stationDwellDistanceMeters = Double.NaN;
         private float stationDwellRemainingSeconds;
         private bool stationDwellStarted;
+        private double simulationElapsedSeconds;
 
 
         private const string SettingsPrefix = "BVE58Android.Settings.";
@@ -102,6 +103,8 @@ namespace BVE.Unity
                 return;
             }
             if (inputRouter != null) inputRouter.ApplyTo(trainDynamics);
+            if (Time.deltaTime > 0f && !Single.IsNaN(Time.deltaTime) && !Single.IsInfinity(Time.deltaTime))
+                simulationElapsedSeconds += Time.deltaTime;
             float grade = routeRuntimeProfile != null
                 ? routeRuntimeProfile.GetGradePermille(trainDynamics.DistanceMeters)
                 : previewGradePermille;
@@ -655,6 +658,14 @@ namespace BVE.Unity
                 : touchBrakeNotch;
             GUI.Box(new Rect(margin, margin + 96f * scale, 190f * scale, 30f * scale),
                 "P " + shownPowerNotch + " / B " + shownBrakeNotch, statusStyle);
+            TimeSpan simulationTime = TimeSpan.FromSeconds(Math.Max(0.0, simulationElapsedSeconds));
+            string clockText = simulationTime.TotalHours >= 1.0
+                ? ((int)simulationTime.TotalHours).ToString("00") + ":" +
+                    simulationTime.Minutes.ToString("00") + ":" + simulationTime.Seconds.ToString("00")
+                : "00:" + simulationTime.Minutes.ToString("00") + ":" +
+                    simulationTime.Seconds.ToString("00");
+            GUI.Box(new Rect(margin, margin + 130f * scale, 190f * scale, 28f * scale),
+                "運転経過 " + clockText, statusStyle);
 
             float hudSpeedLimitKmh = routeRuntimeProfile != null
                 ? routeRuntimeProfile.GetSpeedLimitKmh(trainDynamics.DistanceMeters, previewSpeedLimitKmh)
@@ -662,7 +673,7 @@ namespace BVE.Unity
             float hudGradePermille = routeRuntimeProfile != null
                 ? routeRuntimeProfile.GetGradePermille(trainDynamics.DistanceMeters)
                 : previewGradePermille;
-            GUI.Box(new Rect(margin, margin + 130f * scale, 230f * scale, 48f * scale),
+            GUI.Box(new Rect(margin, margin + 162f * scale, 230f * scale, 48f * scale),
                 "位置  " + trainDynamics.DistanceMeters.ToString("0") + " m\n" +
                 "制限 " + hudSpeedLimitKmh.ToString("0") + " km/h  /  勾配 " +
                 hudGradePermille.ToString("+0.0;-0.0;0.0") + "‰", statusStyle);
@@ -675,7 +686,7 @@ namespace BVE.Unity
                     ? "次駅 " + (hudStation.DisplayName ?? hudStation.StationKey) +
                         "  あと " + stationDistance.ToString("0") + " m"
                     : "停車駅 " + (hudStation.DisplayName ?? hudStation.StationKey);
-                GUI.Box(new Rect(margin, margin + 182f * scale, 280f * scale, 30f * scale),
+                GUI.Box(new Rect(margin, margin + 214f * scale, 280f * scale, 30f * scale),
                     stationLine, statusStyle);
                 string arrivalText = hudStation.ParsedArrivalTime.ToDisplayString();
                 string departureText = hudStation.ParsedDepartureTime.ToDisplayString();
@@ -683,12 +694,12 @@ namespace BVE.Unity
                     hudStation.ParsedDepartureTime.Kind != BveStationTimeKind.Unspecified)
                 {
                     string timetableLine = "着 " + arrivalText + "   発 " + departureText;
-                    GUI.Box(new Rect(margin, margin + 216f * scale, 280f * scale, 28f * scale),
+                    GUI.Box(new Rect(margin, margin + 248f * scale, 280f * scale, 28f * scale),
                         timetableLine, statusStyle);
                 }
             }
             if (stationDwellStarted && stationDwellRemainingSeconds > 0f)
-                GUI.Box(new Rect(margin, margin + 248f * scale, 230f * scale, 28f * scale),
+                GUI.Box(new Rect(margin, margin + 280f * scale, 230f * scale, 28f * scale),
                     "停車残り " + stationDwellRemainingSeconds.ToString("0.0") + " 秒", statusStyle);
 
             Rect settingsRect = new Rect(Screen.width - 62f * scale - margin,
