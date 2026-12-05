@@ -72,6 +72,9 @@ namespace BVE.Unity
         private Vector2 controllerSettingsScroll;
         private string controllerPowerAxisPathInput = String.Empty;
         private string controllerBrakeAxisPathInput = String.Empty;
+        private bool controllerInvertPowerAxis;
+        private bool controllerInvertBrakeAxis;
+        private float controllerAxisDeadZone = 0.06f;
         private int touchPowerNotch;
         private int touchBrakeNotch;
         private int reverserPosition;
@@ -138,6 +141,12 @@ namespace BVE.Unity
         private void Start()
         {
             LoadUserSettings();
+            controllerInvertPowerAxis = PlayerPrefs.GetInt(
+                SettingsPrefix + "ControllerInvertPower", 0) != 0;
+            controllerInvertBrakeAxis = PlayerPrefs.GetInt(
+                SettingsPrefix + "ControllerInvertBrake", 0) != 0;
+            controllerAxisDeadZone = PlayerPrefs.GetFloat(
+                SettingsPrefix + "ControllerDeadZone", 0.06f);
             LoadPreviousOperationResult();
             if (Application.platform == RuntimePlatform.Android &&
                 GetComponent<BveAndroidRouteImportController>() == null)
@@ -346,6 +355,8 @@ namespace BVE.Unity
             if (inputRouter == null)
                 inputRouter = gameObject.AddComponent<BveControllerInputRouter>();
             inputRouter.ConfigureNotches(trainDynamics.PowerNotches, trainDynamics.BrakeNotches);
+            inputRouter.ConfigureAxisCalibration(controllerInvertPowerAxis,
+                controllerInvertBrakeAxis, controllerAxisDeadZone);
             inputRouter.SetCustomAxisPaths(
                 PlayerPrefs.GetString(SettingsPrefix + "ControllerPowerAxis", String.Empty),
                 PlayerPrefs.GetString(SettingsPrefix + "ControllerBrakeAxis", String.Empty));
@@ -1835,7 +1846,7 @@ namespace BVE.Unity
             float top = panel.y + 52f;
             float bottom = panel.yMax - 58f;
             Rect viewRect = new Rect(x, top, contentWidth, Mathf.Max(40f, bottom - top));
-            Rect contentRect = new Rect(0f, 0f, contentWidth - 16f, 430f);
+            Rect contentRect = new Rect(0f, 0f, contentWidth - 16f, 530f);
             controllerSettingsScroll = GUI.BeginScrollView(
                 viewRect, controllerSettingsScroll, contentRect);
 
@@ -1868,30 +1879,71 @@ namespace BVE.Unity
                 controllerBrakeAxisPathInput ?? String.Empty);
             GUI.Label(new Rect(0f, 348f, contentRect.width, 54f),
                 "軸のパスは上の一覧から入力します。空欄なら自動判定に戻ります。", body);
+
+            if (inputRouter != null)
+            {
+                BveTrainInputState liveState = inputRouter.CurrentState;
+                GUI.Label(new Rect(0f, 400f, contentRect.width, 24f),
+                    "現在の入力  P " + liveState.Power.ToString("0.00") +
+                    " / B " + liveState.Brake.ToString("0.00"), body);
+            }
+            GUI.Label(new Rect(0f, 426f, contentRect.width, 24f),
+                "軸の向き・感度調整", body);
+            controllerInvertPowerAxis = GUI.Toggle(
+                new Rect(0f, 450f, contentRect.width, 26f),
+                controllerInvertPowerAxis, "マスコン軸の向きを反転");
+            controllerInvertBrakeAxis = GUI.Toggle(
+                new Rect(0f, 478f, contentRect.width, 26f),
+                controllerInvertBrakeAxis, "ブレーキ軸の向きを反転");
+            GUI.Label(new Rect(0f, 506f, contentRect.width, 22f),
+                "中立付近の無反応幅  " +
+                (controllerAxisDeadZone * 100f).ToString("0") + "%", body);
+            controllerAxisDeadZone = GUI.HorizontalSlider(
+                new Rect(0f, 528f, contentRect.width, 22f),
+                controllerAxisDeadZone, 0f, 0.3f);
             GUI.EndScrollView();
 
             if (GUI.Button(new Rect(panel.x + 16f, panel.yMax - 48f,
                 contentWidth * 0.48f, 34f * scale), "設定を適用"))
             {
                 if (inputRouter != null)
+                {
                     inputRouter.SetCustomAxisPaths(
                         controllerPowerAxisPathInput, controllerBrakeAxisPathInput);
+                    inputRouter.ConfigureAxisCalibration(controllerInvertPowerAxis,
+                        controllerInvertBrakeAxis, controllerAxisDeadZone);
+                }
                 PlayerPrefs.SetString(SettingsPrefix + "ControllerPowerAxis",
                     controllerPowerAxisPathInput ?? String.Empty);
                 PlayerPrefs.SetString(SettingsPrefix + "ControllerBrakeAxis",
                     controllerBrakeAxisPathInput ?? String.Empty);
+                PlayerPrefs.SetInt(SettingsPrefix + "ControllerInvertPower",
+                    controllerInvertPowerAxis ? 1 : 0);
+                PlayerPrefs.SetInt(SettingsPrefix + "ControllerInvertBrake",
+                    controllerInvertBrakeAxis ? 1 : 0);
+                PlayerPrefs.SetFloat(SettingsPrefix + "ControllerDeadZone",
+                    controllerAxisDeadZone);
                 PlayerPrefs.Save();
-                statusMessage = "コントローラーの軸設定を保存しました。";
+                statusMessage = "コントローラーの軸・感度設定を保存しました。";
             }
             if (GUI.Button(new Rect(panel.x + 16f + contentWidth * 0.52f,
                 panel.yMax - 48f, contentWidth * 0.48f, 34f * scale), "自動判定に戻す"))
             {
                 controllerPowerAxisPathInput = String.Empty;
                 controllerBrakeAxisPathInput = String.Empty;
+                controllerInvertPowerAxis = false;
+                controllerInvertBrakeAxis = false;
+                controllerAxisDeadZone = 0.06f;
                 if (inputRouter != null)
+                {
                     inputRouter.SetCustomAxisPaths(String.Empty, String.Empty);
+                    inputRouter.ConfigureAxisCalibration(false, false, 0.06f);
+                }
                 PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerPowerAxis");
                 PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerBrakeAxis");
+                PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerInvertPower");
+                PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerInvertBrake");
+                PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerDeadZone");
                 PlayerPrefs.Save();
             }
         }
