@@ -622,16 +622,36 @@ namespace BVE.Unity
                 trainDynamics != null && trainDynamics.SetReverser(1))
                 reverserPosition = trainDynamics.ReverserPosition;
 
-            // Door controls are kept in the central control column. Opening is
-            // accepted only when the train dynamics confirms stop and brake pressure;
-            // closing uses the vehicle's parsed Door.CloseTime value.
-            Rect doorRect = new Rect(centerX, reverserY - 52f * scale,
-                centerWidth, 44f * scale);
-            string doorLabel = trainDynamics.DoorsClosing
-                ? "ドア閉動作中  " + trainDynamics.DoorCloseRemainingSeconds.ToString("0.0") + "秒"
-                : (trainDynamics.DoorsClosed ? "ドアを開く" : "ドアを閉じる");
-            if (GUI.Button(doorRect, doorLabel, controlStyle))
-                trainDynamics.SetDoorsClosed(!trainDynamics.DoorsClosed);
+            // The route's Station.Put door argument selects the permitted platform
+            // side: negative=left, positive=right, zero=both. Closing remains possible
+            // at any time; opening is enabled only inside the station stop window.
+            BveStationStopInfo doorStation;
+            bool insideDoorStation = TryGetDoorControlStation(out doorStation);
+            int allowedDoorSide = insideDoorStation ? doorStation.DoorSide : 99;
+            float doorY = reverserY - 52f * scale;
+            float doorGap = 4f * scale;
+            float sideDoorWidth = Mathf.Max(34f, (centerWidth - doorGap) * 0.5f);
+            Rect leftDoorRect = new Rect(centerX, doorY, sideDoorWidth, 44f * scale);
+            Rect rightDoorRect = new Rect(centerX + sideDoorWidth + doorGap,
+                doorY, sideDoorWidth, 44f * scale);
+            string leftDoorLabel = trainDynamics.LeftDoorsClosing
+                ? "左 閉鎖中 " + trainDynamics.LeftDoorCloseRemainingSeconds.ToString("0.0")
+                : (trainDynamics.LeftDoorsClosed ? "左 開" : "左 閉");
+            string rightDoorLabel = trainDynamics.RightDoorsClosing
+                ? "右 閉鎖中 " + trainDynamics.RightDoorCloseRemainingSeconds.ToString("0.0")
+                : (trainDynamics.RightDoorsClosed ? "右 開" : "右 閉");
+            bool previousGuiEnabled = GUI.enabled;
+            GUI.enabled = previousGuiEnabled &&
+                (trainDynamics.LeftDoorsClosed || insideDoorStation) &&
+                (allowedDoorSide <= 0 || !insideDoorStation);
+            if (GUI.Button(leftDoorRect, leftDoorLabel, controlStyle))
+                trainDynamics.SetDoorSideClosed(-1, !trainDynamics.LeftDoorsClosed);
+            GUI.enabled = previousGuiEnabled &&
+                (trainDynamics.RightDoorsClosed || insideDoorStation) &&
+                (allowedDoorSide >= 0 || !insideDoorStation);
+            if (GUI.Button(rightDoorRect, rightDoorLabel, controlStyle))
+                trainDynamics.SetDoorSideClosed(1, !trainDynamics.RightDoorsClosed);
+            GUI.enabled = previousGuiEnabled;
 
             if (trainDynamics != null && trainDynamics.SpeedMps > 0.15f)
             {
@@ -669,6 +689,22 @@ namespace BVE.Unity
                 DrawSettingsWindow(scale);
                 if (GUI.changed) SaveUserSettings();
             }
+        }
+
+        private bool TryGetDoorControlStation(out BveStationStopInfo station)
+        {
+            station = null;
+            if (routeRuntimeProfile == null || trainDynamics == null ||
+                trainDynamics.SpeedMps > 0.15f)
+                return false;
+
+            if (!routeRuntimeProfile.TryGetNextStationStop(
+                trainDynamics.DistanceMeters, out station))
+                return false;
+
+            double remaining = station.DistanceMeters - trainDynamics.DistanceMeters;
+            return remaining <= station.RearToleranceMeters &&
+                remaining >= -station.FrontToleranceMeters;
         }
 
         private void DrawNotchedLever(Rect rect, string title, string prefix,
