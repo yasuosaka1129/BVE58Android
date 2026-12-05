@@ -154,7 +154,7 @@ public static class BveRouteTextParser
 
     /// <summary>
     /// Decodes bytes using the encoding declared in the BveTs Map header.
-    /// Shift_JIS support depends on the Unity runtime's code-page provider.
+    /// Android decoding is delegated to the platform charset implementation.
     /// </summary>
     public static BveRouteDocument ParseBytes(string sourcePath, byte[] bytes)
     {
