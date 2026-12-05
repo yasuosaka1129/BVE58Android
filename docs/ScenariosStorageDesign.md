@@ -91,3 +91,18 @@ Not implemented or verified yet:
 - Unity Editor compilation and Android device testing.
 
 These files are an initial parser/catalog foundation, not a completed Android folder integration.
+
+
+### Reference resolution foundation added
+
+- Added `UnityProject/Assets/BVE/Scripts/Scenarios/BveScenarioReferenceResolver.cs`.
+- Resolves Route/Vehicle-style references relative to the scenario file's directory.
+- Normalizes Windows separators and dot segments.
+- Rejects absolute paths, drive-qualified paths, and any combined path that escapes the selected Scenarios tree.
+- Compares discovered paths case-insensitively and reports missing files without throwing.
+- This is a pure path-resolution helper. It is not yet wired into the catalog UI or Android SAF adapter.
+
+Still not implemented or verified:
+- No concrete Android SAF tree provider or permission persistence.
+- No scenario list UI and no actual route/vehicle command parsing.
+- No Unity compilation, automated tests, or Android device verification.
