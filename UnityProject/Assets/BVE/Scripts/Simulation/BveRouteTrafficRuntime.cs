@@ -4,6 +4,24 @@ using System.Collections.Generic;
 namespace BVE.Unity.Simulation
 {
     /// <summary>
+    /// Immutable-by-convention snapshot of one registered traffic train.
+    /// Distances are metres and speeds are metres per second.
+    /// </summary>
+    public sealed class BveTrafficTrainState
+    {
+        public string TrainId;
+        public double FrontChainageMeters;
+        public double LengthMeters;
+        public double SpeedMetersPerSecond;
+        public bool IsAutonomous;
+        public bool IsTerminal;
+        public bool HasTimetableClock;
+        public int TimetableStartSeconds;
+        public double TimetableElapsedSeconds;
+        public double DwellRemainingSeconds;
+        public int NextStationIndex;
+    }
+    /// <summary>
     /// Route-local occupancy model for externally supplied forward traffic.
     /// It uses parsed Section.Begin boundaries and never invents signal indices.
     /// Traffic train positions are front chainage; train length extends backward.
@@ -337,6 +355,36 @@ namespace BVE.Unity.Simulation
         }
 
 
+        /// <summary>
+        /// Returns a stable, case-insensitively sorted snapshot of all registered trains.
+        /// The returned records are copies and cannot mutate the live simulation.
+        /// </summary>
+        public IList<BveTrafficTrainState> GetTrainStates()
+        {
+            var snapshot = new List<BveTrafficTrainState>(trains.Count);
+            foreach (KeyValuePair<string, TrafficTrain> pair in trains)
+            {
+                TrafficTrain train = pair.Value;
+                if (train == null) continue;
+                snapshot.Add(new BveTrafficTrainState
+                {
+                    TrainId = pair.Key,
+                    FrontChainageMeters = train.FrontChainageMeters,
+                    LengthMeters = train.LengthMeters,
+                    SpeedMetersPerSecond = train.SpeedMetersPerSecond,
+                    IsAutonomous = train.HasAutonomousMotion,
+                    IsTerminal = train.IsTerminal,
+                    HasTimetableClock = train.HasTimetableClock,
+                    TimetableStartSeconds = train.TimetableStartSeconds,
+                    TimetableElapsedSeconds = train.TimetableElapsedSeconds,
+                    DwellRemainingSeconds = train.DwellRemainingSeconds,
+                    NextStationIndex = train.NextStationIndex
+                });
+            }
+            snapshot.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(
+                a.TrainId, b.TrainId));
+            return snapshot.AsReadOnly();
+        }
         /// <summary>
         /// Reads the current runtime state of a registered traffic train.
         /// Values are returned in route metres and metres per second so HUD,
