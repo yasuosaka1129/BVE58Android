@@ -128,16 +128,7 @@ public static class BveScenarioParser
     {
         if (bytes == null) throw new ArgumentNullException(nameof(bytes));
 
-        string name = string.IsNullOrWhiteSpace(encodingName) ? "utf-8" : encodingName.Trim();
-        try
-        {
-            return Encoding.GetEncoding(name).GetString(bytes);
-        }
-        catch (Exception ex)
-        {
-            throw new NotSupportedException(
-                "文字コード '" + name + "' を利用できません。Unity側に対応する文字コードプロバイダーが必要です。", ex);
-        }
+        return BveTextEncodingDecoder.Decode(bytes, encodingName);
     }
 
     private static void ParseReferences(string value, List<BveScenarioReference> output,
