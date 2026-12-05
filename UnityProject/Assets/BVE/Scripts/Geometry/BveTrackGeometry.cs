@@ -153,7 +153,7 @@ namespace BVE.Unity.Geometry
                 double grade3 = GradeAt(cursor + h * 0.5);
                 double grade4 = GradeAt(cursor + h);
                 double y = previous.Position.y + h *
-                    (grade1 + 2.0 * grade2 + 2.0 * grade3 + grade4) / 6000.0;
+                    (grade1 + 2.0 * grade2 + 2.0 * grade3 + grade4) / 1000.0;
 
                 double nextChainage = cursor + h;
                 double curvature = CurvatureAt(nextChainage);
