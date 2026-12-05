@@ -811,12 +811,12 @@ namespace BVE.Unity
             string rightDoorLabel = trainDynamics.RightDoorsClosing
                 ? "右 閉鎖中 " + trainDynamics.RightDoorCloseRemainingSeconds.ToString("0.0")
                 : (trainDynamics.RightDoorsClosed ? "右 開" : "右 閉");
-            GUI.enabled = previousGuiEnabled &&
+            GUI.enabled = previousGuiEnabled && operationStarted && !operationPaused &&
                 (!trainDynamics.LeftDoorsClosed ||
                     (insideDoorStation && allowedDoorSide <= 0));
             if (GUI.Button(leftDoorRect, leftDoorLabel, controlStyle))
                 trainDynamics.SetDoorSideClosed(-1, !trainDynamics.LeftDoorsClosed);
-            GUI.enabled = previousGuiEnabled &&
+            GUI.enabled = previousGuiEnabled && operationStarted && !operationPaused &&
                 (!trainDynamics.RightDoorsClosed ||
                     (insideDoorStation && allowedDoorSide >= 0));
             if (GUI.Button(rightDoorRect, rightDoorLabel, controlStyle))
