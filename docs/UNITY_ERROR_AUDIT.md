@@ -23,17 +23,17 @@ Added the Unity editor version file for Unity 6000.0.32f1 and a package manifest
 
 ## Validation
 
-A source-validation project compiles every C# script against a small set of Unity API stubs and runs smoke tests for command chaining, quoted arguments, route timeline construction, and scenario reference safety.
+A source-validation project compiles every C# script against a small set of Unity API stubs and runs smoke tests for command chaining, quoted arguments, route timeline construction, scenario reference safety, independent rail geometry, and the limited route-to-rail-state interpreter.
 
 - Validation workflow: `.github/workflows/unity-source-validation.yml`
-- Successful run for commit `38554b46cf5658003db623c92ded1e0c60cb58ad`, including the independent rail geometry smoke tests: https://github.com/yasuosaka1129/BVE58Android/actions/runs/47579679136
+- Previous successful run for commit `38554b46cf5658003db623c92ded1e0c60cb58ad` (geometry foundation): https://github.com/yasuosaka1129/BVE58Android/actions/runs/47579679136\n- New interpreter and multi-rail regression tests are running on commit `84e7d4185423bf2ce796e7fd01a31b7984b69b26`; see https://github.com/yasuosaka1129/BVE58Android/actions/runs/47580591436
 
 **Important limitation:** This is a C# source compile/smoke test, not a Unity Editor compile or Android IL2CPP build. Unity API compatibility, scene integration, Android audio playback, and runtime behavior still require validation in the actual Unity Editor/device environment.
 
 ## Remaining Unity-side work
 
 - The sound-entry type is a data model only; a BVE vehicle sound-section importer still needs to populate it.
-- The new rail sampler consumes already-interpreted `BveRailState` values. BVE `Curve`, `Gradient`, `Rail`, and `RailStart` command semantics still need to be parsed into those states, and no Unity mesh renderer is connected yet.
+- A limited interpreter now handles integer `Rail(index)`, `Curve(radius)` and `Gradient(per-mille)` commands. `Curve` cant is ignored with a diagnostic; `RailStart` remains diagnostic-only. These semantics have not yet been verified against a broad BVE5.8 route corpus. The sampler consumes the resulting `BveRailState` values, and no Unity mesh renderer is connected yet.
 - Shift_JIS / Windows-31J decoding needs a Unity Android-compatible implementation and runtime tests.
 - Route parsing currently extracts a subset of syntax; it does not implement full BVE5.8 command semantics.
 - Scenario SAF integration, vehicle configuration loading, scenery/model loading, track geometry, signal/block behavior, and full train operation are not complete.
