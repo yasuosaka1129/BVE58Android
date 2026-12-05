@@ -642,13 +642,13 @@ namespace BVE.Unity
                 : (trainDynamics.RightDoorsClosed ? "右 開" : "右 閉");
             bool previousGuiEnabled = GUI.enabled;
             GUI.enabled = previousGuiEnabled &&
-                (trainDynamics.LeftDoorsClosed || insideDoorStation) &&
-                (allowedDoorSide <= 0 || !insideDoorStation);
+                (!trainDynamics.LeftDoorsClosed ||
+                    (insideDoorStation && allowedDoorSide <= 0));
             if (GUI.Button(leftDoorRect, leftDoorLabel, controlStyle))
                 trainDynamics.SetDoorSideClosed(-1, !trainDynamics.LeftDoorsClosed);
             GUI.enabled = previousGuiEnabled &&
-                (trainDynamics.RightDoorsClosed || insideDoorStation) &&
-                (allowedDoorSide >= 0 || !insideDoorStation);
+                (!trainDynamics.RightDoorsClosed ||
+                    (insideDoorStation && allowedDoorSide >= 0));
             if (GUI.Button(rightDoorRect, rightDoorLabel, controlStyle))
                 trainDynamics.SetDoorSideClosed(1, !trainDynamics.RightDoorsClosed);
             GUI.enabled = previousGuiEnabled;
