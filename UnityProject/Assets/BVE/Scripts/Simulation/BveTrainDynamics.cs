@@ -93,10 +93,32 @@ namespace BVE.Unity.Simulation
         public BveTrainDynamics(BveVehiclePerformance performance)
         {
             vehicle = performance ?? new BveVehiclePerformance();
-            vehicle.MassKg = Mathf.Max(1f, vehicle.MassKg);
-            vehicle.MaximumSpeedMps = Mathf.Max(0.1f, vehicle.MaximumSpeedMps);
-            vehicle.PowerNotches = Mathf.Max(1, vehicle.PowerNotches);
-            vehicle.BrakeNotches = Mathf.Max(1, vehicle.BrakeNotches);
+            vehicle.MassKg = SanitizePositive(vehicle.MassKg, 180000f, 100000000f);
+            vehicle.MaximumSpeedMps = SanitizePositive(vehicle.MaximumSpeedMps, 55f, 200f);
+            vehicle.MaximumTractiveEffortN = SanitizeNonNegative(vehicle.MaximumTractiveEffortN, 150000f, 100000000f);
+            vehicle.MaximumServiceBrakeForceN = SanitizeNonNegative(vehicle.MaximumServiceBrakeForceN, 260000f, 100000000f);
+            vehicle.RollingResistanceN = SanitizeNonNegative(vehicle.RollingResistanceN, 1800f, 10000000f);
+            vehicle.SpeedResistanceNsPerM = SanitizeNonNegative(vehicle.SpeedResistanceNsPerM, 85f, 1000000f);
+            vehicle.MotorcarCount = Mathf.Clamp(vehicle.MotorcarCount, 0, 100);
+            vehicle.PowerNotches = Mathf.Clamp(vehicle.PowerNotches, 1, 32);
+            vehicle.BrakeNotches = Mathf.Clamp(vehicle.BrakeNotches, 1, 32);
+        }
+
+        private static bool IsFinite(float value)
+        {
+            return !Single.IsNaN(value) && !Single.IsInfinity(value);
+        }
+
+        private static float SanitizePositive(float value, float fallback, float maximum)
+        {
+            return !IsFinite(value) || value <= 0f || value > maximum
+                ? fallback : value;
+        }
+
+        private static float SanitizeNonNegative(float value, float fallback, float maximum)
+        {
+            return !IsFinite(value) || value < 0f || value > maximum
+                ? fallback : value;
         }
 
         public void SetPower(int notch)
@@ -121,9 +143,11 @@ namespace BVE.Unity.Simulation
 
         public void Step(float deltaTime, float gradePermille, float speedLimitKmh)
         {
-            float dt = Mathf.Clamp(deltaTime, 0.001f, 0.05f);
-            CurrentSpeedLimitKmh = Single.IsNaN(speedLimitKmh) || Single.IsInfinity(speedLimitKmh)
-                ? 120f : Mathf.Max(1f, speedLimitKmh);
+            float dt = IsFinite(deltaTime) ? Mathf.Clamp(deltaTime, 0.001f, 0.05f) : 0.02f;
+            if (!IsFinite(gradePermille)) gradePermille = 0f;
+            gradePermille = Mathf.Clamp(gradePermille, -100f, 100f);
+            CurrentSpeedLimitKmh = !IsFinite(speedLimitKmh)
+                ? 120f : Mathf.Clamp(speedLimitKmh, 1f, 1000f);
             OverspeedKmh = Mathf.Max(0f, SpeedMps * 3.6f - CurrentSpeedLimitKmh);
             IsOverspeed = OverspeedKmh > 0.5f;
             float powerRatio = (float)PowerNotch / Mathf.Max(1, vehicle.PowerNotches);
@@ -148,7 +172,9 @@ namespace BVE.Unity.Simulation
             float resistance = vehicle.RollingResistanceN + vehicle.SpeedResistanceNsPerM * SpeedMps;
             float gradeForce = vehicle.MassKg * 9.80665f * gradePermille / 1000f;
             float force = traction - brake - resistance - gradeForce;
-            float acceleration = Mathf.Clamp(force / Mathf.Max(1, vehicle.MassKg), -1.2f, 1.0f);
+            if (!IsFinite(force)) force = 0f;
+            float acceleration = Mathf.Clamp(force / Mathf.Max(1f, vehicle.MassKg), -1.2f, 1.0f);
+            if (!IsFinite(acceleration)) acceleration = 0f;
             float nextSpeed = Mathf.Max(0, SpeedMps + acceleration * dt);
             // A route speed limit is a driving restriction, not an automatic speed
             // governor. Keep the vehicle's physical maximum here; overspeed protection
