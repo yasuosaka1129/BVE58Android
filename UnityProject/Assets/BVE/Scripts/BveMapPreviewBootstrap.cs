@@ -43,6 +43,9 @@ namespace BVE.Unity
         private BveRouteRuntimeProfile routeRuntimeProfile;
         private string importedPackageRoot = String.Empty;
         private BveTrackGeometry loadedTrackGeometry;
+        private SortedDictionary<string, BveTrackGeometry> loadedTrackGeometries;
+        private readonly List<BveTrackMeshRenderer> generatedTrackRenderers =
+            new List<BveTrackMeshRenderer>();
         private double loadedRouteLengthMeters;
         private double lastTrackWindowStartMeters = Double.NaN;
         private const double TrackWindowRebuildThresholdMeters = 25.0;
@@ -209,7 +212,10 @@ namespace BVE.Unity
                     return;
                 }
 
-                BveTrackGeometry geometry = BveTrackGeometryBuilder.Build(route);
+                loadedTrackGeometries = BveTrackGeometryBuilder.BuildAll(route);
+                BveTrackGeometry geometry;
+                if (!loadedTrackGeometries.TryGetValue("0", out geometry))
+                    geometry = BveTrackGeometryBuilder.Build(route);
                 loadedTrackGeometry = geometry;
                 loadedRouteLengthMeters = Math.Max(0.0, route.LengthMeters);
                 routeRuntimeProfile = new BveRouteRuntimeProfile(route, geometry);
@@ -320,7 +326,7 @@ namespace BVE.Unity
             var renderer = generatedTrack.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = CreatePreviewMaterial("BVE Track", new Color(0.28f, 0.29f, 0.30f));
 
-            var track = generatedTrack.AddComponent<BveTrackMeshRenderer>();
+            generatedTrackRenderers.Clear();
             loadedTrackGeometry = geometry;
             loadedRouteLengthMeters = Math.Max(0.0, routeLength);
             double safeRouteLength = loadedRouteLengthMeters;
@@ -328,19 +334,45 @@ namespace BVE.Unity
             double windowEnd = Math.Max(windowStart + 10.0,
                 Math.Min(Math.Max(visibleEndMeters, windowStart + 10.0),
                     Math.Max(safeRouteLength, windowStart + 10.0)));
+
+            BveTrackMeshRenderer mainTrack = generatedTrack.AddComponent<BveTrackMeshRenderer>();
+            ConfigureTrackRenderer(mainTrack, geometry, windowStart, windowEnd);
+            generatedTrackRenderers.Add(mainTrack);
+
+            if (loadedTrackGeometries != null)
+            {
+                foreach (KeyValuePair<string, BveTrackGeometry> entry in loadedTrackGeometries)
+                {
+                    if (String.Equals(entry.Key, "0", StringComparison.OrdinalIgnoreCase) ||
+                        entry.Value == null) continue;
+
+                    var secondaryObject = new GameObject("BVE Track " + entry.Key);
+                    secondaryObject.transform.SetParent(generatedTrack.transform, false);
+                    secondaryObject.AddComponent<MeshFilter>();
+                    MeshRenderer secondaryMeshRenderer = secondaryObject.AddComponent<MeshRenderer>();
+                    secondaryMeshRenderer.sharedMaterial = renderer.sharedMaterial;
+                    BveTrackMeshRenderer secondaryTrack = secondaryObject.AddComponent<BveTrackMeshRenderer>();
+                    ConfigureTrackRenderer(secondaryTrack, entry.Value, windowStart, windowEnd);
+                    generatedTrackRenderers.Add(secondaryTrack);
+                }
+            }
+            lastTrackWindowStartMeters = windowStart;
+        }
+
+        private void ConfigureTrackRenderer(BveTrackMeshRenderer track,
+            BveTrackGeometry geometry, double windowStart, double windowEnd)
+        {
             track.chainageStartMeters = (float)windowStart;
-            track.lengthMeters = (float)(windowEnd - windowStart);
+            track.lengthMeters = (float)Math.Max(0.1, windowEnd - windowStart);
             track.sampleSpacingMeters = Mathf.Clamp(trackSampleSpacingMeters, 0.1f, 2f);
             track.SetGeometry(geometry);
-            lastTrackWindowStartMeters = windowStart;
         }
 
         private void UpdateVisibleTrackWindow()
         {
             if (trainDynamics == null || loadedTrackGeometry == null || generatedTrack == null)
                 return;
-            BveTrackMeshRenderer track = generatedTrack.GetComponent<BveTrackMeshRenderer>();
-            if (track == null) return;
+            if (generatedTrackRenderers.Count == 0) return;
 
             double start = Math.Max(0.0, Math.Min(loadedRouteLengthMeters,
                 trainDynamics.DistanceMeters + Math.Max(0.0, visibleStartMeters)));
@@ -353,9 +385,14 @@ namespace BVE.Unity
                 Math.Abs(start - lastTrackWindowStartMeters) < TrackWindowRebuildThresholdMeters)
                 return;
 
-            track.chainageStartMeters = (float)start;
-            track.lengthMeters = (float)Math.Max(0.1, end - start);
-            track.Rebuild();
+            for (int i = 0; i < generatedTrackRenderers.Count; i++)
+            {
+                BveTrackMeshRenderer track = generatedTrackRenderers[i];
+                if (track == null) continue;
+                track.chainageStartMeters = (float)start;
+                track.lengthMeters = (float)Math.Max(0.1, end - start);
+                track.Rebuild();
+            }
             lastTrackWindowStartMeters = start;
         }
 
