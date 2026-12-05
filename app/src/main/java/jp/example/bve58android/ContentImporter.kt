@@ -14,15 +14,18 @@ class ContentImporter(private val appFiles: File) {
     }
 
     fun importZip(resolver: ContentResolver, uri: Uri): ImportResult {
-        val target = File(appFiles, "BVEData/Scenarios").apply {
-            deleteRecursively()
-            mkdirs()
-        }
+        val target = File(appFiles, "BVEData/Scenarios")
+        val parent = target.parentFile ?: return ImportResult("読み込み失敗", "保存先を作成できません。")
+        val staging = File(parent, "Scenarios.importing")
+        val backup = File(parent, "Scenarios.backup")
+        parent.mkdirs()
+        staging.deleteRecursively()
+        staging.mkdirs()
         var count = 0
         var totalBytes = 0L
         try {
             val input = resolver.openInputStream(uri)
-                ?: return ImportResult("読み込み失敗", "ファイルを開けませんでした。")
+                ?: throw IllegalStateException("ファイルを開けませんでした。")
             // BVEデータのZIPでは日本語ファイル名にWindows系文字コードが使われる場合がある。
             // UTF-8フラグ付きエントリはUTF-8のまま扱われる。
             ZipInputStream(input.buffered(), Charset.forName("MS932")).use { zip ->
@@ -36,8 +39,8 @@ class ContentImporter(private val appFiles: File) {
                         entry = zip.nextEntry
                         continue
                     }
-                    val out = File(target, normalized).canonicalFile
-                    if (!out.toPath().startsWith(target.canonicalFile.toPath())) {
+                    val out = File(staging, normalized).canonicalFile
+                    if (!out.toPath().startsWith(staging.canonicalFile.toPath())) {
                         zip.closeEntry()
                         entry = zip.nextEntry
                         continue
@@ -65,7 +68,19 @@ class ContentImporter(private val appFiles: File) {
                 }
             }
         } catch (e: Exception) {
-            target.deleteRecursively()
+            backup.deleteRecursively()
+            val hadPreviousImport = target.exists()
+            if (hadPreviousImport && !target.renameTo(backup)) {
+                throw IllegalStateException("既存データを一時退避できませんでした。")
+            }
+            if (!staging.renameTo(target)) {
+                if (hadPreviousImport) backup.renameTo(target)
+                throw IllegalStateException("新しいデータを保存先へ反映できませんでした。")
+            }
+            backup.deleteRecursively()
+        } catch (e: Exception) {
+            staging.deleteRecursively()
+            if (!target.exists() && backup.exists()) backup.renameTo(target)
             return ImportResult("ZIPの読み込みに失敗しました", e.message ?: "不明なエラー")
         }
 
