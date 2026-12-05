@@ -40,6 +40,7 @@ A source-validation project compiles every C# script against a small set of Unit
 - A shared decoder now uses Android's Java charset implementation for Android builds and .NET encodings in Editor/other builds. Windows-31J aliases are mapped separately from Shift_JIS. Android device decoding and Editor code-page availability still need runtime verification.
 - Shared asset path resolution now checks the map directory first and then the Scenarios root, with case-insensitive lookup and traversal protection. This is the path-resolution foundation for Nagoya_Common; no asset importer consumes it yet.
 - DDS header inspection recognizes DXT1, DXT3, DXT5 and the DX10 marker. It does not decode texture pixels or create Unity textures.
+- A common asset-format registry classifies model, texture, image, audio, material, vehicle, route, configuration, animation and archive extensions. It reports current capability honestly: model/image/material/config formats are recognized only; DDS is metadata-only; WAV/OGG/MP3/AIFF have only the limited Horn/Motor/Run runtime path. The registry is classification and diagnostics groundwork, not a universal importer.
 - Route parsing currently extracts a subset of syntax; it does not implement full BVE5.8 command semantics.
 - Nagoya_Common model (.x) parsing, materials, DDS decoding/texture upload, scenery rendering and sound asset integration are not complete.
 - Scenario SAF integration, vehicle configuration loading, signal/block behavior, and full train operation are not complete.
