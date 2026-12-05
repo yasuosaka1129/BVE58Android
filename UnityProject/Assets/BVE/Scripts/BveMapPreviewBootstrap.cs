@@ -230,7 +230,7 @@ namespace BVE.Unity
                 if (structureRenderer == null)
                     structureRenderer = gameObject.AddComponent<BveStructureSceneRenderer>();
 
-                structureRenderer.Build(route, geometry,
+                structureRenderer.Build(route, geometry, loadedTrackGeometries,
                     Math.Max(0.0, visibleStartMeters),
                     Math.Max(visibleStartMeters, visibleEndMeters));
 
