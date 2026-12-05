@@ -11,6 +11,7 @@ internal static class Program
             TestRouteParseAndTimeline();
             TestScenarioReferenceSafety();
             TestIndependentRailGeometry();
+            TestRouteTrackStateInterpreter();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -118,6 +119,47 @@ internal static class Program
         };
         Assert(!BveTrackGeometryBuilder.TryBuildRail(5, invalidStates, 1.0, out geometry),
             "out-of-order rail states were accepted");
+    }
+
+    private static void TestRouteTrackStateInterpreter()
+    {
+        BveRouteDocument document = BveRouteTextParser.Parse(
+            "multi-rail.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Rail(0).Curve(500).Gradient(10)\\n" +
+            "100; .Rail(1).Curve(-250).Gradient(-5)\\n" +
+            "200; .Rail(0).Curve(0)\\n");
+        BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
+        BveRouteTrackStateResult interpreted =
+            BveRouteTrackStateInterpreter.Interpret(timeline);
+
+        Assert(interpreted.RailStates.Count == 2,
+            "interpreter did not create independent rail state streams");
+        Assert(interpreted.RailStates.ContainsKey(0) &&
+            interpreted.RailStates.ContainsKey(1),
+            "interpreter lost a selected rail");
+
+        List<BveRailState> rail0 = interpreted.RailStates[0];
+        List<BveRailState> rail1 = interpreted.RailStates[1];
+        Assert(rail0.Count == 2, "rail 0 state transitions are incorrect");
+        Assert(rail1.Count == 1, "rail 1 state transitions are incorrect");
+        Assert(Math.Abs(rail0[0].CurveRadius - 500.0) < 1e-9,
+            "rail 0 curve radius was not interpreted");
+        Assert(Math.Abs(rail0[0].Gradient - 0.01) < 1e-9,
+            "positive per-mille gradient was not converted to rise/run");
+        Assert(Math.Abs(rail1[0].CurveRadius + 250.0) < 1e-9,
+            "rail 1 curve radius was not interpreted");
+        Assert(Math.Abs(rail1[0].Gradient + 0.005) < 1e-9,
+            "negative per-mille gradient was not converted to rise/run");
+        Assert(Math.Abs(rail0[1].TrackPosition - 200.0) < 1e-9 &&
+            Math.Abs(rail0[1].CurveRadius) < 1e-9,
+            "later state update for rail 0 was not retained");
+
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(1, rail1, 25.0, out geometry),
+            "interpreted rail 1 states could not be passed to the geometry builder");
+        Assert(geometry.Samples.Count > 0,
+            "geometry builder returned no samples for interpreted rail 1");
     }
 
     private static void Assert(bool condition, string message)
