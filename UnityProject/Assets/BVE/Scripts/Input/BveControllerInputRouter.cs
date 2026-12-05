@@ -246,13 +246,35 @@ namespace BVE.Unity.Input
             for (int i = 0; i < paths.Length; i++)
             {
                 if (string.IsNullOrWhiteSpace(paths[i])) continue;
+
+                // Resolve from the selected device itself. InputSystem.FindControl(path)
+                // searches globally and can return the same-named axis from another
+                // connected adapter, causing a valid axis on this device to be missed.
+                string relativePath = GetDeviceRelativeControlPath(paths[i]);
                 InputControl<float> candidate =
-                    InputSystem.FindControl(paths[i]) as InputControl<float>;
+                    InputControlPath.TryFindControl<float>(device, relativePath);
                 if (candidate != null && candidate.device == device)
                     return candidate;
             }
 
             return null;
+        }
+
+        private string GetDeviceRelativeControlPath(string path)
+        {
+            string relativePath = path.Trim();
+            int layoutEnd = relativePath.IndexOf('>');
+            if (layoutEnd >= 0)
+                relativePath = relativePath.Substring(layoutEnd + 1);
+            else if (relativePath.StartsWith("/"))
+            {
+                int deviceSeparator = relativePath.IndexOf('/', 1);
+                relativePath = deviceSeparator >= 0
+                    ? relativePath.Substring(deviceSeparator + 1)
+                    : relativePath.TrimStart('/');
+            }
+
+            return relativePath.TrimStart('/');
         }
 
         private float ReadCenteredPowerAxis(float raw, float min, float max, bool invert)
