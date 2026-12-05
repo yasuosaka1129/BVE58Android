@@ -597,7 +597,7 @@ namespace BVE.Unity.Import
             }
             catch
             {
-                return Encoding.GetEncoding(932);
+                return BveTextEncoding.GetCp932();
             }
         }
 
@@ -607,7 +607,7 @@ namespace BVE.Unity.Import
             if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
                 return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
             try { return new UTF8Encoding(false, true).GetString(bytes); }
-            catch { return Encoding.GetEncoding(932).GetString(bytes); }
+            catch { return BveTextEncoding.GetCp932().GetString(bytes); }
         }
 
         private static string Unquote(string value)
