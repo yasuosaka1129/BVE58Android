@@ -132,6 +132,24 @@ namespace BVE.Unity.Input
                 brakePath = gamepadBrakePath;
             }
 
+            // If a generic HID joystick is connected but does not expose the
+            // configured axes, do not let it block a usable gamepad mapping.
+            if (device is Joystick && Gamepad.current != null)
+            {
+                InputControl<float> gamepadPower =
+                    InputSystem.FindControl(gamepadPowerPath) as InputControl<float>;
+                InputControl<float> gamepadBrake =
+                    InputSystem.FindControl(gamepadBrakePath) as InputControl<float>;
+                if (gamepadPower != null && gamepadBrake != null &&
+                    gamepadPower.device == Gamepad.current &&
+                    gamepadBrake.device == Gamepad.current)
+                {
+                    device = Gamepad.current;
+                    powerPath = gamepadPowerPath;
+                    brakePath = gamepadBrakePath;
+                }
+            }
+
             string deviceId = device == null ? "" : device.deviceId.ToString();
             if (deviceId == resolvedDeviceId) return;
 
