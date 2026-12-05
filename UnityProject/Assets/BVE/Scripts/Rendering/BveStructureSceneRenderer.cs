@@ -22,6 +22,13 @@ namespace BVE.Unity.Rendering
         public void Build(BveRouteDocument route, BveTrackGeometry geometry,
             double fromMeters, double toMeters)
         {
+            Build(route, geometry, null, fromMeters, toMeters);
+        }
+
+        public void Build(BveRouteDocument route, BveTrackGeometry geometry,
+            IDictionary<string, BveTrackGeometry> trackGeometries,
+            double fromMeters, double toMeters)
+        {
             ClearInstances();
             diagnostics.Clear();
 
@@ -45,7 +52,7 @@ namespace BVE.Unity.Rendering
             {
                 if (placement.DistanceMeters < fromMeters || placement.DistanceMeters > toMeters)
                     continue;
-                AddPlacement(placement, assets, geometry);
+                AddPlacement(placement, assets, geometry, trackGeometries);
             }
 
             foreach (BveRepeaterSegment segment in route.RepeaterSegments)
@@ -68,7 +75,8 @@ namespace BVE.Unity.Rendering
         }
 
         private void AddPlacement(BveStructurePlacement placement,
-            Dictionary<string, BveStructureAsset> assets, BveTrackGeometry geometry)
+            Dictionary<string, BveStructureAsset> assets, BveTrackGeometry mainGeometry,
+            IDictionary<string, BveTrackGeometry> trackGeometries)
         {
             BveStructureAsset asset;
             if (!assets.TryGetValue(placement.StructureKey ?? "", out asset))
@@ -82,12 +90,16 @@ namespace BVE.Unity.Rendering
                 return;
             }
 
-            // The current alignment implementation models only the main track (Track 0).
-            if (!String.IsNullOrEmpty(placement.TrackKey) &&
-                !String.Equals(placement.TrackKey, "0", StringComparison.OrdinalIgnoreCase))
+            string trackKey = String.IsNullOrEmpty(placement.TrackKey) ? "0" : placement.TrackKey;
+            BveTrackGeometry geometry = mainGeometry;
+            if (!String.Equals(trackKey, "0", StringComparison.OrdinalIgnoreCase))
             {
-                diagnostics.Add("Non-main track placement is not rendered yet: " + placement.TrackKey);
-                return;
+                if (trackGeometries == null || !trackGeometries.TryGetValue(trackKey, out geometry) ||
+                    geometry == null)
+                {
+                    diagnostics.Add("Structure placement references an unavailable track: " + trackKey);
+                    return;
+                }
             }
 
             BveTrackGeometry.TrackSample sample;
