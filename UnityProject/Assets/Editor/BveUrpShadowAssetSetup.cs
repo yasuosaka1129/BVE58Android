@@ -127,9 +127,8 @@ namespace BVE.Unity.Editor
             SerializedObject serialized = new SerializedObject(pipeline);
             RequireBool(serialized, true, "m_MainLightShadowsSupported", "m_SupportsMainLightShadows");
             RequireBool(serialized, true, "m_SoftShadowsSupported", "m_SupportsSoftShadows");
-            RequireInt(serialized, 1, "m_MainLightRenderingMode");
-            RequireInt(serialized, 2048, "m_MainLightShadowmapResolution");
-            RequireInt(serialized, 1, "m_ShadowCascades");
+            RequireEnum(serialized, "PerPixel", "m_MainLightRenderingMode");
+            RequireEnum(serialized, "_2048", "m_MainLightShadowmapResolution");
             pipeline.shadowDistance = 140f;
             pipeline.shadowCascadeCount = 2;
             serialized.ApplyModifiedPropertiesWithoutUndo();
@@ -158,17 +157,15 @@ namespace BVE.Unity.Editor
             p.boolValue = value;
         }
 
-        private static void RequireInt(SerializedObject obj, int value, params string[] names)
+        private static void RequireEnum(SerializedObject obj, string enumName, params string[] names)
         {
             SerializedProperty p = Find(obj, names);
-            if (p == null)
-                throw new InvalidOperationException("URP rendering setting was not found: " + String.Join("/", names));
-            if (p.propertyType == SerializedPropertyType.Enum)
-                p.enumValueIndex = Mathf.Clamp(value, 0, p.enumNames.Length - 1);
-            else if (p.propertyType == SerializedPropertyType.Integer)
-                p.intValue = value;
-            else
-                throw new InvalidOperationException("URP rendering setting has an unexpected type: " + names[0]);
+            if (p == null || p.propertyType != SerializedPropertyType.Enum)
+                throw new InvalidOperationException("URP enum setting was not found: " + String.Join("/", names));
+            int index = Array.IndexOf(p.enumNames, enumName);
+            if (index < 0)
+                throw new InvalidOperationException("URP enum value was not found: " + enumName);
+            p.enumValueIndex = index;
         }
 
         private static void AssignQualityOverrides(UniversalRenderPipelineAsset pipeline)
