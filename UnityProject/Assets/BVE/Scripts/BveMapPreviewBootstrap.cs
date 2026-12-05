@@ -617,11 +617,6 @@ namespace BVE.Unity
         }
 
         /// <summary>
-        /// Adds an autonomous traffic train using the first usable clock time
-        /// in the route station list as its timetable origin. The train should
-        /// be spawned at or before that station's stop point.
-        /// </summary>
-        /// <summary>
         /// Adds an autonomous traffic train immediately before the next station
         /// with a usable clock time. Registration is limited to 0.75 metres before
         /// that stop marker so the timetable clock is not started far in advance.
@@ -690,6 +685,16 @@ namespace BVE.Unity
                     out isAutonomous, out isTerminal);
         }
 
+        /// <summary>
+        /// Returns a sorted snapshot of all registered traffic trains for management UI.
+        /// Each returned record is a detached copy of the simulation state.
+        /// </summary>
+        public IList<BveTrafficTrainState> GetTrafficTrainStates()
+        {
+            return routeTrafficRuntime == null
+                ? (IList<BveTrafficTrainState>)new List<BveTrafficTrainState>().AsReadOnly()
+                : routeTrafficRuntime.GetTrainStates();
+        }
         /// <summary>
         /// Returns the next route-defined ground signal and the aspect index selected
         /// by current block occupancy. The index is the route's Signal.Aspects column,
