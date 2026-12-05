@@ -414,8 +414,8 @@ else:
     for required in (
         "BuildSignals(BveRouteDocument route, BveRouteRuntimeProfile profile",
         "profile.GetSignalPlacements()",
-        "profile.TryGetClearSignalStructureKeys(",
-        'new GameObject("BVE Signal - "',
+        "profile.TryGetCurrentBlockSection(",
+        "CreateSignalModel(",
         "BveXModelRenderer",
         "Signal Glare - ",
         "AspectModels",
