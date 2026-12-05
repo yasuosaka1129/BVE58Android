@@ -73,6 +73,9 @@ namespace BVE.Unity
         private int reverserPosition;
         private bool hornButtonActive;
         private bool headlightsEnabled;
+        private string stationDwellStationKey = String.Empty;
+        private float stationDwellRemainingSeconds;
+        private bool stationDwellStarted;
 
 
         private const string SettingsPrefix = "BVE58Android.Settings.";
@@ -104,6 +107,7 @@ namespace BVE.Unity
             float speedLimit = routeRuntimeProfile != null
                 ? routeRuntimeProfile.GetSpeedLimitKmh(trainDynamics.DistanceMeters, previewSpeedLimitKmh)
                 : Mathf.Max(1f, previewSpeedLimitKmh);
+            UpdateStationDwell(Time.deltaTime);
             float automaticBrake = Mathf.Max(
                 CalculateAutomaticStationBrakeRatio(),
                 CalculateAutomaticSpeedLimitBrakeRatio(speedLimit));
@@ -167,11 +171,12 @@ namespace BVE.Unity
                 remaining >= -station.FrontToleranceMeters;
             if (insideStopArea)
             {
-                // Keep the train secured after it reaches the station stop window.
-                // If it is still moving, retain a stronger request until it settles.
-                return trainDynamics.SpeedMps > 0.15f
-                    ? Mathf.Max(0.7f, Mathf.Clamp01(automaticBrakeHoldRatio))
-                    : Mathf.Clamp01(automaticBrakeHoldRatio);
+                // Keep braking while the train settles and throughout the configured
+                // station dwell. Once the dwell expires, the driver may depart normally.
+                if (trainDynamics.SpeedMps > 0.15f)
+                    return Mathf.Max(0.7f, Mathf.Clamp01(automaticBrakeHoldRatio));
+                return stationDwellRemainingSeconds > 0f
+                    ? Mathf.Clamp01(automaticBrakeHoldRatio) : 0f;
             }
             if (remaining <= 0.5 || trainDynamics.SpeedMps <= 0.1f)
                 return 0f;
@@ -188,6 +193,70 @@ namespace BVE.Unity
             // and exact BVE station-stop semantics are still required.
             float requestedForce = (float)requiredDeceleration * trainDynamics.VehicleMassKg;
             return Mathf.Clamp01(requestedForce / Mathf.Max(1f, trainDynamics.MaximumServiceBrakeForceN));
+        }
+
+        private void UpdateStationDwell(float deltaTime)
+        {
+            if (automaticBrakeMode == BveAutomaticBrakeMode.Off ||
+                routeRuntimeProfile == null || trainDynamics == null)
+            {
+                stationDwellStationKey = String.Empty;
+                stationDwellRemainingSeconds = 0f;
+                stationDwellStarted = false;
+                return;
+            }
+
+            BveStationStopInfo station;
+            if (!routeRuntimeProfile.TryGetNextStationStop(
+                trainDynamics.DistanceMeters, out station) ||
+                (automaticBrakeMode == BveAutomaticBrakeMode.PlatformDoorStationsOnly &&
+                    !station.HasPlatformDoors))
+            {
+                stationDwellStationKey = String.Empty;
+                stationDwellRemainingSeconds = 0f;
+                stationDwellStarted = false;
+                return;
+            }
+
+            double remaining = station.DistanceMeters - trainDynamics.DistanceMeters;
+            bool insideStopArea = remaining <= station.RearToleranceMeters &&
+                remaining >= -station.FrontToleranceMeters;
+            if (!insideStopArea)
+            {
+                if (!String.Equals(stationDwellStationKey, station.StationKey,
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    stationDwellStationKey = String.Empty;
+                    stationDwellRemainingSeconds = 0f;
+                    stationDwellStarted = false;
+                }
+                return;
+            }
+
+            if (!String.Equals(stationDwellStationKey, station.StationKey,
+                StringComparison.OrdinalIgnoreCase))
+            {
+                stationDwellStationKey = station.StationKey ?? String.Empty;
+                stationDwellRemainingSeconds = 0f;
+                stationDwellStarted = false;
+            }
+
+            // Start the timetable dwell only after the train has settled inside
+            // the station's configured stopping window.
+            if (!stationDwellStarted && trainDynamics.SpeedMps <= 0.15f)
+            {
+                stationDwellStarted = true;
+                stationDwellRemainingSeconds = Mathf.Clamp(
+                    (float)Math.Max(0.0, station.StoppageSeconds), 0f, 3600f);
+            }
+
+            if (stationDwellStarted && stationDwellRemainingSeconds > 0f &&
+                !Single.IsNaN(deltaTime) && !Single.IsInfinity(deltaTime) &&
+                deltaTime > 0f)
+            {
+                stationDwellRemainingSeconds = Mathf.Max(0f,
+                    stationDwellRemainingSeconds - Mathf.Min(deltaTime, 0.25f));
+            }
         }
 
         private void InitializeTrainRuntime(BveVehiclePerformance performance)
