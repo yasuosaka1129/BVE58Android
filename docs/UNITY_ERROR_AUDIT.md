@@ -52,6 +52,7 @@ A source-validation project compiles every C# script against a small set of Unit
 - Polygon faces are fan-triangulated into index triples; source polygon indices are retained.
 - Validates finite numeric values, vertex/normal/material index bounds, face counts, UV counts, balanced blocks and input-size limits.
 - Template declarations and unknown nested mesh blocks are skipped as balanced blocks. Binary/compressed .x, skinning, animation and other unsupported payloads are explicitly not supported.
-- The parser produces data only; Unity Mesh creation, coordinate conversion, texture decoding/binding and scene rendering are still pending.
+- Added a model importer stage that resolves each parsed material's TextureFilename relative to the model file, then falls back to the Scenarios root. Missing references and non-image targets become diagnostics.
+- The parser/importer produce data and resolved paths only; Unity Mesh creation, coordinate conversion, texture pixel decoding/upload and scene rendering are still pending.
 - Clean-room fixture tests cover a quad mesh, normals, UVs, one material/texture reference, invalid indices, binary rejection and empty documents.
 - Unity C# source validation for the parser fixture commit `42baf9e7f22df819c79cefd16361855ace0dd52c` completed successfully: https://github.com/yasuosaka1129/BVE58Android/actions/runs/47583726461
