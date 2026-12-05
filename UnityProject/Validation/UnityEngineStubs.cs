@@ -8,6 +8,13 @@ namespace UnityEngine
     [AttributeUsage(AttributeTargets.Class)]
     public sealed class DisallowMultipleComponent : Attribute { }
 
+    public enum RuntimeInitializeLoadType { AfterSceneLoad }
+    [AttributeUsage(AttributeTargets.Method)]
+    public sealed class RuntimeInitializeOnLoadMethodAttribute : Attribute
+    {
+        public RuntimeInitializeOnLoadMethodAttribute(RuntimeInitializeLoadType loadType) { }
+    }
+
     public class Object
     {
         public static void Destroy(Object value) { }
@@ -24,14 +31,49 @@ namespace UnityEngine
 
     public sealed class Transform
     {
+        public Vector3 position;
         public void SetParent(Transform parent, bool worldPositionStays) { }
+        public void LookAt(Vector3 target) { }
     }
 
     public sealed class GameObject : Object
     {
         public Transform transform { get; } = new Transform();
+        public string tag;
         public GameObject(string name) { }
         public T AddComponent<T>() where T : new() { return new T(); }
+    }
+
+    public sealed class Camera : MonoBehaviour
+    {
+        public static Camera main { get; set; }
+        public float fieldOfView;
+    }
+
+    public enum LightType { Directional, Point, Spot, Area }
+    public sealed class Light : MonoBehaviour
+    {
+        public LightType type;
+    }
+
+    public sealed class MeshFilter : MonoBehaviour
+    {
+        public Mesh sharedMesh;
+    }
+
+    public sealed class MeshRenderer : MonoBehaviour
+    {
+        public Material sharedMaterial;
+    }
+
+    public sealed class Shader : Object
+    {
+        public static Shader Find(string name) { return new Shader(); }
+    }
+
+    public sealed class Material : Object
+    {
+        public Material(Shader shader) { }
     }
 
     public struct Vector2
