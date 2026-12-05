@@ -9,6 +9,7 @@ public sealed class BveRouteLoadResult
 {
     public BveRouteDocument Document;
     public BveRouteTimeline Timeline;
+    public BveRouteRailIndex RailIndex;
     public string Error;
 
     public bool Success
@@ -50,6 +51,7 @@ public static class BveRouteLoader
 
             result.Document = BveRouteTextParser.ParseBytes(plan.RoutePath, bytes);
             result.Timeline = BveRouteTimelineBuilder.Build(result.Document);
+            result.RailIndex = BveRouteRailIndexBuilder.Build(result.Timeline);
             if (result.Document.Diagnostics.Count > 0 &&
                 result.Document.Commands.Count == 0)
             {
