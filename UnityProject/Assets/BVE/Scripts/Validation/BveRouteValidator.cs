@@ -13,6 +13,25 @@ namespace BVE.Unity.Validation
     {
         public static List<string> Validate(BveRouteDocument route, BveTrackGeometry geometry = null)
         {
+            var tracks = new Dictionary<string, BveTrackGeometry>(StringComparer.OrdinalIgnoreCase);
+            if (geometry != null) tracks["0"] = geometry;
+            return ValidateCore(route, tracks);
+        }
+
+        /// <summary>
+        /// Validates every generated Track[key] geometry and all track references used by
+        /// Structure.Put / Repeater placements. Unlike the single-track overload, this does
+        /// not incorrectly report valid secondary-track placements as unsupported.
+        /// </summary>
+        public static List<string> ValidateAllTracks(
+            BveRouteDocument route, IDictionary<string, BveTrackGeometry> geometries)
+        {
+            return ValidateCore(route, geometries);
+        }
+
+        private static List<string> ValidateCore(
+            BveRouteDocument route, IDictionary<string, BveTrackGeometry> geometries)
+        {
             var messages = new List<string>();
             if (route == null)
             {
@@ -69,35 +88,52 @@ namespace BVE.Unity.Validation
                 if (!assetKeys.Contains(placement.StructureKey ?? String.Empty))
                     messages.Add("WARNING: Structure placement references an unknown key: " +
                         placement.StructureKey + " at " + placement.DistanceMeters + " m.");
-                if (!String.IsNullOrEmpty(placement.TrackKey) &&
-                    !String.Equals(placement.TrackKey, "0", StringComparison.OrdinalIgnoreCase))
-                    messages.Add("INFO: Placement uses non-main track " + placement.TrackKey +
-                        "; current preview renderer only displays Track 0.");
+                string placementTrack = String.IsNullOrEmpty(placement.TrackKey)
+                    ? "0" : placement.TrackKey;
+                if (geometries != null && !geometries.ContainsKey(placementTrack))
+                    messages.Add("WARNING: Structure placement references an unavailable track: " +
+                        placementTrack + " at " + placement.DistanceMeters + " m.");
+                if (placement.IsBetweenTracks &&
+                    geometries != null &&
+                    !geometries.ContainsKey(placement.SecondTrackKey ?? String.Empty))
+                    messages.Add("WARNING: Structure.PutBetween references an unavailable second track: " +
+                        placement.SecondTrackKey + " at " + placement.DistanceMeters + " m.");
             }
 
-            if (geometry != null && route.Events.Count > 0)
+            if (geometries != null && geometries.Count > 0 && route.Events.Count > 0)
             {
-                double lastChecked = -1.0;
-                foreach (BveRouteEvent item in route.Events)
+                foreach (KeyValuePair<string, BveTrackGeometry> track in geometries)
                 {
-                    if (item == null || item.DistanceMeters < 0.0 ||
-                        Double.IsNaN(item.DistanceMeters) || Double.IsInfinity(item.DistanceMeters) ||
-                        Math.Abs(item.DistanceMeters - lastChecked) < 0.000001)
+                    if (track.Value == null)
+                    {
+                        messages.Add("ERROR: Track " + track.Key + " has no geometry model.");
                         continue;
+                    }
 
-                    try
+                    double lastChecked = -1.0;
+                    foreach (BveRouteEvent item in route.Events)
                     {
-                        BveTrackGeometry.TrackSample sample = geometry.SampleAt(item.DistanceMeters);
-                        if (Single.IsNaN(sample.Position.x) || Single.IsInfinity(sample.Position.x) ||
-                            Single.IsNaN(sample.Position.y) || Single.IsInfinity(sample.Position.y) ||
-                            Single.IsNaN(sample.Position.z) || Single.IsInfinity(sample.Position.z))
-                            messages.Add(Source(item) + "ERROR: Geometry produced a non-finite position.");
+                        if (item == null || item.DistanceMeters < 0.0 ||
+                            Double.IsNaN(item.DistanceMeters) || Double.IsInfinity(item.DistanceMeters) ||
+                            Math.Abs(item.DistanceMeters - lastChecked) < 0.000001)
+                            continue;
+
+                        try
+                        {
+                            BveTrackGeometry.TrackSample sample = track.Value.SampleAt(item.DistanceMeters);
+                            if (Single.IsNaN(sample.Position.x) || Single.IsInfinity(sample.Position.x) ||
+                                Single.IsNaN(sample.Position.y) || Single.IsInfinity(sample.Position.y) ||
+                                Single.IsNaN(sample.Position.z) || Single.IsInfinity(sample.Position.z))
+                                messages.Add(Source(item) + "ERROR: Track " + track.Key +
+                                    " geometry produced a non-finite position.");
+                        }
+                        catch (Exception ex)
+                        {
+                            messages.Add(Source(item) + "ERROR: Track " + track.Key +
+                                " geometry sampling failed: " + ex.Message);
+                        }
+                        lastChecked = item.DistanceMeters;
                     }
-                    catch (Exception ex)
-                    {
-                        messages.Add(Source(item) + "ERROR: Geometry sampling failed: " + ex.Message);
-                    }
-                    lastChecked = item.DistanceMeters;
                 }
             }
 
