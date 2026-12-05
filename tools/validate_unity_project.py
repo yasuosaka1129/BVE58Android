@@ -378,6 +378,16 @@ if map_parser.is_file():
     ):
         if required not in map_parser_text:
             errors.append("Signal.Load CSV parsing is incomplete: " + required)
+if map_parser.is_file():
+    signal_csv_text = map_parser.read_text(encoding="utf-8")
+    for required in (
+        "previousAspect.GlareStructureKeys.Add(glareKey)",
+        "aspect.StructureKeys.Add(structureKey)",
+        "Keep empty columns",
+    ):
+        if required not in signal_csv_text:
+            errors.append("Signal aspect CSV index preservation is incomplete: " + required)
+
 if runtime_profile.is_file():
     runtime_profile_text = runtime_profile.read_text(encoding="utf-8")
     for required in (
@@ -408,6 +418,9 @@ else:
         'new GameObject("BVE Signal - "',
         "BveXModelRenderer",
         "Signal Glare - ",
+        "AspectModels",
+        "GlareModels",
+        "UpdateSignalAspect(int placementSourceOrder, int signalIndex)",
         "placement.Z",
         "placement.RotationZ",
     ):
@@ -417,6 +430,13 @@ if preview_bootstrap.is_file():
     preview_bootstrap_text = preview_bootstrap.read_text(encoding="utf-8")
     if "structureRenderer.BuildSignals(route, routeRuntimeProfile, geometry" not in preview_bootstrap_text:
         errors.append("Route loading does not invoke the ground signal scene preview.")
+    for required in (
+        "SetSignalAspectForOccupiedSections(int placementSourceOrder",
+        "section.GetSignalIndexForPrecedingTrain(occupiedSectionsAhead)",
+        "SetSignalAspectIndex(int placementSourceOrder",
+    ):
+        if required not in preview_bootstrap_text:
+            errors.append("Runtime signal aspect update API is incomplete: " + required)
 
 if errors:
     print("Unity project integrity check: FAILED")
