@@ -75,6 +75,10 @@ namespace BVE.Unity
         private bool controllerInvertPowerAxis;
         private bool controllerInvertBrakeAxis;
         private float controllerAxisDeadZone = 0.06f;
+        private float controllerPowerAxisMinimum = -1f;
+        private float controllerPowerAxisMaximum = 1f;
+        private float controllerBrakeAxisMinimum = 0f;
+        private float controllerBrakeAxisMaximum = 1f;
         private int touchPowerNotch;
         private int touchBrakeNotch;
         private int reverserPosition;
@@ -147,6 +151,14 @@ namespace BVE.Unity
                 SettingsPrefix + "ControllerInvertBrake", 0) != 0;
             controllerAxisDeadZone = PlayerPrefs.GetFloat(
                 SettingsPrefix + "ControllerDeadZone", 0.06f);
+            controllerPowerAxisMinimum = PlayerPrefs.GetFloat(
+                SettingsPrefix + "ControllerPowerAxisMinimum", -1f);
+            controllerPowerAxisMaximum = PlayerPrefs.GetFloat(
+                SettingsPrefix + "ControllerPowerAxisMaximum", 1f);
+            controllerBrakeAxisMinimum = PlayerPrefs.GetFloat(
+                SettingsPrefix + "ControllerBrakeAxisMinimum", 0f);
+            controllerBrakeAxisMaximum = PlayerPrefs.GetFloat(
+                SettingsPrefix + "ControllerBrakeAxisMaximum", 1f);
             LoadPreviousOperationResult();
             if (Application.platform == RuntimePlatform.Android &&
                 GetComponent<BveAndroidRouteImportController>() == null)
@@ -357,6 +369,9 @@ namespace BVE.Unity
             inputRouter.ConfigureNotches(trainDynamics.PowerNotches, trainDynamics.BrakeNotches);
             inputRouter.ConfigureAxisCalibration(controllerInvertPowerAxis,
                 controllerInvertBrakeAxis, controllerAxisDeadZone);
+            inputRouter.ConfigureAxisRanges(controllerPowerAxisMinimum,
+                controllerPowerAxisMaximum, controllerBrakeAxisMinimum,
+                controllerBrakeAxisMaximum);
             inputRouter.SetCustomAxisPaths(
                 PlayerPrefs.GetString(SettingsPrefix + "ControllerPowerAxis", String.Empty),
                 PlayerPrefs.GetString(SettingsPrefix + "ControllerBrakeAxis", String.Empty));
@@ -1846,7 +1861,7 @@ namespace BVE.Unity
             float top = panel.y + 52f;
             float bottom = panel.yMax - 58f;
             Rect viewRect = new Rect(x, top, contentWidth, Mathf.Max(40f, bottom - top));
-            Rect contentRect = new Rect(0f, 0f, contentWidth - 16f, 530f);
+            Rect contentRect = new Rect(0f, 0f, contentWidth - 16f, 710f);
             controllerSettingsScroll = GUI.BeginScrollView(
                 viewRect, controllerSettingsScroll, contentRect);
 
@@ -1901,6 +1916,27 @@ namespace BVE.Unity
             controllerAxisDeadZone = GUI.HorizontalSlider(
                 new Rect(0f, 528f, contentRect.width, 22f),
                 controllerAxisDeadZone, 0f, 0.3f);
+
+            GUI.Label(new Rect(0f, 552f, contentRect.width, 22f),
+                "マスコン軸の入力範囲  " +
+                controllerPowerAxisMinimum.ToString("0.00") + " ～ " +
+                controllerPowerAxisMaximum.ToString("0.00"), body);
+            controllerPowerAxisMinimum = GUI.HorizontalSlider(
+                new Rect(0f, 576f, contentRect.width, 22f),
+                controllerPowerAxisMinimum, -1f, 1f);
+            controllerPowerAxisMaximum = GUI.HorizontalSlider(
+                new Rect(0f, 600f, contentRect.width, 22f),
+                controllerPowerAxisMaximum, -1f, 1f);
+            GUI.Label(new Rect(0f, 628f, contentRect.width, 22f),
+                "ブレーキ軸の入力範囲  " +
+                controllerBrakeAxisMinimum.ToString("0.00") + " ～ " +
+                controllerBrakeAxisMaximum.ToString("0.00"), body);
+            controllerBrakeAxisMinimum = GUI.HorizontalSlider(
+                new Rect(0f, 652f, contentRect.width, 22f),
+                controllerBrakeAxisMinimum, -1f, 1f);
+            controllerBrakeAxisMaximum = GUI.HorizontalSlider(
+                new Rect(0f, 676f, contentRect.width, 22f),
+                controllerBrakeAxisMaximum, -1f, 1f);
             GUI.EndScrollView();
 
             if (GUI.Button(new Rect(panel.x + 16f, panel.yMax - 48f,
@@ -1912,6 +1948,9 @@ namespace BVE.Unity
                         controllerPowerAxisPathInput, controllerBrakeAxisPathInput);
                     inputRouter.ConfigureAxisCalibration(controllerInvertPowerAxis,
                         controllerInvertBrakeAxis, controllerAxisDeadZone);
+                    inputRouter.ConfigureAxisRanges(controllerPowerAxisMinimum,
+                        controllerPowerAxisMaximum, controllerBrakeAxisMinimum,
+                        controllerBrakeAxisMaximum);
                 }
                 PlayerPrefs.SetString(SettingsPrefix + "ControllerPowerAxis",
                     controllerPowerAxisPathInput ?? String.Empty);
@@ -1923,6 +1962,14 @@ namespace BVE.Unity
                     controllerInvertBrakeAxis ? 1 : 0);
                 PlayerPrefs.SetFloat(SettingsPrefix + "ControllerDeadZone",
                     controllerAxisDeadZone);
+                PlayerPrefs.SetFloat(SettingsPrefix + "ControllerPowerAxisMinimum",
+                    controllerPowerAxisMinimum);
+                PlayerPrefs.SetFloat(SettingsPrefix + "ControllerPowerAxisMaximum",
+                    controllerPowerAxisMaximum);
+                PlayerPrefs.SetFloat(SettingsPrefix + "ControllerBrakeAxisMinimum",
+                    controllerBrakeAxisMinimum);
+                PlayerPrefs.SetFloat(SettingsPrefix + "ControllerBrakeAxisMaximum",
+                    controllerBrakeAxisMaximum);
                 PlayerPrefs.Save();
                 statusMessage = "コントローラーの軸・感度設定を保存しました。";
             }
@@ -1934,16 +1981,25 @@ namespace BVE.Unity
                 controllerInvertPowerAxis = false;
                 controllerInvertBrakeAxis = false;
                 controllerAxisDeadZone = 0.06f;
+                controllerPowerAxisMinimum = -1f;
+                controllerPowerAxisMaximum = 1f;
+                controllerBrakeAxisMinimum = 0f;
+                controllerBrakeAxisMaximum = 1f;
                 if (inputRouter != null)
                 {
                     inputRouter.SetCustomAxisPaths(String.Empty, String.Empty);
                     inputRouter.ConfigureAxisCalibration(false, false, 0.06f);
+                    inputRouter.ConfigureAxisRanges(-1f, 1f, 0f, 1f);
                 }
                 PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerPowerAxis");
                 PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerBrakeAxis");
                 PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerInvertPower");
                 PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerInvertBrake");
                 PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerDeadZone");
+                PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerPowerAxisMinimum");
+                PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerPowerAxisMaximum");
+                PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerBrakeAxisMinimum");
+                PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerBrakeAxisMaximum");
                 PlayerPrefs.Save();
             }
         }
