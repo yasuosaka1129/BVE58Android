@@ -466,10 +466,29 @@ namespace BVE.Unity.Import
                     continue;
                 }
 
+                // Keep malformed or unexpectedly huge third-party tables from consuming
+                // excessive memory on Android. These are parser safety limits, not BVE
+                // format limits; ordinary vehicle tables are far smaller.
+                if (line.Length > 16384)
+                {
+                    result.Diagnostics.Add("WARNING: 性能テーブル " + (i + 1) + " 行目が長すぎます: " + tablePath);
+                    return null;
+                }
+                if (speeds.Count >= 10000)
+                {
+                    result.Diagnostics.Add("WARNING: 性能テーブルのデータ行数が上限（10000行）を超えています: " + tablePath);
+                    return null;
+                }
+
                 string[] cells = line.Split(',');
                 if (cells.Length < 2)
                 {
                     result.Diagnostics.Add("WARNING: 性能テーブル " + (i + 1) + " 行目の列数が不足しています。");
+                    return null;
+                }
+                if (columns.Count == 0 && cells.Length - 1 > 32)
+                {
+                    result.Diagnostics.Add("WARNING: 性能テーブルの特性曲線数が上限（32本）を超えています: " + tablePath);
                     return null;
                 }
                 float speed;
