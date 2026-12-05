@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+#if UNITY_ANDROID && !UNITY_EDITOR
+using UnityEngine;
+#endif
 
 /// <summary>
 /// Read-only Android Storage Access Framework adapter for a user-granted
@@ -54,13 +57,14 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
         AndroidJavaObject activity = null;
         AndroidJavaObject resolver = null;
         AndroidJavaObject uri = null;
+        AndroidJavaClass uriClass = null;
         AndroidJavaObject stream = null;
         try
         {
             activity = GetActivity();
             resolver = activity.Call<AndroidJavaObject>("getContentResolver");
-            uri = AndroidJavaClassForUri().CallStatic<AndroidJavaObject>(
-                "parse", documentUriString);
+            uriClass = new AndroidJavaClass("android.net.Uri");
+            uri = uriClass.CallStatic<AndroidJavaObject>("parse", documentUriString);
             stream = resolver.Call<AndroidJavaObject>("openInputStream", uri);
             if (stream == null)
                 throw new IOException("SAF ファイルを開けません: " + normalized);
@@ -90,6 +94,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
         {
             if (stream != null) stream.Dispose();
             if (uri != null) uri.Dispose();
+            if (uriClass != null) uriClass.Dispose();
             if (resolver != null) resolver.Dispose();
             if (activity != null) activity.Dispose();
         }
@@ -134,12 +139,13 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
 
         AndroidJavaObject activity = null;
         AndroidJavaObject treeUri = null;
+        AndroidJavaClass uriClass = null;
         AndroidJavaClass documents = null;
         try
         {
             activity = GetActivity();
-            treeUri = AndroidJavaClassForUri().CallStatic<AndroidJavaObject>(
-                "parse", treeUriString);
+            uriClass = new AndroidJavaClass("android.net.Uri");
+            treeUri = uriClass.CallStatic<AndroidJavaObject>("parse", treeUriString);
             documents = new AndroidJavaClass("android.provider.DocumentsContract");
             string rootDocumentId = documents.CallStatic<string>(
                 "getTreeDocumentId", treeUri);
@@ -155,6 +161,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
         finally
         {
             if (documents != null) documents.Dispose();
+            if (uriClass != null) uriClass.Dispose();
             if (treeUri != null) treeUri.Dispose();
             if (activity != null) activity.Dispose();
         }
@@ -259,11 +266,6 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
     {
         using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
             return unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
-    }
-
-    private static AndroidJavaClass AndroidJavaClassForUri()
-    {
-        return new AndroidJavaClass("android.net.Uri");
     }
 #endif
 }
