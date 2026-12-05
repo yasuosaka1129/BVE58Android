@@ -50,7 +50,7 @@ public static class BveScenarioParser
 
         for (int i = 0; i < lines.Length; i++)
         {
-            string raw = lines[i].Trim();
+            string raw = lines[i].Trim().TrimStart('\uFEFF');
             if (raw.Length == 0 || raw.StartsWith(";", StringComparison.Ordinal))
                 continue;
 
@@ -148,7 +148,8 @@ public static class BveScenarioParser
                 string weightText = entry.Substring(star + 1).Trim();
                 float parsed;
                 if (float.TryParse(weightText, System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out parsed))
+                    System.Globalization.CultureInfo.InvariantCulture, out parsed) &&
+                    !float.IsNaN(parsed) && !float.IsInfinity(parsed) && parsed >= 0f)
                 {
                     weight = parsed;
                     path = entry.Substring(0, star).Trim();
