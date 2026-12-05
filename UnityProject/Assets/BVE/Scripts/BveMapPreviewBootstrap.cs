@@ -382,8 +382,6 @@ namespace BVE.Unity
             }
 
             float scale = Mathf.Clamp(Screen.width / 900f, 0.72f, 1.25f);
-            float buttonHeight = 58f * scale;
-            float buttonWidth = 112f * scale;
             float margin = 14f * scale;
             GUIStyle controlStyle = new GUIStyle(GUI.skin.button);
             controlStyle.fontSize = Mathf.RoundToInt(19f * scale);
@@ -484,20 +482,6 @@ namespace BVE.Unity
             valueStyle.fontSize = Mathf.Clamp(Screen.width / 36, 16, 24);
             GUI.Label(new Rect(rect.x, rect.yMax - 30f, rect.width, 25f),
                 prefix + notch.ToString(), valueStyle);
-        }
-
-        private static Rect GetControlRect(int index, int columns, float left,
-            float top, float width, float height, float gap)
-        {
-            int column = index % columns;
-            int row = index / columns;
-            return new Rect(left + column * (width + gap),
-                top + row * (height + gap), width, height);
-        }
-
-        private void DrawControlButton(Rect rect, string label, GUIStyle style, Action action)
-        {
-            if (GUI.Button(rect, label, style) && action != null) action();
         }
 
         private void ApplyTouchControls()
