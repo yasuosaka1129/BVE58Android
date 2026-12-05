@@ -970,7 +970,7 @@ namespace BVE.Unity
                 SavedOperationResult item = operationResultHistory[i];
                 if (item == null) continue;
                 string summary = (item.savedAt ?? "--") + "  " +
-                    (item.routeName ?? "--") + "\\n" +
+                    (item.routeName ?? "--") + "\n" +
                     item.distanceMeters.ToString("0.0") + " m  /  定時 " +
                     item.onTimeEvents + " 早着 " + item.earlyEvents +
                     " 遅延 " + item.lateEvents;
