@@ -696,6 +696,17 @@ namespace BVE.Unity
                 : routeTrafficRuntime.GetTrainStates();
         }
         /// <summary>
+        /// Returns detached station timetable rows for route/traffic management UI.
+        /// The list is ordered by route chainage and is empty until a route is loaded.
+        /// </summary>
+        public IList<BveRouteStationScheduleEntry> GetRouteStationSchedule()
+        {
+            return routeRuntimeProfile == null
+                ? (IList<BveRouteStationScheduleEntry>)new List<BveRouteStationScheduleEntry>().AsReadOnly()
+                : routeRuntimeProfile.GetStationSchedule();
+        }
+
+        /// <summary>
         /// Returns the next route-defined ground signal and the aspect index selected
         /// by current block occupancy. The index is the route's Signal.Aspects column,
         /// not a guessed Japanese indication name.
