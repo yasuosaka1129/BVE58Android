@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 using BVE.Unity.Core;
 
@@ -21,16 +22,27 @@ namespace BVE.Unity.Geometry
         {
             if (route == null) throw new ArgumentNullException(nameof(route));
 
+            List<BveRouteEvent> orderedEvents = OrderEvents(route.Events);
             var horizontal = new List<BveTrackGeometry.HorizontalElement>();
             var grades = new List<BveTrackGeometry.ProfileElement>();
             var cants = new List<BveTrackGeometry.ProfileElement>();
             var gauges = new List<BveTrackGeometry.ProfileElement>();
 
-            BuildGaugeProfiles(route.Events, route.LengthMeters, gauges);
-            BuildCurves(route.Events, route.LengthMeters, horizontal, cants);
-            BuildGradients(route.Events, route.LengthMeters, grades);
+            BuildGaugeProfiles(orderedEvents, route.LengthMeters, gauges);
+            BuildCurves(orderedEvents, route.LengthMeters, horizontal, cants);
+            BuildGradients(orderedEvents, route.LengthMeters, grades);
 
             return new BveTrackGeometry(horizontal, grades, cants, integrationStep, gauges);
+        }
+
+        // Order by chainage while preserving source order for commands at the same
+        // chainage. Included map files can contribute events out of parse order.
+        private static List<BveRouteEvent> OrderEvents(IEnumerable<BveRouteEvent> events)
+        {
+            return (events ?? Enumerable.Empty<BveRouteEvent>())
+                .Where(item => item != null)
+                .OrderBy(item => item.DistanceMeters)
+                .ToList();
         }
 
         /// <summary>
@@ -44,7 +56,8 @@ namespace BVE.Unity.Geometry
             if (route == null) throw new ArgumentNullException(nameof(route));
 
             var keys = new SortedSet<string>(StringComparer.OrdinalIgnoreCase) { "0" };
-            foreach (BveRouteEvent item in route.Events)
+            List<BveRouteEvent> orderedEvents = OrderEvents(route.Events);
+            foreach (BveRouteEvent item in orderedEvents)
             {
                 string key;
                 if (TryGetTrackKey(item.Command, out key)) keys.Add(key);
@@ -61,7 +74,7 @@ namespace BVE.Unity.Geometry
                 int trackCantFunction = 0;
                 var trackGauges = new List<BveTrackGeometry.ProfileElement>();
                 var trackGaugeEvents = new List<BveRouteEvent>();
-                foreach (BveRouteEvent item in route.Events)
+                foreach (BveRouteEvent item in orderedEvents)
                 {
                     string eventKey;
                     bool explicitTrack = TryGetTrackKey(item.Command, out eventKey);
