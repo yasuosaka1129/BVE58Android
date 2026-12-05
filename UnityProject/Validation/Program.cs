@@ -19,6 +19,7 @@ internal static class Program
             TestTextXModelParser();
             TestXModelUnityMeshBuilder();
             TestTrackRibbonMeshBuilder();
+            TestWorldRuntimeRoutePipeline();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -454,6 +455,22 @@ internal static class Program
             geometry, 0f, 0.07f, out mesh, out diagnostic) &&
             mesh == null && !string.IsNullOrEmpty(diagnostic),
             "invalid gauge was accepted by the track mesh builder");
+    }
+
+
+    private static void TestWorldRuntimeRoutePipeline()
+    {
+        BveRouteDocument route = BveRouteTextParser.Parse(
+            "runtime-test.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Rail(0).Curve(500)\n" +
+            "100; .Curve(0)\n" +
+            "200; .Gradient(5)\n");
+        var world = new BveWorldRuntime();
+        List<string> diagnostics;
+        Assert(world.LoadRoute(route, out diagnostics),
+            "Unity world runtime did not render interpreted route geometry: " +
+            string.Join(" | ", diagnostics));
     }
 
     private static void Assert(bool condition, string message)
