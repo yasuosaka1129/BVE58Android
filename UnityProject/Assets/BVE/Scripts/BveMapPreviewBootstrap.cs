@@ -227,6 +227,7 @@ namespace BVE.Unity
                     !station.HasPlatformDoors))
             {
                 stationDwellStationKey = String.Empty;
+                stationDwellDistanceMeters = Double.NaN;
                 stationDwellRemainingSeconds = 0f;
                 stationDwellStarted = false;
                 return;
@@ -371,6 +372,7 @@ namespace BVE.Unity
                 trainDynamics = null;
                 routeRuntimeProfile = null;
                 stationDwellStationKey = String.Empty;
+                stationDwellDistanceMeters = Double.NaN;
                 stationDwellRemainingSeconds = 0f;
                 stationDwellStarted = false;
                 if (!String.IsNullOrEmpty(route.VehicleFilePath))
