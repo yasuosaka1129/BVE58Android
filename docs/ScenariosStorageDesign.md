@@ -1,0 +1,69 @@
+# Scenarios storage design (Android)
+
+## Goal
+
+Keep user-installed BVE route and vehicle packages outside the Unity app bundle, in a user-managed folder named `Scenarios` at the top level of shared internal storage (alongside `Download` and `Documents`), matching the familiar BVE folder-management workflow.
+
+Target path (when Android's document provider grants access):
+
+`/storage/emulated/0/Scenarios/`
+
+The app must not assume that this absolute path is directly readable. Android scoped-storage rules apply.
+
+## Android access strategy
+
+1. Prefer Android Storage Access Framework (SAF) with `ACTION_OPEN_DOCUMENT_TREE`.
+2. Let the user grant access to the `Scenarios` directory (or to its parent only when the provider permits this and the app can safely locate/create the child directory).
+3. Persist the returned tree URI permission with `takePersistableUriPermission`.
+4. Store the URI in app-private preferences; do not store a hard-coded filesystem path.
+5. Enumerate and read files through `DocumentsContract` / `ContentResolver` (or a Unity Android bridge), preserving relative paths.
+6. Provide a "Change Scenarios folder" action in Settings and handle revoked permissions gracefully.
+7. Never delete or rewrite user route files during scanning. Importing, extracting, or updating packages must be an explicit user action.
+
+## Android version and provider limitations
+
+Android versions and document providers can restrict which directories can be selected. In particular, do not assume every device permits selecting the shared-storage root or creating a sibling directory beside `Download`.
+
+If the device does not permit granting access to the top-level `Scenarios` directory, show clear instructions for creating `Scenarios` in the file manager and then selecting that folder in the system picker. Do not silently fall back to an app-private directory, because that would violate the user's requested folder layout. Explain any device-specific limitation and offer a user-selected alternative only with consent.
+
+Avoid requesting `MANAGE_EXTERNAL_STORAGE` ("all files access") by default. It is broad access and may be subject to Google Play policy review. Use SAF unless a separately justified distribution requirement is established.
+
+## Scenario discovery
+
+- Search recursively inside the granted tree for scenario files (initial target: `.txt` files whose first non-empty line identifies a BVE scenario format such as `BveTs Scenario`).
+- Read scenario text using declared encoding where available; the supplied Osaka Monorail sample declares `shift_jis`.
+- Parse keys such as `Title`, `Route`, `RouteTitle`, `Author`, `Comment`, `Image`, `VehicleTitle`, and `Vehicle`.
+- Resolve route, vehicle, and image references relative to the scenario file's directory, not relative to the app's working directory.
+- Preserve Windows-style backslash separators when resolving references.
+- Support multiple route/vehicle candidates separated by `|` and their optional weights (for example, `* 5`) as data to parse; do not assume all entries are supported by the first implementation.
+- Display unsupported commands or unresolved references as diagnostics rather than crashing.
+
+## Supplied sample: Osaka Monorail Main Line Ver. 1.2
+
+Inspection of the uploaded archive shows:
+- A top-level `Scenarios/` directory.
+- Four scenario files directly inside it:
+  - `大阪モノレール本線_1107.txt`
+  - `大阪モノレール本線_1705.txt`
+  - `大阪モノレール本線_609.txt`
+  - `大阪モノレール本線_615R.txt`
+- The scenario files declare `BveTs Scenario 2.00:shift_jis`.
+- The sample uses relative references under `hankyu5321\\OsakaMonorail\\...`, `hankyu5321\\OM1000\\...`, and `hankyu5321\\OM2000\\...`.
+- Scenario metadata includes title, route title, author, comment, image, and vehicle candidates.
+
+The archive also contains Windows DLL plug-ins. These must not be loaded on Android. Their features need native managed reimplementation or an explicit unsupported-feature notice.
+
+## First implementation milestones
+
+1. SAF folder selection and persisted permission.
+2. Read-only recursive scenario discovery.
+3. Scenario metadata parser with Shift_JIS support.
+4. Scenario list UI showing title, route title, author, and image when available.
+5. Relative path validation for route and vehicle references.
+6. Diagnostics for missing files and unsupported features.
+
+## Important boundaries
+
+- Do not bundle the third-party sample route or vehicle assets in the public Git repository unless its author/license explicitly permits redistribution.
+- Keep user scenario data outside `Assets/` and outside the app installation package.
+- This document is a design specification, not a claim that the SAF bridge or BVE parser has already been implemented or tested.
