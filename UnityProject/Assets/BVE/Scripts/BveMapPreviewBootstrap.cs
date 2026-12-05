@@ -981,12 +981,12 @@ namespace BVE.Unity
             else if (difference < 0.0)
             {
                 resultEarlyEvents++;
-                resultLabel = "早着 " + FormatTimetableDeviation(difference);
+                resultLabel = FormatTimetableDeviation(difference);
             }
             else
             {
                 resultLateEvents++;
-                resultLabel = "遅延 " + FormatTimetableDeviation(difference);
+                resultLabel = FormatTimetableDeviation(difference);
             }
 
             double normalizedActual = (actualSeconds % 86400.0 + 86400.0) % 86400.0;
