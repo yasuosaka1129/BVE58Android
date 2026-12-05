@@ -309,6 +309,48 @@ namespace BVE.Unity.Simulation
                 return byDistance != 0 ? byDistance : a.SourceOrder.CompareTo(b.SourceOrder);
             });
             blockSections = parsedBlockSections.ToArray();
+
+            // Validate every route-defined signal index against the aspect list
+            // used by each placed signal. A bad index otherwise silently selects
+            // no model at runtime and can make a route appear to have a blank signal.
+            for (int i = 0; i < signalPlacements.Length; i++)
+            {
+                BveRouteSignalPlacementInfo placement = signalPlacements[i];
+                if (placement == null || placement.AspectDefinition == null) continue;
+
+                BveRouteBlockSectionInfo section;
+                if (!TryGetCurrentBlockSection(placement.DistanceMeters, out section) ||
+                    section == null)
+                {
+                    string missingSection = "Signal '" + placement.AspectKey +
+                        "' at " + placement.DistanceMeters.ToString(
+                            "0.##", CultureInfo.InvariantCulture) +
+                        " m has no preceding Section.Begin boundary.";
+                    if (!route.Diagnostics.Contains(missingSection))
+                        route.Diagnostics.Add(missingSection);
+                    continue;
+                }
+
+                int[] indices = section.SignalIndices;
+                if (indices == null) continue;
+                for (int j = 0; j < indices.Length; j++)
+                {
+                    int signalIndex = indices[j];
+                    if (signalIndex >= 0 &&
+                        signalIndex < placement.AspectDefinition.StructureKeys.Count &&
+                        !String.IsNullOrWhiteSpace(
+                            placement.AspectDefinition.GetStructureKey(signalIndex)))
+                        continue;
+
+                    string invalidIndex = "Section signal index " + signalIndex +
+                        " at " + section.DistanceMeters.ToString(
+                            "0.##", CultureInfo.InvariantCulture) +
+                        " m is not defined by Signal.Load key '" +
+                        placement.AspectKey + "'.";
+                    if (!route.Diagnostics.Contains(invalidIndex))
+                        route.Diagnostics.Add(invalidIndex);
+                }
+            }
         }
 
         private static bool TryParseSignalPlacement(string source, double distance,
