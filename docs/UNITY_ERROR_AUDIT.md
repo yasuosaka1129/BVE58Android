@@ -23,7 +23,7 @@ Added the Unity editor version file for Unity 6000.0.32f1 and a package manifest
 
 ## Validation
 
-A source-validation project compiles every C# script against a small set of Unity API stubs and runs smoke tests for command chaining, quoted arguments, route timeline construction, scenario reference safety, independent rail geometry, and the limited route-to-rail-state interpreter.
+A source-validation project compiles every C# script against a small set of Unity API stubs and runs smoke tests for command chaining, quoted arguments, route timeline construction, scenario reference safety, independent rail geometry, the limited route-to-rail-state interpreter, shared text decoding, shared asset path resolution and DDS header inspection. The new tests are committed, but their CI run has not yet been confirmed.
 
 - Validation workflow: `.github/workflows/unity-source-validation.yml`
 - Previous successful run for commit `38554b46cf5658003db623c92ded1e0c60cb58ad` (geometry foundation): https://github.com/yasuosaka1129/BVE58Android/actions/runs/47579679136\n- Interpreter and multi-rail regression tests passed on commit `4d0f07a0a6409535e0e90805c85d717f1f7ab05a`: https://github.com/yasuosaka1129/BVE58Android/actions/runs/47580671137\n- A follow-up change isolates each rail's active curve/gradient state and adds a regression assertion; validation is running on commit `92bc52925c51763806625e5579482803ccd25e9d`: https://github.com/yasuosaka1129/BVE58Android/actions/runs/47580736868
@@ -34,6 +34,9 @@ A source-validation project compiles every C# script against a small set of Unit
 
 - The sound-entry type is a data model only; a BVE vehicle sound-section importer still needs to populate it.
 - A limited interpreter now handles integer `Rail(index)`, `Curve(radius)` and `Gradient(per-mille)` commands. `Curve` cant is ignored with a diagnostic; `RailStart` remains diagnostic-only. These semantics have not yet been verified against a broad BVE5.8 route corpus. The sampler consumes the resulting `BveRailState` values, and no Unity mesh renderer is connected yet.
-- Shift_JIS / Windows-31J decoding needs a Unity Android-compatible implementation and runtime tests.
+- A shared decoder now uses Android's Java charset implementation for Android builds and .NET encodings in Editor/other builds. Windows-31J aliases are mapped separately from Shift_JIS. Android device decoding and Editor code-page availability still need runtime verification.
+- Shared asset path resolution now checks the map directory first and then the Scenarios root, with case-insensitive lookup and traversal protection. This is the path-resolution foundation for Nagoya_Common; no asset importer consumes it yet.
+- DDS header inspection recognizes DXT1, DXT3, DXT5 and the DX10 marker. It does not decode texture pixels or create Unity textures.
 - Route parsing currently extracts a subset of syntax; it does not implement full BVE5.8 command semantics.
-- Scenario SAF integration, vehicle configuration loading, scenery/model loading, track geometry, signal/block behavior, and full train operation are not complete.
+- Nagoya_Common model (.x) parsing, materials, DDS decoding/texture upload, scenery rendering and sound asset integration are not complete.
+- Scenario SAF integration, vehicle configuration loading, signal/block behavior, and full train operation are not complete.
