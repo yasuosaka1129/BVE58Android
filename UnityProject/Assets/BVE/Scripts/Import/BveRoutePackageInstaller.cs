@@ -221,18 +221,12 @@ namespace BVE.Unity.Import
                 encoding = new UTF8Encoding(true, true);
                 start = 3;
             }
-            else if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
-            {
-                encoding = new UnicodeEncoding(false, true, true);
-                start = 2;
-            }
-            else if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
-            {
-                encoding = new UnicodeEncoding(true, true, true);
-                start = 2;
-            }
             else
             {
+                // Keep candidate detection aligned with the route, vehicle and panel parsers:
+                // UTF-8 (with or without BOM), otherwise legacy Japanese Windows-31J/CP932.
+                // UTF-16 is intentionally not guessed here because downstream BVE readers
+                // do not currently support it consistently.
                 try
                 {
                     encoding = new UTF8Encoding(false, true);
