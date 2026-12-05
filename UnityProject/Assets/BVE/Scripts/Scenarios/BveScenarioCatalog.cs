@@ -85,6 +85,20 @@ public static class BveScenarioCatalog
 
             AddReferenceDiagnostics(info, routeResults, "Route");
             AddReferenceDiagnostics(info, vehicleResults, "Vehicle");
+
+            // Scenario preview images are also relative to the scenario file.
+            // Validate the path without loading image bytes in the catalog phase.
+            if (!string.IsNullOrWhiteSpace(info.ImagePath))
+            {
+                var imageReference = new List<BveScenarioReference>
+                {
+                    new BveScenarioReference { Path = info.ImagePath, Weight = 1f }
+                };
+                List<BveResolvedReference> imageResults =
+                    BveScenarioReferenceResolver.Resolve(relativePath, imageReference, availablePaths);
+                AddReferenceDiagnostics(info, imageResults, "Image");
+            }
+
             scenarios.Add(info);
         }
 
