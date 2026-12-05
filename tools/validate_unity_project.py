@@ -457,6 +457,12 @@ else:
         "RemoveTrain(",
         "TryGetOccupiedSectionsAhead(",
         "GetBlockSections()",
+        "GetStationStops()",
+        "GetNextStoppingStation(",
+        "ParsedArrivalTime.Kind == BveStationTimeKind.Pass",
+        "DwellRemainingSeconds",
+        "station.StoppageSeconds",
+        "station.ParsedDepartureTime.Kind == BveStationTimeKind.Terminal",
     ):
         if required not in traffic_text:
             errors.append("Route traffic occupancy implementation is incomplete: " + required)
@@ -464,6 +470,8 @@ if route_profile.is_file():
     profile_text = route_profile.read_text(encoding="utf-8")
     if "public IList<BveRouteBlockSectionInfo> GetBlockSections()" not in profile_text:
         errors.append("Route profile does not expose ordered block boundaries to traffic runtime.")
+    if "public IList<BveStationStopInfo> GetStationStops()" not in profile_text:
+        errors.append("Route profile does not expose station stop points to traffic runtime.")
 if map_bootstrap.is_file():
     bootstrap_text = map_bootstrap.read_text(encoding="utf-8")
     for required in (
