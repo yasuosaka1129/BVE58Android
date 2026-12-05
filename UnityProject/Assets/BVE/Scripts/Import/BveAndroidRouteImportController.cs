@@ -79,6 +79,10 @@ namespace BVE.Unity
                 return;
             }
 
+            // Do not leave the previous package's candidates selectable while a new ZIP is importing.
+            routeFiles.Clear();
+            installDirectory = String.Empty;
+            routeScroll = Vector2.zero;
             installing = true;
             message = "BVEデータを展開しています...";
             string persistentPath = Application.persistentDataPath;
@@ -97,12 +101,51 @@ namespace BVE.Unity
             }
 
             routeFiles.Clear();
-            routeFiles.AddRange(installed.RouteFiles);
+            // Scenario files are the intended entry point because they can declare
+            // both the route Map and the vehicle. Keep direct Map files available as fallback.
+            var scenarios = new List<string>();
+            var maps = new List<string>();
+            for (int i = 0; i < installed.RouteFiles.Count; i++)
+            {
+                string candidate = installed.RouteFiles[i];
+                try
+                {
+                    using (var reader = new StreamReader(candidate, true))
+                    {
+                        string header = (reader.ReadLine() ?? String.Empty).TrimStart('\\uFEFF').Trim();
+                        if (header.StartsWith("BveTs Scenario", StringComparison.OrdinalIgnoreCase))
+                            scenarios.Add(candidate);
+                        else if (header.StartsWith("BveTs Map", StringComparison.OrdinalIgnoreCase))
+                            maps.Add(candidate);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("[BVE Import] 候補ファイルを確認できません: " + candidate + " / " + ex.Message, this);
+                }
+            }
+            scenarios.Sort(StringComparer.OrdinalIgnoreCase);
+            maps.Sort(StringComparer.OrdinalIgnoreCase);
+            routeFiles.AddRange(scenarios);
+            routeFiles.AddRange(maps);
             installDirectory = installed.InstallDirectory;
             message = "取り込み完了。読み込む路線を選択してください。";
             Debug.Log("[BVE Import] " + installed.InstallDirectory +
                 " / entry=" + installed.EntryPointPath +
                 " / candidates=" + routeFiles.Count, this);
+        }
+
+        private static bool IsScenarioFile(string path)
+        {
+            try
+            {
+                using (var reader = new StreamReader(path, true))
+                {
+                    string header = (reader.ReadLine() ?? String.Empty).TrimStart('\\uFEFF').Trim();
+                    return header.StartsWith("BveTs Scenario", StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch { return false; }
         }
 
         private void OnGUI()
@@ -135,7 +178,7 @@ namespace BVE.Unity
                 string relativePath = path;
                 if (!String.IsNullOrEmpty(installDirectory) && path.StartsWith(installDirectory, StringComparison.OrdinalIgnoreCase))
                     relativePath = path.Substring(installDirectory.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                string label = relativePath;
+                string label = (IsScenarioFile(path) ? "[Scenario] " : "[Map] ") + relativePath;
                 if (GUI.Button(new Rect(0f, i * 54f, width - 42f, 48f), label))
                 {
                     BveMapPreviewBootstrap bootstrap = FindObjectOfType<BveMapPreviewBootstrap>();
