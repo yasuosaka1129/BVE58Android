@@ -299,6 +299,15 @@ namespace BVE.Unity.Import
             result.FallbackPerformance.PowerNotches = Math.Max(1, p.PowerNotchCount);
             result.FallbackPerformance.BrakeNotches = Math.Max(1, p.BrakeNotchCount);
             result.FallbackPerformance.MotorcarCount = Math.Max(1, p.MotorcarCount);
+            // Preserve the parsed brake-system metadata for the runtime. The current
+            // pressure response remains normalized and generic until each BVE brake
+            // system's actual semantics and response parameters are implemented.
+            result.FallbackPerformance.BrakeSystemType = p.BrakeSystemType;
+            result.FallbackPerformance.MaximumBrakePressurePa = p.MaximumBrakePressurePa;
+            result.Diagnostics.Add("INFO: ブレーキ方式=" +
+                (String.IsNullOrEmpty(p.BrakeSystemType) ? "未指定" : p.BrakeSystemType) +
+                " / 最大圧力設定値=" +
+                p.MaximumBrakePressurePa.ToString("0", CultureInfo.InvariantCulture) + " Pa。");
             result.Diagnostics.Add("INFO: 車両パラメーターを読み込みました。編成質量=" +
                 p.TotalMassKg.ToString("0", CultureInfo.InvariantCulture) + " kg / 力行=" +
                 p.PowerNotchCount + " 段 / 常用ブレーキ=" + p.BrakeNotchCount + " 段。");
