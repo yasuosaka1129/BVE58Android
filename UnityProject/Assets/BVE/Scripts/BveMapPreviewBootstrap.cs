@@ -281,7 +281,12 @@ namespace BVE.Unity
                 string drivingStatus = "速度 " + speedKmh.ToString("0.0") + " km/h"
                     + "   制限 " + trainDynamics.CurrentSpeedLimitKmh.ToString("0") + " km/h"
                     + "\n力行 " + trainDynamics.PowerNotch
-                    + "   ブレーキ " + trainDynamics.BrakeNotch;
+                    + "   ブレーキ " + trainDynamics.BrakeNotch
+                    + "\nブレーキ圧力応答 " + (trainDynamics.ServiceBrakePressureRatio * 100f).ToString("0") + "%"
+                    + (trainDynamics.EmergencyBrakeApplied ? " / 非常ブレーキ" : String.Empty)
+                    + "\nブレーキ方式 " + (String.IsNullOrEmpty(trainDynamics.BrakeSystemType)
+                        ? "未指定" : trainDynamics.BrakeSystemType)
+                    + " / 最大圧力設定 " + trainDynamics.MaximumBrakePressurePa.ToString("0") + " Pa";
                 if (routeRuntimeProfile != null)
                 {
                     BveStationStopInfo station;
