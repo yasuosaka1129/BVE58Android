@@ -20,6 +20,9 @@ namespace BVE.Unity.Simulation
             public bool HasAutonomousMotion;
             public int NextStationIndex;
             public double DwellRemainingSeconds;
+            public bool HasTimetableClock;
+            public int TimetableStartSeconds;
+            public double TimetableElapsedSeconds;
             public bool IsTerminal;
         }
 
@@ -92,7 +95,34 @@ namespace BVE.Unity.Simulation
         }
 
         /// <summary>
+        /// Enables a one-day timetable clock for an autonomous traffic train.
+        /// The supplied start time is seconds since midnight; scheduled station
+        /// departures then hold an early train at the platform until that time.
+        /// Call after SetTrainMotion. Existing trains remain unscheduled by default.
+        /// </summary>
+        public bool SetTrainTimetableStartTime(string trainId, int startSecondsSinceMidnight)
+        {
+            if (String.IsNullOrWhiteSpace(trainId) ||
+                startSecondsSinceMidnight < 0 || startSecondsSinceMidnight >= 86400)
+                return false;
+
+            TrafficTrain train;
+            if (!trains.TryGetValue(trainId.Trim(), out train) || train == null ||
+                !train.HasAutonomousMotion)
+                return false;
+
+            train.HasTimetableClock = true;
+            train.TimetableStartSeconds = startSecondsSinceMidnight;
+            train.TimetableElapsedSeconds = 0.0;
+            return true;
+        }
+
+        /// <summary>
         /// Advances autonomous traffic trains. They stop at parsed non-pass stations,
+        /// dwell for at least the station-list stoppage duration, and can wait for a
+        /// configured timetable departure. Timetable clocks are opt-in per train.
+        /// </summary>
+        public void Step(float deltaTime, double routeLengthMeters) They stop at parsed non-pass stations,
         /// dwell for the station-list stoppage duration, and remain stopped at terminals.
         /// Timetable clock synchronization is not implemented yet.
         /// </summary>
@@ -108,6 +138,8 @@ namespace BVE.Unity.Simulation
             foreach (TrafficTrain train in trains.Values)
             {
                 if (train == null || !train.HasAutonomousMotion || train.IsTerminal) continue;
+                if (train.HasTimetableClock)
+                    train.TimetableElapsedSeconds += dt;
                 if (train.DwellRemainingSeconds > 0.0)
                 {
                     train.DwellRemainingSeconds = Math.Max(0.0, train.DwellRemainingSeconds - dt);
@@ -175,7 +207,7 @@ namespace BVE.Unity.Simulation
                         // chainage and complete the station dwell there.
                         train.SpeedMetersPerSecond = 0.0;
                         train.NextStationIndex++;
-                        train.DwellRemainingSeconds = Math.Max(0.0, station.StoppageSeconds);
+                        train.DwellRemainingSeconds = GetStationDwellSeconds(train, station);
                         train.IsTerminal = station.ParsedDepartureTime.Kind == BveStationTimeKind.Terminal;
                         continue;
                     }
@@ -211,7 +243,7 @@ namespace BVE.Unity.Simulation
                     train.FrontChainageMeters = station.DistanceMeters;
                     train.SpeedMetersPerSecond = 0.0;
                     train.NextStationIndex++;
-                    train.DwellRemainingSeconds = Math.Max(0.0, station.StoppageSeconds);
+                    train.DwellRemainingSeconds = GetStationDwellSeconds(train, station);
                     train.IsTerminal = station.ParsedDepartureTime.Kind == BveStationTimeKind.Terminal;
                     continue;
                 }
@@ -223,6 +255,27 @@ namespace BVE.Unity.Simulation
                     train.IsTerminal = true;
                 }
             }
+        }
+
+        private static double GetStationDwellSeconds(TrafficTrain train,
+            BveStationStopInfo station)
+        {
+            double dwellSeconds = station == null
+                ? 0.0 : Math.Max(0.0, station.StoppageSeconds);
+            if (train == null || station == null || !train.HasTimetableClock ||
+                station.ParsedDepartureTime.Kind != BveStationTimeKind.ClockTime)
+                return dwellSeconds;
+
+            // Convert the scheduled departure into elapsed seconds from the train's
+            // configured start time. A negative offset belongs to the next day.
+            int departureOffset = station.ParsedDepartureTime.SecondsSinceMidnight -
+                train.TimetableStartSeconds;
+            if (departureOffset < 0) departureOffset += 86400;
+            if (train.TimetableElapsedSeconds >= departureOffset)
+                return dwellSeconds;
+
+            double waitUntilDeparture = departureOffset - train.TimetableElapsedSeconds;
+            return Math.Max(dwellSeconds, waitUntilDeparture);
         }
 
         private double FindGapToNearestTrainAhead(TrafficTrain follower)
