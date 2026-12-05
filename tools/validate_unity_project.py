@@ -370,8 +370,9 @@ if map_bootstrap.is_file() and picker_controller.is_file():
             errors.append(f"BVE text reader does not use the shared CP932 helper: {reader_path.relative_to(PROJECT)}")
         if "Encoding.Default" in reader_text:
             errors.append(f"BVE text reader silently falls back to Encoding.Default: {reader_path.relative_to(PROJECT)}")
-    installer_text = (encoding_readers[-1].read_text(encoding="utf-8")
-                      if encoding_readers[-1].is_file() else "")
+    installer_file = PROJECT / "Assets/BVE/Scripts/Import/BveRoutePackageInstaller.cs"
+    installer_text = (installer_file.read_text(encoding="utf-8")
+                      if installer_file.is_file() else "")
     if "private static string ReadFirstLine(string path)" not in installer_text:
         errors.append("ZIP route candidate detection does not use the shared BVE header reader.")
     if "new UnicodeEncoding" in installer_text:
