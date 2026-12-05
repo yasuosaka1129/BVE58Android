@@ -404,9 +404,13 @@ namespace BVE.Unity
             statusStyle.fontSize = Mathf.RoundToInt(13f * scale);
             statusStyle.alignment = TextAnchor.MiddleLeft;
             statusStyle.wordWrap = false;
-            string inputName = inputRouter != null
-                ? inputRouter.ActiveDeviceName : "タッチ操作";
-            if (String.IsNullOrEmpty(inputName)) inputName = "タッチ操作";
+            string inputName = "タッチ操作";
+            if (inputRouter != null && inputRouter.HasConnectedController)
+            {
+                inputName = inputRouter.HasUsableAxes
+                    ? inputRouter.ActiveDeviceName
+                    : inputRouter.ActiveDeviceName + " (軸未設定)";
+            }
             GUI.Box(new Rect(margin, margin + 62f * scale, 190f * scale, 30f * scale),
                 "入力: " + inputName, statusStyle);
             int shownPowerNotch = inputRouter != null
