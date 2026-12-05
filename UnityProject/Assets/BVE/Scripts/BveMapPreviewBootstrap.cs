@@ -314,7 +314,13 @@ namespace BVE.Unity
             renderer.sharedMaterial = CreatePreviewMaterial("BVE Track", new Color(0.28f, 0.29f, 0.30f));
 
             var track = generatedTrack.AddComponent<BveTrackMeshRenderer>();
-            track.lengthMeters = Mathf.Max(10f, (float)Math.Max(routeLength, visibleEndMeters));
+            double safeRouteLength = Math.Max(0.0, routeLength);
+            double windowStart = Math.Max(0.0, Math.Min(visibleStartMeters, safeRouteLength));
+            double windowEnd = Math.Max(windowStart + 10.0,
+                Math.Min(Math.Max(visibleEndMeters, windowStart + 10.0),
+                    Math.Max(safeRouteLength, windowStart + 10.0)));
+            track.chainageStartMeters = (float)windowStart;
+            track.lengthMeters = (float)(windowEnd - windowStart);
             track.sampleSpacingMeters = Mathf.Clamp(trackSampleSpacingMeters, 0.1f, 2f);
             track.SetGeometry(geometry);
         }
