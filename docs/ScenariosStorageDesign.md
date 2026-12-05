@@ -203,3 +203,13 @@ No Unity compilation or automated test has been run; these are test cases for th
 - The timeline is an intermediate representation for later multi-rail interpretation; it does not create rails, calculate coordinates, render scenery, or enable driving.
 - Fixed doubled-quote handling in the command tokenizer's closing-parenthesis scan so parentheses inside escaped quoted strings are not mistaken for syntax.
 - These source changes have not been compiled or tested in Unity. Multi-rail command semantics remain unimplemented.
+
+
+### Conservative multi-rail index foundation
+
+- Added `BveRouteRailIndex.cs` to collect integer-form `Rail(index)` expressions from the route timeline.
+- Each recognized index records its source line, route distance, original statement, and chained suffix. Distinct indices are listed in numeric order; occurrences retain timeline/source order.
+- The loader now exposes this index alongside the parsed document and distance timeline.
+- This is deliberately only a syntax index. It does not yet assign subsequent commands to a rail, interpret `RailStart`/`RailEnd`, calculate track coordinates, connect rail segments, or render multiple tracks. Those semantics must be implemented against verified BVE5.8 command specifications.
+- Non-integer, missing, or extra arguments on a `Rail` expression produce diagnostics. The original command remains in the route timeline.
+- No Unity compilation, automated test, or Android runtime test has been performed.
