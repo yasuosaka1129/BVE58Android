@@ -31,6 +31,25 @@ namespace BVE.Unity.Simulation
     }
 
     /// <summary>
+    /// Detached, read-only-by-convention station timetable row for management UI.
+    /// Clock values retain their parsed BVE time kind; unspecified/pass/terminal
+    /// entries are not converted into fabricated clock times.
+    /// </summary>
+    public sealed class BveRouteStationScheduleEntry
+    {
+        public string StationKey;
+        public string DisplayName;
+        public double DistanceMeters;
+        public int DoorSide;
+        public string ArrivalTime;
+        public string DepartureTime;
+        public BveStationTime ParsedArrivalTime;
+        public BveStationTime ParsedDepartureTime;
+        public double StoppageSeconds;
+        public bool HasPlatformDoors;
+    }
+
+    /// <summary>
     /// Raw signal/section event retained for the runtime signal system.
     /// This is route metadata only; aspect calculation requires section occupancy.
     /// </summary>
@@ -677,6 +696,35 @@ namespace BVE.Unity.Simulation
         public IList<BveStationStopInfo> GetStationStops()
         {
             return Array.AsReadOnly(stationStops);
+        }
+
+        /// <summary>
+        /// Returns detached station timetable rows ordered by route chainage.
+        /// The returned records can be consumed by a timetable/traffic management UI
+        /// without exposing the runtime profile's internal station objects.
+        /// </summary>
+        public IList<BveRouteStationScheduleEntry> GetStationSchedule()
+        {
+            var result = new List<BveRouteStationScheduleEntry>(stationStops.Length);
+            for (int i = 0; i < stationStops.Length; i++)
+            {
+                BveStationStopInfo station = stationStops[i];
+                if (station == null) continue;
+                result.Add(new BveRouteStationScheduleEntry
+                {
+                    StationKey = station.StationKey ?? String.Empty,
+                    DisplayName = station.DisplayName ?? station.StationKey ?? String.Empty,
+                    DistanceMeters = station.DistanceMeters,
+                    DoorSide = station.DoorSide,
+                    ArrivalTime = station.ArrivalTime ?? String.Empty,
+                    DepartureTime = station.DepartureTime ?? String.Empty,
+                    ParsedArrivalTime = station.ParsedArrivalTime,
+                    ParsedDepartureTime = station.ParsedDepartureTime,
+                    StoppageSeconds = station.StoppageSeconds,
+                    HasPlatformDoors = station.HasPlatformDoors
+                });
+            }
+            return result.AsReadOnly();
         }
 
         public bool TryGetNextStationStop(double trainDistanceMeters, out BveStationStopInfo station)
