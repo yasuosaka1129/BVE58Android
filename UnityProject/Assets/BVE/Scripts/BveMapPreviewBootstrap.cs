@@ -84,6 +84,7 @@ namespace BVE.Unity
 
         private void Update()
         {
+            UpdateHeadlightRig();
             if (!enablePrototypeDynamics || trainDynamics == null) return;
             if (inputRouter != null) inputRouter.ApplyTo(trainDynamics);
             float grade = routeRuntimeProfile != null
@@ -454,7 +455,10 @@ namespace BVE.Unity
                 centerY, centerButtonWidth, 48f * scale);
             if (GUI.Button(lightRect, headlightsEnabled ? "ライト ON" : "ライト OFF",
                 controlStyle))
+            {
                 headlightsEnabled = !headlightsEnabled;
+                UpdateHeadlightRig();
+            }
 
             if (settingsVisible)
                 DrawSettingsWindow(scale);
@@ -668,6 +672,45 @@ namespace BVE.Unity
             material.color = color;
             generatedMaterials.Add(material);
             return material;
+        }
+
+        private void UpdateHeadlightRig()
+        {
+            Camera cabCamera = Camera.main;
+            if (cabCamera == null) return;
+
+            Transform root = cabCamera.transform;
+            Light left = root.Find("BVE Headlight Left") != null
+                ? root.Find("BVE Headlight Left").GetComponent<Light>() : null;
+            Light right = root.Find("BVE Headlight Right") != null
+                ? root.Find("BVE Headlight Right").GetComponent<Light>() : null;
+
+            if (left == null)
+                left = CreateHeadlight(root, "BVE Headlight Left",
+                    new Vector3(-0.22f, -0.12f, 0.35f));
+            if (right == null)
+                right = CreateHeadlight(root, "BVE Headlight Right",
+                    new Vector3(0.22f, -0.12f, 0.35f));
+
+            left.enabled = headlightsEnabled;
+            right.enabled = headlightsEnabled;
+        }
+
+        private static Light CreateHeadlight(Transform parent, string objectName,
+            Vector3 localPosition)
+        {
+            var lightObject = new GameObject(objectName);
+            lightObject.transform.SetParent(parent, false);
+            lightObject.transform.localPosition = localPosition;
+            lightObject.transform.localRotation = Quaternion.identity;
+            Light light = lightObject.AddComponent<Light>();
+            light.type = LightType.Spot;
+            light.spotAngle = 48f;
+            light.range = 85f;
+            light.intensity = 3.0f;
+            light.shadows = LightShadows.None;
+            light.enabled = false;
+            return light;
         }
 
         private void EnsurePreviewCamera()
