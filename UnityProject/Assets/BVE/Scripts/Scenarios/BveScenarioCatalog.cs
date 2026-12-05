@@ -56,10 +56,20 @@ public static class BveScenarioCatalog
                 continue;
             }
 
+            if (bytes == null)
+            {
+                var failed = new BveScenarioInfo { SourceName = relativePath };
+                failed.Diagnostics.Add("ファイルの読み込み結果が null です。");
+                scenarios.Add(failed);
+                continue;
+            }
+
             string text;
             try
             {
-                string header = Encoding.ASCII.GetString(bytes, 0, Math.Min(bytes.Length, 256));
+                int headerOffset = HasUtf8Bom(bytes) ? 3 : 0;
+                string header = Encoding.ASCII.GetString(
+                    bytes, headerOffset, Math.Min(Math.Max(0, bytes.Length - headerOffset), 256));
                 string encodingName = DetectEncodingName(header);
                 text = BveScenarioParser.Decode(bytes, encodingName);
             }
@@ -115,6 +125,12 @@ public static class BveScenarioCatalog
                 !string.IsNullOrEmpty(reference.Diagnostic))
                 info.Diagnostics.Add(kind + ": " + reference.Diagnostic);
         }
+    }
+
+    private static bool HasUtf8Bom(byte[] bytes)
+    {
+        return bytes != null && bytes.Length >= 3 &&
+            bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
     }
 
     private static string DetectEncodingName(string header)
