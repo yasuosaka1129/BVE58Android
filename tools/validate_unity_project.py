@@ -40,6 +40,7 @@ if manifest_file:
     except (json.JSONDecodeError, AttributeError) as exc:
         errors.append(f"Invalid Unity package manifest: {exc}")
 
+map_bootstrap = PROJECT / "Assets/BVE/Scripts/BveMapPreviewBootstrap.cs"
 # Track preview meshes must be restricted to the configured visible chainage window.
 track_renderer = PROJECT / "Assets/BVE/Scripts/Rendering/BveTrackMeshRenderer.cs"
 if not track_renderer.is_file():
