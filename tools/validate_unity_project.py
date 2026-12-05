@@ -575,3 +575,18 @@ if router_file.is_file():
     ):
         if required not in router_text:
             errors.append("Centred controller power-axis mapping is incomplete: " + required)
+
+
+# JC-PS201U family can expose separate HID axes instead of a composite stick.
+# Keep both primary and alternate axis paths configurable and device-scoped.
+if router_file.is_file():
+    for required in (
+        'joystickPowerAlternatePath = "<Joystick>/y"',
+        'joystickBrakeAlternatePath = "<Joystick>/rz"',
+        "FindDeviceAxis(device, powerPath, joystickPowerAlternatePath)",
+        "FindDeviceAxis(device, brakePath, joystickBrakeAlternatePath)",
+        "private InputControl<float> FindDeviceAxis(",
+        "candidate.device == device",
+    ):
+        if required not in router_text:
+            errors.append("JC-PS201U alternate HID axis mapping is incomplete: " + required)
