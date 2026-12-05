@@ -125,10 +125,10 @@ internal static class Program
     {
         BveRouteDocument document = BveRouteTextParser.Parse(
             "multi-rail.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Rail(0).Curve(500).Gradient(10)\\n" +
-            "100; .Rail(1).Curve(-250).Gradient(-5)\\n" +
-            "200; .Rail(0).Curve(0)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Rail(0).Curve(500).Gradient(10)\n" +
+            "100; .Rail(1).Curve(-250).Gradient(-5)\n" +
+            "200; .Rail(0).Curve(0)\n");
         BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
         BveRouteTrackStateResult interpreted =
             BveRouteTrackStateInterpreter.Interpret(timeline);
