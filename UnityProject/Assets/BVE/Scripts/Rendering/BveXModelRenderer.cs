@@ -69,6 +69,10 @@ namespace BVE.Unity.Rendering
                     generatedMaterials.Add(materials[sub]);
                 }
                 renderer.sharedMaterials = materials;
+                // Every imported BVE .x model (including structures and signal aspects)
+                // participates in URP's real-time shadow map.
+                renderer.shadowCastingMode = ShadowCastingMode.On;
+                renderer.receiveShadows = true;
                 generatedObjects.Add(child);
             }
             return true;
