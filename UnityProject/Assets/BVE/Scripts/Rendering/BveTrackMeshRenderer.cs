@@ -49,6 +49,12 @@ namespace BVE.Unity.Rendering
         private void Awake()
         {
             meshFilter = GetComponent<MeshFilter>();
+            MeshRenderer trackRenderer = GetComponent<MeshRenderer>();
+            if (trackRenderer != null)
+            {
+                trackRenderer.shadowCastingMode = ShadowCastingMode.On;
+                trackRenderer.receiveShadows = true;
+            }
             Rebuild();
         }
 
