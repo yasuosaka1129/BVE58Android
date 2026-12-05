@@ -170,6 +170,8 @@ namespace BVE.Unity.Simulation
         public float MaximumBrakePressurePa { get { return vehicle.MaximumBrakePressurePa; } }
         public float VehicleMassKg { get { return vehicle.MassKg; } }
         public float MaximumServiceBrakeForceN { get { return vehicle.MaximumServiceBrakeForceN; } }
+        public int PowerNotches { get { return vehicle.PowerNotches; } }
+        public int BrakeNotches { get { return vehicle.BrakeNotches; } }
 
         private readonly BveVehiclePerformance vehicle;
         public BveTrainDynamics(BveVehiclePerformance performance)
