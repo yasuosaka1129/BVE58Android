@@ -144,16 +144,23 @@ public static class BveTrackGeometryBuilder
             BveRailState active = states[stateIndex];
             BveRailState next = states[stateIndex + 1];
             double distance = active.TrackPosition;
-            double remaining = next.TrackPosition - distance;
 
-            while (remaining > 1e-9)
+            while (distance < next.TrackPosition)
             {
-                double step = Math.Min(sampleInterval, remaining);
-                double nextHeading = heading;
+                double targetDistance = Math.Min(next.TrackPosition, distance + sampleInterval);
+                double step = targetDistance - distance;
+                if (!IsFinite(step) || step <= 0.0)
+                    return Fail(geometry, "サンプリング距離を前進できません。");
 
-                if (Math.Abs(active.CurveRadius) > StraightRadiusThreshold)
+                double nextHeading = heading;
+                double curvature = active.CurveRadius == 0.0
+                    ? 0.0
+                    : 1.0 / active.CurveRadius;
+                if (!IsFinite(curvature))
+                    return Fail(geometry, "曲線半径が小さすぎるため計算できません。");
+
+                if (Math.Abs(curvature) >= StraightRadiusThreshold)
                 {
-                    double curvature = 1.0 / active.CurveRadius;
                     nextHeading += step * curvature;
                     x += (Math.Cos(heading) - Math.Cos(nextHeading)) / curvature;
                     z += (Math.Sin(nextHeading) - Math.Sin(heading)) / curvature;
@@ -166,13 +173,12 @@ public static class BveTrackGeometryBuilder
 
                 y += step * active.Gradient;
                 heading = nextHeading;
-                distance += step;
-                remaining = next.TrackPosition - distance;
+                distance = targetDistance;
 
                 if (geometry.Samples.Count >= MaximumSampleCount)
                     return Fail(geometry, "Rail のサンプル数が上限を超えました。");
 
-                BveRailState offsetState = remaining <= 1e-9 ? next : active;
+                BveRailState offsetState = distance >= next.TrackPosition ? next : active;
                 AddSample(geometry, offsetState, distance, x, y, z, heading);
             }
         }
