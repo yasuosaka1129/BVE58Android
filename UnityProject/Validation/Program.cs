@@ -17,6 +17,7 @@ internal static class Program
             TestDdsTextureHeader();
             TestAssetFormatRegistry();
             TestTextXModelParser();
+            TestXModelUnityMeshBuilder();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -381,6 +382,47 @@ internal static class Program
         model = BveXModelParser.Parse(
             "xof 0303txt 0032\n// no mesh follows\n");
         Assert(!model.IsValid, "empty text .x document was accepted");
+    }
+
+
+    private static void TestXModelUnityMeshBuilder()
+    {
+        string fixture =
+            "xof 0303txt 0032\\n" +
+            "Mesh Platform { 4; 0;0;0;, 1;0;0;, 1;1;0;, 0;1;0;; " +
+            "1; 4; 0,1,2,3;; " +
+            "MeshNormals { 4; 0;0;1;, 0;0;1;, 0;0;1;, 0;0;1;; " +
+            "1; 4; 0,1,2,3;; } " +
+            "MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; } " +
+            "MeshMaterialList { 1; 1; 0;; " +
+            "Material PlatformMat { 1;1;1;1;; 16; 0;0;0;; 0;0;0;; } } }";
+        BveXModel parsed = BveXModelParser.Parse(fixture);
+        Assert(parsed.IsValid, "mesh builder fixture did not parse");
+
+        BveXUnityMeshResult built = BveXUnityMeshBuilder.Build(
+            parsed.Meshes[0], "Platform");
+        Assert(built.IsValid && built.Mesh != null,
+            "valid parsed .x mesh was not converted to Unity Mesh");
+        Assert(built.Mesh.name == "Platform" &&
+            built.Mesh.Vertices.Count == 4 &&
+            built.Mesh.Uvs.Count == 4,
+            "Unity mesh lost vertex or UV data");
+        Assert(built.Mesh.Normals.Count == 4,
+            "Unity mesh did not preserve per-corner normals");
+        Assert(built.Mesh.subMeshCount == 1 &&
+            built.Mesh.SubmeshTriangles[0].Count == 6,
+            "quad was not emitted as two triangles in its material submesh");
+
+        parsed.Meshes[0].FaceMaterialIndices[0] = 4;
+        BveXUnityMeshResult invalid = BveXUnityMeshBuilder.Build(
+            parsed.Meshes[0], "Invalid");
+        Assert(!invalid.IsValid && invalid.Mesh == null &&
+            invalid.Diagnostics.Count > 0,
+            "out-of-range face material index was accepted");
+
+        BveXUnityMeshResult missing = BveXUnityMeshBuilder.Build(null, "Missing");
+        Assert(!missing.IsValid && missing.Diagnostics.Count > 0,
+            "null source mesh was accepted");
     }
 
     private static void Assert(bool condition, string message)
