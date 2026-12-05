@@ -46,7 +46,7 @@ The long-term product goal is the highest practical compatibility with BVE Train
 - Shared asset references can now resolve relative to a map or from the Scenarios root, which supports sibling packs such as Nagoya_Common.
 - A format registry classifies common model, texture, image, audio, material, vehicle, route, configuration, animation and archive extensions. It reports support level separately from file recognition. Model formats are recognized only; DDS is metadata-only; audio has a limited Horn/Motor/Run playback path for WAV/OGG/MP3/AIFF; other image/material/config formats are not yet connected to runtime importers.
 - DDS legacy headers (DXT1/3/5 and DX10 marker) can be inspected, but no DDS pixel decoder or Unity texture upload exists yet.
-- Nagoya_Common .x model parsing, model materials, texture binding, audio references and scenery rendering are not implemented.
+- A clean-room text-mode .x parser now reads mesh vertices/faces, normals, UVs, basic material values and texture filenames. It does not yet create Unity Mesh objects, decode/bind textures, or render scenery. Binary/compressed .x, skinning and animation remain unsupported.
 - The parser does not yet implement the complete BVE5.8 command set.
 
 ## Delivery phases
@@ -73,7 +73,7 @@ Run a broad, permission-cleared route/vehicle corpus. Compare parser outputs, ev
 
 1. Add per-command typed event models with source file, line and route-distance provenance.
 2. Verify Windows-31J/Shift_JIS decoding on Android and Unity Editor, including Japanese fixture files.
-3. Implement a safe BVE .x model parser and connect materials/textures, then add DDS and common raster-image decoding/upload for formats found in permitted fixtures.
+3. Convert parsed .x mesh data into validated Unity Mesh objects with explicit BVE-to-Unity coordinate/winding conversion, then connect materials/textures and add DDS/common raster-image decoding.
 4. Parse Structure.Load and related scenery commands into typed asset references and connect them to the Scenarios tree.
 5. Add importers for vehicle panels, animation, configuration and additional audio command families, each gated by the asset format registry and explicit support diagnostics.
 5. Expand the current rail interpreter to preserve per-rail state and implement documented RailStart/Curve/Gradient/Rail semantics with tests.
