@@ -308,17 +308,6 @@ namespace BVE.Unity
         {
             StopAndClearSources();
             ReleaseLoadedClips();
-            if (hornSource != null) hornSource.Stop();
-            if (motorSource != null) motorSource.Stop();
-            if (runSource != null) runSource.Stop();
-            if (brakeSource != null) brakeSource.Stop();
-            if (hornBeginClip != null) Destroy(hornBeginClip);
-            if (hornEndClip != null) Destroy(hornEndClip);
-            for (int i = 0; i < motorSamples.Count; i++)
-                if (motorSamples[i].Clip != null) Destroy(motorSamples[i].Clip);
-            for (int i = 0; i < runSamples.Count; i++)
-                if (runSamples[i].Clip != null) Destroy(runSamples[i].Clip);
-            if (brakeClip != null) Destroy(brakeClip);
         }
     }
 }
