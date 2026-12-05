@@ -359,6 +359,8 @@ if signal_data.is_file():
         "class BveSignalAspectDefinition",
         "StructureKeys",
         "GlareStructureKeys",
+        "GetStructureKey(int signalIndex)",
+        "GetGlareStructureKey(int signalIndex)",
         "SignalAspectListFiles",
         "SignalAspects",
     ):
@@ -382,6 +384,9 @@ if runtime_profile.is_file():
         "route.SignalAspects.TryGetValue(placement.AspectKey",
         "placement.AspectDefinition",
         "TryGetSignalAspect(BveRouteSignalPlacementInfo placement",
+        "TryGetSignalStructureKeys(BveRouteSignalPlacementInfo placement",
+        "GetStructureKey(signalIndex)",
+        "GetGlareStructureKey(signalIndex)",
         "undefined aspect key",
     ):
         if required not in runtime_profile_text:
