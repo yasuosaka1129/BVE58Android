@@ -601,6 +601,8 @@ if router_file.is_file():
         "public void SetCustomAxisPaths(string powerPath, string brakePath)",
         "public string GetAxisDiagnostics(int maximumAxes = 12)",
         "foreach (var control in activeDevice.allControls)",
+        "if (brakeControl == null)",
+        "FindDeviceAxis(device, joystickBrakeSecondAlternatePath, null)",
         "axis.path",
         "axis.ReadValue().ToString(\"0.000\")",
         'powerPath = string.IsNullOrWhiteSpace(customPowerAxisPath)',
