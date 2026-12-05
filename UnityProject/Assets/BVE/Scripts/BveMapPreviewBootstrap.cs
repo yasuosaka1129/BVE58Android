@@ -78,6 +78,9 @@ namespace BVE.Unity
         private float stationDwellRemainingSeconds;
         private bool stationDwellStarted;
         private double simulationElapsedSeconds;
+        private bool timetableClockAvailable;
+        private int timetableStartSeconds;
+        private string timetableAnchorStationKey = String.Empty;
 
 
         private const string SettingsPrefix = "BVE58Android.Settings.";
@@ -379,6 +382,9 @@ namespace BVE.Unity
                 stationDwellRemainingSeconds = 0f;
                 stationDwellStarted = false;
                 simulationElapsedSeconds = 0.0;
+                timetableClockAvailable = false;
+                timetableStartSeconds = 0;
+                timetableAnchorStationKey = String.Empty;
                 if (!String.IsNullOrEmpty(route.VehicleFilePath))
                 {
                     BveVehicleDocument vehicle = new BveVehicleParser().Load(route.VehicleFilePath, importedPackageRoot);
@@ -445,6 +451,7 @@ namespace BVE.Unity
                     trainDynamics.SetRouteLength(loadedRouteLengthMeters);
                 routeRuntimeProfile = new BveRouteRuntimeProfile(route, geometry);
                 routeTrafficRuntime = new BveRouteTrafficRuntime(routeRuntimeProfile);
+                ConfigureTimetableClock();
                 routeRuntimeProfile.SetPlatformDoorStations(platformDoorStationNames);
                 statusMessage = "読み込み完了: " + route.Title + " / " + route.Events.Count + " commands";
                 BveAndroidRouteImportController routeImporter =
@@ -698,6 +705,17 @@ namespace BVE.Unity
                     GUI.Box(new Rect(margin, margin + 248f * scale, 280f * scale, 28f * scale),
                         timetableLine, statusStyle);
                 }
+                double timetableDeviationSeconds;
+                double stationOffset = hudStation.DistanceMeters - trainDynamics.DistanceMeters;
+                bool atStation = stationOffset <= hudStation.RearToleranceMeters &&
+                    stationOffset >= -hudStation.FrontToleranceMeters &&
+                    trainDynamics.SpeedMps <= 0.15f;
+                if (atStation && TryGetTimetableDeviation(hudStation, out timetableDeviationSeconds))
+                {
+                    string deviationText = FormatTimetableDeviation(timetableDeviationSeconds);
+                    GUI.Box(new Rect(margin, margin + 280f * scale, 280f * scale, 28f * scale),
+                        "時刻差 " + deviationText, statusStyle);
+                }
             }
             if (stationDwellStarted && stationDwellRemainingSeconds > 0f)
                 GUI.Box(new Rect(margin, margin + 280f * scale, 230f * scale, 28f * scale),
@@ -813,6 +831,58 @@ namespace BVE.Unity
                 DrawSettingsWindow(scale);
                 if (GUI.changed) SaveUserSettings();
             }
+        }
+
+        private void ConfigureTimetableClock()
+        {
+            timetableClockAvailable = false;
+            timetableAnchorStationKey = String.Empty;
+            if (routeRuntimeProfile == null) return;
+
+            IList<BveStationStopInfo> stations = routeRuntimeProfile.GetStationStops();
+            if (stations == null || stations.Count == 0) return;
+
+            // The current simulation starts at chainage zero. Only anchor the
+            // timetable when the first listed stop is also at the route origin.
+            BveStationStopInfo first = stations[0];
+            if (first == null || Math.Abs(first.DistanceMeters) > 1.0) return;
+
+            BveStationTime startTime = first.ParsedDepartureTime.Kind == BveStationTimeKind.ClockTime
+                ? first.ParsedDepartureTime : first.ParsedArrivalTime;
+            if (startTime.Kind != BveStationTimeKind.ClockTime) return;
+
+            timetableStartSeconds = startTime.SecondsSinceMidnight;
+            timetableAnchorStationKey = first.StationKey ?? String.Empty;
+            timetableClockAvailable = true;
+        }
+
+        private bool TryGetTimetableDeviation(BveStationStopInfo station, out double deviationSeconds)
+        {
+            deviationSeconds = 0.0;
+            if (!timetableClockAvailable || station == null ||
+                String.Equals(station.StationKey ?? String.Empty, timetableAnchorStationKey,
+                    StringComparison.OrdinalIgnoreCase) ||
+                station.ParsedArrivalTime.Kind != BveStationTimeKind.ClockTime)
+                return false;
+
+            double actualSeconds = timetableStartSeconds + simulationElapsedSeconds;
+            double difference = actualSeconds - station.ParsedArrivalTime.SecondsSinceMidnight;
+            // Normalize across midnight to the nearest signed clock difference.
+            difference %= 86400.0;
+            if (difference > 43200.0) difference -= 86400.0;
+            else if (difference < -43200.0) difference += 86400.0;
+            deviationSeconds = difference;
+            return true;
+        }
+
+        private static string FormatTimetableDeviation(double seconds)
+        {
+            double absolute = Math.Abs(seconds);
+            int minutes = (int)(absolute / 60.0);
+            int remainder = (int)(absolute % 60.0);
+            if (absolute <= 30.0) return "定時";
+            string amount = minutes.ToString("00") + ":" + remainder.ToString("00");
+            return seconds < 0.0 ? "早着 " + amount : "遅延 " + amount;
         }
 
         private bool TryGetDoorControlStation(out BveStationStopInfo station)
