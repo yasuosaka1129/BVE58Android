@@ -420,6 +420,26 @@ namespace BVE.Unity
             return routeTrafficRuntime != null && routeTrafficRuntime.RemoveTrain(trainId);
         }
 
+        /// <summary>
+        /// Exposes a traffic train's live state to HUD, debug panels and other
+        /// Unity components without allowing them to modify the simulation state.
+        /// Speeds are returned in metres per second.
+        /// </summary>
+        public bool TryGetTrafficTrainState(string trainId,
+            out double frontChainageMeters, out double trainLengthMeters,
+            out double speedMetersPerSecond, out bool isAutonomous, out bool isTerminal)
+        {
+            frontChainageMeters = 0.0;
+            trainLengthMeters = 0.0;
+            speedMetersPerSecond = 0.0;
+            isAutonomous = false;
+            isTerminal = false;
+            return routeTrafficRuntime != null &&
+                routeTrafficRuntime.TryGetTrainState(trainId, out frontChainageMeters,
+                    out trainLengthMeters, out speedMetersPerSecond,
+                    out isAutonomous, out isTerminal);
+        }
+
         private void UpdateTrafficSignalAspects()
         {
             if (routeRuntimeProfile == null || routeTrafficRuntime == null) return;
