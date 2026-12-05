@@ -196,6 +196,11 @@ namespace BVE.Unity.Simulation
 
         public void SetPower(int notch)
         {
+            if (EmergencyBrakeApplied)
+            {
+                PowerNotch = 0;
+                return;
+            }
             PowerNotch = Mathf.Clamp(notch, 0, vehicle.PowerNotches);
             if (PowerNotch > 0) BrakeNotch = 0;
         }
@@ -264,7 +269,7 @@ namespace BVE.Unity.Simulation
             // service-brake floor rather than allowing a low-speed electric-brake taper
             // to remove all service braking.
             float brake = Mathf.Max(vehicle.MaximumServiceBrakeForceN * brakeRatio,
-                brakePerMotor * motorCount * brakeRatio);
+                brakePerMotor * motorCount);
             if (EmergencyBrakeApplied)
                 brake = Mathf.Max(brake, vehicle.MaximumServiceBrakeForceN * ServiceBrakePressureRatio);
             if (!DoorsClosed)
