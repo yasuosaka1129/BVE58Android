@@ -511,7 +511,7 @@ namespace BVE.Unity
             GUI.Label(new Rect(x, y, labelWidth, 24f),
                 "駅停車ブレーキの減速度  " + automaticBrakeDecelerationMps2.ToString("0.00") + " m/s²");
             automaticBrakeDecelerationMps2 = GUI.HorizontalSlider(
-                new Rect(x, y + 25f, labelWidth, 24f),
+                new Rect(x, y + 18f, labelWidth, 20f),
                 automaticBrakeDecelerationMps2, 0.1f, 1.0f);
             y += row + 8f * scale;
 
