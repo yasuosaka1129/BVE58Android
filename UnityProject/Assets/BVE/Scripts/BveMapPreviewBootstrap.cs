@@ -608,6 +608,43 @@ namespace BVE.Unity
                     out isAutonomous, out isTerminal);
         }
 
+        /// <summary>
+        /// Returns the next route-defined ground signal and the aspect index selected
+        /// by current block occupancy. The index is the route's Signal.Aspects column,
+        /// not a guessed Japanese indication name.
+        /// </summary>
+        public bool TryGetNextSignalState(double trainDistanceMeters,
+            out string aspectKey, out int signalIndex, out double signalDistanceMeters)
+        {
+            aspectKey = String.Empty;
+            signalIndex = -1;
+            signalDistanceMeters = 0.0;
+            if (routeRuntimeProfile == null ||
+                Double.IsNaN(trainDistanceMeters) || Double.IsInfinity(trainDistanceMeters) ||
+                trainDistanceMeters < 0.0)
+                return false;
+
+            BveRouteSignalPlacementInfo placement;
+            if (!routeRuntimeProfile.TryGetNextSignalPlacement(
+                trainDistanceMeters, out placement) || placement == null)
+                return false;
+
+            BveRouteBlockSectionInfo section;
+            if (!routeRuntimeProfile.TryGetCurrentBlockSection(
+                placement.DistanceMeters, out section) || section == null)
+                return false;
+
+            int occupiedSectionsAhead;
+            signalIndex = routeTrafficRuntime != null &&
+                routeTrafficRuntime.TryGetOccupiedSectionsAhead(
+                    placement.DistanceMeters, out occupiedSectionsAhead)
+                ? section.GetSignalIndexForPrecedingTrain(occupiedSectionsAhead)
+                : section.GetClearSignalIndex();
+            aspectKey = placement.AspectKey ?? String.Empty;
+            signalDistanceMeters = placement.DistanceMeters;
+            return signalIndex >= 0;
+        }
+
         private void UpdateTrafficSignalAspects()
         {
             if (routeRuntimeProfile == null || routeTrafficRuntime == null) return;
@@ -781,6 +818,20 @@ namespace BVE.Unity
                 "位置  " + trainDynamics.DistanceMeters.ToString("0") + " m\n" +
                 "制限 " + hudSpeedLimitKmh.ToString("0") + " km/h  /  勾配 " +
                 hudGradePermille.ToString("+0.0;-0.0;0.0") + "‰", statusStyle);
+            string nextSignalAspectKey;
+            int nextSignalIndex;
+            double nextSignalDistance;
+            if (TryGetNextSignalState(trainDynamics.DistanceMeters,
+                out nextSignalAspectKey, out nextSignalIndex, out nextSignalDistance))
+            {
+                double remainingToSignal = Math.Max(0.0,
+                    nextSignalDistance - trainDynamics.DistanceMeters);
+                GUI.Box(new Rect(Screen.width - 292f * scale - margin,
+                    margin + 222f * scale, 292f * scale, 46f * scale),
+                    "次信号 " + nextSignalAspectKey + " / 表示番号 " +
+                    nextSignalIndex + "\\nあと " + remainingToSignal.ToString("0") + " m",
+                    statusStyle);
+            }
             BveStationStopInfo hudStation;
             if (routeRuntimeProfile != null && routeRuntimeProfile.TryGetNextStationStop(
                 trainDynamics.DistanceMeters, out hudStation))
