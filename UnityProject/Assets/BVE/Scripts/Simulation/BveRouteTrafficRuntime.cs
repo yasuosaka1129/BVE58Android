@@ -151,7 +151,6 @@ namespace BVE.Unity.Simulation
             // 50 ms. The previous clamp made traffic trains run in slow motion
             // whenever a frame took longer than 50 ms.
             double simulationRemaining = Math.Min(0.25, deltaTime);
-            if (stationRemaining <= 0.0) return;
             while (simulationRemaining > 1e-9)
             {
                 double dt = Math.Min(0.05, simulationRemaining);
@@ -220,7 +219,7 @@ namespace BVE.Unity.Simulation
                 if (station != null)
                 {
                     double stationRemaining = station.DistanceMeters - train.FrontChainageMeters;
-                    if (remaining <= 0.0)
+                    if (stationRemaining <= 0.0)
                     {
                         // A train may be registered just beyond a stop point. Do not
                         // teleport it backwards to the platform marker; hold its current
