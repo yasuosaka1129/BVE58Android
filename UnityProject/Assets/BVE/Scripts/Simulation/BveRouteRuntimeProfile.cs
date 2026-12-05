@@ -26,6 +26,8 @@ namespace BVE.Unity.Simulation
         public double RearToleranceMeters;
         public double FrontToleranceMeters;
         public bool HasPlatformDoors;
+        // Original route event index, used to keep equal-chainage station order deterministic.
+        public int SourceOrder;
     }
 
     /// <summary>
@@ -98,6 +100,9 @@ namespace BVE.Unity.Simulation
                             Double.TryParse(args[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out door) &&
                             Double.TryParse(args[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out rear) &&
                             Double.TryParse(args[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out front) &&
+                            !Double.IsNaN(item.DistanceMeters) && !Double.IsInfinity(item.DistanceMeters) &&
+                            item.DistanceMeters >= 0.0 &&
+                            !Double.IsNaN(door) && !Double.IsInfinity(door) &&
                             !Double.IsNaN(rear) && !Double.IsInfinity(rear) &&
                             !Double.IsNaN(front) && !Double.IsInfinity(front))
                         {
@@ -116,7 +121,8 @@ namespace BVE.Unity.Simulation
                                 DistanceMeters = item.DistanceMeters,
                                 DoorSide = door < 0 ? -1 : (door > 0 ? 1 : 0),
                                 RearToleranceMeters = Math.Max(0.0, -rear),
-                                FrontToleranceMeters = Math.Max(0.0, front)
+                                FrontToleranceMeters = Math.Max(0.0, front),
+                                SourceOrder = i
                             });
                         }
                     }
@@ -171,7 +177,11 @@ namespace BVE.Unity.Simulation
             }
 
             // Station approach lookup also expects increasing chainage.
-            parsedStations.Sort((a, b) => a.DistanceMeters.CompareTo(b.DistanceMeters));
+            parsedStations.Sort((a, b) =>
+            {
+                int byDistance = a.DistanceMeters.CompareTo(b.DistanceMeters);
+                return byDistance != 0 ? byDistance : a.SourceOrder.CompareTo(b.SourceOrder);
+            });
             stationStops = parsedStations.ToArray();
             // Route events are normally chainage-sorted by the parser. Sort explicitly
             // here as this profile is also consumed by editor tools and future importers.
