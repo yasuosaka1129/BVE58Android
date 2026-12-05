@@ -51,6 +51,15 @@ namespace BVE.Unity.Input
             brakeNotches = Mathf.Clamp(brakeCount, 1, 32);
         }
 
+        /// <summary>Applies user calibration options for generic HID axes.</summary>
+        public void ConfigureAxisCalibration(
+            bool invertPower, bool invertBrake, float axisDeadZone)
+        {
+            invertPowerAxis = invertPower;
+            invertBrakeAxis = invertBrake;
+            deadZone = Mathf.Clamp(axisDeadZone, 0f, 0.3f);
+        }
+
         private InputControl<float> powerControl;
         private InputControl<float> brakeControl;
         private ButtonControl emergencyButton;
