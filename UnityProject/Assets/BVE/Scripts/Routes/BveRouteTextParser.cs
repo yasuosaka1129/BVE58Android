@@ -1,0 +1,246 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+/// <summary>
+/// One raw BVE route statement associated with the most recently declared
+/// track distance. This is syntax data only; it has not been interpreted.
+/// </summary>
+[Serializable]
+public sealed class BveRouteCommand
+{
+    public double TrackPosition;
+    public int LineNumber;
+    public string RawStatement;
+    public string CommandName;
+}
+
+/// <summary>
+/// Parsed route text metadata and raw command stream.
+/// </summary>
+[Serializable]
+public sealed class BveRouteDocument
+{
+    public string SourcePath;
+    public string Header;
+    public string EncodingName;
+    public List<BveRouteCommand> Commands = new List<BveRouteCommand>();
+    public List<string> Diagnostics = new List<string>();
+}
+
+/// <summary>
+/// First-stage BVE route text reader. It recognizes the BveTs Map header,
+/// distance markers and semicolon-delimited statements while preserving each
+/// command as raw text. It deliberately does not execute BVE commands.
+/// </summary>
+public static class BveRouteTextParser
+{
+    public static BveRouteDocument Parse(string sourcePath, string text)
+    {
+        var document = new BveRouteDocument
+        {
+            SourcePath = sourcePath ?? string.Empty
+        };
+
+        if (string.IsNullOrEmpty(text))
+        {
+            document.Diagnostics.Add("路線ファイルが空です。");
+            return document;
+        }
+
+        string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        bool headerFound = false;
+        double currentPosition = 0.0;
+        bool hasPosition = false;
+
+        for (int lineIndex = 0; lineIndex < lines.Length; lineIndex++)
+        {
+            string line = StripInlineComment(lines[lineIndex]).Trim().TrimStart('\uFEFF');
+            if (line.Length == 0) continue;
+
+            if (!headerFound)
+            {
+                if (line.StartsWith("BveTs Map", StringComparison.OrdinalIgnoreCase))
+                {
+                    headerFound = true;
+                    document.Header = line;
+                    document.EncodingName = ReadEncodingName(line);
+                }
+                else
+                {
+                    document.Diagnostics.Add("BveTs Map 形式のヘッダーが見つかりません。");
+                    return document;
+                }
+                continue;
+            }
+
+            string[] statements = SplitStatements(line);
+            for (int statementIndex = 0; statementIndex < statements.Length; statementIndex++)
+            {
+                string statement = statements[statementIndex].Trim();
+                if (statement.Length == 0) continue;
+
+                double distance;
+                if (TryParseDistance(statement, out distance))
+                {
+                    if (distance < 0.0 || double.IsNaN(distance) || double.IsInfinity(distance))
+                    {
+                        document.Diagnostics.Add("不正な距離指定です（行 " +
+                            (lineIndex + 1).ToString(CultureInfo.InvariantCulture) + "）。");
+                        continue;
+                    }
+
+                    currentPosition = distance;
+                    hasPosition = true;
+                    continue;
+                }
+
+                if (!hasPosition)
+                {
+                    document.Diagnostics.Add("コマンドより前に距離指定がありません（行 " +
+                        (lineIndex + 1).ToString(CultureInfo.InvariantCulture) + "）。");
+                    continue;
+                }
+
+                document.Commands.Add(new BveRouteCommand
+                {
+                    TrackPosition = currentPosition,
+                    LineNumber = lineIndex + 1,
+                    RawStatement = statement,
+                    CommandName = ExtractCommandName(statement)
+                });
+            }
+        }
+
+        if (!headerFound)
+            document.Diagnostics.Add("BveTs Map 形式のヘッダーが見つかりません。");
+
+        if (document.Commands.Count == 0)
+            document.Diagnostics.Add("解析できる路線コマンドがありません。");
+
+        return document;
+    }
+
+    /// <summary>
+    /// Decodes bytes using the encoding declared in the BveTs Map header.
+    /// Shift_JIS support depends on the Unity runtime's code-page provider.
+    /// </summary>
+    public static BveRouteDocument ParseBytes(string sourcePath, byte[] bytes)
+    {
+        if (bytes == null)
+        {
+            var failed = new BveRouteDocument { SourcePath = sourcePath ?? string.Empty };
+            failed.Diagnostics.Add("路線ファイルの読み込み結果が null です。");
+            return failed;
+        }
+
+        string asciiHeader = Encoding.ASCII.GetString(bytes, 0,
+            Math.Min(bytes.Length, 256));
+        string firstLine = FirstNonEmptyLine(asciiHeader);
+        string encodingName = ReadEncodingName(firstLine);
+
+        try
+        {
+            string decoded = Encoding.GetEncoding(encodingName).GetString(bytes);
+            return Parse(sourcePath, decoded);
+        }
+        catch (Exception ex)
+        {
+            var failed = new BveRouteDocument
+            {
+                SourcePath = sourcePath ?? string.Empty,
+                Header = firstLine,
+                EncodingName = encodingName
+            };
+            failed.Diagnostics.Add("路線ファイルの文字コードを変換できません: " + ex.Message);
+            return failed;
+        }
+    }
+
+    private static string[] SplitStatements(string line)
+    {
+        var result = new List<string>();
+        var current = new StringBuilder();
+        bool inQuotes = false;
+
+        for (int i = 0; i < line.Length; i++)
+        {
+            char c = line[i];
+            if (c == '"')
+            {
+                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
+                {
+                    current.Append(c);
+                    current.Append(line[++i]);
+                    continue;
+                }
+                inQuotes = !inQuotes;
+                current.Append(c);
+            }
+            else if (c == ';' && !inQuotes)
+            {
+                result.Add(current.ToString());
+                current.Length = 0;
+            }
+            else
+            {
+                current.Append(c);
+            }
+        }
+
+        if (current.Length > 0) result.Add(current.ToString());
+        return result.ToArray();
+    }
+
+    private static bool TryParseDistance(string value, out double distance)
+    {
+        return double.TryParse(value, NumberStyles.Float,
+            CultureInfo.InvariantCulture, out distance);
+    }
+
+    private static string ExtractCommandName(string statement)
+    {
+        string value = statement.Trim();
+        if (value.StartsWith(".", StringComparison.Ordinal))
+            value = value.Substring(1);
+
+        int end = value.IndexOfAny(new char[] { '(', ' ', '\t' });
+        if (end >= 0) value = value.Substring(0, end);
+        return value.Trim();
+    }
+
+    private static string StripInlineComment(string line)
+    {
+        if (string.IsNullOrEmpty(line)) return string.Empty;
+        bool inQuotes = false;
+
+        for (int i = 0; i + 1 < line.Length; i++)
+        {
+            if (line[i] == '"') inQuotes = !inQuotes;
+            if (!inQuotes && line[i] == '/' && line[i + 1] == '/')
+                return line.Substring(0, i);
+        }
+        return line;
+    }
+
+    private static string ReadEncodingName(string header)
+    {
+        if (string.IsNullOrEmpty(header)) return "utf-8";
+        int colon = header.IndexOf(':');
+        return colon >= 0 && colon < header.Length - 1
+            ? header.Substring(colon + 1).Trim()
+            : "utf-8";
+    }
+
+    private static string FirstNonEmptyLine(string text)
+    {
+        string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string value = lines[i].Trim().TrimStart('\uFEFF');
+            if (value.Length > 0) return value;
+        }
+        return string.Empty;
+    }
+}
