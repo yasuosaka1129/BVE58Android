@@ -477,8 +477,12 @@ namespace BVE.Unity.Simulation
             }
 
             if (nearestOccupiedSection == Int32.MaxValue) return false;
+            // Section.Begin starts the block at its own chainage. Therefore
+            // the section containing the signal is the first section ahead (index 0);
+            // the following section is index 1. Subtracting one here collapsed both
+            // blocks onto the same signal aspect and delayed restrictive indications.
             occupiedSectionsAhead = Math.Max(0,
-                nearestOccupiedSection - signalSectionIndex - 1);
+                nearestOccupiedSection - signalSectionIndex);
             return true;
         }
 
