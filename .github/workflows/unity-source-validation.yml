@@ -24,3 +24,5 @@ jobs:
           dotnet-version: "8.0.x"
       - name: Compile Unity C# sources against validation stubs and run smoke tests
         run: dotnet run --project UnityProject/Validation/BveUnitySourceValidation.csproj --configuration Release
+      - name: Compile Android-conditional Unity C# paths with JNI stubs
+        run: dotnet run --project UnityProject/Validation/BveAndroidConditionalValidation.csproj --configuration Release
