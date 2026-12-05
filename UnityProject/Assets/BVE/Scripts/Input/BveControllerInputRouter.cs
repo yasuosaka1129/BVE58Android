@@ -16,6 +16,11 @@ namespace BVE.Unity.Input
         [SerializeField] private string gamepadBrakePath = "<Gamepad>/rightTrigger";
         [SerializeField] private string joystickPowerPath = "<Joystick>/stick/y";
         [SerializeField] private string joystickBrakePath = "<Joystick>/trigger";
+        // JC-PS201U adapters commonly expose the four analog axes separately
+        // (X, Y, Z, Rz). These alternatives allow the HID layout to expose the
+        // left/right stick vertical axes without requiring a hard-coded device ID.
+        [SerializeField] private string joystickPowerAlternatePath = "<Joystick>/y";
+        [SerializeField] private string joystickBrakeAlternatePath = "<Joystick>/rz";
         [SerializeField] private string emergencyBrakeButtonPath = "";
 
         [Header("Axis calibration")]
@@ -169,8 +174,8 @@ namespace BVE.Unity.Input
 
             if (device == null) return;
 
-            powerControl = InputSystem.FindControl(powerPath) as InputControl<float>;
-            brakeControl = InputSystem.FindControl(brakePath) as InputControl<float>;
+            powerControl = FindDeviceAxis(device, powerPath, joystickPowerAlternatePath);
+            brakeControl = FindDeviceAxis(device, brakePath, joystickBrakeAlternatePath);
             if (!string.IsNullOrWhiteSpace(emergencyBrakeButtonPath))
                 emergencyButton = InputSystem.FindControl(emergencyBrakeButtonPath) as ButtonControl;
 
@@ -178,6 +183,24 @@ namespace BVE.Unity.Input
             if (powerControl != null && powerControl.device != device) powerControl = null;
             if (brakeControl != null && brakeControl.device != device) brakeControl = null;
             if (emergencyButton != null && emergencyButton.device != device) emergencyButton = null;
+        }
+
+        private InputControl<float> FindDeviceAxis(
+            InputDevice device, string primaryPath, string alternatePath)
+        {
+            if (device == null) return null;
+
+            string[] paths = { primaryPath, alternatePath };
+            for (int i = 0; i < paths.Length; i++)
+            {
+                if (string.IsNullOrWhiteSpace(paths[i])) continue;
+                InputControl<float> candidate =
+                    InputSystem.FindControl(paths[i]) as InputControl<float>;
+                if (candidate != null && candidate.device == device)
+                    return candidate;
+            }
+
+            return null;
         }
 
         private float ReadCenteredPowerAxis(float raw, float min, float max, bool invert)
