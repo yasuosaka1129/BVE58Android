@@ -158,7 +158,7 @@ namespace BVE.Unity
                 routeRuntimeProfile = null;
                 if (!String.IsNullOrEmpty(route.VehicleFilePath))
                 {
-                    BveVehicleDocument vehicle = new BveVehicleParser().Load(route.VehicleFilePath);
+                    BveVehicleDocument vehicle = new BveVehicleParser().Load(route.VehicleFilePath, importedPackageRoot);
                     InitializeTrainRuntime(vehicle.FallbackPerformance);
                     vehicleSummary = "車両: " + vehicle.Title + " / 参照 " + vehicle.References.Count + " 件";
                     foreach (string diagnostic in vehicle.Diagnostics)
