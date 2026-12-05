@@ -85,7 +85,7 @@ namespace BVE.Unity.Geometry
         }
 
         private static readonly Regex TrackPrefix = new Regex(
-            @"^Track\\[\\d+\\]\\.", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            @"^Track\[\d+\]\.", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex TrackIndexPattern = new Regex(
             @"Track\\[(\\d+)\\]\\.", RegexOptions.IgnoreCase | RegexOptions.Compiled);
