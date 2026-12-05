@@ -24,6 +24,12 @@ public sealed class BveRouteRailIndexOccurrence
 public sealed class BveRouteRailIndexEntry
 {
     public int RailIndex;
+    public double FirstTrackPosition;
+    public double LastTrackPosition;
+    public int OccurrenceCount
+    {
+        get { return Occurrences != null ? Occurrences.Count : 0; }
+    }
     public List<BveRouteRailIndexOccurrence> Occurrences =
         new List<BveRouteRailIndexOccurrence>();
 }
@@ -105,6 +111,10 @@ public static class BveRouteRailIndexBuilder
                     orderedIndexes.Add(railIndex);
                 }
 
+                if (entry.Occurrences.Count == 0)
+                    entry.FirstTrackPosition = command.TrackPosition;
+
+                entry.LastTrackPosition = command.TrackPosition;
                 entry.Occurrences.Add(new BveRouteRailIndexOccurrence
                 {
                     RailIndex = railIndex,
