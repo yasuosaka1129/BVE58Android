@@ -56,6 +56,7 @@ namespace BVE.Unity
         private BveTrainDynamics trainDynamics;
         private BveControllerInputRouter inputRouter;
         private BvePanelOnGuiRenderer panelRenderer;
+        private BveVehicleAudioRuntime vehicleAudioRuntime;
         private BveRouteRuntimeProfile routeRuntimeProfile;
         private string importedPackageRoot = String.Empty;
         private BveTrackGeometry loadedTrackGeometry;
@@ -278,6 +279,12 @@ namespace BVE.Unity
                 {
                     BveVehicleDocument vehicle = new BveVehicleParser().Load(route.VehicleFilePath, importedPackageRoot);
                     InitializeTrainRuntime(vehicle.FallbackPerformance);
+                    vehicleAudioRuntime = GetComponent<BveVehicleAudioRuntime>();
+                    if (vehicleAudioRuntime == null)
+                        vehicleAudioRuntime = gameObject.AddComponent<BveVehicleAudioRuntime>();
+                    vehicleAudioRuntime.Configure(vehicle.SoundEntries);
+                    if (vehicle.SoundEntries.Count > 0)
+                        vehicleSummary += " / 音声参照 " + vehicle.SoundEntries.Count + " 件";
                     vehicleSummary = "車両: " + vehicle.Title + " / 参照 " + vehicle.References.Count + " 件";
                     foreach (string diagnostic in vehicle.Diagnostics)
                         Debug.LogWarning("[BVE Vehicle] " + diagnostic, this);
@@ -475,8 +482,14 @@ namespace BVE.Unity
             }
             Rect hornRect = new Rect(centerX, centerY,
                 centerButtonWidth, 48f * scale);
-            hornButtonActive = GUI.RepeatButton(hornRect,
+            bool hornPressed = GUI.RepeatButton(hornRect,
                 hornButtonActive ? "警笛中" : "警笛", controlStyle);
+            if (hornPressed != hornButtonActive)
+            {
+                hornButtonActive = hornPressed;
+                if (vehicleAudioRuntime != null)
+                    vehicleAudioRuntime.SetHornHeld(hornButtonActive);
+            }
             Rect lightRect = new Rect(centerX + centerButtonWidth + 6f * scale,
                 centerY, centerButtonWidth, 48f * scale);
             if (GUI.Button(lightRect, headlightsEnabled ? "ライト ON" : "ライト OFF",
