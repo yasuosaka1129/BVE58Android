@@ -38,6 +38,8 @@ namespace BVE.Unity.Simulation
         public string Command;
         public string Arguments;
         public BveCommandCategory Category;
+        // Preserve map-file order when multiple signal commands share one chainage.
+        public int SourceOrder;
     }
 
     public sealed class BveRouteRuntimeProfile
@@ -69,15 +71,19 @@ namespace BVE.Unity.Simulation
             for (int i = 0; i < route.Events.Count; i++)
             {
                 BveRouteEvent item = route.Events[i];
-                if (item.Category == BveCommandCategory.Signal ||
-                    item.Category == BveCommandCategory.Section)
+                if ((item.Category == BveCommandCategory.Signal ||
+                    item.Category == BveCommandCategory.Section) &&
+                    !Double.IsNaN(item.DistanceMeters) &&
+                    !Double.IsInfinity(item.DistanceMeters) &&
+                    item.DistanceMeters >= 0.0)
                 {
                     parsedSignals.Add(new BveRouteSignalEventInfo
                     {
                         DistanceMeters = item.DistanceMeters,
                         Command = item.Command ?? String.Empty,
                         Arguments = item.Arguments ?? String.Empty,
-                        Category = item.Category
+                        Category = item.Category,
+                        SourceOrder = i
                     });
                 }
                 if (item.Category == BveCommandCategory.Station ||
@@ -169,7 +175,11 @@ namespace BVE.Unity.Simulation
             stationStops = parsedStations.ToArray();
             // Route events are normally chainage-sorted by the parser. Sort explicitly
             // here as this profile is also consumed by editor tools and future importers.
-            parsedSignals.Sort((a, b) => a.DistanceMeters.CompareTo(b.DistanceMeters));
+            parsedSignals.Sort((a, b) =>
+            {
+                int byDistance = a.DistanceMeters.CompareTo(b.DistanceMeters);
+                return byDistance != 0 ? byDistance : a.SourceOrder.CompareTo(b.SourceOrder);
+            });
             signalEvents = parsedSignals.ToArray();
         }
 
