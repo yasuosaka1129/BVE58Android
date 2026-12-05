@@ -103,20 +103,32 @@ if map_bootstrap.is_file() and picker_controller.is_file():
         vehicle_text = vehicle_parser.read_text(encoding="utf-8")
         if "ResolveRelative(root, declared, allowedRoot)" not in vehicle_text or "ResolveRelative(Path.GetDirectoryName(performanceFile), declaredPath, allowedRoot)" not in vehicle_text:
             errors.append("Vehicle manifest or performance-table dependencies bypass the package-root guard.")
-    # All BVE text readers must agree on UTF-8 / legacy Japanese CP932 handling.
+    # All BVE text readers use one CP932 provider path. Do not silently fall back
+    # to Encoding.Default, which is UTF-8 on modern .NET runtimes and can garble CP932.
+    encoding_helper = PROJECT / "Assets/BVE/Scripts/Import/BveTextEncoding.cs"
     encoding_readers = (
         PROJECT / "Assets/BVE/Scripts/Import/BveMapParser.cs",
         PROJECT / "Assets/BVE/Scripts/Import/BveVehicleParser.cs",
         PROJECT / "Assets/BVE/Scripts/Import/BvePanelParser.cs",
         PROJECT / "Assets/BVE/Scripts/Import/BveRoutePackageInstaller.cs",
     )
+    if not encoding_helper.is_file():
+        errors.append("Shared BVE CP932 encoding helper is missing.")
+    else:
+        helper_text = encoding_helper.read_text(encoding="utf-8")
+        if "System.Text.CodePagesEncodingProvider" not in helper_text or "RegisterProvider" not in helper_text:
+            errors.append("CP932 helper does not attempt optional CodePages provider registration.")
+        if "Encoding.GetEncoding(932)" not in helper_text:
+            errors.append("CP932 helper does not request code page 932.")
     for reader_path in encoding_readers:
         if not reader_path.is_file():
             errors.append(f"BVE text reader is missing: {reader_path.relative_to(PROJECT)}")
             continue
         reader_text = reader_path.read_text(encoding="utf-8")
-        if "Encoding.GetEncoding(932)" not in reader_text:
-            errors.append(f"BVE text reader lacks CP932 fallback: {reader_path.relative_to(PROJECT)}")
+        if "BveTextEncoding.GetCp932()" not in reader_text:
+            errors.append(f"BVE text reader does not use the shared CP932 helper: {reader_path.relative_to(PROJECT)}")
+        if "Encoding.Default" in reader_text:
+            errors.append(f"BVE text reader silently falls back to Encoding.Default: {reader_path.relative_to(PROJECT)}")
     installer_text = (encoding_readers[-1].read_text(encoding="utf-8")
                       if encoding_readers[-1].is_file() else "")
     if "private static string ReadFirstLine(string path)" not in installer_text:
