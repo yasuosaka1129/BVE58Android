@@ -57,6 +57,8 @@ namespace BVE.Unity.Geometry
                 var lateral = new List<BveTrackGeometry.ProfileElement>();
                 var vertical = new List<BveTrackGeometry.ProfileElement>();
                 var trackCants = new List<BveTrackGeometry.ProfileElement>();
+                double currentTrackCant = 0.0;
+                int trackCantFunction = 0;
                 var trackGauges = new List<BveTrackGeometry.ProfileElement>();
                 var trackGaugeEvents = new List<BveRouteEvent>();
                 foreach (BveRouteEvent item in route.Events)
@@ -80,7 +82,8 @@ namespace BVE.Unity.Geometry
                         BuildTrackPositionEvent(normalizedCommand, normalizedArguments,
                             item.DistanceMeters, lateral, vertical);
                         BuildTrackCantEvent(normalizedCommand, normalizedArguments,
-                            item.DistanceMeters, trackCants);
+                            item.DistanceMeters, trackCants, ref currentTrackCant,
+                            ref trackCantFunction);
                         if (IsTrackGaugeCommand(normalizedCommand))
                             trackGaugeEvents.Add(new BveRouteEvent {
                                 DistanceMeters = item.DistanceMeters,
@@ -176,15 +179,50 @@ namespace BVE.Unity.Geometry
         }
 
         private static void BuildTrackCantEvent(string command, string arguments, double distance,
-            List<BveTrackGeometry.ProfileElement> cants)
+            List<BveTrackGeometry.ProfileElement> cants, ref double currentCant,
+            ref int interpolationFunction)
         {
             string name = (command ?? String.Empty).Trim().ToLowerInvariant();
-            if (name != "cant.interpolate" && name != "cant") return;
-
             List<double> args = ReadArguments(arguments);
-            double current = cants.Count == 0 ? 0.0 : cants[cants.Count - 1].EndValue;
-            double target = args.Count > 0 ? args[0] : current;
-            ReplaceOffsetProfile(cants, distance, target);
+
+            if (name == "cant.setfunction")
+            {
+                if (args.Count > 0)
+                {
+                    int selected = (int)Math.Round(args[0]);
+                    if (selected == 0 || selected == 1)
+                        interpolationFunction = selected;
+                }
+                return;
+            }
+
+            if (name != "cant.interpolate" && name != "cant") return;
+            double target = args.Count > 0 ? args[0] : currentCant;
+            double start = cants.Count == 0 ? 0.0 : cants[cants.Count - 1].End;
+            double startValue = cants.Count == 0 ? 0.0 : cants[cants.Count - 1].EndValue;
+
+            if (distance > start)
+            {
+                cants.Add(new BveTrackGeometry.ProfileElement {
+                    Start = start,
+                    End = distance,
+                    StartValue = startValue,
+                    EndValue = target,
+                    UseHalfSineInterpolation = interpolationFunction == 0
+                });
+            }
+            else
+            {
+                while (cants.Count > 0 && cants[cants.Count - 1].End > distance)
+                    cants.RemoveAt(cants.Count - 1);
+                cants.Add(new BveTrackGeometry.ProfileElement {
+                    Start = distance,
+                    End = distance,
+                    StartValue = target,
+                    EndValue = target
+                });
+            }
+            currentCant = target;
         }
 
         private static bool IsTrackGaugeCommand(string command)
