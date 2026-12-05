@@ -161,8 +161,17 @@ namespace BVE.Unity.Geometry
             }
             else if (args.Count > 0) y = args[0];
 
-            ReplaceOffsetProfile(lateral, distance, x);
-            ReplaceOffsetProfile(vertical, distance, y);
+            if (name == "position")
+            {
+                // Position is an instantaneous placement command, not a transition.
+                SetOffsetProfileImmediately(lateral, distance, x);
+                SetOffsetProfileImmediately(vertical, distance, y);
+            }
+            else
+            {
+                ReplaceOffsetProfile(lateral, distance, x);
+                ReplaceOffsetProfile(vertical, distance, y);
+            }
             return true;
         }
 
@@ -199,6 +208,20 @@ namespace BVE.Unity.Geometry
                 currentStart = item.DistanceMeters;
             }
             AddProfileConstant(gauges, currentStart, Math.Max(routeLength, currentStart), currentGauge);
+        }
+
+        private static void SetOffsetProfileImmediately(
+            List<BveTrackGeometry.ProfileElement> profile, double distance, double target)
+        {
+            if (profile.Count > 0 && distance <= profile[profile.Count - 1].Start)
+                profile.RemoveAt(profile.Count - 1);
+            while (profile.Count > 0 && profile[profile.Count - 1].End > distance)
+                profile.RemoveAt(profile.Count - 1);
+
+            profile.Add(new BveTrackGeometry.ProfileElement {
+                Start = distance, End = distance,
+                StartValue = target, EndValue = target
+            });
         }
 
         private static void ReplaceOffsetProfile(List<BveTrackGeometry.ProfileElement> profile,
