@@ -36,6 +36,15 @@ namespace BVE.Unity.Rendering
         private MeshFilter sleeperFilter;
         private MeshRenderer sleeperRenderer;
         private BveTrackGeometry runtimeGeometry;
+        private Mesh runtimeTrackMesh;
+        private Mesh runtimeSleeperMesh;
+        private readonly List<Vector3> trackVertices = new List<Vector3>();
+        private readonly List<int> trackTriangles = new List<int>();
+        private readonly List<Vector2> trackUv = new List<Vector2>();
+        private readonly List<BveTrackGeometry.TrackSample> trackSamples =
+            new List<BveTrackGeometry.TrackSample>();
+        private readonly List<Vector3> sleeperVertices = new List<Vector3>();
+        private readonly List<int> sleeperTriangles = new List<int>();
 
         private void Awake()
         {
@@ -62,12 +71,16 @@ namespace BVE.Unity.Rendering
                 } };
             }
             var geometry = runtimeGeometry ?? new BveTrackGeometry(horizontal, grades, cants, 0.25, effectiveGaugeProfiles);
-            var vertices = new List<Vector3>();
-            var triangles = new List<int>();
-            var uv = new List<Vector2>();
+            List<Vector3> vertices = trackVertices;
+            List<int> triangles = trackTriangles;
+            List<Vector2> uv = trackUv;
+            vertices.Clear();
+            triangles.Clear();
+            uv.Clear();
+            trackSamples.Clear();
 
             int count = Mathf.Max(2, Mathf.CeilToInt(lengthMeters / sampleSpacingMeters) + 1);
-            var samples = new List<BveTrackGeometry.TrackSample>(count);
+            List<BveTrackGeometry.TrackSample> samples = trackSamples;
             for (int i = 0; i < count; i++)
                 samples.Add(geometry.SampleAt(chainageStartMeters +
                     System.Math.Min(lengthMeters, i * sampleSpacingMeters)));
@@ -92,16 +105,19 @@ namespace BVE.Unity.Rendering
             AddRail(samples, -1f, vertices, triangles, uv);
             AddRail(samples, 1f, vertices, triangles, uv);
 
-            var mesh = new Mesh { name = "BVE Procedural Track" };
-            if (vertices.Count > 65535) mesh.indexFormat = IndexFormat.UInt32;
-            mesh.SetVertices(vertices);
-            mesh.SetTriangles(triangles, 0);
-            mesh.SetUVs(0, uv);
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
-            var old = meshFilter.sharedMesh;
-            meshFilter.sharedMesh = mesh;
-            if (old != null) Destroy(old);
+            if (runtimeTrackMesh == null)
+            {
+                runtimeTrackMesh = new Mesh { name = "BVE Procedural Track" };
+                meshFilter.sharedMesh = runtimeTrackMesh;
+            }
+            runtimeTrackMesh.Clear();
+            runtimeTrackMesh.indexFormat = vertices.Count > 65535
+                ? IndexFormat.UInt32 : IndexFormat.UInt16;
+            runtimeTrackMesh.SetVertices(vertices);
+            runtimeTrackMesh.SetTriangles(triangles, 0);
+            runtimeTrackMesh.SetUVs(0, uv);
+            runtimeTrackMesh.RecalculateNormals();
+            runtimeTrackMesh.RecalculateBounds();
             RebuildSleepers(geometry);
         }
 
@@ -146,8 +162,10 @@ namespace BVE.Unity.Rendering
                 return;
             }
 
-            var vertices = new List<Vector3>();
-            var triangles = new List<int>();
+            List<Vector3> vertices = sleeperVertices;
+            List<int> triangles = sleeperTriangles;
+            vertices.Clear();
+            triangles.Clear();
             int count = Mathf.FloorToInt(lengthMeters / sleeperSpacingMeters) + 1;
             for (int i = 0; i < count; i++)
             {
@@ -165,15 +183,18 @@ namespace BVE.Unity.Rendering
                     sleeperThicknessMeters, 0.24f, vertices, triangles);
             }
 
-            var mesh = new Mesh { name = "BVE Procedural Sleepers" };
-            if (vertices.Count > 65535) mesh.indexFormat = IndexFormat.UInt32;
-            mesh.SetVertices(vertices);
-            mesh.SetTriangles(triangles, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
-            Mesh previous = sleeperFilter.sharedMesh;
-            sleeperFilter.sharedMesh = mesh;
-            if (previous != null) Destroy(previous);
+            if (runtimeSleeperMesh == null)
+            {
+                runtimeSleeperMesh = new Mesh { name = "BVE Procedural Sleepers" };
+                sleeperFilter.sharedMesh = runtimeSleeperMesh;
+            }
+            runtimeSleeperMesh.Clear();
+            runtimeSleeperMesh.indexFormat = vertices.Count > 65535
+                ? IndexFormat.UInt32 : IndexFormat.UInt16;
+            runtimeSleeperMesh.SetVertices(vertices);
+            runtimeSleeperMesh.SetTriangles(triangles, 0);
+            runtimeSleeperMesh.RecalculateNormals();
+            runtimeSleeperMesh.RecalculateBounds();
 
             sleeperRenderer.sharedMaterial = sleeperMaterial != null
                 ? sleeperMaterial : GetComponent<MeshRenderer>().sharedMaterial;
@@ -204,6 +225,12 @@ namespace BVE.Unity.Rendering
                 2,3,7, 2,7,6, 3,0,4, 3,4,7
             };
             for (int i = 0; i < faces.Length; i++) triangles.Add(start + faces[i]);
+        }
+
+        private void OnDestroy()
+        {
+            if (runtimeTrackMesh != null) Destroy(runtimeTrackMesh);
+            if (runtimeSleeperMesh != null) Destroy(runtimeSleeperMesh);
         }
 
         private static Vector3 Right(float heading)
