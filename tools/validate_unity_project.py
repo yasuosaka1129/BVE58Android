@@ -96,6 +96,13 @@ if map_bootstrap.is_file() and picker_controller.is_file():
         errors.append("Route bootstrap does not expose a load-result API for the importer.")
     if "LoadScenario(resolvedMapPath, importedPackageRoot)" not in bootstrap_text or "LoadMapFile(resolvedMapPath, importedPackageRoot)" not in bootstrap_text:
         errors.append("Imported route dependencies are not constrained to the installed package root.")
+    if 'new BveVehicleParser().Load(route.VehicleFilePath, importedPackageRoot)' not in bootstrap_text:
+        errors.append("Imported vehicle references are not constrained to the installed package root.")
+    vehicle_parser = PROJECT / "Assets/BVE/Scripts/Import/BveVehicleParser.cs"
+    if vehicle_parser.is_file():
+        vehicle_text = vehicle_parser.read_text(encoding="utf-8")
+        if "ResolveRelative(root, declared, allowedRoot)" not in vehicle_text or "ResolveRelative(Path.GetDirectoryName(performanceFile), declaredPath, allowedRoot)" not in vehicle_text:
+            errors.append("Vehicle manifest or performance-table dependencies bypass the package-root guard.")
     if "bootstrap.TryLoadRoutePreviewFromPath(path, installDirectory)" not in controller_text:
         errors.append("Android importer does not pass the package root to the route loader.")
     if "path.Substring(installDirectory.Length)" not in controller_text:
