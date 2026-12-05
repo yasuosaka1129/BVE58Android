@@ -1,0 +1,26 @@
+name: Unity C# Source Validation
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "UnityProject/**"
+      - ".github/workflows/unity-source-validation.yml"
+  pull_request:
+    branches: ["main", "master"]
+    paths:
+      - "UnityProject/**"
+      - ".github/workflows/unity-source-validation.yml"
+
+jobs:
+  validate-unity-csharp:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Compile Unity C# sources against validation stubs and run smoke tests
+        run: dotnet run --project UnityProject/Validation/BveUnitySourceValidation.csproj --configuration Release
