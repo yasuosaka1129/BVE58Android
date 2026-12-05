@@ -792,9 +792,88 @@ namespace BVE.Unity.Import
                     string identifier = ReadIdentifier();
                     if (String.Equals(identifier, "distance", StringComparison.OrdinalIgnoreCase))
                         return currentDistance;
+
+                    SkipSpaces();
+                    if (Take('('))
+                        return ParseFunction(identifier);
                     throw new FormatException("Unknown identifier " + identifier);
                 }
                 return ReadNumber();
+            }
+
+
+            private double ParseFunction(string name)
+            {
+                var arguments = new List<double>();
+                SkipSpaces();
+                if (!Take(')'))
+                {
+                    while (true)
+                    {
+                        arguments.Add(ParseAddSubtract());
+                        SkipSpaces();
+                        if (Take(')')) break;
+                        if (!Take(',')) throw new FormatException("Function argument separator expected");
+                    }
+                }
+
+                string function = name.ToLowerInvariant();
+                double result;
+                switch (function)
+                {
+                    case "abs":
+                        RequireArgumentCount(function, arguments, 1);
+                        result = Math.Abs(arguments[0]);
+                        break;
+                    case "atan2":
+                        RequireArgumentCount(function, arguments, 2);
+                        result = Math.Atan2(arguments[0], arguments[1]);
+                        break;
+                    case "ceil":
+                        RequireArgumentCount(function, arguments, 1);
+                        result = Math.Ceiling(arguments[0]);
+                        break;
+                    case "cos":
+                        RequireArgumentCount(function, arguments, 1);
+                        result = Math.Cos(arguments[0]);
+                        break;
+                    case "exp":
+                        RequireArgumentCount(function, arguments, 1);
+                        result = Math.Exp(arguments[0]);
+                        break;
+                    case "floor":
+                        RequireArgumentCount(function, arguments, 1);
+                        result = Math.Floor(arguments[0]);
+                        break;
+                    case "log":
+                        RequireArgumentCount(function, arguments, 1);
+                        result = Math.Log(arguments[0]);
+                        break;
+                    case "pow":
+                        RequireArgumentCount(function, arguments, 2);
+                        result = Math.Pow(arguments[0], arguments[1]);
+                        break;
+                    case "sin":
+                        RequireArgumentCount(function, arguments, 1);
+                        result = Math.Sin(arguments[0]);
+                        break;
+                    case "sqrt":
+                        RequireArgumentCount(function, arguments, 1);
+                        result = Math.Sqrt(arguments[0]);
+                        break;
+                    default:
+                        throw new FormatException("Unsupported numeric function " + name);
+                }
+
+                if (Double.IsNaN(result) || Double.IsInfinity(result))
+                    throw new FormatException("Numeric function returned a non-finite value: " + name);
+                return result;
+            }
+
+            private static void RequireArgumentCount(string name, List<double> arguments, int expected)
+            {
+                if (arguments.Count != expected)
+                    throw new FormatException(name + " expects " + expected + " argument(s)");
             }
 
             private double ReadNumber()
