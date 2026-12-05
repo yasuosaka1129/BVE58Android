@@ -134,7 +134,19 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
         val acceleration = (force / mass).coerceIn(-1.2, 1.0)
         var speed = max(0.0, s.speedMps + acceleration * dt)
         if (speed > maxSpeed) speed = maxSpeed
-        val distance = min(routeLengthMeters, s.distance + (s.speedMps + speed) * 0.5 * dt)
+        val proposedDistance = min(routeLengthMeters, s.distance + (s.speedMps + speed) * 0.5 * dt)
+        var distance = proposedDistance
+        var appliedAcceleration = acceleration
+        // A station marker is a hard stop target in this starter simulator.
+        // Clamp the final integration step so floating-point/frame timing cannot skip it.
+        val reachedStation = nextStation?.takeIf {
+            stationGap >= -1.0 && proposedDistance >= it.distance
+        }
+        if (reachedStation != null) {
+            distance = reachedStation.distance
+            speed = 0.0
+            appliedAcceleration = 0.0
+        }
         var doors = s.doors
         if (doors == DoorState.OPENING || doors == DoorState.CLOSING) {
             doorTransitionSeconds += dt
@@ -145,7 +157,7 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
         s = s.copy(
             distance = distance,
             speedMps = speed,
-            acceleration = acceleration,
+            acceleration = appliedAcceleration,
             doors = doors,
             currentStation = atStation?.name ?: s.currentStation.takeIf {
                 s.targetDistance != null && distance <= s.targetDistance + 20.0
