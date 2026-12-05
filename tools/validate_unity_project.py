@@ -53,6 +53,10 @@ else:
         errors.append("Track mesh samples do not preserve absolute route chainage.")
     if "chainageStartMeters +" not in renderer_text:
         errors.append("Sleeper mesh does not use the visible-window chainage origin.")
+    if "runtimeTrackMesh.Clear();" not in renderer_text or "runtimeSleeperMesh.Clear();" not in renderer_text:
+        errors.append("Track and sleeper meshes are not reused between visible-window rebuilds.")
+    if "trackVertices.Clear();" not in renderer_text or "sleeperVertices.Clear();" not in renderer_text:
+        errors.append("Procedural mesh buffers are not reused between rebuilds.")
 if map_bootstrap.is_file():
     bootstrap_text = map_bootstrap.read_text(encoding="utf-8")
     if "track.chainageStartMeters = (float)windowStart;" not in bootstrap_text:
