@@ -450,6 +450,10 @@ else:
     for required in (
         "class BveRouteTrafficRuntime",
         "SetTrainPosition(",
+        "SetTrainMotion(",
+        "HasAutonomousMotion",
+        "MaximumSpeedMetersPerSecond",
+        "public void Step(float deltaTime, double routeLengthMeters)",
         "RemoveTrain(",
         "TryGetOccupiedSectionsAhead(",
         "GetBlockSections()",
@@ -465,6 +469,8 @@ if map_bootstrap.is_file():
     for required in (
         "new BveRouteTrafficRuntime(routeRuntimeProfile)",
         "SetTrafficTrainPosition(",
+        "AddTrafficTrain(",
+        "routeTrafficRuntime.Step(Time.deltaTime, loadedRouteLengthMeters)",
         "RemoveTrafficTrain(",
         "UpdateTrafficSignalAspects();",
         "routeTrafficRuntime.TryGetOccupiedSectionsAhead(",
