@@ -12,6 +12,7 @@ internal static class Program
             TestScenarioReferenceSafety();
             TestIndependentRailGeometry();
             TestRouteTrackStateInterpreter();
+            TestSharedTextDecoder();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -162,6 +163,35 @@ internal static class Program
             "interpreted rail 1 states could not be passed to the geometry builder");
         Assert(geometry.Samples.Count > 0,
             "geometry builder returned no samples for interpreted rail 1");
+    }
+
+
+    private static void TestSharedTextDecoder()
+    {
+        byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(
+            "BveTs Map 2.02:utf-8\\n0; .Rail(0)\\n");
+        BveRouteDocument route = BveRouteTextParser.ParseBytes("utf8.map", utf8);
+        Assert(route.Commands.Count == 1,
+            "shared UTF-8 route decoding did not preserve the route command");
+
+        byte[] scenarioBytes = System.Text.Encoding.UTF8.GetBytes(
+            "BveTs Scenario\\nTitle = Decoder Test\\nRoute = route.map\\n");
+        string scenarioText = BveTextEncodingDecoder.Decode(scenarioBytes, "UTF-8");
+        BveScenarioInfo scenario = BveScenarioParser.Parse("scenario.txt", scenarioText);
+        Assert(scenario.Title == "Decoder Test" && scenario.Routes.Count == 1,
+            "shared UTF-8 scenario decoding failed");
+
+        bool rejectedUnknownEncoding = false;
+        try
+        {
+            BveTextEncodingDecoder.Decode(utf8, "not-a-real-encoding");
+        }
+        catch (NotSupportedException)
+        {
+            rejectedUnknownEncoding = true;
+        }
+        Assert(rejectedUnknownEncoding,
+            "unknown text encoding was not reported as unsupported");
     }
 
     private static void Assert(bool condition, string message)
