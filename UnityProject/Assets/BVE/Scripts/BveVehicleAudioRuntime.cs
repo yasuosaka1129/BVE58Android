@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using BVE.Unity.Import;
 using UnityEngine;
@@ -28,7 +29,7 @@ namespace BVE.Unity
         private AudioClip hornBeginClip;
         private AudioClip hornEndClip;
         private readonly List<SoundSample> motorSamples = new List<SoundSample>();
-        private AudioClip runClip;
+        private readonly List<SoundSample> runSamples = new List<SoundSample>();
         private AudioClip brakeClip;
         private bool hornHeld;
         private bool configured;
@@ -63,9 +64,9 @@ namespace BVE.Unity
             StopAllCoroutines();
             hornBeginClip = null;
             hornEndClip = null;
-            runClip = null;
             brakeClip = null;
             motorSamples.Clear();
+            runSamples.Clear();
             hornHeld = false;
             configured = true;
             hornSource.Stop();
@@ -93,8 +94,7 @@ namespace BVE.Unity
                 }
                 else if (String.Equals(entry.Section, "Run", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (runClip == null)
-                        StartCoroutine(LoadClip(entry.ResolvedPath, "Run", entry.Key));
+                    StartCoroutine(LoadClip(entry.ResolvedPath, "Run", entry.Key));
                 }
                 else if (String.Equals(entry.Section, "Brake", StringComparison.OrdinalIgnoreCase))
                 {
@@ -130,8 +130,9 @@ namespace BVE.Unity
                 ? Mathf.Clamp01(0.12f + powerNotch * 0.12f) : 0f;
             motorSource.pitch = Mathf.Clamp(0.8f + speedMps * 0.012f, 0.8f, 1.45f);
 
-            if (speedMps > 0.8f && runClip != null)
-                SetLoopClip(runSource, runClip);
+            AudioClip selectedRun = SelectRunClip(speedMps * 3.6f);
+            if (speedMps > 0.8f && selectedRun != null)
+                SetLoopClip(runSource, selectedRun);
             else
                 StopLoop(runSource);
             runSource.volume = Mathf.Clamp01(speedMps / 18f) * 0.55f;
@@ -145,6 +146,30 @@ namespace BVE.Unity
             brakeSource.volume = brakingWhileMoving
                 ? Mathf.Clamp01((float)brakeNotch / Mathf.Max(1, brakeNotchCount)) * 0.65f : 0f;
             brakeSource.pitch = Mathf.Clamp(0.9f + speedMps * 0.006f, 0.9f, 1.25f);
+        }
+
+        // BVE [Run] entries are speed-indexed; select the highest threshold not
+        // exceeding the current speed. Invalid/non-numeric keys safely fall back.
+        private AudioClip SelectRunClip(float speedKmh)
+        {
+            if (runSamples.Count == 0) return null;
+            SoundSample best = null;
+            float bestThreshold = Single.NegativeInfinity;
+            for (int i = 0; i < runSamples.Count; i++)
+            {
+                float threshold;
+                if (!Single.TryParse(runSamples[i].Key, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out threshold)) continue;
+                if (threshold <= speedKmh && threshold >= bestThreshold)
+                {
+                    best = runSamples[i];
+                    bestThreshold = threshold;
+                }
+            }
+            if (best != null) return best.Clip;
+            for (int i = 0; i < runSamples.Count; i++)
+                if (runSamples[i].Clip != null) return runSamples[i].Clip;
+            return null;
         }
 
         private AudioClip SelectMotorClip(int notch)
@@ -222,7 +247,8 @@ namespace BVE.Unity
                     if (hornHeld) hornSource.PlayOneShot(clip);
                 }
                 else if (target == "HornEnd") hornEndClip = clip;
-                else if (target == "Run") runClip = clip;
+                else if (target == "Run")
+                    runSamples.Add(new SoundSample { Key = key ?? String.Empty, Clip = clip });
                 else if (target == "Brake") brakeClip = clip;
                 else if (target == "Motor")
                     motorSamples.Add(new SoundSample { Key = key ?? String.Empty, Clip = clip });
@@ -249,7 +275,8 @@ namespace BVE.Unity
             if (hornEndClip != null) Destroy(hornEndClip);
             for (int i = 0; i < motorSamples.Count; i++)
                 if (motorSamples[i].Clip != null) Destroy(motorSamples[i].Clip);
-            if (runClip != null) Destroy(runClip);
+            for (int i = 0; i < runSamples.Count; i++)
+                if (runSamples[i].Clip != null) Destroy(runSamples[i].Clip);
             if (brakeClip != null) Destroy(brakeClip);
         }
     }
