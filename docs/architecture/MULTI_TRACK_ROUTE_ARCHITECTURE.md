@@ -1,6 +1,6 @@
 # Multi-track route architecture
 
-Status: architecture baseline for prototype 0.3.x. The platform-neutral rail sample/state foundation has been added, but BVE command interpretation, multi-track rendering and turnout traversal are not implemented yet.
+Status: architecture baseline for prototype 0.3.x. A limited interpreter now converts integer `Rail(index)`, `Curve(radius)` and `Gradient(per-mille)` commands into independent per-rail state streams. Full BVE command semantics, cant, `RailStart`, multi-track rendering and turnout traversal remain unimplemented.
 
 ## Goals
 - Preserve the existing distance-indexed route event pipeline and single-track behaviour.
@@ -53,4 +53,4 @@ The train's active path is a sequence of rail segments, not simply the nearest v
 3. Add multi-rail sampling tests and discontinuity diagnostics.
 4. Render independent rail meshes and verify the Osaka Monorail route plus a parallel-track fixture.
 5. Implement supported turnout/merge semantics and active-path traversal.
-6. Expand scenery, cant and signal/block consumers to use the shared rail/path model.
+6. Expand scenery, cant and signal/block consumers to use the shared rail/path model.\n\n## Current interpreter limitations\nThe current interpreter is intentionally conservative: it accepts one numeric radius for `Curve` (an optional cant argument is diagnosed but ignored), interprets `Gradient` as per-mille and converts it to rise/run, and treats `RailStart` as unsupported. It is not yet verified against a broad corpus of BVE5.8 maps. The geometry sampler requires at least two state points to generate an extended segment; a rail with only one state currently produces only its initial sample. No mesh is generated or displayed by Unity yet.\n
