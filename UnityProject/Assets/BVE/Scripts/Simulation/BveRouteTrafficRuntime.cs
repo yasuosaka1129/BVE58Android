@@ -18,10 +18,14 @@ namespace BVE.Unity.Simulation
             public double MaximumSpeedMetersPerSecond;
             public double AccelerationMetersPerSecondSquared;
             public bool HasAutonomousMotion;
+            public int NextStationIndex;
+            public double DwellRemainingSeconds;
+            public bool IsTerminal;
         }
 
         private readonly BveRouteRuntimeProfile profile;
         private readonly IList<BveRouteBlockSectionInfo> blockSections;
+        private readonly IList<BveStationStopInfo> stationStops;
         private readonly Dictionary<string, TrafficTrain> trains =
             new Dictionary<string, TrafficTrain>(StringComparer.OrdinalIgnoreCase);
 
@@ -31,6 +35,7 @@ namespace BVE.Unity.Simulation
         {
             profile = routeProfile ?? throw new ArgumentNullException(nameof(routeProfile));
             blockSections = profile.GetBlockSections();
+            stationStops = profile.GetStationStops();
         }
 
         /// <summary>
@@ -82,10 +87,15 @@ namespace BVE.Unity.Simulation
             train.MaximumSpeedMetersPerSecond = maximumSpeedMetersPerSecond;
             train.AccelerationMetersPerSecondSquared = accelerationMetersPerSecondSquared;
             train.HasAutonomousMotion = true;
+            train.NextStationIndex = FindNextStoppingStation(frontChainageMeters);
             return true;
         }
 
-        /// <summary>Advances autonomous traffic trains without depending on frame rate.</summary>
+        /// <summary>
+        /// Advances autonomous traffic trains. They stop at parsed non-pass stations,
+        /// dwell for the station-list stoppage duration, and remain stopped at terminals.
+        /// Timetable clock synchronization is not implemented yet.
+        /// </summary>
         public void Step(float deltaTime, double routeLengthMeters)
         {
             if (Single.IsNaN(deltaTime) || Single.IsInfinity(deltaTime) ||
@@ -94,17 +104,82 @@ namespace BVE.Unity.Simulation
                 return;
 
             double dt = Math.Max(0.0, Math.Min(0.05, deltaTime));
+            if (dt <= 0.0) return;
             foreach (TrafficTrain train in trains.Values)
             {
-                if (train == null || !train.HasAutonomousMotion || dt <= 0.0) continue;
-                train.SpeedMetersPerSecond = Math.Min(
-                    train.MaximumSpeedMetersPerSecond,
-                    train.SpeedMetersPerSecond + train.AccelerationMetersPerSecondSquared * dt);
-                train.FrontChainageMeters = Math.Min(routeLengthMeters,
-                    train.FrontChainageMeters + train.SpeedMetersPerSecond * dt);
-                if (train.FrontChainageMeters >= routeLengthMeters)
+                if (train == null || !train.HasAutonomousMotion || train.IsTerminal) continue;
+                if (train.DwellRemainingSeconds > 0.0)
+                {
+                    train.DwellRemainingSeconds = Math.Max(0.0, train.DwellRemainingSeconds - dt);
                     train.SpeedMetersPerSecond = 0.0;
+                    continue;
+                }
+
+                BveStationStopInfo station = GetNextStoppingStation(train);
+                double targetSpeed = train.MaximumSpeedMetersPerSecond;
+                if (station != null)
+                {
+                    double remaining = station.DistanceMeters - train.FrontChainageMeters;
+                    if (remaining <= 0.0)
+                    {
+                        train.FrontChainageMeters = station.DistanceMeters;
+                        train.SpeedMetersPerSecond = 0.0;
+                        train.NextStationIndex++;
+                        train.DwellRemainingSeconds = Math.Max(0.0, station.StoppageSeconds);
+                        train.IsTerminal = station.ParsedDepartureTime.Kind == BveStationTimeKind.Terminal;
+                        continue;
+                    }
+                    const double stationBrakingMps2 = 0.8;
+                    targetSpeed = Math.Min(targetSpeed,
+                        Math.Sqrt(2.0 * stationBrakingMps2 * Math.Max(0.0, remaining - 0.25)));
+                }
+
+                double oldSpeed = train.SpeedMetersPerSecond;
+                if (oldSpeed < targetSpeed)
+                    train.SpeedMetersPerSecond = Math.Min(targetSpeed,
+                        oldSpeed + train.AccelerationMetersPerSecondSquared * dt);
+                else if (oldSpeed > targetSpeed)
+                    train.SpeedMetersPerSecond = Math.Max(targetSpeed, oldSpeed - 1.0 * dt);
+
+                double averageSpeed = (oldSpeed + train.SpeedMetersPerSecond) * 0.5;
+                train.FrontChainageMeters = Math.Min(routeLengthMeters,
+                    train.FrontChainageMeters + averageSpeed * dt);
+                if (train.FrontChainageMeters >= routeLengthMeters)
+                {
+                    train.SpeedMetersPerSecond = 0.0;
+                    train.IsTerminal = true;
+                }
             }
+        }
+
+        private int FindNextStoppingStation(double chainageMeters)
+        {
+            if (stationStops == null) return 0;
+            for (int i = 0; i < stationStops.Count; i++)
+            {
+                BveStationStopInfo station = stationStops[i];
+                if (station == null || station.DistanceMeters <= chainageMeters) continue;
+                if (station.ParsedArrivalTime.Kind == BveStationTimeKind.Pass) continue;
+                return i;
+            }
+            return stationStops.Count;
+        }
+
+        private BveStationStopInfo GetNextStoppingStation(TrafficTrain train)
+        {
+            if (stationStops == null) return null;
+            while (train.NextStationIndex < stationStops.Count)
+            {
+                BveStationStopInfo station = stationStops[train.NextStationIndex];
+                if (station == null || station.DistanceMeters <= train.FrontChainageMeters ||
+                    station.ParsedArrivalTime.Kind == BveStationTimeKind.Pass)
+                {
+                    train.NextStationIndex++;
+                    continue;
+                }
+                return station;
+            }
+            return null;
         }
 
         public bool RemoveTrain(string trainId)
