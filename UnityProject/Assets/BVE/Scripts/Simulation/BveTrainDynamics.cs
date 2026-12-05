@@ -146,6 +146,10 @@ namespace BVE.Unity.Simulation
         public float SpeedResistanceNsPerM = 85f;
         public int PowerNotches = 5;
         public int BrakeNotches = 8;
+        // Parsed metadata only: brake-system-specific pressure semantics are not
+        // yet applied to the generic normalized pressure-response prototype.
+        public string BrakeSystemType = String.Empty;
+        public float MaximumBrakePressurePa = 440000f;
     }
 
     public sealed class BveTrainDynamics
@@ -175,6 +179,10 @@ namespace BVE.Unity.Simulation
             vehicle.MotorcarCount = Mathf.Clamp(vehicle.MotorcarCount, 0, 100);
             vehicle.PowerNotches = Mathf.Clamp(vehicle.PowerNotches, 1, 32);
             vehicle.BrakeNotches = Mathf.Clamp(vehicle.BrakeNotches, 1, 32);
+            vehicle.MaximumBrakePressurePa = SanitizePositive(
+                vehicle.MaximumBrakePressurePa, 440000f, 2000000f);
+            if (vehicle.BrakeSystemType == null)
+                vehicle.BrakeSystemType = String.Empty;
         }
 
         private static bool IsFinite(float value)
