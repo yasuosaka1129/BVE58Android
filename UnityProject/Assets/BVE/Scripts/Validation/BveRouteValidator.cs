@@ -126,6 +126,17 @@ namespace BVE.Unity.Validation
                                 Single.IsNaN(sample.Position.z) || Single.IsInfinity(sample.Position.z))
                                 messages.Add(Source(item) + "ERROR: Track " + track.Key +
                                     " geometry produced a non-finite position.");
+
+                            if (Single.IsNaN(sample.HeadingRadians) || Single.IsInfinity(sample.HeadingRadians) ||
+                                !IsFinite(sample.Curvature) || !IsFinite(sample.Radius) ||
+                                !IsFinite(sample.GradePermille) || !IsFinite(sample.CantMeters) ||
+                                !IsFinite(sample.GaugeMeters))
+                                messages.Add(Source(item) + "ERROR: Track " + track.Key +
+                                    " geometry produced a non-finite alignment value.");
+
+                            if (sample.GaugeMeters <= 0.1 || sample.GaugeMeters > 3.0)
+                                messages.Add(Source(item) + "WARNING: Track " + track.Key +
+                                    " has an implausible gauge value: " + sample.GaugeMeters + " m.");
                         }
                         catch (Exception ex)
                         {
@@ -141,6 +152,11 @@ namespace BVE.Unity.Validation
                 messages.Add("OK: No route consistency problems were detected by the current validator.");
 
             return messages;
+        }
+
+        private static bool IsFinite(double value)
+        {
+            return !Double.IsNaN(value) && !Double.IsInfinity(value);
         }
 
         private static string Source(BveRouteEvent item)
