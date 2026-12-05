@@ -115,10 +115,8 @@ namespace BVE.Unity
             // Convert requested deceleration into a normalized service-brake request.
             // This is a prototype stopping aid; vehicle-specific brake force calibration
             // and exact BVE station-stop semantics are still required.
-            float estimatedMassKg = 180000f;
-            float estimatedMaximumBrakeForceN = 260000f;
-            float requestedForce = (float)requiredDeceleration * estimatedMassKg;
-            return Mathf.Clamp01(requestedForce / estimatedMaximumBrakeForceN);
+            float requestedForce = (float)requiredDeceleration * trainDynamics.VehicleMassKg;
+            return Mathf.Clamp01(requestedForce / Mathf.Max(1f, trainDynamics.MaximumServiceBrakeForceN));
         }
 
         private void InitializeTrainRuntime(BveVehiclePerformance performance)
