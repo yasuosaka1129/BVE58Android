@@ -85,6 +85,14 @@ namespace BVE.Unity
         private bool timetableStartTimeOverridden;
         private bool operationStarted;
         private bool operationPaused;
+        private bool operationFinished;
+        private bool operationResultVisible;
+        private int resultScheduledEvents;
+        private int resultOnTimeEvents;
+        private int resultEarlyEvents;
+        private int resultLateEvents;
+        private double resultDistanceMeters;
+        private double resultElapsedSeconds;
 
 
         private const string SettingsPrefix = "BVE58Android.Settings.";
@@ -102,7 +110,7 @@ namespace BVE.Unity
         private void Update()
         {
             UpdateHeadlightRig();
-            if (!operationStarted || operationPaused)
+            if (!operationStarted || operationPaused || operationFinished)
             {
                 UpdateTrafficSignalAspects();
                 return;
@@ -393,6 +401,14 @@ namespace BVE.Unity
                 simulationElapsedSeconds = 0.0;
                 operationStarted = false;
                 operationPaused = false;
+                operationFinished = false;
+                operationResultVisible = false;
+                resultScheduledEvents = 0;
+                resultOnTimeEvents = 0;
+                resultEarlyEvents = 0;
+                resultLateEvents = 0;
+                resultDistanceMeters = 0.0;
+                resultElapsedSeconds = 0.0;
                 timetableClockAvailable = false;
                 timetableStartSeconds = 0;
                 timetableAnchorStationKey = String.Empty;
@@ -686,16 +702,23 @@ namespace BVE.Unity
                     simulationTime.Seconds.ToString("00");
             GUI.Box(new Rect(margin, margin + 130f * scale, 190f * scale, 28f * scale),
                 "運転経過 " + clockText, statusStyle);
-            string operationState = !operationStarted ? "未開始" :
-                (operationPaused ? "一時停止中" : "運転中");
+            string operationState = operationFinished ? "運転終了" :
+                (!operationStarted ? "未開始" : (operationPaused ? "一時停止中" : "運転中"));
             GUI.Box(new Rect(Screen.width - 190f * scale - margin, margin + 110f * scale,
                 190f * scale, 28f * scale), "状態 " + operationState, statusStyle);
             Rect operationRect = new Rect(Screen.width - 190f * scale - margin,
                 margin + 64f * scale, 190f * scale, 42f * scale);
             string operationButtonLabel = !operationStarted ? "運転開始" :
                 (operationPaused ? "運転再開" : "一時停止");
+            GUI.enabled = !operationFinished;
             if (GUI.Button(operationRect, operationButtonLabel, controlStyle))
                 ToggleOperationState();
+            GUI.enabled = true;
+            if (operationStarted && !operationFinished &&
+                GUI.Button(new Rect(Screen.width - 190f * scale - margin,
+                    margin + 146f * scale, 190f * scale, 36f * scale),
+                    "運転終了・結果表示", controlStyle))
+                FinishOperation();
 
             float hudSpeedLimitKmh = routeRuntimeProfile != null
                 ? routeRuntimeProfile.GetSpeedLimitKmh(trainDynamics.DistanceMeters, previewSpeedLimitKmh)
@@ -860,6 +883,111 @@ namespace BVE.Unity
                 DrawSettingsWindow(scale);
                 if (GUI.changed) SaveUserSettings();
             }
+            if (operationResultVisible) DrawOperationResult(scale);
+        }
+
+        private void FinishOperation()
+        {
+            if (!operationStarted || operationFinished) return;
+            operationFinished = true;
+            operationPaused = true;
+            operationResultVisible = true;
+            if (trainDynamics != null)
+            {
+                trainDynamics.SetPower(0);
+                trainDynamics.SetBrake(0);
+            }
+            touchPowerNotch = 0;
+            touchBrakeNotch = 0;
+            hornButtonActive = false;
+            if (vehicleAudioRuntime != null)
+                vehicleAudioRuntime.SetHornHeld(false);
+
+            resultElapsedSeconds = Math.Max(0.0, simulationElapsedSeconds);
+            resultDistanceMeters = trainDynamics != null
+                ? Math.Max(0.0, trainDynamics.DistanceMeters) : 0.0;
+            resultScheduledEvents = 0;
+            resultOnTimeEvents = 0;
+            resultEarlyEvents = 0;
+            resultLateEvents = 0;
+            if (routeRuntimeProfile == null || trainDynamics == null) return;
+
+            IList<BveStationStopInfo> stations = routeRuntimeProfile.GetStationStops();
+            if (stations == null) return;
+            for (int i = 0; i < stations.Count; i++)
+            {
+                BveStationStopInfo station = stations[i];
+                if (station == null || station.DistanceMeters > resultDistanceMeters + 1.0)
+                    continue;
+                CountResultTimetableEvent(station, station.ParsedArrivalTime);
+                CountResultTimetableEvent(station, station.ParsedDepartureTime);
+            }
+        }
+
+        private void CountResultTimetableEvent(
+            BveStationStopInfo station, BveStationTime scheduledTime)
+        {
+            if (!timetableClockAvailable || station == null ||
+                String.Equals(station.StationKey ?? String.Empty, timetableAnchorStationKey,
+                    StringComparison.OrdinalIgnoreCase) ||
+                scheduledTime.Kind != BveStationTimeKind.ClockTime)
+                return;
+
+            double difference = timetableStartSeconds + resultElapsedSeconds -
+                scheduledTime.SecondsSinceMidnight;
+            difference %= 86400.0;
+            if (difference > 43200.0) difference -= 86400.0;
+            else if (difference < -43200.0) difference += 86400.0;
+            resultScheduledEvents++;
+            if (Math.Abs(difference) <= 30.0) resultOnTimeEvents++;
+            else if (difference < 0.0) resultEarlyEvents++;
+            else resultLateEvents++;
+        }
+
+        private void DrawOperationResult(float scale)
+        {
+            float width = Mathf.Min(Screen.width - 32f, 520f * scale);
+            float height = Mathf.Min(Screen.height - 32f, 390f * scale);
+            Rect panel = new Rect((Screen.width - width) * 0.5f,
+                (Screen.height - height) * 0.5f, width, height);
+            GUI.Box(panel, String.Empty);
+            GUIStyle heading = new GUIStyle(GUI.skin.label);
+            heading.fontSize = Mathf.RoundToInt(24f * scale);
+            heading.fontStyle = FontStyle.Bold;
+            heading.alignment = TextAnchor.MiddleCenter;
+            GUI.Label(new Rect(panel.x + 16f, panel.y + 12f, width - 32f, 38f),
+                "運転結果", heading);
+
+            TimeSpan elapsed = TimeSpan.FromSeconds(resultElapsedSeconds);
+            string elapsedText = ((int)elapsed.TotalHours).ToString("00") + ":" +
+                elapsed.Minutes.ToString("00") + ":" + elapsed.Seconds.ToString("00");
+            GUIStyle body = new GUIStyle(GUI.skin.label);
+            body.fontSize = Mathf.RoundToInt(17f * scale);
+            body.wordWrap = true;
+            float x = panel.x + 24f;
+            float y = panel.y + 64f * scale;
+            float line = 34f * scale;
+            GUI.Label(new Rect(x, y, width - 48f, line),
+                "運転時間  " + elapsedText, body);
+            y += line;
+            GUI.Label(new Rect(x, y, width - 48f, line),
+                "走行距離  " + resultDistanceMeters.ToString("0.0") + " m", body);
+            y += line;
+            GUI.Label(new Rect(x, y, width - 48f, line),
+                "時刻表判定対象  " + resultScheduledEvents + " 件", body);
+            y += line;
+            GUI.Label(new Rect(x, y, width - 48f, line),
+                "定時  " + resultOnTimeEvents + " 件    早着  " +
+                resultEarlyEvents + " 件    遅延  " + resultLateEvents + " 件", body);
+            if (!timetableClockAvailable)
+            {
+                y += line;
+                GUI.Label(new Rect(x, y, width - 48f, line),
+                    "※時刻表の基準時刻が未設定のため、定時性は集計していません。", body);
+            }
+            if (GUI.Button(new Rect(panel.x + 24f, panel.yMax - 54f,
+                width - 48f, 38f * scale), "結果を閉じる"))
+                operationResultVisible = false;
         }
 
         private void ToggleOperationState()
