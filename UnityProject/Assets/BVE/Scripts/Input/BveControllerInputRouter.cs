@@ -60,6 +60,39 @@ namespace BVE.Unity.Input
             deadZone = Mathf.Clamp(axisDeadZone, 0f, 0.3f);
         }
 
+        /// <summary>
+        /// Configures the raw input range reported by a particular controller.
+        /// Values are clamped to the common HID range and invalid ranges fall
+        /// back to safe defaults instead of producing unstable notch commands.
+        /// </summary>
+        public void ConfigureAxisRanges(
+            float powerMinimum, float powerMaximum,
+            float brakeMinimum, float brakeMaximum)
+        {
+            ConfigureRange(powerMinimum, powerMaximum, -1f, 1f,
+                out powerAxisMin, out powerAxisMax);
+            ConfigureRange(brakeMinimum, brakeMaximum, 0f, 1f,
+                out brakeAxisMin, out brakeAxisMax);
+        }
+
+        private void ConfigureRange(
+            float requestedMinimum, float requestedMaximum,
+            float fallbackMinimum, float fallbackMaximum,
+            out float minimum, out float maximum)
+        {
+            float low = Mathf.Clamp(Mathf.Min(requestedMinimum, requestedMaximum), -1f, 1f);
+            float high = Mathf.Clamp(Mathf.Max(requestedMinimum, requestedMaximum), -1f, 1f);
+            if (high - low < 0.05f)
+            {
+                minimum = fallbackMinimum;
+                maximum = fallbackMaximum;
+                return;
+            }
+
+            minimum = low;
+            maximum = high;
+        }
+
         private InputControl<float> powerControl;
         private InputControl<float> brakeControl;
         private ButtonControl emergencyButton;
