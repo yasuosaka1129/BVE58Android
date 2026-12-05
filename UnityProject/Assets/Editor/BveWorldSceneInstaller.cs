@@ -18,7 +18,7 @@ public static class BveWorldSceneInstaller
         EditorApplication.delayCall += EnsureWorldScene;
     }
 
-    private static void EnsureWorldScene()
+    public static void EnsureWorldScene()
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode)
             return;
