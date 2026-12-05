@@ -233,7 +233,7 @@ else:
         "name == \"x.interpolate\"",
         "else y = args[0]",
         "TrackPrefix.Replace(item.Arguments",
-        "result.Add(key, Build(trackRoute, integrationStep, lateral, vertical))",
+        "result.Add(key, Build(trackRoute, integrationStep, lateral, vertical,",
     ):
         if required not in builder_text:
             errors.append("Named multi-track geometry support is incomplete: " + required)
