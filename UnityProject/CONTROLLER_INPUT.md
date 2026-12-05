@@ -11,6 +11,8 @@ The Unity runtime uses a single normalized train-input state so touch controls a
 - Configurable power/brake notch conversion.
 - Optional emergency-brake button path.
 - Touch UI entry points through `SetTouchInput` and `ClearTouchInput`.
+- Non-neutral touch commands take priority over a connected physical controller; returning both touch handles to neutral hands control back to the physical device.
+- If a generic HID joystick is present but does not expose the configured axes, the router checks whether a standard Gamepad mapping is available before settling on the joystick.
 - `ApplyTo(BveTrainDynamics)` adapter for the current prototype dynamics API.
 
 ## Unity project setup
@@ -19,7 +21,7 @@ The Unity runtime uses a single normalized train-input state so touch controls a
 2. If Unity asks, enable **Input System Package (New)** or **Both** under Project Settings → Player → Other Settings → Active Input Handling, then restart the editor.
 3. Add `BveControllerInputRouter` to a persistent input-manager GameObject.
 4. Connect its `CurrentState` to the cab UI and call `ApplyTo` from the simulation update loop.
-5. For touch controls, call `SetTouchInput(power01, brake01, emergency)` while a control is held and `ClearTouchInput()` when released.
+5. For custom touch controls, call `SetTouchInput(power01, brake01, emergency)` when the requested notch changes. A non-zero touch power/brake request temporarily takes priority over physical input; set both values to zero to hand control back to a connected controller. Call `ClearTouchInput()` when the touch UI is closed or reset.
 6. Connect the physical device and use the Inspector path/calibration fields after checking its controls in Unity's Input Debugger.
 
 ## ELECOM JC-PS101U and Densha de GO! controllers
