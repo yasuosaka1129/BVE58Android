@@ -150,11 +150,11 @@ namespace BVE.Unity.Simulation
             // Use bounded fixed substeps instead of truncating every frame to
             // 50 ms. The previous clamp made traffic trains run in slow motion
             // whenever a frame took longer than 50 ms.
-            double remaining = Math.Min(0.25, deltaTime);
-            if (remaining <= 0.0) return;
-            while (remaining > 1e-9)
+            double simulationRemaining = Math.Min(0.25, deltaTime);
+            if (stationRemaining <= 0.0) return;
+            while (simulationRemaining > 1e-9)
             {
-                double dt = Math.Min(0.05, remaining);
+                double dt = Math.Min(0.05, simulationRemaining);
                 foreach (TrafficTrain train in trains.Values)
                 {
                 if (train == null || !train.HasAutonomousMotion || train.IsTerminal) continue;
@@ -219,7 +219,7 @@ namespace BVE.Unity.Simulation
 
                 if (station != null)
                 {
-                    double remaining = station.DistanceMeters - train.FrontChainageMeters;
+                    double stationRemaining = station.DistanceMeters - train.FrontChainageMeters;
                     if (remaining <= 0.0)
                     {
                         // A train may be registered just beyond a stop point. Do not
@@ -233,7 +233,7 @@ namespace BVE.Unity.Simulation
                     }
                     const double stationBrakingMps2 = 1.0;
                     targetSpeed = Math.Min(targetSpeed,
-                        Math.Sqrt(2.0 * stationBrakingMps2 * Math.Max(0.0, remaining - 0.1)));
+                        Math.Sqrt(2.0 * stationBrakingMps2 * Math.Max(0.0, stationRemaining - 0.1)));
                 }
 
                 double oldSpeed = train.SpeedMetersPerSecond;
@@ -274,7 +274,8 @@ namespace BVE.Unity.Simulation
                     train.SpeedMetersPerSecond = 0.0;
                     train.IsTerminal = true;
                 }
-                remaining -= dt;
+                }
+                simulationRemaining -= dt;
             }
         }
 
