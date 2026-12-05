@@ -479,10 +479,16 @@ namespace BVE.Unity.Import
                 if (key.Length == 0 || value.Length == 0) continue;
                 result.PerformanceSections[section][key] = value;
 
-                string resolved = ResolveRelative(Path.GetDirectoryName(path), value, allowedRoot);
-                if (resolved == null || !File.Exists(resolved))
-                    result.Diagnostics.Add("WARNING: 性能テーブル参照が見つかりません: [" +
-                        section + "] " + key + " = " + value);
+                // Performance sections also contain numeric tuning values such as
+                // jerk limits and control speeds. Only Force is a file reference;
+                // resolving every value as a path produced false missing-file warnings.
+                if (String.Equals(key, "Force", StringComparison.OrdinalIgnoreCase))
+                {
+                    string resolved = ResolveRelative(Path.GetDirectoryName(path), value, allowedRoot);
+                    if (resolved == null || !File.Exists(resolved))
+                        result.Diagnostics.Add("WARNING: 性能テーブル参照が見つかりません: [" +
+                            section + "] " + key + " = " + value);
+                }
             }
 
             BveVehiclePerformanceCurve powerCurve = ReadForceTable(result, path, "Power", allowedRoot);
