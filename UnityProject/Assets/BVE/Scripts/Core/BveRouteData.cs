@@ -79,6 +79,16 @@ namespace BVE.Unity.Core
         public double StuckInDoorSeconds;
     }
 
+    [Serializable]
+    public sealed class BveSignalAspectDefinition
+    {
+        public string Key;
+        public readonly List<string> StructureKeys = new List<string>();
+        public readonly List<string> GlareStructureKeys = new List<string>();
+        public string SourceFile;
+        public int SourceLine;
+    }
+
     public sealed class BveRouteDocument
     {
         public string Title;
@@ -91,6 +101,9 @@ namespace BVE.Unity.Core
             new Dictionary<string, BveStationListEntry>(StringComparer.OrdinalIgnoreCase);
         public readonly List<string> StationListFiles = new List<string>();
         public readonly List<BveRouteEvent> Events = new List<BveRouteEvent>();
+        public readonly List<string> SignalAspectListFiles = new List<string>();
+        public readonly Dictionary<string, BveSignalAspectDefinition> SignalAspects =
+            new Dictionary<string, BveSignalAspectDefinition>(StringComparer.OrdinalIgnoreCase);
         public readonly List<BveStructureAsset> StructureAssets = new List<BveStructureAsset>();
         public readonly List<BveStructurePlacement> StructurePlacements = new List<BveStructurePlacement>();
         public readonly List<BveRepeaterSegment> RepeaterSegments = new List<BveRepeaterSegment>();
