@@ -68,8 +68,12 @@ if map_bootstrap.is_file():
     bootstrap_text = map_bootstrap.read_text(encoding="utf-8")
     if "track.chainageStartMeters = (float)windowStart;" not in bootstrap_text:
         errors.append("Route preview does not set the visible track window start.")
-    if "track.lengthMeters = (float)(windowEnd - windowStart);" not in bootstrap_text:
-        errors.append("Route preview still generates the full route track mesh.")
+    if "track.lengthMeters = (float)Math.Max(0.1, windowEnd - windowStart);" not in bootstrap_text:
+        errors.append("Route preview does not limit generated track meshes to the visible chainage window.")
+    if "ConfigureTrackRenderer(mainTrack, geometry, windowStart, windowEnd)" not in bootstrap_text:
+        errors.append("Route preview does not configure the main-track mesh.")
+    if "ConfigureTrackRenderer(secondaryTrack, entry.Value, windowStart, windowEnd)" not in bootstrap_text:
+        errors.append("Route preview does not configure secondary-track meshes.")
     if "UpdateVisibleTrackWindow();" not in bootstrap_text or "TrackWindowRebuildThresholdMeters" not in bootstrap_text:
         errors.append("Visible track mesh does not advance with the simulated train.")
     if "track.Rebuild();" not in bootstrap_text or "trainDynamics.DistanceMeters" not in bootstrap_text:
