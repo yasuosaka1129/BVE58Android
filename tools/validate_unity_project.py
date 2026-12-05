@@ -250,6 +250,21 @@ else:
         if required not in geometry_text:
             errors.append("Track-relative position sampling is incomplete: " + required)
 
+# Structure.Put and Repeater placements resolve their own named track geometry.
+structure_renderer = PROJECT / "Assets/BVE/Scripts/Rendering/BveStructureSceneRenderer.cs"
+if structure_renderer.is_file():
+    structure_text = structure_renderer.read_text(encoding="utf-8")
+    for required in (
+        "IDictionary<string, BveTrackGeometry> trackGeometries",
+        "trackGeometries.TryGetValue(trackKey, out geometry)",
+        "structureRenderer.Build(route, geometry, loadedTrackGeometries",
+    ):
+        source = structure_text if required.startswith("IDictionary") or required.startswith("trackGeometries") else ""
+        if required.startswith("structureRenderer.Build"):
+            source = (PROJECT / "Assets/BVE/Scripts/BveMapPreviewBootstrap.cs").read_text(encoding="utf-8")
+        if required not in source:
+            errors.append("Multi-track structure placement is incomplete: " + required)
+
 # The preview must assemble all generated per-track meshes and update their visible windows together.
 preview_bootstrap = PROJECT / "Assets/BVE/Scripts/BveMapPreviewBootstrap.cs"
 if preview_bootstrap.is_file():
