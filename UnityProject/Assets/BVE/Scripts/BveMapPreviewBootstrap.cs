@@ -622,6 +622,17 @@ namespace BVE.Unity
                 trainDynamics != null && trainDynamics.SetReverser(1))
                 reverserPosition = trainDynamics.ReverserPosition;
 
+            // Door controls are kept in the central control column. Opening is
+            // accepted only when the train dynamics confirms stop and brake pressure;
+            // closing uses the vehicle's parsed Door.CloseTime value.
+            Rect doorRect = new Rect(centerX, reverserY - 52f * scale,
+                centerWidth, 44f * scale);
+            string doorLabel = trainDynamics.DoorsClosing
+                ? "ドア閉動作中  " + trainDynamics.DoorCloseRemainingSeconds.ToString("0.0") + "秒"
+                : (trainDynamics.DoorsClosed ? "ドアを開く" : "ドアを閉じる");
+            if (GUI.Button(doorRect, doorLabel, controlStyle))
+                trainDynamics.SetDoorsClosed(!trainDynamics.DoorsClosed);
+
             if (trainDynamics != null && trainDynamics.SpeedMps > 0.15f)
             {
                 GUIStyle interlockStyle = new GUIStyle(GUI.skin.label);
