@@ -83,6 +83,8 @@ namespace BVE.Unity.Core
     {
         public string Title;
         public string ScenarioPath;
+        // Root directory of an imported route package. Empty for legacy/manual loads.
+        public string PackageRootDirectory;
         public string VehicleFilePath;
         public readonly List<string> MapFiles = new List<string>();
         public readonly Dictionary<string, BveStationListEntry> Stations =
