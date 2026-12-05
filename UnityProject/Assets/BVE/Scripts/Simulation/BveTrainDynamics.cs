@@ -89,10 +89,14 @@ namespace BVE.Unity.Simulation
 
         private float EvaluateSpeedRow(float[] values, float speedKmh)
         {
-            if (values == null || values.Length != SpeedsKmh.Length) return 0f;
+            if (values == null || values.Length != SpeedsKmh.Length ||
+                SpeedsKmh.Length < 2) return 0f;
+
             int last = SpeedsKmh.Length - 1;
+            if (!IsValidPoint(0, values)) return 0f;
             if (speedKmh <= SpeedsKmh[0]) return values[0];
-            if (speedKmh >= SpeedsKmh[last]) return values[last];
+            if (speedKmh >= SpeedsKmh[last])
+                return IsValidPoint(last, values) ? values[last] : 0f;
 
             // The speed table is ordered by the parser; binary search keeps this
             // lookup inexpensive even for dense vehicle performance tables.
@@ -107,9 +111,24 @@ namespace BVE.Unity.Simulation
 
             int upper = low;
             int lower = upper - 1;
+            if (!IsValidPoint(lower, values) || !IsValidPoint(upper, values))
+                return 0f;
+
             float span = SpeedsKmh[upper] - SpeedsKmh[lower];
-            float t = span <= 0f ? 0f : (speedKmh - SpeedsKmh[lower]) / span;
-            return Mathf.Lerp(values[lower], values[upper], t);
+            if (Single.IsNaN(span) || Single.IsInfinity(span) || span <= 0f)
+                return 0f;
+            float t = Mathf.Clamp01((speedKmh - SpeedsKmh[lower]) / span);
+            float force = Mathf.Lerp(values[lower], values[upper], t);
+            return Single.IsNaN(force) || Single.IsInfinity(force) || force < 0f
+                ? 0f : force;
+        }
+
+        private bool IsValidPoint(int index, float[] values)
+        {
+            float speed = SpeedsKmh[index];
+            float force = values[index];
+            return !Single.IsNaN(speed) && !Single.IsInfinity(speed) && speed >= 0f &&
+                !Single.IsNaN(force) && !Single.IsInfinity(force) && force >= 0f;
         }
     }
 
