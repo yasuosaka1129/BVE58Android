@@ -18,6 +18,7 @@ internal static class Program
             TestAssetFormatRegistry();
             TestTextXModelParser();
             TestXModelUnityMeshBuilder();
+            TestTrackRibbonMeshBuilder();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -425,6 +426,34 @@ internal static class Program
         BveXUnityMeshResult missing = BveXUnityMeshBuilder.Build(null, "Missing");
         Assert(!missing.IsValid && missing.Diagnostics.Count > 0,
             "null source mesh was accepted");
+    }
+
+
+    private static void TestTrackRibbonMeshBuilder()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 20.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(0, states, 10.0, out geometry),
+            "track ribbon fixture geometry could not be built");
+
+        UnityEngine.Mesh mesh;
+        string diagnostic;
+        Assert(BveTrackRibbonMeshBuilder.TryBuild(
+            geometry, 1.067f, 0.07f, out mesh, out diagnostic),
+            "valid rail geometry was not converted to a render mesh: " + diagnostic);
+        Assert(mesh != null && mesh.Vertices.Count == geometry.Samples.Count * 4,
+            "track ribbon mesh vertex count is incorrect");
+        Assert(mesh.subMeshCount == 1 && mesh.SubmeshTriangles[0].Count == 24,
+            "two rail strips were not triangulated across all samples");
+
+        Assert(!BveTrackRibbonMeshBuilder.TryBuild(
+            geometry, 0f, 0.07f, out mesh, out diagnostic) &&
+            mesh == null && !string.IsNullOrEmpty(diagnostic),
+            "invalid gauge was accepted by the track mesh builder");
     }
 
     private static void Assert(bool condition, string message)
