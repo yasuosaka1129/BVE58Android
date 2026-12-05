@@ -100,7 +100,17 @@ namespace BVE.Unity
         private double resultDistanceMeters;
         private double resultElapsedSeconds;
         private bool previousResultVisible;
+        private bool operationHistoryVisible;
+        private Vector2 operationHistoryScroll;
+        private readonly List<SavedOperationResult> operationResultHistory =
+            new List<SavedOperationResult>();
         private SavedOperationResult previousOperationResult;
+
+        [Serializable]
+        private sealed class OperationResultHistory
+        {
+            public SavedOperationResult[] items;
+        }
 
         [Serializable]
         private sealed class SavedOperationResult
@@ -117,6 +127,7 @@ namespace BVE.Unity
         }
 
         private const string SavedOperationResultKey = "BVE58Android.OperationResult.Latest";
+        private const int MaximumSavedOperationResults = 20;
         private const string SettingsPrefix = "BVE58Android.Settings.";
 
         private void Start()
@@ -749,13 +760,14 @@ namespace BVE.Unity
                     margin + 146f * scale, 190f * scale, 36f * scale),
                     "運転終了・結果表示", controlStyle))
                 FinishOperation();
-            if (previousOperationResult != null &&
+            if (operationResultHistory.Count > 0 &&
                 GUI.Button(new Rect(Screen.width - 190f * scale - margin,
                     margin + 186f * scale, 190f * scale, 34f * scale),
-                    "前回の運転結果", controlStyle))
+                    "運転履歴 (" + operationResultHistory.Count + ")", controlStyle))
             {
-                resultScrollPosition = Vector2.zero;
-                previousResultVisible = true;
+                operationHistoryScroll = Vector2.zero;
+                operationHistoryVisible = true;
+                previousResultVisible = false;
                 operationResultVisible = false;
             }
 
@@ -924,6 +936,58 @@ namespace BVE.Unity
             }
             if (operationResultVisible) DrawOperationResult(scale);
             if (previousResultVisible) DrawPreviousOperationResult(scale);
+            if (operationHistoryVisible) DrawOperationHistory(scale);
+        }
+
+        private void DrawOperationHistory(float scale)
+        {
+            float width = Mathf.Min(Screen.width - 32f, 560f * scale);
+            float height = Mathf.Min(Screen.height - 32f, 460f * scale);
+            Rect panel = new Rect((Screen.width - width) * 0.5f,
+                (Screen.height - height) * 0.5f, width, height);
+            GUI.Box(panel, String.Empty);
+            GUIStyle heading = new GUIStyle(GUI.skin.label);
+            heading.fontSize = Mathf.RoundToInt(22f * scale);
+            heading.fontStyle = FontStyle.Bold;
+            heading.alignment = TextAnchor.MiddleCenter;
+            GUI.Label(new Rect(panel.x + 16f, panel.y + 10f, width - 32f, 34f),
+                "運転履歴（最大 " + MaximumSavedOperationResults + " 件）", heading);
+
+            GUIStyle body = new GUIStyle(GUI.skin.label);
+            body.fontSize = Mathf.RoundToInt(15f * scale);
+            float x = panel.x + 18f;
+            float y = panel.y + 54f * scale;
+            float listHeight = Mathf.Max(40f, panel.height - 112f * scale);
+            Rect listRect = new Rect(x, y, width - 36f, listHeight);
+            float rowHeight = 54f * scale;
+            float contentHeight = Mathf.Max(listHeight,
+                operationResultHistory.Count * rowHeight);
+            Rect contentRect = new Rect(0f, 0f, listRect.width - 18f, contentHeight);
+            operationHistoryScroll = GUI.BeginScrollView(
+                listRect, operationHistoryScroll, contentRect);
+            for (int i = 0; i < operationResultHistory.Count; i++)
+            {
+                SavedOperationResult item = operationResultHistory[i];
+                if (item == null) continue;
+                string summary = (item.savedAt ?? "--") + "  " +
+                    (item.routeName ?? "--") + "\\n" +
+                    item.distanceMeters.ToString("0.0") + " m  /  定時 " +
+                    item.onTimeEvents + " 早着 " + item.earlyEvents +
+                    " 遅延 " + item.lateEvents;
+                if (GUI.Button(new Rect(2f, i * rowHeight, contentRect.width - 6f,
+                    rowHeight - 4f), summary, body))
+                {
+                    previousOperationResult = item;
+                    resultScrollPosition = Vector2.zero;
+                    previousResultVisible = true;
+                    operationHistoryVisible = false;
+                }
+            }
+            GUI.EndScrollView();
+
+            if (GUI.Button(new Rect(panel.x + 18f, panel.yMax - 48f,
+                width - 36f, 34f * scale), "閉じる"))
+                operationHistoryVisible = false;
         }
 
         private void DrawPreviousOperationResult(float scale)
@@ -944,7 +1008,7 @@ namespace BVE.Unity
             heading.fontStyle = FontStyle.Bold;
             heading.alignment = TextAnchor.MiddleCenter;
             GUI.Label(new Rect(panel.x + 16f, panel.y + 10f, width - 32f, 34f),
-                "前回の運転結果", heading);
+                "保存済み運転結果", heading);
 
             GUIStyle body = new GUIStyle(GUI.skin.label);
             body.fontSize = Mathf.RoundToInt(16f * scale);
@@ -1029,14 +1093,28 @@ namespace BVE.Unity
                 lateEvents = resultLateEvents,
                 eventLines = resultEventLines.ToArray()
             };
-            string json = JsonUtility.ToJson(record);
-            PlayerPrefs.SetString(SavedOperationResultKey, json);
-            PlayerPrefs.Save();
+
+            operationResultHistory.Insert(0, record);
+            if (operationResultHistory.Count > MaximumSavedOperationResults)
+                operationResultHistory.RemoveRange(MaximumSavedOperationResults,
+                    operationResultHistory.Count - MaximumSavedOperationResults);
+            SaveOperationResultHistory();
             previousOperationResult = record;
+        }
+
+        private void SaveOperationResultHistory()
+        {
+            var history = new OperationResultHistory
+            {
+                items = operationResultHistory.ToArray()
+            };
+            PlayerPrefs.SetString(SavedOperationResultKey, JsonUtility.ToJson(history));
+            PlayerPrefs.Save();
         }
 
         private void LoadPreviousOperationResult()
         {
+            operationResultHistory.Clear();
             string json = PlayerPrefs.GetString(SavedOperationResultKey, String.Empty);
             if (String.IsNullOrEmpty(json))
             {
@@ -1046,12 +1124,30 @@ namespace BVE.Unity
 
             try
             {
-                previousOperationResult = JsonUtility.FromJson<SavedOperationResult>(json);
+                OperationResultHistory history = JsonUtility.FromJson<OperationResultHistory>(json);
+                if (history != null && history.items != null)
+                {
+                    for (int i = 0; i < history.items.Length &&
+                        operationResultHistory.Count < MaximumSavedOperationResults; i++)
+                        if (history.items[i] != null)
+                            operationResultHistory.Add(history.items[i]);
+                }
+                else
+                {
+                    // Backward compatibility with the earlier single-result JSON format.
+                    SavedOperationResult legacy =
+                        JsonUtility.FromJson<SavedOperationResult>(json);
+                    if (legacy != null)
+                        operationResultHistory.Add(legacy);
+                }
+                previousOperationResult = operationResultHistory.Count > 0
+                    ? operationResultHistory[0] : null;
             }
             catch (Exception ex)
             {
                 previousOperationResult = null;
-                Debug.LogWarning("保存済み運転結果を読み込めませんでした: " + ex.Message, this);
+                operationResultHistory.Clear();
+                Debug.LogWarning("保存済み運転履歴を読み込めませんでした: " + ex.Message, this);
             }
         }
 
