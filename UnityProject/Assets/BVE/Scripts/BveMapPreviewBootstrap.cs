@@ -616,9 +616,28 @@ namespace BVE.Unity
         public bool TryGetNextSignalState(double trainDistanceMeters,
             out string aspectKey, out int signalIndex, out double signalDistanceMeters)
         {
+            string structureKey;
+            string glareStructureKey;
+            return TryGetNextSignalState(trainDistanceMeters, out aspectKey,
+                out signalIndex, out signalDistanceMeters,
+                out structureKey, out glareStructureKey);
+        }
+
+        /// <summary>
+        /// Returns the next signal's route-defined aspect and the structure keys
+        /// mapped to the selected aspect index. Empty structure keys mean that the
+        /// route does not define a usable model for that aspect; they are not
+        /// replaced with guessed indication names or fallback models.
+        /// </summary>
+        public bool TryGetNextSignalState(double trainDistanceMeters,
+            out string aspectKey, out int signalIndex, out double signalDistanceMeters,
+            out string structureKey, out string glareStructureKey)
+        {
             aspectKey = String.Empty;
             signalIndex = -1;
             signalDistanceMeters = 0.0;
+            structureKey = String.Empty;
+            glareStructureKey = String.Empty;
             if (routeRuntimeProfile == null ||
                 Double.IsNaN(trainDistanceMeters) || Double.IsInfinity(trainDistanceMeters) ||
                 trainDistanceMeters < 0.0)
@@ -642,6 +661,8 @@ namespace BVE.Unity
                 : section.GetClearSignalIndex();
             aspectKey = placement.AspectKey ?? String.Empty;
             signalDistanceMeters = placement.DistanceMeters;
+            routeRuntimeProfile.TryGetSignalStructureKeys(placement, signalIndex,
+                out structureKey, out glareStructureKey);
             return signalIndex >= 0;
         }
 
