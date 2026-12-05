@@ -250,6 +250,33 @@ else:
         if required not in geometry_text:
             errors.append("Track-relative position sampling is incomplete: " + required)
 
+# Structure.PutBetween is parsed and deforms the model across two named track samples.
+structure_builder = PROJECT / "Assets/BVE/Scripts/Import/BveStructureCommandBuilder.cs"
+structure_data = PROJECT / "Assets/BVE/Scripts/Core/BveRouteData.cs"
+x_renderer = PROJECT / "Assets/BVE/Scripts/Rendering/BveXModelRenderer.cs"
+if structure_builder.is_file() and structure_data.is_file() and x_renderer.is_file():
+    structure_builder_text = structure_builder.read_text(encoding="utf-8")
+    structure_data_text = structure_data.read_text(encoding="utf-8")
+    x_renderer_text = x_renderer.read_text(encoding="utf-8")
+    structure_renderer_text = structure_renderer.read_text(encoding="utf-8") if structure_renderer.is_file() else ""
+    for required in (
+        'method.Equals("PutBetween", StringComparison.OrdinalIgnoreCase)',
+        "placement.IsBetweenTracks = true",
+        "placement.SecondTrackKey",
+        "placement.BetweenTracksFlag != 0 && placement.BetweenTracksFlag != 1",
+    ):
+        if required not in structure_builder_text:
+            errors.append("Structure.PutBetween parsing is incomplete: " + required)
+    for required in ("IsBetweenTracks", "SecondTrackKey", "BetweenTracksFlag"):
+        if required not in structure_data_text:
+            errors.append("Structure.PutBetween data model is incomplete: " + required)
+    for required in ("DeformBetweenTracks(", "mesh.RecalculateNormals()", "mesh.RecalculateBounds()"):
+        if required not in x_renderer_text:
+            errors.append("Between-track model deformation is incomplete: " + required)
+    for required in ("secondGeometry.SampleAt(", "Vector3.Distance(sample.Position, secondSample.Position)", "placement.BetweenTracksFlag == 0"):
+        if required not in structure_renderer_text:
+            errors.append("Between-track structure rendering is incomplete: " + required)
+
 # Structure.Put and Repeater placements resolve their own named track geometry.
 structure_renderer = PROJECT / "Assets/BVE/Scripts/Rendering/BveStructureSceneRenderer.cs"
 if structure_renderer.is_file():
