@@ -176,6 +176,7 @@ namespace BVE.Unity.Simulation
         public int BrakeNotches { get { return vehicle.BrakeNotches; } }
 
         private readonly BveVehiclePerformance vehicle;
+        private int travelDirection = 1;
         private double routeLengthMeters = Double.PositiveInfinity;
 
         public BveTrainDynamics(BveVehiclePerformance performance)
@@ -220,10 +221,18 @@ namespace BVE.Unity.Simulation
         public bool SetReverser(int position)
         {
             int requested = Mathf.Clamp(position, -1, 1);
-            if (requested != ReverserPosition && SpeedMps > 0.15f)
-                return false;
+            if (requested != ReverserPosition && SpeedMps > 0.15f &&
+                (requested == 0 || ReverserPosition == 0 ||
+                 requested != ReverserPosition))
+            {
+                // Moving trains may coast into neutral, but cannot select a
+                // direction from neutral or reverse directly into the opposite
+                // direction until they have stopped.
+                if (requested != 0) return false;
+            }
             ReverserPosition = requested;
-            if (ReverserPosition == 0) PowerNotch = 0;
+            if (ReverserPosition != 0) travelDirection = ReverserPosition;
+            else PowerNotch = 0;
             return true;
         }
 
@@ -331,7 +340,7 @@ namespace BVE.Unity.Simulation
             float gradeForce = vehicle.MassKg * 9.80665f * gradePermille / 1000f;
             // Grade is defined in route-forward coordinates. In reverse travel,
             // its component along the train's direction changes sign.
-            float direction = ReverserPosition == 0 ? 0f : ReverserPosition;
+            float direction = travelDirection;
             float force = traction - brake - resistance - gradeForce * direction;
             if (!IsFinite(force)) force = 0f;
             float acceleration = Mathf.Clamp(force / Mathf.Max(1f, vehicle.MassKg), -1.2f, 1.0f);
