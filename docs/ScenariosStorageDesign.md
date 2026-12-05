@@ -141,3 +141,13 @@ When a Unity project and test provider are available, verify at least:
 8. A provider read failure or null byte result affects only that file, not the entire catalog scan.
 
 The four Osaka Monorail scenario files remain a planned local validation set; their third-party route and vehicle assets must not be committed to this public repository without redistribution permission.
+
+
+### Catalog-to-UI preparation
+
+- `BveScenarioInfo` now retains normalized resolved Route and Vehicle paths, plus the resolved preview-image path when the referenced file exists. The original declared references and weights remain available.
+- Added `BveScenarioListModel`, a Unity-UI-independent model for displaying, filtering, and selecting discovered scenarios.
+- The list model filters by scenario title, route title, vehicle title, author, and source filename. It supports direct selection plus next/previous selection, suitable for later touch controls and external-keyboard navigation.
+- Filtering preserves the selected scenario when it remains visible; otherwise the first visible result is selected. Empty results produce a null selected scenario.
+- This is a data/model foundation only: no Unity Canvas, Android SAF bridge, file provider, route parser, or driving-screen transition has been implemented.
+- Compilation and automated/runtime tests remain pending.
