@@ -88,13 +88,13 @@ public static class BveScenarioCatalog
 
             BveScenarioInfo info = BveScenarioParser.Parse(relativePath, text);
 
-            List<BveResolvedReference> routeResults =
+            info.ResolvedRoutes =
                 BveScenarioReferenceResolver.Resolve(relativePath, info.Routes, availablePaths);
-            List<BveResolvedReference> vehicleResults =
+            info.ResolvedVehicles =
                 BveScenarioReferenceResolver.Resolve(relativePath, info.Vehicles, availablePaths);
 
-            AddReferenceDiagnostics(info, routeResults, "Route");
-            AddReferenceDiagnostics(info, vehicleResults, "Vehicle");
+            AddReferenceDiagnostics(info, info.ResolvedRoutes, "Route");
+            AddReferenceDiagnostics(info, info.ResolvedVehicles, "Vehicle");
 
             // Scenario preview images are also relative to the scenario file.
             // Validate the path without loading image bytes in the catalog phase.
@@ -107,6 +107,8 @@ public static class BveScenarioCatalog
                 List<BveResolvedReference> imageResults =
                     BveScenarioReferenceResolver.Resolve(relativePath, imageReference, availablePaths);
                 AddReferenceDiagnostics(info, imageResults, "Image");
+                if (imageResults.Count > 0 && imageResults[0].Exists)
+                    info.ResolvedImagePath = imageResults[0].ResolvedPath;
             }
 
             scenarios.Add(info);
