@@ -56,6 +56,8 @@ namespace BVE.Unity.Geometry
                 var trackRoute = new BveRouteDocument { Title = route.Title, LengthMeters = route.LengthMeters };
                 var lateral = new List<BveTrackGeometry.ProfileElement>();
                 var vertical = new List<BveTrackGeometry.ProfileElement>();
+                var trackCants = new List<BveTrackGeometry.ProfileElement>();
+                var trackGauges = new List<BveTrackGeometry.ProfileElement>();
                 foreach (BveRouteEvent item in route.Events)
                 {
                     string eventKey;
@@ -70,12 +72,14 @@ namespace BVE.Unity.Geometry
                         ? TrackPrefix.Replace(item.Arguments ?? String.Empty, String.Empty)
                         : item.Arguments;
 
-                    if (explicitTrack && !BuildTrackPositionEvent(normalizedCommand,
-                        normalizedArguments, item.DistanceMeters, lateral, vertical))
+                    if (explicitTrack)
                     {
-                        // Geometry commands such as Curve/Gradient are retained for the
-                        // alignment builder. Unsupported track-specific commands are preserved
-                        // as events but do not alter the current geometric centerline.
+                        BuildTrackPositionEvent(normalizedCommand, normalizedArguments,
+                            item.DistanceMeters, lateral, vertical);
+                        BuildTrackCantEvent(normalizedCommand, normalizedArguments,
+                            item.DistanceMeters, trackCants);
+                        BuildTrackGaugeEvent(normalizedCommand, normalizedArguments,
+                            item.DistanceMeters, route.LengthMeters, trackGauges);
                     }
 
                     if (!explicitTrack || IsAlignmentCommand(normalizedCommand))
@@ -91,7 +95,8 @@ namespace BVE.Unity.Geometry
                     }
                 }
 
-                result.Add(key, Build(trackRoute, integrationStep, lateral, vertical));
+                result.Add(key, Build(trackRoute, integrationStep, lateral, vertical,
+                    trackCants, trackGauges));
             }
             return result;
         }
@@ -146,6 +151,42 @@ namespace BVE.Unity.Geometry
             return true;
         }
 
+        private static void BuildTrackCantEvent(string command, string arguments, double distance,
+            List<BveTrackGeometry.ProfileElement> cants)
+        {
+            string name = (command ?? String.Empty).Trim().ToLowerInvariant();
+            if (name != "cant.interpolate" && name != "cant") return;
+
+            List<double> args = ReadArguments(arguments);
+            double current = cants.Count == 0 ? 0.0 : cants[cants.Count - 1].EndValue;
+            double target = args.Count > 0 ? args[0] : current;
+            ReplaceOffsetProfile(cants, distance, target);
+        }
+
+        private static void BuildTrackGaugeEvent(string command, string arguments, double distance,
+            double routeLength, List<BveTrackGeometry.ProfileElement> gauges)
+        {
+            string name = (command ?? String.Empty).Trim().ToLowerInvariant();
+            if (name != "cant.setgauge" && name != "gauge") return;
+
+            List<double> args = ReadArguments(arguments);
+            if (args.Count == 0 || args[0] <= 0.1 || args[0] > 3.0) return;
+
+            double currentGauge = 1.067;
+            if (gauges.Count > 0) currentGauge = gauges[gauges.Count - 1].EndValue;
+            if (distance > 0.0)
+                AddProfileConstant(gauges,
+                    gauges.Count == 0 ? 0.0 : gauges[gauges.Count - 1].End,
+                    distance, currentGauge);
+            else if (gauges.Count > 0)
+                gauges.RemoveAt(gauges.Count - 1);
+
+            double nextGauge = args[0];
+            double end = Math.Max(routeLength, distance + 0.001);
+            if (end > distance)
+                AddProfileConstant(gauges, distance, end, nextGauge);
+        }
+
         private static void ReplaceOffsetProfile(List<BveTrackGeometry.ProfileElement> profile,
             double distance, double target)
         {
@@ -165,7 +206,9 @@ namespace BVE.Unity.Geometry
 
         private static BveTrackGeometry Build(BveRouteDocument route, double integrationStep,
             IEnumerable<BveTrackGeometry.ProfileElement> lateral,
-            IEnumerable<BveTrackGeometry.ProfileElement> vertical)
+            IEnumerable<BveTrackGeometry.ProfileElement> vertical,
+            IEnumerable<BveTrackGeometry.ProfileElement> trackCants,
+            IEnumerable<BveTrackGeometry.ProfileElement> trackGauges)
         {
             var horizontal = new List<BveTrackGeometry.HorizontalElement>();
             var grades = new List<BveTrackGeometry.ProfileElement>();
@@ -174,6 +217,8 @@ namespace BVE.Unity.Geometry
             BuildGaugeProfiles(route.Events, route.LengthMeters, gauges);
             BuildCurves(route.Events, route.LengthMeters, horizontal, cants);
             BuildGradients(route.Events, route.LengthMeters, grades);
+            cants.AddRange(trackCants);
+            gauges.AddRange(trackGauges);
             return new BveTrackGeometry(horizontal, grades, cants, integrationStep,
                 gauges, lateral, vertical);
         }
