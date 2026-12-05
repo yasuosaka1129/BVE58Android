@@ -360,6 +360,10 @@ namespace BVE.Unity
                 structureRenderer.Build(route, geometry, loadedTrackGeometries,
                     Math.Max(0.0, visibleStartMeters),
                     Math.Max(visibleStartMeters, visibleEndMeters));
+                if (routeRuntimeProfile != null)
+                    structureRenderer.BuildSignals(route, routeRuntimeProfile, geometry,
+                        loadedTrackGeometries, Math.Max(0.0, visibleStartMeters),
+                        Math.Max(visibleStartMeters, visibleEndMeters));
 
                 foreach (string diagnostic in structureRenderer.Diagnostics)
                     Debug.LogWarning("[BVE Structure Preview] " + diagnostic, this);
