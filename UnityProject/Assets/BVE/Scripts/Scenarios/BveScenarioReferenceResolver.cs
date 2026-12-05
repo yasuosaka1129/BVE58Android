@@ -31,7 +31,12 @@ public static class BveScenarioReferenceResolver
         var results = new List<BveResolvedReference>();
         if (references == null) return results;
 
-        string scenarioDirectory = GetDirectory(NormalizeTreePath(scenarioRelativePath));
+        string normalizedScenarioPath;
+        bool validScenarioPath = TryNormalizeTreePath(
+            scenarioRelativePath, out normalizedScenarioPath);
+        string scenarioDirectory = validScenarioPath
+            ? GetDirectory(normalizedScenarioPath)
+            : string.Empty;
         var available = BuildLookup(availableRelativePaths);
 
         for (int i = 0; i < references.Count; i++)
@@ -44,6 +49,13 @@ public static class BveScenarioReferenceResolver
                 OriginalPath = reference.Path ?? string.Empty,
                 Weight = reference.Weight
             };
+
+            if (!validScenarioPath)
+            {
+                result.Diagnostic = "シナリオファイルの相対パスが不正です。";
+                results.Add(result);
+                continue;
+            }
 
             string normalizedReference;
             if (!TryNormalizeReference(reference.Path, out normalizedReference))
