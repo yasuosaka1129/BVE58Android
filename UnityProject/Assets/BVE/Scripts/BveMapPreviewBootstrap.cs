@@ -568,6 +568,17 @@ namespace BVE.Unity
             GUI.Box(new Rect(margin, margin + 96f * scale, 190f * scale, 30f * scale),
                 "P " + shownPowerNotch + " / B " + shownBrakeNotch, statusStyle);
 
+            float hudSpeedLimitKmh = routeRuntimeProfile != null
+                ? routeRuntimeProfile.GetSpeedLimitKmh(trainDynamics.DistanceMeters, previewSpeedLimitKmh)
+                : Mathf.Max(1f, previewSpeedLimitKmh);
+            float hudGradePermille = routeRuntimeProfile != null
+                ? routeRuntimeProfile.GetGradePermille(trainDynamics.DistanceMeters)
+                : previewGradePermille;
+            GUI.Box(new Rect(margin, margin + 130f * scale, 230f * scale, 48f * scale),
+                "位置  " + trainDynamics.DistanceMeters.ToString("0") + " m\n" +
+                "制限 " + hudSpeedLimitKmh.ToString("0") + " km/h  /  勾配 " +
+                hudGradePermille.ToString("+0.0;-0.0;0.0") + "‰", statusStyle);
+
             Rect settingsRect = new Rect(Screen.width - 62f * scale - margin,
                 margin, 62f * scale, 58f * scale);
             if (GUI.Button(settingsRect, "⚙", controlStyle))
