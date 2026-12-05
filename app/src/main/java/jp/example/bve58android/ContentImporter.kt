@@ -22,6 +22,10 @@ class ContentImporter(private val appFiles: File) {
         if (!parent.exists() && !parent.mkdirs()) {
             return ImportResult("読み込み失敗", "保存先フォルダを作成できません。")
         }
+        // 前回の入れ替え中にアプリが終了していた場合、退避データを先に復元する。
+        if (!target.exists() && backup.exists() && !backup.renameTo(target)) {
+            return ImportResult("読み込み失敗", "前回のデータを復元できませんでした。")
+        }
         staging.deleteRecursively()
         if (!staging.mkdirs()) {
             return ImportResult("読み込み失敗", "一時保存フォルダを作成できません。")
