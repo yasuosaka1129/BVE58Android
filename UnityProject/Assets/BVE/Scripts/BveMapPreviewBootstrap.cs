@@ -215,6 +215,8 @@ namespace BVE.Unity
                 }
 
                 loadedTrackGeometries = BveTrackGeometryBuilder.BuildAll(route);
+                foreach (string diagnostic in BveRouteValidator.ValidateAllTracks(route, loadedTrackGeometries))
+                    Debug.LogWarning("[BVE Route Validation] " + diagnostic, this);
                 BveTrackGeometry geometry;
                 if (!loadedTrackGeometries.TryGetValue("0", out geometry))
                     geometry = BveTrackGeometryBuilder.Build(route);
