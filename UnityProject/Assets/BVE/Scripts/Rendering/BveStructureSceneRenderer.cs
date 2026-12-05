@@ -59,7 +59,7 @@ namespace BVE.Unity.Rendering
             {
                 foreach (BveStructurePlacement placement in
                     BveStructureCommandBuilder.EnumerateRepeaterPlacements(segment, fromMeters, toMeters))
-                    AddPlacement(placement, assets, geometry);
+                    AddPlacement(placement, assets, geometry, trackGeometries);
             }
         }
 
@@ -103,7 +103,24 @@ namespace BVE.Unity.Rendering
             }
 
             BveTrackGeometry.TrackSample sample;
-            try { sample = geometry.SampleAt(Math.Max(0.0, placement.DistanceMeters)); }
+            BveTrackGeometry.TrackSample secondSample = default(BveTrackGeometry.TrackSample);
+            BveTrackGeometry secondGeometry = null;
+            try
+            {
+                sample = geometry.SampleAt(Math.Max(0.0, placement.DistanceMeters));
+                if (placement.IsBetweenTracks)
+                {
+                    if (trackGeometries == null ||
+                        !trackGeometries.TryGetValue(placement.SecondTrackKey ?? "", out secondGeometry) ||
+                        secondGeometry == null)
+                    {
+                        diagnostics.Add("PutBetween references an unavailable second track: " +
+                            placement.SecondTrackKey);
+                        return;
+                    }
+                    secondSample = secondGeometry.SampleAt(Math.Max(0.0, placement.DistanceMeters));
+                }
+            }
             catch (Exception ex)
             {
                 diagnostics.Add("Could not sample track for " + placement.StructureKey + ": " + ex.Message);
@@ -113,8 +130,19 @@ namespace BVE.Unity.Rendering
             float heading = sample.HeadingRadians * Mathf.Rad2Deg;
             Vector3 right = new Vector3(Mathf.Cos(sample.HeadingRadians), 0f,
                 -Mathf.Sin(sample.HeadingRadians));
-            Vector3 position = sample.Position + right * (float)placement.X +
-                Vector3.up * (float)placement.Y;
+            Vector3 position;
+            if (placement.IsBetweenTracks)
+            {
+                position = (sample.Position + secondSample.Position) * 0.5f;
+                float headingDelta = Mathf.DeltaAngle(heading,
+                    secondSample.HeadingRadians * Mathf.Rad2Deg);
+                heading += headingDelta * 0.5f;
+            }
+            else
+            {
+                position = sample.Position + right * (float)placement.X +
+                    Vector3.up * (float)placement.Y;
+            }
 
             var instance = new GameObject("BVE Structure - " + placement.StructureKey);
             instance.transform.SetParent(transform, false);
@@ -130,6 +158,16 @@ namespace BVE.Unity.Rendering
                 if (Application.isPlaying) Destroy(instance);
                 else DestroyImmediate(instance);
                 return;
+            }
+
+            if (placement.IsBetweenTracks)
+            {
+                float width = Vector3.Distance(sample.Position, secondSample.Position);
+                float verticalDifference = secondSample.Position.y - sample.Position.y;
+                if (!modelRenderer.DeformBetweenTracks(width, verticalDifference,
+                    placement.BetweenTracksFlag == 0))
+                    diagnostics.Add("PutBetween model could not be deformed (zero-width model): " +
+                        placement.StructureKey);
             }
             instances.Add(instance);
         }
