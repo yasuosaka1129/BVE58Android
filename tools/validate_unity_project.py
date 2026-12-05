@@ -69,6 +69,18 @@ else:
             "triangles.Clear();" not in renderer_text or
             "uv.Clear();" not in renderer_text):
         errors.append("Procedural mesh rebuilds do not reuse and clear their persistent buffers.")
+# Imported .x assets create MeshRenderers independently of the bootstrap's
+# generated hierarchy, so each renderer must opt into shadow casting itself.
+x_model_renderer = PROJECT / "Assets/BVE/Scripts/Rendering/BveXModelRenderer.cs"
+if not x_model_renderer.is_file():
+    errors.append("BVE .x model renderer is missing.")
+else:
+    x_model_text = x_model_renderer.read_text(encoding="utf-8")
+    if "renderer.shadowCastingMode = ShadowCastingMode.On;" not in x_model_text:
+        errors.append("Imported BVE .x models do not explicitly cast realtime shadows.")
+    if "renderer.receiveShadows = true;" not in x_model_text:
+        errors.append("Imported BVE .x models do not explicitly receive realtime shadows.")
+
 if map_bootstrap.is_file():
     bootstrap_text = map_bootstrap.read_text(encoding="utf-8")
     if "track.chainageStartMeters = (float)windowStart;" not in bootstrap_text:
