@@ -44,3 +44,14 @@ A source-validation project compiles every C# script against a small set of Unit
 - Route parsing currently extracts a subset of syntax; it does not implement full BVE5.8 command semantics.
 - Nagoya_Common model (.x) parsing, materials, DDS decoding/texture upload, scenery rendering and sound asset integration are not complete.
 - Scenario SAF integration, vehicle configuration loading, signal/block behavior, and full train operation are not complete.
+
+
+## Text DirectX .x model parser
+
+- Added a clean-room text-mode .x parser for Mesh vertices, polygon faces, MeshNormals, MeshTextureCoords, MeshMaterialList, basic Material values and TextureFilename references.
+- Polygon faces are fan-triangulated into index triples; source polygon indices are retained.
+- Validates finite numeric values, vertex/normal/material index bounds, face counts, UV counts, balanced blocks and input-size limits.
+- Template declarations and unknown nested mesh blocks are skipped as balanced blocks. Binary/compressed .x, skinning, animation and other unsupported payloads are explicitly not supported.
+- The parser produces data only; Unity Mesh creation, coordinate conversion, texture decoding/binding and scene rendering are still pending.
+- Clean-room fixture tests cover a quad mesh, normals, UVs, one material/texture reference, invalid indices, binary rejection and empty documents.
+- Unity C# source validation for the parser fixture commit `42baf9e7f22df819c79cefd16361855ace0dd52c` completed successfully: https://github.com/yasuosaka1129/BVE58Android/actions/runs/47583726461
