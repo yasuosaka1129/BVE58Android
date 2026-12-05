@@ -39,6 +39,8 @@ public static class BveRouteCommandTokenizer
         if (open < 0)
         {
             result.CommandName = value.Trim();
+            if (result.CommandName.Length == 0)
+                result.Diagnostic = "コマンド名がありません。";
             return result;
         }
 
