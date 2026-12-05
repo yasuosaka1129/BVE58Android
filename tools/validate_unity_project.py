@@ -40,6 +40,22 @@ if manifest_file:
     except (json.JSONDecodeError, AttributeError) as exc:
         errors.append(f"Invalid Unity package manifest: {exc}")
 
+# Geometry integration must use all four RK stages for heading, position and grade.
+geometry_file = PROJECT / "Assets/BVE/Scripts/Geometry/BveTrackGeometry.cs"
+if not geometry_file.is_file():
+    errors.append("Track geometry implementation is missing.")
+else:
+    geometry_text = geometry_file.read_text(encoding="utf-8")
+    for required in (
+        "double k1 = CurvatureAt(cursor);",
+        "double k2 = CurvatureAt(cursor + h * 0.5);",
+        "double k4 = CurvatureAt(cursor + h);",
+        "(k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0",
+        "(grade1 + 2.0 * grade2 + 2.0 * grade3 + grade4) / 6000.0",
+    ):
+        if required not in geometry_text:
+            errors.append("Track geometry RK4 integration is incomplete: " + required)
+
 if build_settings_file:
     settings = build_settings_file.read_text(encoding="utf-8")
     scene_entries = re.findall(
