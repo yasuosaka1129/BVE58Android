@@ -15,13 +15,65 @@ namespace BVE.Unity.Simulation
 
         public BveVehiclePerformanceCurve(float[] speedsKmh, float[][] valuesByCurve)
         {
-            SpeedsKmh = speedsKmh ?? new float[0];
-            ValuesByCurve = valuesByCurve ?? new float[0][];
+            // Copy and validate incoming arrays so later caller mutations cannot corrupt
+            // the runtime lookup table.
+            if (speedsKmh == null || valuesByCurve == null ||
+                speedsKmh.Length < 2 || valuesByCurve.Length == 0)
+            {
+                SpeedsKmh = new float[0];
+                ValuesByCurve = new float[0][];
+                return;
+            }
+
+            var safeSpeeds = new float[speedsKmh.Length];
+            for (int i = 0; i < speedsKmh.Length; i++)
+            {
+                float speed = speedsKmh[i];
+                if (Single.IsNaN(speed) || Single.IsInfinity(speed) || speed < 0f ||
+                    (i > 0 && speed <= speedsKmh[i - 1]))
+                {
+                    SpeedsKmh = new float[0];
+                    ValuesByCurve = new float[0][];
+                    return;
+                }
+                safeSpeeds[i] = speed;
+            }
+
+            var safeCurves = new float[valuesByCurve.Length][];
+            for (int curve = 0; curve < valuesByCurve.Length; curve++)
+            {
+                float[] source = valuesByCurve[curve];
+                if (source == null || source.Length != safeSpeeds.Length)
+                {
+                    SpeedsKmh = new float[0];
+                    ValuesByCurve = new float[0][];
+                    return;
+                }
+
+                safeCurves[curve] = new float[source.Length];
+                for (int row = 0; row < source.Length; row++)
+                {
+                    float force = source[row];
+                    if (Single.IsNaN(force) || Single.IsInfinity(force) || force < 0f)
+                    {
+                        SpeedsKmh = new float[0];
+                        ValuesByCurve = new float[0][];
+                        return;
+                    }
+                    safeCurves[curve][row] = force;
+                }
+            }
+
+            SpeedsKmh = safeSpeeds;
+            ValuesByCurve = safeCurves;
         }
 
         public float Evaluate(float speedKmh, float normalizedStep)
         {
-            if (SpeedsKmh.Length == 0 || ValuesByCurve.Length == 0) return 0f;
+            if (SpeedsKmh.Length == 0 || ValuesByCurve.Length == 0 ||
+                Single.IsNaN(speedKmh) || Single.IsInfinity(speedKmh)) return 0f;
+            if (Single.IsNaN(normalizedStep) || Single.IsInfinity(normalizedStep))
+                normalizedStep = 0f;
 
             // BVE force tables may contain a separate characteristic for each handle
             // step. Blend adjacent curves instead of snapping to the nearest row.
