@@ -168,6 +168,8 @@ namespace BVE.Unity.Simulation
         public bool IsOverspeed { get; private set; }
         public string BrakeSystemType { get { return vehicle.BrakeSystemType; } }
         public float MaximumBrakePressurePa { get { return vehicle.MaximumBrakePressurePa; } }
+        public float VehicleMassKg { get { return vehicle.MassKg; } }
+        public float MaximumServiceBrakeForceN { get { return vehicle.MaximumServiceBrakeForceN; } }
 
         private readonly BveVehiclePerformance vehicle;
         public BveTrainDynamics(BveVehiclePerformance performance)
