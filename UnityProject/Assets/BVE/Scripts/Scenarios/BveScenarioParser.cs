@@ -12,6 +12,7 @@ public sealed class BveScenarioInfo
     public string SourceName;
     public string Title;
     public string RouteTitle;
+    public string VehicleTitle;
     public string Author;
     public string Comment;
     public string ImagePath;
@@ -80,6 +81,9 @@ public static class BveScenarioParser
                     break;
                 case "routetitle":
                     result.RouteTitle = value;
+                    break;
+                case "vehicletitle":
+                    result.VehicleTitle = value;
                     break;
                 case "author":
                     result.Author = value;
