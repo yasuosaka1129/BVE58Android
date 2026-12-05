@@ -106,25 +106,31 @@ public static class BveRouteTextParser
                     continue;
                 }
 
-                BveRouteCommandArguments parsed =
-                    BveRouteCommandTokenizer.Tokenize(statement);
-                var command = new BveRouteCommand
+                List<string> chainSegments =
+                    BveRouteCommandChainTokenizer.Split(statement);
+                for (int segmentIndex = 0; segmentIndex < chainSegments.Count; segmentIndex++)
                 {
-                    TrackPosition = currentPosition,
-                    LineNumber = lineIndex + 1,
-                    RawStatement = statement,
-                    CommandName = parsed.CommandName,
-                    CommandSuffix = parsed.Suffix,
-                    HasParentheses = parsed.HasParentheses
-                };
-                command.Arguments.AddRange(parsed.Values);
-                if (!string.IsNullOrEmpty(parsed.Diagnostic))
-                {
-                    document.Diagnostics.Add("行 " +
-                        (lineIndex + 1).ToString(CultureInfo.InvariantCulture) +
-                        ": " + parsed.Diagnostic);
+                    string segment = chainSegments[segmentIndex];
+                    BveRouteCommandArguments parsed =
+                        BveRouteCommandTokenizer.Tokenize(segment);
+                    var command = new BveRouteCommand
+                    {
+                        TrackPosition = currentPosition,
+                        LineNumber = lineIndex + 1,
+                        RawStatement = segment,
+                        CommandName = parsed.CommandName,
+                        CommandSuffix = parsed.Suffix,
+                        HasParentheses = parsed.HasParentheses
+                    };
+                    command.Arguments.AddRange(parsed.Values);
+                    if (!string.IsNullOrEmpty(parsed.Diagnostic))
+                    {
+                        document.Diagnostics.Add("行 " +
+                            (lineIndex + 1).ToString(CultureInfo.InvariantCulture) +
+                            ": " + parsed.Diagnostic);
+                    }
+                    document.Commands.Add(command);
                 }
-                document.Commands.Add(command);
             }
         }
 
