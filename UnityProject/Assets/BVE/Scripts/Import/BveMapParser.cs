@@ -363,6 +363,7 @@ namespace BVE.Unity.Import
 
                 // Resolve numeric BVE variables in command arguments before downstream builders parse them.
                 commandLine = ExpandNumericVariables(commandLine);
+                commandLine = EvaluateNumericCommandArguments(commandLine, distance);
 
                 string command = commandLine.Split('(')[0].Split('=')[0].Trim();
                 if (command.Length == 0) continue;
@@ -417,6 +418,50 @@ namespace BVE.Unity.Import
                 result.Append(current);
             }
             return result.ToString();
+        }
+
+        private string EvaluateNumericCommandArguments(string command, double currentDistance)
+        {
+            if (String.IsNullOrEmpty(command)) return command;
+            int open = command.IndexOf('(');
+            int close = command.LastIndexOf(')');
+            if (open < 0 || close <= open) return command;
+
+            string body = command.Substring(open + 1, close - open - 1);
+            var arguments = new List<string>();
+            int start = 0;
+            int nesting = 0;
+            char quote = '\0';
+            for (int i = 0; i < body.Length; i++)
+            {
+                char current = body[i];
+                if (quote != '\0')
+                {
+                    if (current == quote && (i == 0 || body[i - 1] != '\\')) quote = '\0';
+                    continue;
+                }
+                if (current == '"' || current == '\'') quote = current;
+                else if (current == '(') nesting++;
+                else if (current == ')') nesting--;
+                else if (current == ',' && nesting == 0)
+                {
+                    arguments.Add(body.Substring(start, i - start).Trim());
+                    start = i + 1;
+                }
+            }
+            arguments.Add(body.Substring(start).Trim());
+
+            for (int i = 0; i < arguments.Count; i++)
+            {
+                string argument = arguments[i];
+                if (argument.Length == 0 || argument[0] == '"' || argument[0] == '\'') continue;
+                double value;
+                if (TryEvaluate(argument, out value, currentDistance))
+                    arguments[i] = value.ToString("R", CultureInfo.InvariantCulture);
+            }
+
+            return command.Substring(0, open + 1) +
+                String.Join(", ", arguments.ToArray()) + command.Substring(close);
         }
 
         private static BveCommandCategory Classify(string command)
@@ -897,9 +942,25 @@ namespace BVE.Unity.Import
                         RequireArgumentCount(function, arguments, 2);
                         result = Math.Pow(arguments[0], arguments[1]);
                         break;
+                    case "asin":
+                        RequireArgumentCount(function, arguments, 1);
+                        result = Math.Asin(arguments[0]);
+                        break;
+                    case "acos":
+                        RequireArgumentCount(function, arguments, 1);
+                        result = Math.Acos(arguments[0]);
+                        break;
+                    case "atan":
+                        RequireArgumentCount(function, arguments, 1);
+                        result = Math.Atan(arguments[0]);
+                        break;
                     case "sin":
                         RequireArgumentCount(function, arguments, 1);
                         result = Math.Sin(arguments[0]);
+                        break;
+                    case "tan":
+                        RequireArgumentCount(function, arguments, 1);
+                        result = Math.Tan(arguments[0]);
                         break;
                     case "sqrt":
                         RequireArgumentCount(function, arguments, 1);
