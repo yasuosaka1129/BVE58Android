@@ -11,6 +11,13 @@ using UnityEngine;
 
 namespace BVE.Unity
 {
+    public enum BveAutomaticBrakeMode
+    {
+        Off = 0,
+        AllStations = 1,
+        PlatformDoorStationsOnly = 2
+    }
+
     /// <summary>
     /// Small scene entry point for testing a directly supplied BVE Map 2.02 route file.
     /// Assign the extracted route's Train_*.txt map file path in the Inspector, then use
@@ -32,6 +39,11 @@ namespace BVE.Unity
         public bool enablePrototypeDynamics = true;
         [Min(1f)] public float previewSpeedLimitKmh = 120f;
         public float previewGradePermille;
+        [Header("Automatic station braking")]
+        public BveAutomaticBrakeMode automaticBrakeMode = BveAutomaticBrakeMode.Off;
+        [Tooltip("Comma- or semicolon-separated BVE station keys or display names with platform doors.")]
+        public string platformDoorStationNames = "";
+        [Range(0.1f, 1.0f)] public float automaticBrakeDecelerationMps2 = 0.65f;
         private GameObject generatedTrack;
         private GameObject generatedGround;
         private readonly List<Material> generatedMaterials = new List<Material>();
@@ -69,8 +81,44 @@ namespace BVE.Unity
             float speedLimit = routeRuntimeProfile != null
                 ? routeRuntimeProfile.GetSpeedLimitKmh(trainDynamics.DistanceMeters, previewSpeedLimitKmh)
                 : Mathf.Max(1f, previewSpeedLimitKmh);
+            float automaticBrake = CalculateAutomaticStationBrakeRatio();
+            trainDynamics.SetAutomaticBrakeRatio(automaticBrake);
             trainDynamics.Step(Time.deltaTime, grade, speedLimit);
             UpdateVisibleTrackWindow();
+        }
+
+        private float CalculateAutomaticStationBrakeRatio()
+        {
+            if (automaticBrakeMode == BveAutomaticBrakeMode.Off ||
+                routeRuntimeProfile == null || trainDynamics == null ||
+                trainDynamics.EmergencyBrakeApplied)
+                return 0f;
+
+            BveStationStopInfo station;
+            if (!routeRuntimeProfile.TryGetNextStationStop(trainDynamics.DistanceMeters, out station))
+                return 0f;
+            if (automaticBrakeMode == BveAutomaticBrakeMode.PlatformDoorStationsOnly &&
+                !station.HasPlatformDoors)
+                return 0f;
+
+            double remaining = station.DistanceMeters - trainDynamics.DistanceMeters;
+            if (remaining <= 0.5 || trainDynamics.SpeedMps <= 0.1f)
+                return 0f;
+
+            float deceleration = Mathf.Clamp(automaticBrakeDecelerationMps2, 0.1f, 1.0f);
+            double targetSpeedSquared = 2.0 * deceleration * remaining;
+            double requiredDeceleration = (trainDynamics.SpeedMps * trainDynamics.SpeedMps) /
+                Math.Max(1.0, 2.0 * remaining);
+            if (trainDynamics.SpeedMps * trainDynamics.SpeedMps <= targetSpeedSquared)
+                return 0f;
+
+            // Convert requested deceleration into a normalized service-brake request.
+            // This is a prototype stopping aid; vehicle-specific brake force calibration
+            // and exact BVE station-stop semantics are still required.
+            float estimatedMassKg = 180000f;
+            float estimatedMaximumBrakeForceN = 260000f;
+            float requestedForce = (float)requiredDeceleration * estimatedMassKg;
+            return Mathf.Clamp01(requestedForce / estimatedMaximumBrakeForceN);
         }
 
         private void InitializeTrainRuntime(BveVehiclePerformance performance)
@@ -223,6 +271,7 @@ namespace BVE.Unity
                 loadedTrackGeometry = geometry;
                 loadedRouteLengthMeters = Math.Max(0.0, route.LengthMeters);
                 routeRuntimeProfile = new BveRouteRuntimeProfile(route, geometry);
+                routeRuntimeProfile.SetPlatformDoorStations(platformDoorStationNames);
                 statusMessage = "読み込み完了: " + route.Title + " / " + route.Events.Count + " commands";
                 BuildTrackPreview(geometry, route.LengthMeters);
                 if (createPreviewCameraIfMissing) EnsurePreviewCamera();
