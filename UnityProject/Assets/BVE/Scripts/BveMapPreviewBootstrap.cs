@@ -220,6 +220,7 @@ namespace BVE.Unity
                 stationDwellDistanceMeters = Double.NaN;
                 stationDwellRemainingSeconds = 0f;
                 stationDwellStarted = false;
+                simulationElapsedSeconds = 0.0;
                 return;
             }
 
