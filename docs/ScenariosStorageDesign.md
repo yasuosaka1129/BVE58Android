@@ -223,3 +223,12 @@ No Unity compilation or automated test has been run; these are test cases for th
 - This allows the existing Rail index collector to see the `Rail(index)` portion independently when a statement contains a chain such as `.Rail(2).SomeCommand(...)`.
 - This is syntax handling only. It does not establish the semantics of any chained command, nor determine which rail subsequent geometry belongs to. Malformed and uncommon command forms still need broader validation.
 - No Unity compilation or runtime test has been performed.
+
+
+### Route parser quote handling and Rail usage summary
+
+- Hardened inline-comment removal so doubled quotes inside a quoted argument do not accidentally end the quoted region. A literal `//` inside that string is therefore retained instead of being stripped as a comment.
+- Removed the obsolete command-name extraction helper; command parsing now consistently goes through the tokenizer.
+- Rail index entries now include the first and last route distances where each index was observed, plus an occurrence count. The detailed occurrence list still retains every source line and raw expression.
+- These summary values describe syntax occurrences only. They must not be interpreted as physical rail start/end positions: the actual BVE command state model is not implemented yet.
+- Changes are committed to the development branch. No Unity compilation or runtime tests have been run.
