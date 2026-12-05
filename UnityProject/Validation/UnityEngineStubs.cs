@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine.Networking;
 
 namespace UnityEngine
@@ -31,6 +32,40 @@ namespace UnityEngine
         public Transform transform { get; } = new Transform();
         public GameObject(string name) { }
         public T AddComponent<T>() where T : new() { return new T(); }
+    }
+
+    public struct Vector2
+    {
+        public float x, y;
+        public Vector2(float x, float y) { this.x = x; this.y = y; }
+        public static Vector2 zero { get { return new Vector2(0f, 0f); } }
+    }
+
+    public struct Vector3
+    {
+        public float x, y, z;
+        public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
+    }
+
+    public sealed class Mesh : Object
+    {
+        public string name;
+        public int subMeshCount;
+        public UnityEngine.Rendering.IndexFormat indexFormat;
+        public List<Vector3> Vertices = new List<Vector3>();
+        public List<Vector2> Uvs = new List<Vector2>();
+        public List<Vector3> Normals = new List<Vector3>();
+        public List<List<int>> SubmeshTriangles = new List<List<int>>();
+        public void SetVertices(List<Vector3> values) { Vertices = new List<Vector3>(values); }
+        public void SetUVs(int channel, List<Vector2> values) { Uvs = new List<Vector2>(values); }
+        public void SetNormals(List<Vector3> values) { Normals = new List<Vector3>(values); }
+        public void SetTriangles(List<int> values, int submesh, bool calculateBounds)
+        {
+            while (SubmeshTriangles.Count <= submesh) SubmeshTriangles.Add(new List<int>());
+            SubmeshTriangles[submesh] = new List<int>(values);
+        }
+        public void RecalculateNormals() { Normals = new List<Vector3>(Vertices); }
+        public void RecalculateBounds() { }
     }
 
     public sealed class AudioClip : Object
@@ -69,6 +104,11 @@ namespace UnityEngine
     {
         public static void LogWarning(string message, Object context) { }
     }
+}
+
+namespace UnityEngine.Rendering
+{
+    public enum IndexFormat { UInt16, UInt32 }
 }
 
 namespace UnityEngine.Networking
