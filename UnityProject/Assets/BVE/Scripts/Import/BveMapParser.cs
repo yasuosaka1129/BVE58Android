@@ -60,6 +60,7 @@ namespace BVE.Unity.Import
             route.Diagnostics.Clear();
             route.LengthMeters = 0;
             route.ScenarioPath = Path.GetFullPath(scenarioPath);
+            route.PackageRootDirectory = allowedRootDirectory;
             route.VehicleFilePath = String.Empty;
 
             if (!File.Exists(scenarioPath))
@@ -148,6 +149,7 @@ namespace BVE.Unity.Import
             route.Diagnostics.Clear();
             route.LengthMeters = 0;
             route.ScenarioPath = Path.GetFullPath(mapPath);
+            route.PackageRootDirectory = allowedRootDirectory;
             route.VehicleFilePath = String.Empty;
             route.Title = Path.GetFileNameWithoutExtension(mapPath);
 
