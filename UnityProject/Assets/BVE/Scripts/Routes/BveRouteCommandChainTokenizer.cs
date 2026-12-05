@@ -10,8 +10,26 @@ public static class BveRouteCommandChainTokenizer
 {
     public static List<string> Split(string statement)
     {
-        var result = new List<string>();
-        if (string.IsNullOrWhiteSpace(statement)) return result;
+        List<string> segments;
+        string diagnostic;
+        TrySplit(statement, out segments, out diagnostic);
+        return segments;
+    }
+
+    /// <summary>
+    /// Splits a command chain and reports malformed quote/parenthesis structure.
+    /// Segments are still returned on failure so callers can retain diagnostic
+    /// context rather than silently discarding the original statement.
+    /// </summary>
+    public static bool TrySplit(
+        string statement,
+        out List<string> segments,
+        out string diagnostic)
+    {
+        segments = new List<string>();
+        diagnostic = null;
+
+        if (string.IsNullOrWhiteSpace(statement)) return true;
 
         int segmentStart = 0;
         int depth = 0;
@@ -40,22 +58,41 @@ public static class BveRouteCommandChainTokenizer
                 depth++;
                 closedTopLevelExpression = false;
             }
-            else if (c == ')' && depth > 0)
+            else if (c == ')')
             {
+                if (depth == 0)
+                {
+                    diagnostic = "対応する '(' がない閉じ括弧 ')' があります。";
+                    break;
+                }
+
                 depth--;
                 if (depth == 0) closedTopLevelExpression = true;
             }
             else if (c == '.' && depth == 0 && closedTopLevelExpression)
             {
-                string segment = statement.Substring(segmentStart, i - segmentStart).Trim();
-                if (segment.Length > 0) result.Add(segment);
+                AddSegment(segments, statement, segmentStart, i);
                 segmentStart = i;
                 closedTopLevelExpression = false;
             }
         }
 
-        string last = statement.Substring(segmentStart).Trim();
-        if (last.Length > 0) result.Add(last);
-        return result;
+        if (diagnostic == null && inQuotes)
+            diagnostic = "コマンド文字列の引用符が閉じていません。";
+        if (diagnostic == null && depth > 0)
+            diagnostic = "コマンドの閉じ括弧 ')' がありません。";
+
+        AddSegment(segments, statement, segmentStart, statement.Length);
+        return diagnostic == null;
+    }
+
+    private static void AddSegment(
+        List<string> segments,
+        string statement,
+        int start,
+        int end)
+    {
+        string segment = statement.Substring(start, end - start).Trim();
+        if (segment.Length > 0) segments.Add(segment);
     }
 }
