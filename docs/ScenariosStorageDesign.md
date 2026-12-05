@@ -117,3 +117,27 @@ Still not implemented or verified:
 - Optional reference weights are accepted only when they are valid finite numbers greater than or equal to zero. Invalid values are reported as diagnostics.
 - The catalog now validates the optional scenario preview-image path against the selected Scenarios tree, using the same relative-path and traversal protections as Route/Vehicle references. It checks existence only; image decoding/display is not implemented.
 - These changes have been committed to the work branch. They have not been compiled or run in Unity, so they remain source-level changes pending verification.
+
+
+### Scenario discovery hardening (latest)
+
+- Catalog discovery now skips the three-byte UTF-8 BOM before inspecting the ASCII-compatible scenario header. This is important because otherwise a valid BOM-prefixed UTF-8 scenario could be rejected before reaching the parser.
+- A provider returning null bytes is reported as a per-file diagnostic rather than causing an unhandled null-reference error.
+- The parser now captures the optional `VehicleTitle` metadata field in addition to the previously supported fields.
+- The catalog validates the optional `Image` reference for presence inside the selected tree. It does not yet decode or display the image.
+- These are source-level changes only. No Unity compilation or runtime test has been performed.
+
+### Manual verification cases prepared
+
+When a Unity project and test provider are available, verify at least:
+
+1. UTF-8 scenario with and without BOM is discovered.
+2. Shift_JIS scenario is decoded correctly on the target Unity Android runtime.
+3. A normal non-BVE .txt file is ignored.
+4. Nested scenario files resolve Route, Vehicle, and Image paths relative to their own directory.
+5. A reference using `..\` is accepted only when its normalized target remains inside the selected Scenarios tree.
+6. Absolute paths, drive-qualified paths, and traversal outside the selected tree are rejected.
+7. Missing references produce diagnostics and do not stop discovery of other scenarios.
+8. A provider read failure or null byte result affects only that file, not the entire catalog scan.
+
+The four Osaka Monorail scenario files remain a planned local validation set; their third-party route and vehicle assets must not be committed to this public repository without redistribution permission.
