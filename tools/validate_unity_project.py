@@ -254,6 +254,7 @@ else:
 structure_builder = PROJECT / "Assets/BVE/Scripts/Import/BveStructureCommandBuilder.cs"
 structure_data = PROJECT / "Assets/BVE/Scripts/Core/BveRouteData.cs"
 x_renderer = PROJECT / "Assets/BVE/Scripts/Rendering/BveXModelRenderer.cs"
+structure_renderer = PROJECT / "Assets/BVE/Scripts/Rendering/BveStructureSceneRenderer.cs"
 if structure_builder.is_file() and structure_data.is_file() and x_renderer.is_file():
     structure_builder_text = structure_builder.read_text(encoding="utf-8")
     structure_data_text = structure_data.read_text(encoding="utf-8")
