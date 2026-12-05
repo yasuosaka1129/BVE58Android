@@ -18,6 +18,12 @@ public sealed class BveScenarioInfo
     public string ImagePath;
     public List<BveScenarioReference> Routes = new List<BveScenarioReference>();
     public List<BveScenarioReference> Vehicles = new List<BveScenarioReference>();
+
+    // Populated by BveScenarioCatalog after scanning the selected Scenarios tree.
+    // These paths are normalized and remain relative to that tree.
+    public List<BveResolvedReference> ResolvedRoutes = new List<BveResolvedReference>();
+    public List<BveResolvedReference> ResolvedVehicles = new List<BveResolvedReference>();
+    public string ResolvedImagePath;
     public List<string> Diagnostics = new List<string>();
 }
 
