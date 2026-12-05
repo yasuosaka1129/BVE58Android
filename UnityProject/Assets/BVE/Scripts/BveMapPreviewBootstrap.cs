@@ -707,6 +707,23 @@ namespace BVE.Unity
         }
 
         /// <summary>
+        /// Finds the next station timetable row for the current route position.
+        /// Returns the signed distance to the station stop marker in metres.
+        /// </summary>
+        public bool TryGetNextRouteStationSchedule(double trainDistanceMeters,
+            out BveRouteStationScheduleEntry schedule, out double distanceToStopMeters)
+        {
+            if (routeRuntimeProfile == null)
+            {
+                schedule = null;
+                distanceToStopMeters = 0.0;
+                return false;
+            }
+            return routeRuntimeProfile.TryGetNextStationSchedule(trainDistanceMeters,
+                out schedule, out distanceToStopMeters);
+        }
+
+        /// <summary>
         /// Returns the next route-defined ground signal and the aspect index selected
         /// by current block occupancy. The index is the route's Signal.Aspects column,
         /// not a guessed Japanese indication name.
