@@ -238,7 +238,7 @@ else:
         "name == \"x.interpolate\"",
         "x = args.Count > 0 ? args[0] : 0.0;",
         "y = args.Count > 1 ? args[1] : 0.0;",
-        "else y = args[0]",
+        "else if (args.Count > 0) y = args[0];",
         "TrackPrefix.Replace(item.Arguments",
         "result.Add(key, Build(trackRoute, integrationStep, lateral, vertical,",
     ):
