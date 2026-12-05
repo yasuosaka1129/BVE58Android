@@ -387,6 +387,7 @@ namespace BVE.Unity
                 timetableClockAvailable = false;
                 timetableStartSeconds = 0;
                 timetableAnchorStationKey = String.Empty;
+                timetableStartTimeOverridden = false;
                 if (!String.IsNullOrEmpty(route.VehicleFilePath))
                 {
                     BveVehicleDocument vehicle = new BveVehicleParser().Load(route.VehicleFilePath, importedPackageRoot);
@@ -888,6 +889,7 @@ namespace BVE.Unity
 
             timetableStartSeconds = startTime.SecondsSinceMidnight;
             timetableAnchorStationKey = first.StationKey ?? String.Empty;
+            timetableStartTimeInput = startTime.ToDisplayString();
             timetableClockAvailable = true;
         }
 
