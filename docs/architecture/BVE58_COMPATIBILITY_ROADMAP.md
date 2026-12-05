@@ -42,7 +42,9 @@ The long-term product goal is the highest practical compatibility with BVE Train
 - A source-validation project compiles the current Unity C# source against Unity API stubs and runs smoke tests.
 - This source validation is not a Unity Editor compile, Android IL2CPP build, or device test.
 - RailStart, cant, turnout traversal, mesh rendering, scenery, full vehicle import/physics, signals and safety systems are not complete.
-- Shift_JIS/Windows-31J Android runtime decoding remains unimplemented.
+- A shared text decoder now routes Android byte decoding through Java's charset implementation; Windows-31J aliases are kept distinct from standard Shift_JIS. Actual Android device decoding and Unity Editor code-page availability are not yet verified.
+- Shared asset references can now resolve relative to a map or from the Scenarios root, which supports sibling packs such as Nagoya_Common. DDS legacy headers (DXT1/3/5 and DX10 marker) can be inspected, but no DDS pixel decoder or Unity texture upload exists yet.
+- Nagoya_Common .x model parsing, model materials, texture binding, audio references and scenery rendering are not implemented.
 - The parser does not yet implement the complete BVE5.8 command set.
 
 ## Delivery phases
@@ -68,7 +70,9 @@ Run a broad, permission-cleared route/vehicle corpus. Compare parser outputs, ev
 ## Immediate next tasks
 
 1. Add per-command typed event models with source file, line and route-distance provenance.
-2. Expand the current rail interpreter to preserve per-rail state and implement documented RailStart/Curve/Gradient/Rail semantics with tests.
-3. Add Windows-31J/Shift_JIS decoding support suitable for Unity Android.
-4. Create a small clean-room map fixture suite for parallel rails, curves, gradients and junctions.
-5. Add a compatibility diagnostic report so every unsupported command is visible rather than silently discarded.
+2. Verify Windows-31J/Shift_JIS decoding on Android and Unity Editor, including Japanese fixture files.
+3. Implement a safe BVE .x model parser and connect materials/textures, then add DDS decoding/upload for formats found in permitted fixtures.
+4. Parse Structure.Load and related scenery commands into typed asset references and connect them to the Scenarios tree.
+5. Expand the current rail interpreter to preserve per-rail state and implement documented RailStart/Curve/Gradient/Rail semantics with tests.
+6. Create clean-room fixtures for parallel rails, curves, gradients, common-pack references and junctions.
+7. Add a compatibility diagnostic report so every unsupported command is visible rather than silently discarded.
