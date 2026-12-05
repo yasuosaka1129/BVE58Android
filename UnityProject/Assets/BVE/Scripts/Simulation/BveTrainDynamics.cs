@@ -286,7 +286,21 @@ namespace BVE.Unity.Simulation
 
         public void Step(float deltaTime, float gradePermille, float speedLimitKmh)
         {
-            float dt = IsFinite(deltaTime) ? Mathf.Clamp(deltaTime, 0.001f, 0.05f) : 0.02f;
+            // Split a rendered frame into small physics steps. Previously deltaTime
+            // was clamped to 0.05 s, which silently discarded elapsed time on slower
+            // Android devices and made the train run slower at low frame rates.
+            float remaining = IsFinite(deltaTime)
+                ? Mathf.Clamp(deltaTime, 0.001f, 0.25f) : 0.02f;
+            while (remaining > 0f)
+            {
+                float step = Mathf.Min(remaining, 0.05f);
+                StepFixed(step, gradePermille, speedLimitKmh);
+                remaining -= step;
+            }
+        }
+
+        private void StepFixed(float dt, float gradePermille, float speedLimitKmh)
+        {
             if (!IsFinite(gradePermille)) gradePermille = 0f;
             gradePermille = Mathf.Clamp(gradePermille, -100f, 100f);
             CurrentSpeedLimitKmh = !IsFinite(speedLimitKmh)
