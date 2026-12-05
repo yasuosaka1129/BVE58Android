@@ -232,3 +232,11 @@ No Unity compilation or automated test has been run; these are test cases for th
 - Rail index entries now include the first and last route distances where each index was observed, plus an occurrence count. The detailed occurrence list still retains every source line and raw expression.
 - These summary values describe syntax occurrences only. They must not be interpreted as physical rail start/end positions: the actual BVE command state model is not implemented yet.
 - Changes are committed to the development branch. No Unity compilation or runtime tests have been run.
+
+### Route command-chain validation update
+
+- The command-chain tokenizer now exposes `TrySplit`, which reports unmatched closing parentheses, missing closing parentheses, and unclosed quoted strings.
+- The route text parser records these issues with the source line number while retaining the parsed segments for diagnostics.
+- The legacy `Split` method remains available and delegates to the validating implementation.
+- This is syntax validation only; it does not confirm whether a command or its arguments are valid BVE5.8 semantics.
+- No Unity compilation or Android runtime test has been performed for this update.
