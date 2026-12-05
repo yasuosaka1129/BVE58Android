@@ -67,3 +67,27 @@ The archive also contains Windows DLL plug-ins. These must not be loaded on Andr
 - Do not bundle the third-party sample route or vehicle assets in the public Git repository unless its author/license explicitly permits redistribution.
 - Keep user scenario data outside `Assets/` and outside the app installation package.
 - This document is a design specification, not a claim that the SAF bridge or BVE parser has already been implemented or tested.
+
+## Implementation status
+
+The following Unity C# foundation files have been added on the work branch:
+
+- `UnityProject/Assets/BVE/Scripts/Scenarios/BveScenarioParser.cs`
+  - Parses scenario header metadata: Title, RouteTitle, Author, Comment, Image, Route, Vehicle.
+  - Splits pipe-separated references and reads optional numeric weights.
+  - Normalizes Windows path separators to forward slashes.
+  - Exposes byte decoding with the encoding named in the scenario header.
+- `UnityProject/Assets/BVE/Scripts/Scenarios/BveScenarioCatalog.cs`
+  - Defines the `IBveScenarioTree` platform boundary.
+  - Recursively scans read-only through that provider and catalogs BVE scenario .txt files.
+  - Ignores ordinary .txt files that do not have a BVE scenario header.
+  - Reports read/decode errors as diagnostics instead of aborting the scan.
+
+Not implemented or verified yet:
+
+- Android SAF picker, persisted URI permissions, and a concrete `IBveScenarioTree` Android adapter.
+- Shift_JIS code-page availability in the actual Unity Android runtime. `Encoding.GetEncoding("shift_jis")` may require a compatible code-page provider or platform decoding adapter.
+- Scenario list UI, image loading, and route/vehicle file existence checks.
+- Unity Editor compilation and Android device testing.
+
+These files are an initial parser/catalog foundation, not a completed Android folder integration.
