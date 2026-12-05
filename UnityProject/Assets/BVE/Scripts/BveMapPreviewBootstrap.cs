@@ -580,11 +580,11 @@ namespace BVE.Unity
                 structureRenderer.Build(route, geometry, loadedTrackGeometries,
                     Math.Max(0.0, visibleStartMeters),
                     Math.Max(visibleStartMeters, visibleEndMeters));
-                ApplyShadowCastingToGeneratedRenderers();
                 if (routeRuntimeProfile != null)
                     structureRenderer.BuildSignals(route, routeRuntimeProfile, geometry,
                         loadedTrackGeometries, Math.Max(0.0, visibleStartMeters),
                         Math.Max(visibleStartMeters, visibleEndMeters));
+                ApplyShadowCastingToGeneratedRenderers();
 
                 foreach (string diagnostic in structureRenderer.Diagnostics)
                     Debug.LogWarning("[BVE Structure Preview] " + diagnostic, this);
@@ -2282,8 +2282,11 @@ namespace BVE.Unity
             generatedGround.transform.SetParent(transform, false);
             generatedGround.transform.position = new Vector3(0f, -0.15f, (float)Math.Max(100f, routeLength * 0.5));
             generatedGround.transform.localScale = new Vector3(300f, 1f, Mathf.Max(100f, (float)routeLength / 10f));
-            generatedGround.GetComponent<MeshRenderer>().sharedMaterial =
+            MeshRenderer groundRenderer = generatedGround.GetComponent<MeshRenderer>();
+            groundRenderer.sharedMaterial =
                 CreatePreviewMaterial("BVE Ground", new Color(0.20f, 0.34f, 0.22f));
+            groundRenderer.shadowCastingMode = ShadowCastingMode.On;
+            groundRenderer.receiveShadows = true;
         }
 
         private static void DestroyGenerated(GameObject value)
