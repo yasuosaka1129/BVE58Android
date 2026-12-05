@@ -28,6 +28,18 @@ namespace BVE.Unity.Simulation
         public bool HasPlatformDoors;
     }
 
+    /// <summary>
+    /// Raw signal/section event retained for the runtime signal system.
+    /// This is route metadata only; aspect calculation requires section occupancy.
+    /// </summary>
+    public sealed class BveRouteSignalEventInfo
+    {
+        public double DistanceMeters;
+        public string Command;
+        public string Arguments;
+        public BveCommandCategory Category;
+    }
+
     public sealed class BveRouteRuntimeProfile
     {
         private static readonly Regex NumberPattern = new Regex(
@@ -39,6 +51,7 @@ namespace BVE.Unity.Simulation
         private readonly float[] speedLimitValues;
         private readonly bool[] speedLimitResets;
         private readonly BveStationStopInfo[] stationStops;
+        private readonly BveRouteSignalEventInfo[] signalEvents;
         private static readonly Regex StationPutPattern = new Regex(
             @"(?i)Station\s*\[\s*['""](?<key>[^'""]+)['""]\s*\]\s*\.\s*Put\s*\((?<args>[^)]*)\)",
             RegexOptions.Compiled);
@@ -52,9 +65,21 @@ namespace BVE.Unity.Simulation
             var values = new System.Collections.Generic.List<float>();
             var resets = new System.Collections.Generic.List<bool>();
             var parsedStations = new List<BveStationStopInfo>();
+            var parsedSignals = new List<BveRouteSignalEventInfo>();
             for (int i = 0; i < route.Events.Count; i++)
             {
                 BveRouteEvent item = route.Events[i];
+                if (item.Category == BveCommandCategory.Signal ||
+                    item.Category == BveCommandCategory.Section)
+                {
+                    parsedSignals.Add(new BveRouteSignalEventInfo
+                    {
+                        DistanceMeters = item.DistanceMeters,
+                        Command = item.Command ?? String.Empty,
+                        Arguments = item.Arguments ?? String.Empty,
+                        Category = item.Category
+                    });
+                }
                 if (item.Category == BveCommandCategory.Station ||
                     (item.Command ?? String.Empty).IndexOf("Station[", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
@@ -142,6 +167,33 @@ namespace BVE.Unity.Simulation
             // Station approach lookup also expects increasing chainage.
             parsedStations.Sort((a, b) => a.DistanceMeters.CompareTo(b.DistanceMeters));
             stationStops = parsedStations.ToArray();
+            signalEvents = parsedSignals.ToArray();
+        }
+
+        /// <summary>
+        /// Returns the next raw Signal/Section event at or ahead of the train.
+        /// Signal aspects are intentionally not inferred here; they depend on block occupancy.
+        /// </summary>
+        public bool TryGetNextSignalEvent(double trainDistanceMeters,
+            out BveRouteSignalEventInfo signalEvent)
+        {
+            double distance = Math.Max(0.0, trainDistanceMeters);
+            int low = 0;
+            int high = signalEvents.Length;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (signalEvents[middle].DistanceMeters < distance) low = middle + 1;
+                else high = middle;
+            }
+
+            if (low < signalEvents.Length)
+            {
+                signalEvent = signalEvents[low];
+                return true;
+            }
+            signalEvent = null;
+            return false;
         }
 
         public bool TryGetNextStationStop(double trainDistanceMeters, out BveStationStopInfo station)
