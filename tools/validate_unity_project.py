@@ -94,8 +94,10 @@ if map_bootstrap.is_file() and picker_controller.is_file():
     controller_text = picker_controller.read_text(encoding="utf-8")
     if "TryLoadRoutePreviewFromPath" not in bootstrap_text:
         errors.append("Route bootstrap does not expose a load-result API for the importer.")
-    if "bootstrap.TryLoadRoutePreviewFromPath(path)" not in controller_text:
-        errors.append("Android importer does not check the actual route-load result.")
+    if "LoadScenario(resolvedMapPath, importedPackageRoot)" not in bootstrap_text or "LoadMapFile(resolvedMapPath, importedPackageRoot)" not in bootstrap_text:
+        errors.append("Imported route dependencies are not constrained to the installed package root.")
+    if "bootstrap.TryLoadRoutePreviewFromPath(path, installDirectory)" not in controller_text:
+        errors.append("Android importer does not pass the package root to the route loader.")
     if "path.Substring(installDirectory.Length)" not in controller_text:
         errors.append("Android route candidates are not displayed with their relative folder paths.")
     if "route.Events.Count == 0" in bootstrap_text and "読み込めるイベントがありません" not in bootstrap_text:
