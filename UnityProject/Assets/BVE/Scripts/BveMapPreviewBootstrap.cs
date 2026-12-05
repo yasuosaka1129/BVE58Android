@@ -104,7 +104,8 @@ namespace BVE.Unity
             trainDynamics.Step(Time.deltaTime, grade, speedLimit);
             if (vehicleAudioRuntime != null)
                 vehicleAudioRuntime.UpdateTrainState(
-                    trainDynamics.SpeedMps, trainDynamics.PowerNotch, trainDynamics.BrakeNotch);
+                    trainDynamics.SpeedMps, trainDynamics.PowerNotch,
+                    trainDynamics.BrakeNotch, trainDynamics.BrakeNotches);
             UpdateVisibleTrackWindow();
         }
 
