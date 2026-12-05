@@ -629,6 +629,20 @@ if router_file.is_file():
             errors.append("USB controller diagnostics/remapping is incomplete: " + required)
 
 
+# Controller axis endpoints must be configurable and guarded against zero-width ranges.
+if router_file.is_file():
+    for required in (
+        "public void ConfigureAxisRanges(",
+        "ConfigureRange(powerMinimum, powerMaximum, -1f, 1f",
+        "ConfigureRange(brakeMinimum, brakeMaximum, 0f, 1f",
+        "high - low < 0.05f",
+        "minimum = fallbackMinimum;",
+        "maximum = fallbackMaximum;",
+    ):
+        if required not in router_text:
+            errors.append("Controller axis range calibration is incomplete: " + required)
+
+
 if errors:
     print("Unity project integrity check: FAILED")
     for error in errors:
