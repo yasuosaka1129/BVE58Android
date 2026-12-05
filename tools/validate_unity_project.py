@@ -250,6 +250,29 @@ else:
         if required not in geometry_text:
             errors.append("Track-relative position sampling is incomplete: " + required)
 
+# Other-track cant interpolation supports BVE half-sine and linear functions.
+if multi_track_builder.is_file() and track_geometry.is_file():
+    builder_text = multi_track_builder.read_text(encoding="utf-8")
+    geometry_text = track_geometry.read_text(encoding="utf-8")
+    for required in (
+        "ref int interpolationFunction",
+        'name == "cant.setfunction"',
+        "selected == 0 || selected == 1",
+        "UseHalfSineInterpolation = interpolationFunction == 0",
+        "currentTrackCant",
+        "trackCantFunction",
+    ):
+        if required not in builder_text:
+            errors.append("Other-track cant interpolation support is incomplete: " + required)
+    for required in (
+        "public bool UseHalfSineInterpolation;",
+        "if (e.UseHalfSineInterpolation)",
+        "(1.0 - Math.Cos(Math.PI * t)) * 0.5",
+        "if (distance > e.End)\n                return e.EndValue;",
+    ):
+        if required not in geometry_text:
+            errors.append("Track profile interpolation function is incomplete: " + required)
+
 # Structure.PutBetween is parsed and deforms the model across two named track samples.
 structure_builder = PROJECT / "Assets/BVE/Scripts/Import/BveStructureCommandBuilder.cs"
 structure_data = PROJECT / "Assets/BVE/Scripts/Core/BveRouteData.cs"
