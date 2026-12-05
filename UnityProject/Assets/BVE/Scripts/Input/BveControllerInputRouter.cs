@@ -33,6 +33,8 @@ namespace BVE.Unity.Input
 
         public BveTrainInputState CurrentState { get; private set; } = BveTrainInputState.Neutral;
         public string ActiveDeviceName { get; private set; } = "Touch / no controller";
+        public bool HasConnectedController => !string.IsNullOrEmpty(resolvedDeviceId);
+        public bool HasUsableAxes => powerControl != null && brakeControl != null;
 
         public void ConfigureNotches(int powerCount, int brakeCount)
         {
