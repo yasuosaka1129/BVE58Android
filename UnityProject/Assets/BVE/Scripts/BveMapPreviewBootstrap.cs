@@ -688,8 +688,8 @@ namespace BVE.Unity
                 "運転経過 " + clockText, statusStyle);
             string operationState = !operationStarted ? "未開始" :
                 (operationPaused ? "一時停止中" : "運転中");
-            GUI.Box(new Rect(margin, margin + 162f * scale, 190f * scale, 28f * scale),
-                "状態 " + operationState, statusStyle);
+            GUI.Box(new Rect(Screen.width - 190f * scale - margin, margin + 110f * scale,
+                190f * scale, 28f * scale), "状態 " + operationState, statusStyle);
             Rect operationRect = new Rect(Screen.width - 190f * scale - margin,
                 margin + 64f * scale, 190f * scale, 42f * scale);
             string operationButtonLabel = !operationStarted ? "運転開始" :
@@ -703,7 +703,7 @@ namespace BVE.Unity
             float hudGradePermille = routeRuntimeProfile != null
                 ? routeRuntimeProfile.GetGradePermille(trainDynamics.DistanceMeters)
                 : previewGradePermille;
-            GUI.Box(new Rect(margin, margin + 194f * scale, 230f * scale, 48f * scale),
+            GUI.Box(new Rect(margin, margin + 162f * scale, 230f * scale, 48f * scale),
                 "位置  " + trainDynamics.DistanceMeters.ToString("0") + " m\n" +
                 "制限 " + hudSpeedLimitKmh.ToString("0") + " km/h  /  勾配 " +
                 hudGradePermille.ToString("+0.0;-0.0;0.0") + "‰", statusStyle);
