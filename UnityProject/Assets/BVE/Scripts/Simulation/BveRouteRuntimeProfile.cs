@@ -45,6 +45,27 @@ namespace BVE.Unity.Simulation
     }
 
     /// <summary>
+    /// Parsed placement of a BVE ground signal. The aspect key is resolved
+    /// against the route's Signal.Load list separately from section occupancy.
+    /// </summary>
+    public sealed class BveRouteSignalPlacementInfo
+    {
+        public double DistanceMeters;
+        public string AspectKey;
+        public int SectionOffset;
+        public string TrackKey;
+        public double X;
+        public double Y;
+        public double Z;
+        public double RotationX;
+        public double RotationY;
+        public double RotationZ;
+        public int Tilt;
+        public double Span;
+        public int SourceOrder;
+    }
+
+    /// <summary>
     /// Parsed BVE Section.Begin / Section.BeginNew boundary.
     /// SignalIndices[n] is the route-defined signal index for a preceding train
     /// occupying the section n blocks ahead. Occupancy and aspect names are resolved
@@ -90,7 +111,11 @@ namespace BVE.Unity.Simulation
         private readonly bool[] speedLimitResets;
         private readonly BveStationStopInfo[] stationStops;
         private readonly BveRouteSignalEventInfo[] signalEvents;
+        private readonly BveRouteSignalPlacementInfo[] signalPlacements;
         private readonly BveRouteBlockSectionInfo[] blockSections;
+        private static readonly Regex SignalPutPattern = new Regex(
+            @"(?i)^\\s*Signal\\s*\\[\\s*(?<key>'[^']*'|\"[^\"]*\"|[^\\]]+)\\s*\\]\\s*\\.\\s*Put\\s*\\((?<args>.*)\\)\\s*;?\\s*$",
+            RegexOptions.Compiled | RegexOptions.Singleline);
         private static readonly Regex StationPutPattern = new Regex(
             @"(?i)Station\s*\[\s*['""](?<key>[^'""]+)['""]\s*\]\s*\.\s*Put\s*\((?<args>[^)]*)\)",
             RegexOptions.Compiled);
@@ -105,6 +130,7 @@ namespace BVE.Unity.Simulation
             var resets = new System.Collections.Generic.List<bool>();
             var parsedStations = new List<BveStationStopInfo>();
             var parsedSignals = new List<BveRouteSignalEventInfo>();
+            var parsedSignalPlacements = new List<BveRouteSignalPlacementInfo>();
             var parsedBlockSections = new List<BveRouteBlockSectionInfo>();
             for (int i = 0; i < route.Events.Count; i++)
             {
@@ -123,6 +149,15 @@ namespace BVE.Unity.Simulation
                         Category = item.Category,
                         SourceOrder = i
                     });
+                }
+                if (item.Category == BveCommandCategory.Signal &&
+                    !Double.IsNaN(item.DistanceMeters) &&
+                    !Double.IsInfinity(item.DistanceMeters) &&
+                    item.DistanceMeters >= 0.0)
+                {
+                    BveRouteSignalPlacementInfo placement;
+                    if (TryParseSignalPlacement(item.Arguments, item.DistanceMeters, i, out placement))
+                        parsedSignalPlacements.Add(placement);
                 }
                 string sectionCommand = (item.Command ?? String.Empty).Trim();
                 bool isSectionBegin = sectionCommand.Equals("Section.Begin",
@@ -249,12 +284,151 @@ namespace BVE.Unity.Simulation
             });
             signalEvents = parsedSignals.ToArray();
 
+            parsedSignalPlacements.Sort((a, b) =>
+            {
+                int byDistance = a.DistanceMeters.CompareTo(b.DistanceMeters);
+                return byDistance != 0 ? byDistance : a.SourceOrder.CompareTo(b.SourceOrder);
+            });
+            signalPlacements = parsedSignalPlacements.ToArray();
+
             parsedBlockSections.Sort((a, b) =>
             {
                 int byDistance = a.DistanceMeters.CompareTo(b.DistanceMeters);
                 return byDistance != 0 ? byDistance : a.SourceOrder.CompareTo(b.SourceOrder);
             });
             blockSections = parsedBlockSections.ToArray();
+        }
+
+        private static bool TryParseSignalPlacement(string source, double distance,
+            int sourceOrder, out BveRouteSignalPlacementInfo placement)
+        {
+            placement = null;
+            if (String.IsNullOrWhiteSpace(source)) return false;
+            Match match = SignalPutPattern.Match(source);
+            if (!match.Success) return false;
+
+            List<string> args = SplitSignalArguments(match.Groups["args"].Value);
+            if (args.Count != 4 && args.Count != 10) return false;
+
+            string key = UnquoteSignalKey(match.Groups["key"].Value.Trim());
+            if (String.IsNullOrWhiteSpace(key)) return false;
+
+            int sectionOffset;
+            if (!Int32.TryParse(args[0].Trim(), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out sectionOffset) || sectionOffset < 0)
+                return false;
+
+            double x, y;
+            if (!TryFiniteDouble(args[2], out x) || !TryFiniteDouble(args[3], out y))
+                return false;
+
+            double z = 0.0, rx = 0.0, ry = 0.0, rz = 0.0, span = 0.0;
+            int tilt = 0;
+            if (args.Count == 10)
+            {
+                if (!TryFiniteDouble(args[4], out z) ||
+                    !TryFiniteDouble(args[5], out rx) ||
+                    !TryFiniteDouble(args[6], out ry) ||
+                    !TryFiniteDouble(args[7], out rz) ||
+                    !Int32.TryParse(args[8].Trim(), NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out tilt) ||
+                    tilt < 0 || tilt > 3 ||
+                    !TryFiniteDouble(args[9], out span) || span < 0.0)
+                    return false;
+            }
+
+            placement = new BveRouteSignalPlacementInfo
+            {
+                DistanceMeters = distance,
+                AspectKey = key,
+                SectionOffset = sectionOffset,
+                TrackKey = UnquoteSignalKey(args[1].Trim()),
+                X = x,
+                Y = y,
+                Z = z,
+                RotationX = rx,
+                RotationY = ry,
+                RotationZ = rz,
+                Tilt = tilt,
+                Span = span,
+                SourceOrder = sourceOrder
+            };
+            return !String.IsNullOrWhiteSpace(placement.TrackKey);
+        }
+
+        private static List<string> SplitSignalArguments(string source)
+        {
+            var values = new List<string>();
+            int start = 0;
+            char quote = '\\0';
+            int depth = 0;
+            for (int i = 0; i < source.Length; i++)
+            {
+                char c = source[i];
+                if (quote != '\\0')
+                {
+                    if (c == quote && (i == 0 || source[i - 1] != '\\\\')) quote = '\\0';
+                    continue;
+                }
+                if (c == '\\'' || c == '"') quote = c;
+                else if (c == '(') depth++;
+                else if (c == ')') depth--;
+                else if (c == ',' && depth == 0)
+                {
+                    values.Add(source.Substring(start, i - start).Trim());
+                    start = i + 1;
+                }
+            }
+            values.Add(source.Substring(start).Trim());
+            return values;
+        }
+
+        private static string UnquoteSignalKey(string value)
+        {
+            string trimmed = (value ?? String.Empty).Trim();
+            if (trimmed.Length >= 2 &&
+                ((trimmed[0] == '\\'' && trimmed[trimmed.Length - 1] == '\\'') ||
+                 (trimmed[0] == '"' && trimmed[trimmed.Length - 1] == '"')))
+                return trimmed.Substring(1, trimmed.Length - 2).Trim();
+            return trimmed;
+        }
+
+        private static bool TryFiniteDouble(string source, out double value)
+        {
+            return Double.TryParse(source.Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out value) &&
+                !Double.IsNaN(value) && !Double.IsInfinity(value);
+        }
+
+        /// <summary>Returns the parsed signal placements in map chainage order.</summary>
+        public IList<BveRouteSignalPlacementInfo> GetSignalPlacements()
+        {
+            return Array.AsReadOnly(signalPlacements);
+        }
+
+        /// <summary>
+        /// Finds the next placed ground signal at or ahead of the supplied route distance.
+        /// This is placement metadata only; it does not calculate the displayed aspect.
+        /// </summary>
+        public bool TryGetNextSignalPlacement(double trainDistanceMeters,
+            out BveRouteSignalPlacementInfo placement)
+        {
+            double distance = Math.Max(0.0, trainDistanceMeters);
+            int low = 0;
+            int high = signalPlacements.Length;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (signalPlacements[middle].DistanceMeters < distance) low = middle + 1;
+                else high = middle;
+            }
+            if (low < signalPlacements.Length)
+            {
+                placement = signalPlacements[low];
+                return true;
+            }
+            placement = null;
+            return false;
         }
 
         private static bool TryParseSectionSignalIndices(string commandArguments,
