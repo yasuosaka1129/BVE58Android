@@ -369,6 +369,24 @@ namespace BVE.Unity.Import
             // These values are the documented vehicle-level mass and handle counts. Force,
             // pressure dynamics and rotating-mass effects are still not fully simulated.
             result.FallbackPerformance.MassKg = Math.Max(1f, p.TotalMassKg);
+            // BVE Dynamics inertia factors model the additional rotational inertia
+            // of powered and unpowered vehicles. Keep physical mass separate so
+            // grade force remains based on actual weight.
+            double effectiveInertialMass =
+                (double)p.MotorcarWeightKg * p.MotorcarCount *
+                    (1.0 + p.MotorcarInertiaFactor) +
+                (double)p.TrailerWeightKg * p.TrailerCount *
+                    (1.0 + p.TrailerInertiaFactor);
+            if (Double.IsNaN(effectiveInertialMass) ||
+                Double.IsInfinity(effectiveInertialMass) ||
+                effectiveInertialMass < p.TotalMassKg ||
+                effectiveInertialMass > 200000000.0)
+            {
+                result.Diagnostics.Add("WARNING: 回転慣性を含む有効質量を計算できないため、実質量を使用します。");
+                effectiveInertialMass = p.TotalMassKg;
+            }
+            result.FallbackPerformance.EffectiveInertialMassKg =
+                (float)Math.Max(1.0, effectiveInertialMass);
             result.FallbackPerformance.PowerNotches = Math.Max(1, p.PowerNotchCount);
             result.FallbackPerformance.BrakeNotches = Math.Max(1, p.BrakeNotchCount);
             result.FallbackPerformance.MotorcarCount = Math.Max(1, p.MotorcarCount);
