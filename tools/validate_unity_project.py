@@ -160,6 +160,14 @@ if map_bootstrap.is_file() and picker_controller.is_file():
         vehicle_text = vehicle_parser.read_text(encoding="utf-8")
         if "ResolveRelative(root, declared, allowedRoot)" not in vehicle_text or "ResolveRelative(Path.GetDirectoryName(performanceFile), declaredPath, allowedRoot)" not in vehicle_text:
             errors.append("Vehicle manifest or performance-table dependencies bypass the package-root guard.")
+        for required_reference in (
+            '"Force", "MaxForce", "Current", "MaxCurrent", "NoLoadCurrent", "Params"',
+            "ReadPerformanceFileReferences(result, path, allowedRoot)",
+            'Key = sections[sectionIndex] + "." + key',
+        ):
+            if required_reference not in vehicle_text:
+                errors.append("BVE performance dependency inventory is incomplete: " + required_reference)
+
     # All BVE text readers use one CP932 provider path. Do not silently fall back
     # to Encoding.Default, which is UTF-8 on modern .NET runtimes and can garble CP932.
     encoding_helper = PROJECT / "Assets/BVE/Scripts/Import/BveTextEncoding.cs"
