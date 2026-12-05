@@ -174,7 +174,7 @@ public static class BveRouteTextParser
 
         try
         {
-            string decoded = Encoding.GetEncoding(encodingName).GetString(bytes);
+            string decoded = BveTextEncodingDecoder.Decode(bytes, encodingName);
             return Parse(sourcePath, decoded);
         }
         catch (Exception ex)
