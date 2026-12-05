@@ -1,6 +1,6 @@
 # Multi-track route architecture
 
-Status: architecture baseline for prototype 0.3.x. This document defines the data model before replacing the current single-centerline preview. It is not a claim that multi-track rendering or turnout traversal is already implemented.
+Status: architecture baseline for prototype 0.3.x. The platform-neutral rail sample/state foundation has been added, but BVE command interpretation, multi-track rendering and turnout traversal are not implemented yet.
 
 ## Goals
 - Preserve the existing distance-indexed route event pipeline and single-track behaviour.
@@ -48,7 +48,7 @@ The train's active path is a sequence of rail segments, not simply the nearest v
 - Add regression fixtures for one rail, parallel rails, rail elevation differences, curves, gradients, includes and explicit turnouts before enabling multi-track mode by default.
 
 ## Implementation sequence
-1. Introduce typed rail/event/state/sample/connection models and adapt the existing centreline as the default rail.
+1. Introduce typed rail/event/state/sample/connection models and adapt the existing centreline as the default rail. (Partial: rail state, sample, local vector and per-rail sampler exist; route event conversion and connection models remain.)
 2. Parse and resolve BVE rail-indexed events without changing the current preview.
 3. Add multi-rail sampling tests and discontinuity diagnostics.
 4. Render independent rail meshes and verify the Osaka Monorail route plus a parallel-track fixture.
