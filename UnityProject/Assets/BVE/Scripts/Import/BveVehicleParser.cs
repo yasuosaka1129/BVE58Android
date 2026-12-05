@@ -83,6 +83,14 @@ namespace BVE.Unity.Import
             "Ats", "Ats32", "Ats64"
         };
 
+        // BVE 5 vehicle performance files may reference more than the basic Force
+        // tables. Inventory every documented table so Android imports do not silently
+        // ignore load-compensation, current, or step-parameter dependencies.
+        private static readonly string[] PerformanceFileReferenceKeys =
+        {
+            "Force", "MaxForce", "Current", "MaxCurrent", "NoLoadCurrent", "Params"
+        };
+
         public BveVehicleDocument Load(string vehicleFilePath)
         {
             return Load(vehicleFilePath, null);
@@ -505,16 +513,11 @@ namespace BVE.Unity.Import
                 result.PerformanceSections[section][key] = value;
 
                 // Performance sections also contain numeric tuning values such as
-                // jerk limits and control speeds. Only Force is a file reference;
-                // resolving every value as a path produced false missing-file warnings.
-                if (String.Equals(key, "Force", StringComparison.OrdinalIgnoreCase))
-                {
-                    string resolved = ResolveRelative(Path.GetDirectoryName(path), value, allowedRoot);
-                    if (resolved == null || !File.Exists(resolved))
-                        result.Diagnostics.Add("WARNING: 性能テーブル参照が見つかりません: [" +
-                            section + "] " + key + " = " + value);
-                }
+                // jerk limits and control speeds. File references are resolved in a
+                // dedicated pass after all sections have been collected.
             }
+
+            ReadPerformanceFileReferences(result, path, allowedRoot);
 
             BveVehiclePerformanceCurve powerCurve = ReadForceTable(result, path, "Power", allowedRoot);
             if (powerCurve != null)
@@ -538,6 +541,55 @@ namespace BVE.Unity.Import
                 result.Diagnostics.Add("INFO: 性能ファイルに [Brake] セクションがありません。");
         }
 
+
+        private static void ReadPerformanceFileReferences(
+            BveVehicleDocument result, string performanceFile, string allowedRoot)
+        {
+            string[] sections = { "Power", "Brake" };
+            string root = Path.GetDirectoryName(performanceFile);
+            int referenceCount = 0;
+            for (int sectionIndex = 0; sectionIndex < sections.Length; sectionIndex++)
+            {
+                Dictionary<string, string> values;
+                if (!result.PerformanceSections.TryGetValue(sections[sectionIndex], out values))
+                    continue;
+
+                for (int keyIndex = 0; keyIndex < PerformanceFileReferenceKeys.Length; keyIndex++)
+                {
+                    string key = PerformanceFileReferenceKeys[keyIndex];
+                    string declaredPath;
+                    if (!values.TryGetValue(key, out declaredPath) ||
+                        String.IsNullOrWhiteSpace(declaredPath))
+                        continue;
+
+                    string resolved = ResolveRelative(root, declaredPath, allowedRoot);
+                    var reference = new BveVehicleFileReference
+                    {
+                        Key = sections[sectionIndex] + "." + key,
+                        DeclaredPath = declaredPath,
+                        ResolvedPath = resolved ?? String.Empty,
+                        Exists = resolved != null && File.Exists(resolved),
+                        IsWindowsPlugin = false
+                    };
+                    result.References.Add(reference);
+                    referenceCount++;
+
+                    if (resolved == null)
+                    {
+                        result.Diagnostics.Add("WARNING: 車両性能テーブル参照が許可された車両フォルダ外のため除外しました: [" +
+                            sections[sectionIndex] + "] " + key + " = " + declaredPath);
+                    }
+                    else if (!reference.Exists)
+                    {
+                        result.Diagnostics.Add("WARNING: 車両性能テーブル参照が見つかりません: [" +
+                            sections[sectionIndex] + "] " + key + " = " + declaredPath);
+                    }
+                }
+            }
+
+            result.Diagnostics.Add("INFO: BVE車両性能ファイルのテーブル参照を " +
+                referenceCount + " 件確認しました（Force以外のテーブルは依存関係の確認段階です）。");
+        }
 
         private static BveVehiclePerformanceCurve ReadForceTable(
             BveVehicleDocument result, string performanceFile, string sectionName, string allowedRoot)
