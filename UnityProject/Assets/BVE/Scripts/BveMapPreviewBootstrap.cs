@@ -177,6 +177,7 @@ namespace BVE.Unity
         {
             if (!enablePrototypeDynamics) return;
             trainDynamics = new BveTrainDynamics(performance ?? new BveVehiclePerformance());
+            reverserPosition = trainDynamics.ReverserPosition;
             inputRouter = GetComponent<BveControllerInputRouter>();
             if (inputRouter == null)
                 inputRouter = gameObject.AddComponent<BveControllerInputRouter>();
@@ -325,6 +326,8 @@ namespace BVE.Unity
                     geometry = BveTrackGeometryBuilder.Build(route);
                 loadedTrackGeometry = geometry;
                 loadedRouteLengthMeters = Math.Max(0.0, route.LengthMeters);
+                if (trainDynamics != null)
+                    trainDynamics.SetRouteLength(loadedRouteLengthMeters);
                 routeRuntimeProfile = new BveRouteRuntimeProfile(route, geometry);
                 routeRuntimeProfile.SetPlatformDoorStations(platformDoorStationNames);
                 statusMessage = "読み込み完了: " + route.Title + " / " + route.Events.Count + " commands";
@@ -417,12 +420,22 @@ namespace BVE.Unity
             float centerButtonWidth = Mathf.Max(64f, (centerWidth - 12f * scale) * 0.5f);
             Rect reverserRect = new Rect(centerX, centerY - 58f * scale,
                 centerButtonWidth, 48f * scale);
-            if (GUI.Button(reverserRect,
-                reverserPosition > 0 ? "前進" : (reverserPosition < 0 ? "後進" : "中立"),
-                controlStyle))
+            string reverserLabel = reverserPosition > 0 ? "前進" :
+                (reverserPosition < 0 ? "後進" : "中立");
+            if (GUI.Button(reverserRect, "方向  " + reverserLabel, controlStyle))
             {
-                reverserPosition = reverserPosition == 0 ? 1 :
+                int requestedPosition = reverserPosition == 0 ? 1 :
                     (reverserPosition == 1 ? -1 : 0);
+                if (trainDynamics != null && trainDynamics.SetReverser(requestedPosition))
+                    reverserPosition = trainDynamics.ReverserPosition;
+            }
+            if (trainDynamics != null && trainDynamics.SpeedMps > 0.15f)
+            {
+                GUIStyle interlockStyle = new GUIStyle(GUI.skin.label);
+                interlockStyle.fontSize = Mathf.Clamp(Screen.width / 62, 10, 14);
+                interlockStyle.alignment = TextAnchor.MiddleCenter;
+                GUI.Label(new Rect(centerX, reverserRect.yMax, centerButtonWidth,
+                    18f * scale), "方向切替は停車中のみ", interlockStyle);
             }
             Rect hornRect = new Rect(centerX, centerY,
                 centerButtonWidth, 48f * scale);
