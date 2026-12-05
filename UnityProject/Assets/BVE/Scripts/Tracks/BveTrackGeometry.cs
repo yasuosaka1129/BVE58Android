@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Generic;
+
+/// <summary>
+/// Route-local vector using X=lateral right, Y=up, Z=forward.
+/// Kept independent of UnityEngine so geometry can be tested before rendering.
+/// </summary>
+[Serializable]
+public struct BveRouteVector3
+{
+    public double X;
+    public double Y;
+    public double Z;
+
+    public BveRouteVector3(double x, double y, double z)
+    {
+        X = x;
+        Y = y;
+        Z = z;
+    }
+
+    public double Magnitude
+    {
+        get { return Math.Sqrt(X * X + Y * Y + Z * Z); }
+    }
+
+    public BveRouteVector3 Normalized
+    {
+        get
+        {
+            double length = Magnitude;
+            return length <= 1e-12
+                ? new BveRouteVector3(0.0, 0.0, 0.0)
+                : new BveRouteVector3(X / length, Y / length, Z / length);
+        }
+    }
+
+    public static BveRouteVector3 operator +(BveRouteVector3 a, BveRouteVector3 b)
+    {
+        return new BveRouteVector3(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
+    }
+
+    public static BveRouteVector3 operator *(BveRouteVector3 value, double scale)
+    {
+        return new BveRouteVector3(value.X * scale, value.Y * scale, value.Z * scale);
+    }
+
+    public static BveRouteVector3 Cross(BveRouteVector3 a, BveRouteVector3 b)
+    {
+        return new BveRouteVector3(
+            a.Y * b.Z - a.Z * b.Y,
+            a.Z * b.X - a.X * b.Z,
+            a.X * b.Y - a.Y * b.X);
+    }
+}
+
+/// <summary>
+/// Piecewise-constant rail state at a route distance.
+/// CurveRadius is signed metres; zero means straight. Gradient is rise/run.
+/// Offsets are measured in metres from the shared route reference alignment.
+/// </summary>
+[Serializable]
+public sealed class BveRailState
+{
+    public double TrackPosition;
+    public double LateralOffset;
+    public double VerticalOffset;
+    public double CurveRadius;
+    public double Gradient;
+}
+
+/// <summary>
+/// One sampled point and its local orientation frame for a single BVE rail.
+/// </summary>
+[Serializable]
+public sealed class BveRailSample
+{
+    public double TrackPosition;
+    public BveRouteVector3 Position;
+    public BveRouteVector3 Tangent;
+    public BveRouteVector3 Normal;
+    public BveRouteVector3 Binormal;
+}
+
+/// <summary>
+/// Independent sampled geometry for one BVE rail index.
+/// </summary>
+[Serializable]
+public sealed class BveTrackRailGeometry
+{
+    public int RailIndex;
+    public List<BveRailSample> Samples = new List<BveRailSample>();
+    public List<string> Diagnostics = new List<string>();
+}
+
+/// <summary>
+/// Builds independent rail samples from already-interpreted rail states.
+/// It does not parse BVE curve, gradient, or rail commands itself.
+/// </summary>
+public static class BveTrackGeometryBuilder
+{
+    private const int MaximumSampleCount = 1000000;
+    private const double StraightRadiusThreshold = 1e-9;
+
+    public static bool TryBuildRail(
+        int railIndex,
+        IList<BveRailState> states,
+        double sampleInterval,
+        out BveTrackRailGeometry geometry)
+    {
+        geometry = new BveTrackRailGeometry { RailIndex = railIndex };
+
+        if (railIndex < 0)
+            return Fail(geometry, "Rail 番号は 0 以上である必要があります。");
+        if (states == null || states.Count == 0)
+            return Fail(geometry, "Rail state がありません。");
+        if (!IsFinite(sampleInterval) || sampleInterval <= 0.0)
+            return Fail(geometry, "サンプリング間隔は有限の正数である必要があります。");
+
+        double previousPosition = -1.0;
+        for (int i = 0; i < states.Count; i++)
+        {
+            BveRailState state = states[i];
+            if (state == null)
+                return Fail(geometry, "null の Rail state があります（項目 " + i + "）。");
+            if (!IsFinite(state.TrackPosition) || state.TrackPosition < 0.0 ||
+                !IsFinite(state.LateralOffset) || !IsFinite(state.VerticalOffset) ||
+                !IsFinite(state.CurveRadius) || !IsFinite(state.Gradient))
+                return Fail(geometry, "Rail state に不正な数値があります（項目 " + i + "）。");
+            if (i > 0 && state.TrackPosition <= previousPosition)
+                return Fail(geometry, "Rail state の距離は厳密な昇順である必要があります。");
+            previousPosition = state.TrackPosition;
+        }
+
+        double x = 0.0;
+        double y = 0.0;
+        double z = states[0].TrackPosition;
+        double heading = 0.0;
+
+        AddSample(geometry, states[0], states[0].TrackPosition, x, y, z, heading);
+
+        for (int stateIndex = 0; stateIndex < states.Count - 1; stateIndex++)
+        {
+            BveRailState active = states[stateIndex];
+            BveRailState next = states[stateIndex + 1];
+            double distance = active.TrackPosition;
+            double remaining = next.TrackPosition - distance;
+
+            while (remaining > 1e-9)
+            {
+                double step = Math.Min(sampleInterval, remaining);
+                double nextHeading = heading;
+
+                if (Math.Abs(active.CurveRadius) > StraightRadiusThreshold)
+                {
+                    double curvature = 1.0 / active.CurveRadius;
+                    nextHeading += step * curvature;
+                    x += (Math.Cos(heading) - Math.Cos(nextHeading)) / curvature;
+                    z += (Math.Sin(nextHeading) - Math.Sin(heading)) / curvature;
+                }
+                else
+                {
+                    z += step * Math.Cos(heading);
+                    x += step * Math.Sin(heading);
+                }
+
+                y += step * active.Gradient;
+                heading = nextHeading;
+                distance += step;
+                remaining = next.TrackPosition - distance;
+
+                if (geometry.Samples.Count >= MaximumSampleCount)
+                    return Fail(geometry, "Rail のサンプル数が上限を超えました。");
+
+                BveRailState offsetState = remaining <= 1e-9 ? next : active;
+                AddSample(geometry, offsetState, distance, x, y, z, heading);
+            }
+        }
+
+        return geometry.Samples.Count > 0;
+    }
+
+    private static void AddSample(
+        BveTrackRailGeometry geometry,
+        BveRailState state,
+        double distance,
+        double x,
+        double y,
+        double z,
+        double heading)
+    {
+        var tangent = new BveRouteVector3(
+            Math.Sin(heading), state.Gradient, Math.Cos(heading)).Normalized;
+        var lateral = new BveRouteVector3(Math.Cos(heading), 0.0, -Math.Sin(heading));
+        var normal = BveRouteVector3.Cross(tangent, lateral).Normalized;
+        var binormal = BveRouteVector3.Cross(normal, tangent).Normalized;
+        var position = new BveRouteVector3(x, y, z) +
+            lateral * state.LateralOffset +
+            normal * state.VerticalOffset;
+
+        geometry.Samples.Add(new BveRailSample
+        {
+            TrackPosition = distance,
+            Position = position,
+            Tangent = tangent,
+            Normal = normal,
+            Binormal = binormal
+        });
+    }
+
+    private static bool Fail(BveTrackRailGeometry geometry, string diagnostic)
+    {
+        geometry.Diagnostics.Add(diagnostic);
+        return false;
+    }
+
+    private static bool IsFinite(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+}
