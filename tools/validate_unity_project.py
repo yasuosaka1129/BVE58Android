@@ -578,6 +578,9 @@ if router_file.is_file():
         "FindDeviceAxis(device, brakePath, joystickBrakeAlternatePath)",
         "private InputControl<float> FindDeviceAxis(",
         "candidate.device == device",
+        "InputControlPath.TryFindControl<float>(device, relativePath)",
+        "GetDeviceRelativeControlPath(paths[i])",
+        "private string GetDeviceRelativeControlPath(string path)",
     ):
         if required not in router_text:
             errors.append("JC-PS201U alternate HID axis mapping is incomplete: " + required)
@@ -585,6 +588,22 @@ if router_file.is_file():
 
 # USB controller diagnostics and runtime axis remapping support 101U/201U
 # without assuming that all HID adapters expose identical control names.
+if map_bootstrap.is_file():
+    bootstrap_text = map_bootstrap.read_text(encoding="utf-8")
+    for required in (
+        "private bool controllerSettingsVisible;",
+        "private void DrawControllerSettingsWindow(float scale)",
+        "inputRouter.GetAxisDiagnostics(16)",
+        "inputRouter.SetCustomAxisPaths(",
+        'SettingsPrefix + "ControllerPowerAxis"',
+        'SettingsPrefix + "ControllerBrakeAxis"',
+        '"コントローラー設定"',
+        '"自動判定に戻す"',
+    ):
+        if required not in bootstrap_text:
+            errors.append("Controller settings UI is incomplete: " + required)
+
+
 if router_file.is_file():
     for required in (
         "public void SetCustomAxisPaths(string powerPath, string brakePath)",
