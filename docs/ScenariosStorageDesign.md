@@ -213,3 +213,13 @@ No Unity compilation or automated test has been run; these are test cases for th
 - This is deliberately only a syntax index. It does not yet assign subsequent commands to a rail, interpret `RailStart`/`RailEnd`, calculate track coordinates, connect rail segments, or render multiple tracks. Those semantics must be implemented against verified BVE5.8 command specifications.
 - Non-integer, missing, or extra arguments on a `Rail` expression produce diagnostics. The original command remains in the route timeline.
 - No Unity compilation, automated test, or Android runtime test has been performed.
+
+
+### Chained route-command tokenization
+
+- Added `BveRouteCommandChainTokenizer.cs` to split a statement into ordered command-expression segments when a dot follows a balanced parenthesized expression at top level.
+- The route text parser now emits one command record per recognized segment, keeping the same route distance and source line.
+- Parentheses and dots inside quoted arguments are not used as chain separators; doubled quotes are handled while scanning.
+- This allows the existing Rail index collector to see the `Rail(index)` portion independently when a statement contains a chain such as `.Rail(2).SomeCommand(...)`.
+- This is syntax handling only. It does not establish the semantics of any chained command, nor determine which rail subsequent geometry belongs to. Malformed and uncommon command forms still need broader validation.
+- No Unity compilation or runtime test has been performed.
