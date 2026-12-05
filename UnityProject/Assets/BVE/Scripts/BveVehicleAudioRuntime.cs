@@ -30,7 +30,7 @@ namespace BVE.Unity
         private AudioClip runClip;
         private bool hornHeld;
         private bool configured;
-        private int activeMotorNotch = -1;
+        private bool runLoadRequested;
 
         public bool HasHornAudio
         {
@@ -59,16 +59,11 @@ namespace BVE.Unity
         public void Configure(IList<BveVehicleSoundEntry> entries)
         {
             StopAllCoroutines();
-            hornBeginClip = null;
-            hornEndClip = null;
-            runClip = null;
-            motorSamples.Clear();
+            StopAndClearSources();
+            ReleaseLoadedClips();
             hornHeld = false;
-            activeMotorNotch = -1;
+            runLoadRequested = false;
             configured = true;
-            hornSource.Stop();
-            motorSource.Stop();
-            runSource.Stop();
 
             if (entries == null) return;
             for (int i = 0; i < entries.Count; i++)
@@ -90,8 +85,11 @@ namespace BVE.Unity
                 }
                 else if (String.Equals(entry.Section, "Run", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (runClip == null)
+                    if (!runLoadRequested)
+                    {
+                        runLoadRequested = true;
                         StartCoroutine(LoadClip(entry.ResolvedPath, "Run", entry.Key));
+                    }
                 }
             }
         }
@@ -221,16 +219,47 @@ namespace BVE.Unity
             return AudioType.UNKNOWN;
         }
 
-        private void OnDestroy()
+        private void StopAndClearSources()
         {
-            if (hornSource != null) hornSource.Stop();
-            if (motorSource != null) motorSource.Stop();
-            if (runSource != null) runSource.Stop();
+            if (hornSource != null)
+            {
+                hornSource.Stop();
+                hornSource.clip = null;
+            }
+            if (motorSource != null)
+            {
+                motorSource.Stop();
+                motorSource.clip = null;
+            }
+            if (runSource != null)
+            {
+                runSource.Stop();
+                runSource.clip = null;
+            }
+        }
+
+        private void ReleaseLoadedClips()
+        {
             if (hornBeginClip != null) Destroy(hornBeginClip);
             if (hornEndClip != null) Destroy(hornEndClip);
-            for (int i = 0; i < motorSamples.Count; i++)
-                if (motorSamples[i].Clip != null) Destroy(motorSamples[i].Clip);
             if (runClip != null) Destroy(runClip);
+            for (int i = 0; i < motorSamples.Count; i++)
+            {
+                if (motorSamples[i] != null && motorSamples[i].Clip != null)
+                    Destroy(motorSamples[i].Clip);
+            }
+
+            hornBeginClip = null;
+            hornEndClip = null;
+            runClip = null;
+            motorSamples.Clear();
+        }
+
+        private void OnDestroy()
+        {
+            StopAllCoroutines();
+            StopAndClearSources();
+            ReleaseLoadedClips();
         }
     }
 }
