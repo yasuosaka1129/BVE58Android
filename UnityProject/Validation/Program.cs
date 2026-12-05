@@ -10,6 +10,7 @@ internal static class Program
             TestCommandChainAndArguments();
             TestRouteParseAndTimeline();
             TestScenarioReferenceSafety();
+            TestIndependentRailGeometry();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -73,6 +74,50 @@ internal static class Program
         Assert(resolved.Count == 1 && !resolved[0].Exists &&
             !string.IsNullOrEmpty(resolved[0].Diagnostic),
             "invalid scenario path was treated as the Scenarios root");
+    }
+
+    private static void TestIndependentRailGeometry()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, CurveRadius = 0.0, Gradient = 0.1 },
+            new BveRailState
+            {
+                TrackPosition = 20.0,
+                LateralOffset = 2.0,
+                CurveRadius = 0.0,
+                Gradient = 0.1
+            }
+        };
+
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(3, states, 10.0, out geometry),
+            "valid rail geometry was rejected");
+        Assert(geometry.Samples.Count == 3, "rail sampler returned an incorrect sample count");
+        Assert(Math.Abs(geometry.Samples[2].Position.X - 2.0) < 1e-6,
+            "lateral offset was not applied to the rail");
+        Assert(Math.Abs(geometry.Samples[2].Position.Y - 2.0) < 1e-6,
+            "gradient was not integrated into rail elevation");
+        Assert(Math.Abs(geometry.Samples[2].Position.Z - 20.0) < 1e-6,
+            "straight rail longitudinal distance is incorrect");
+
+        var curvedStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, CurveRadius = 100.0 },
+            new BveRailState { TrackPosition = 10.0, CurveRadius = 100.0 }
+        };
+        Assert(BveTrackGeometryBuilder.TryBuildRail(4, curvedStates, 5.0, out geometry),
+            "valid curved rail geometry was rejected");
+        Assert(geometry.Samples[2].Position.X > 0.0,
+            "positive curve radius did not curve toward the positive lateral axis");
+
+        var invalidStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 10.0 },
+            new BveRailState { TrackPosition = 5.0 }
+        };
+        Assert(!BveTrackGeometryBuilder.TryBuildRail(5, invalidStates, 1.0, out geometry),
+            "out-of-order rail states were accepted");
     }
 
     private static void Assert(bool condition, string message)
