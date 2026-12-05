@@ -178,7 +178,7 @@ namespace BVE.Unity.Simulation
             vehicle.MassKg = SanitizePositive(vehicle.MassKg, 180000f, 100000000f);
             vehicle.MaximumSpeedMps = SanitizePositive(vehicle.MaximumSpeedMps, 55f, 200f);
             vehicle.MaximumTractiveEffortN = SanitizeNonNegative(vehicle.MaximumTractiveEffortN, 150000f, 100000000f);
-            vehicle.MaximumServiceBrakeForceN = SanitizeNonNegative(vehicle.MaximumServiceBrakeForceN, 260000f, 100000000f);
+            vehicle.MaximumServiceBrakeForceN = SanitizePositive(vehicle.MaximumServiceBrakeForceN, 260000f, 100000000f);
             vehicle.RollingResistanceN = SanitizeNonNegative(vehicle.RollingResistanceN, 1800f, 10000000f);
             vehicle.SpeedResistanceNsPerM = SanitizeNonNegative(vehicle.SpeedResistanceNsPerM, 85f, 1000000f);
             vehicle.MotorcarCount = Mathf.Clamp(vehicle.MotorcarCount, 0, 100);
