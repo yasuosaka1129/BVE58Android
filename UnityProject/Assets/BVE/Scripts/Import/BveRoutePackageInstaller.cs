@@ -234,7 +234,7 @@ namespace BVE.Unity.Import
                 }
                 catch (DecoderFallbackException)
                 {
-                    encoding = Encoding.GetEncoding(932);
+                    encoding = BveTextEncoding.GetCp932();
                 }
             }
 
