@@ -49,9 +49,12 @@ public static class BveTextEncodingDecoder
     {
         string normalized = name.Replace('_', '-').ToLowerInvariant();
         if (normalized == "shift-jis" || normalized == "shiftjis" ||
-            normalized == "sjis" || normalized == "cp932" ||
-            normalized == "windows-31j" || normalized == "ms-kanji")
+            normalized == "sjis")
             return "Shift_JIS";
+
+        if (normalized == "cp932" || normalized == "windows-31j" ||
+            normalized == "windows31j" || normalized == "ms-kanji")
+            return "windows-31j";
 
         if (normalized == "utf8") return "UTF-8";
         if (normalized == "utf16" || normalized == "utf-16")
