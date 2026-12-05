@@ -139,6 +139,9 @@ namespace BVE.Unity.Simulation
         public BveVehiclePerformanceCurve ElectricBrakeForceCurve;
         public int MotorcarCount = 1;
         public float MassKg = 180000f;
+        // Equivalent inertial mass includes the rotating-mass allowance parsed from
+        // BVE Dynamics parameters. Gravity and static weight still use MassKg.
+        public float EffectiveInertialMassKg = 180000f;
         public float MaximumTractiveEffortN = 150000f;
         public float MaximumServiceBrakeForceN = 260000f;
         public float MaximumSpeedMps = 55f;
@@ -183,6 +186,8 @@ namespace BVE.Unity.Simulation
         {
             vehicle = performance ?? new BveVehiclePerformance();
             vehicle.MassKg = SanitizePositive(vehicle.MassKg, 180000f, 100000000f);
+            vehicle.EffectiveInertialMassKg = SanitizePositive(
+                vehicle.EffectiveInertialMassKg, vehicle.MassKg, 200000000f);
             vehicle.MaximumSpeedMps = SanitizePositive(vehicle.MaximumSpeedMps, 55f, 200f);
             vehicle.MaximumTractiveEffortN = SanitizeNonNegative(vehicle.MaximumTractiveEffortN, 150000f, 100000000f);
             vehicle.MaximumServiceBrakeForceN = SanitizePositive(vehicle.MaximumServiceBrakeForceN, 260000f, 100000000f);
@@ -353,7 +358,10 @@ namespace BVE.Unity.Simulation
             float direction = travelDirection;
             float force = traction - brake - resistance - gradeForce * direction;
             if (!IsFinite(force)) force = 0f;
-            float acceleration = Mathf.Clamp(force / Mathf.Max(1f, vehicle.MassKg), -1.2f, 1.0f);
+            // Rotating wheelsets and motors increase the inertial load during
+            // acceleration/deceleration without changing gravitational grade force.
+            float acceleration = Mathf.Clamp(
+                force / Mathf.Max(1f, vehicle.EffectiveInertialMassKg), -1.2f, 1.0f);
             if (!IsFinite(acceleration)) acceleration = 0f;
             float nextSpeed = Mathf.Max(0, SpeedMps + acceleration * dt);
             // A route speed limit is a driving restriction, not an automatic speed
