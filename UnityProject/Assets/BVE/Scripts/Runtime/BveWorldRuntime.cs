@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// Builds a simple two-rail preview mesh from one interpreted BVE rail alignment.
+/// This is a visualization scaffold, not the full BVE track-object renderer.
+/// </summary>
+public static class BveTrackRibbonMeshBuilder
+{
+    public static bool TryBuild(
+        BveTrackRailGeometry geometry,
+        float gauge,
+        float railTopWidth,
+        out Mesh mesh,
+        out string diagnostic)
+    {
+        mesh = null;
+        diagnostic = string.Empty;
+        if (geometry == null || geometry.Samples == null || geometry.Samples.Count < 2)
+        {
+            diagnostic = "描画可能な Rail sample が2点以上ありません。";
+            return false;
+        }
+        if (!IsFinite(gauge) || gauge <= 0f ||
+            !IsFinite(railTopWidth) || railTopWidth <= 0f || railTopWidth >= gauge)
+        {
+            diagnostic = "軌間またはレール幅が不正です。";
+            return false;
+        }
+
+        var vertices = new List<Vector3>(geometry.Samples.Count * 4);
+        var uvs = new List<Vector2>(geometry.Samples.Count * 4);
+        var triangles = new List<int>((geometry.Samples.Count - 1) * 12);
+        float halfGauge = gauge * 0.5f;
+        float halfRail = railTopWidth * 0.5f;
+
+        for (int i = 0; i < geometry.Samples.Count; i++)
+        {
+            BveRailSample sample = geometry.Samples[i];
+            if (sample == null || !IsFinite(sample.Position.X) ||
+                !IsFinite(sample.Position.Y) || !IsFinite(sample.Position.Z) ||
+                !IsFinite(sample.Binormal.X) || !IsFinite(sample.Binormal.Y) ||
+                !IsFinite(sample.Binormal.Z))
+            {
+                diagnostic = "Rail sample に不正な座標があります（項目 " + i + "）。";
+                return false;
+            }
+
+            BveRouteVector3 side = sample.Binormal.Normalized;
+            BveRouteVector3 center = sample.Position + sample.Normal * 0.16;
+            AddRailPair(vertices, uvs, center, side, -halfGauge, halfRail,
+                (float)sample.TrackPosition);
+            AddRailPair(vertices, uvs, center, side, halfGauge, halfRail,
+                (float)sample.TrackPosition);
+
+            if (i > 0)
+            {
+                int previous = (i - 1) * 4;
+                int current = i * 4;
+                AddQuad(triangles, previous, current);
+                AddQuad(triangles, previous + 2, current + 2);
+            }
+        }
+
+        mesh = new Mesh();
+        mesh.name = "BVE Track Preview Rail " + geometry.RailIndex;
+        if (vertices.Count > 65535)
+            mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+        mesh.SetVertices(vertices);
+        mesh.SetUVs(0, uvs);
+        mesh.subMeshCount = 1;
+        mesh.SetTriangles(triangles, 0, false);
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        return true;
+    }
+
+    private static void AddRailPair(
+        List<Vector3> vertices,
+        List<Vector2> uvs,
+        BveRouteVector3 center,
+        BveRouteVector3 side,
+        float lateralOffset,
+        float halfWidth,
+        float longitudinal)
+    {
+        BveRouteVector3 railCenter = center + side * lateralOffset;
+        BveRouteVector3 a = railCenter + side * -halfWidth;
+        BveRouteVector3 b = railCenter + side * halfWidth;
+        vertices.Add(ToUnity(a));
+        vertices.Add(ToUnity(b));
+        uvs.Add(new Vector2(0f, longitudinal));
+        uvs.Add(new Vector2(1f, longitudinal));
+    }
+
+    private static void AddQuad(List<int> triangles, int previous, int current)
+    {
+        triangles.Add(previous);
+        triangles.Add(current);
+        triangles.Add(previous + 1);
+        triangles.Add(previous + 1);
+        triangles.Add(current);
+        triangles.Add(current + 1);
+    }
+
+    private static Vector3 ToUnity(BveRouteVector3 value)
+    {
+        return new Vector3((float)value.X, (float)value.Y, (float)value.Z);
+    }
+
+    private static bool IsFinite(float value)
+    {
+        return !float.IsNaN(value) && !float.IsInfinity(value);
+    }
+}
+
+/// <summary>
+/// Runtime entry point for the Unity 3D world. It can render interpreted route
+/// geometry when the scenario/file-system adapter supplies a parsed document.
+/// Startup preview geometry is clearly synthetic and is not a loaded BVE route.
+/// </summary>
+public sealed class BveWorldRuntime : MonoBehaviour
+{
+    private GameObject trackRoot;
+    private static BveWorldRuntime activeInstance;
+
+    public static BveWorldRuntime Active
+    {
+        get { return activeInstance; }
+    }
+
+    public bool LoadRoute(BveRouteDocument document, out List<string> diagnostics)
+    {
+        diagnostics = new List<string>();
+        if (document == null)
+        {
+            diagnostics.Add("路線ドキュメントがありません。");
+            return false;
+        }
+
+        BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
+        BveRouteTrackStateResult interpreted =
+            BveRouteTrackStateInterpreter.Interpret(timeline);
+        diagnostics.AddRange(document.Diagnostics);
+        diagnostics.AddRange(timeline.Diagnostics);
+        diagnostics.AddRange(interpreted.Diagnostics);
+
+        var geometries = new List<BveTrackRailGeometry>();
+        foreach (KeyValuePair<int, List<BveRailState>> pair in interpreted.RailStates)
+        {
+            BveTrackRailGeometry geometry;
+            if (!BveTrackGeometryBuilder.TryBuildRail(
+                pair.Key, pair.Value, 2.0, out geometry))
+            {
+                diagnostics.AddRange(geometry.Diagnostics);
+                continue;
+            }
+            geometries.Add(geometry);
+        }
+
+        if (geometries.Count == 0)
+        {
+            diagnostics.Add("対応済みの Rail/Curve/Gradient から描画可能な線路を生成できませんでした。");
+            return false;
+        }
+
+        return ReplaceTrackGeometry(geometries, diagnostics);
+    }
+
+    public bool ShowStartupPreview()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, CurveRadius = 0.0, Gradient = 0.0 },
+            new BveRailState { TrackPosition = 120.0, CurveRadius = 0.0, Gradient = 0.0 }
+        };
+        BveTrackRailGeometry geometry;
+        if (!BveTrackGeometryBuilder.TryBuildRail(0, states, 2.0, out geometry))
+            return false;
+        return ReplaceTrackGeometry(
+            new List<BveTrackRailGeometry> { geometry }, new List<string>());
+    }
+
+    private bool ReplaceTrackGeometry(
+        IList<BveTrackRailGeometry> geometries,
+        List<string> diagnostics)
+    {
+        if (trackRoot != null)
+            UnityEngine.Object.Destroy(trackRoot);
+
+        trackRoot = new GameObject("BVE Generated Track World");
+        bool anyCreated = false;
+        for (int i = 0; i < geometries.Count; i++)
+        {
+            Mesh mesh;
+            string diagnostic;
+            if (!BveTrackRibbonMeshBuilder.TryBuild(
+                geometries[i], 1.067f, 0.07f, out mesh, out diagnostic))
+            {
+                diagnostics.Add(diagnostic);
+                continue;
+            }
+
+            GameObject railObject = new GameObject("BVE Rail " + geometries[i].RailIndex);
+            railObject.transform.SetParent(trackRoot.transform, false);
+            MeshFilter filter = railObject.AddComponent<MeshFilter>();
+            filter.sharedMesh = mesh;
+            MeshRenderer renderer = railObject.AddComponent<MeshRenderer>();
+            Shader shader = Shader.Find("Standard");
+            if (shader != null)
+                renderer.sharedMaterial = new Material(shader);
+            anyCreated = true;
+        }
+        return anyCreated;
+    }
+
+    public static void CreateWorldIfNeeded()
+    {
+        if (activeInstance != null)
+            return;
+
+        if (Camera.main == null)
+        {
+            GameObject cameraObject = new GameObject("BVE World Camera");
+            cameraObject.tag = "MainCamera";
+            Camera camera = cameraObject.AddComponent<Camera>();
+            camera.fieldOfView = 60f;
+            camera.transform.position = new Vector3(0f, 18f, -24f);
+            camera.transform.LookAt(new Vector3(0f, 0f, 48f));
+        }
+
+        GameObject lightObject = new GameObject("BVE World Light");
+        Light light = lightObject.AddComponent<Light>();
+        light.type = LightType.Directional;
+
+        GameObject worldObject = new GameObject("BVE World Runtime");
+        activeInstance = worldObject.AddComponent<BveWorldRuntime>();
+        activeInstance.ShowStartupPreview();
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void OnAfterSceneLoad()
+    {
+        CreateWorldIfNeeded();
+    }
+}
