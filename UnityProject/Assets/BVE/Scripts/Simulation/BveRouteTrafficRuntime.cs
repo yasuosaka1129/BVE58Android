@@ -118,6 +118,32 @@ namespace BVE.Unity.Simulation
                 BveStationStopInfo station = GetNextStoppingStation(train);
                 double targetSpeed = train.MaximumSpeedMetersPerSecond;
 
+                // Apply the route's active speed limit (BVE values are km/h,
+                // while the traffic dynamics use metres per second).
+                float currentLimitKmh = profile.GetSpeedLimitKmh(
+                    train.FrontChainageMeters,
+                    (float)(train.MaximumSpeedMetersPerSecond * 3.6));
+                targetSpeed = Math.Min(targetSpeed, currentLimitKmh / 3.6);
+
+                // Begin braking for a lower upcoming limit instead of waiting
+                // until the train reaches the limit marker.
+                double nextLimitDistance;
+                float nextLimitKmh;
+                if (profile.TryGetNextLowerSpeedLimit(
+                    train.FrontChainageMeters, currentLimitKmh,
+                    out nextLimitDistance, out nextLimitKmh))
+                {
+                    const double speedLimitBrakingMps2 = 1.0;
+                    const double speedLimitSafetyDistanceMeters = 1.0;
+                    double distanceToLimit = Math.Max(0.0,
+                        nextLimitDistance - train.FrontChainageMeters -
+                        speedLimitSafetyDistanceMeters);
+                    double permittedApproachSpeed = Math.Sqrt(
+                        Math.Pow(nextLimitKmh / 3.6, 2.0) +
+                        2.0 * speedLimitBrakingMps2 * distanceToLimit);
+                    targetSpeed = Math.Min(targetSpeed, permittedApproachSpeed);
+                }
+
                 // Keep autonomous and externally positioned traffic separated.
                 // The leader's rear is the relevant boundary because its full length
                 // occupies the route behind its front chainage.
