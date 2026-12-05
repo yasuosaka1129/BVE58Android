@@ -283,9 +283,9 @@ namespace BVE.Unity
                     if (vehicleAudioRuntime == null)
                         vehicleAudioRuntime = gameObject.AddComponent<BveVehicleAudioRuntime>();
                     vehicleAudioRuntime.Configure(vehicle.SoundEntries);
+                    vehicleSummary = "車両: " + vehicle.Title + " / 参照 " + vehicle.References.Count + " 件";
                     if (vehicle.SoundEntries.Count > 0)
                         vehicleSummary += " / 音声参照 " + vehicle.SoundEntries.Count + " 件";
-                    vehicleSummary = "車両: " + vehicle.Title + " / 参照 " + vehicle.References.Count + " 件";
                     foreach (string diagnostic in vehicle.Diagnostics)
                         Debug.LogWarning("[BVE Vehicle] " + diagnostic, this);
 
