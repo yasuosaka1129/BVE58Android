@@ -1092,6 +1092,7 @@ namespace BVE.Unity
                 trainDynamics.SetDoorSideClosed(1, !trainDynamics.RightDoorsClosed);
             // A dedicated latched emergency-brake control is kept separate from
             // the normal service-brake notches, matching the dynamics API.
+            GUI.enabled = previousGuiEnabled && operationStarted && !operationPaused;
             Rect emergencyRect = new Rect(centerX, doorY - 46f * scale,
                 centerWidth, 42f * scale);
             Color previousControlColor = GUI.backgroundColor;
@@ -1110,6 +1111,7 @@ namespace BVE.Unity
                 ApplyTouchControls();
             }
             GUI.backgroundColor = previousControlColor;
+            GUI.enabled = previousGuiEnabled;
 
             GUI.enabled = previousGuiEnabled;
 
