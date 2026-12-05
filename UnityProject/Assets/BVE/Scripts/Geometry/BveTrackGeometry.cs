@@ -120,11 +120,18 @@ namespace BVE.Unity.Geometry
             }
 
             double curvature = CurvatureAt(chainage);
-            float heading = sampled.HeadingRadians;
+            float baseHeading = sampled.HeadingRadians;
             float lateral = (float)ProfileAt(lateralOffsets, chainage);
             float vertical = (float)ProfileAt(verticalOffsets, chainage);
-            Vector3 right = new Vector3(Mathf.Cos(heading), 0f, -Mathf.Sin(heading));
+            Vector3 right = new Vector3(Mathf.Cos(baseHeading), 0f, -Mathf.Sin(baseHeading));
             sampled.Position += right * lateral + Vector3.up * vertical;
+
+            // Derive the displaced track yaw from the lateral-offset slope.
+            // Instantaneous Position commands have zero derivative by design.
+            double lateralSlope = ProfileDerivativeAt(lateralOffsets, chainage);
+            double tangentX = Math.Sin(baseHeading) + Math.Cos(baseHeading) * lateralSlope;
+            double tangentZ = Math.Cos(baseHeading) - Math.Sin(baseHeading) * lateralSlope;
+            sampled.HeadingRadians = (float)Math.Atan2(tangentX, tangentZ);
             sampled.Chainage = chainage;
             sampled.Curvature = curvature;
             sampled.Radius = RadiusFromCurvature(curvature);
@@ -218,6 +225,27 @@ namespace BVE.Unity.Geometry
         public double GaugeAt(double distance)
         {
             return gauges.Count == 0 ? 1.067 : ProfileAt(gauges, distance);
+        }
+
+        private static double ProfileDerivativeAt(List<ProfileElement> list, double distance)
+        {
+            int low = 0, high = list.Count;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (list[middle].Start <= distance) low = middle + 1;
+                else high = middle;
+            }
+            if (low == 0) return 0.0;
+
+            ProfileElement e = list[low - 1];
+            if (e.End <= e.Start || distance > e.End) return 0.0;
+            double length = e.End - e.Start;
+            double t = Clamp01((distance - e.Start) / length);
+            double delta = e.EndValue - e.StartValue;
+            if (e.UseHalfSineInterpolation)
+                return delta * Math.PI * Math.Sin(Math.PI * t) / (2.0 * length);
+            return delta / length;
         }
 
         private static double ProfileAt(List<ProfileElement> list, double distance)
