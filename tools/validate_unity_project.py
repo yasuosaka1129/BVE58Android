@@ -98,6 +98,8 @@ if map_bootstrap.is_file() and picker_controller.is_file():
         errors.append("Imported route dependencies are not constrained to the installed package root.")
     if 'new BveVehicleParser().Load(route.VehicleFilePath, importedPackageRoot)' not in bootstrap_text:
         errors.append("Imported vehicle references are not constrained to the installed package root.")
+    if "string panelAssetRoot = String.IsNullOrEmpty(importedPackageRoot)" not in bootstrap_text or "panelReference.ResolvedPath, panelAssetRoot" not in bootstrap_text:
+        errors.append("Imported panel assets are not resolved within the installed package root.")
     vehicle_parser = PROJECT / "Assets/BVE/Scripts/Import/BveVehicleParser.cs"
     if vehicle_parser.is_file():
         vehicle_text = vehicle_parser.read_text(encoding="utf-8")
