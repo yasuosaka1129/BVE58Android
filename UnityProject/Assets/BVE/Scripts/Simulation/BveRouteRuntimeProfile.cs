@@ -63,6 +63,7 @@ namespace BVE.Unity.Simulation
         public int Tilt;
         public double Span;
         public int SourceOrder;
+        public BveSignalAspectDefinition AspectDefinition;
     }
 
     /// <summary>
@@ -157,7 +158,18 @@ namespace BVE.Unity.Simulation
                 {
                     BveRouteSignalPlacementInfo placement;
                     if (TryParseSignalPlacement(item.Arguments, item.DistanceMeters, i, out placement))
+                    {
+                        if (!route.SignalAspects.TryGetValue(placement.AspectKey,
+                            out placement.AspectDefinition))
+                        {
+                            string diagnostic = "Signal placement references an undefined aspect key '" +
+                                placement.AspectKey + "' at " + (item.SourceFile ?? "unknown map") +
+                                ":" + item.SourceLine + ". Check Signal.Load and the signal aspect list.";
+                            if (!route.Diagnostics.Contains(diagnostic))
+                                route.Diagnostics.Add(diagnostic);
+                        }
                         parsedSignalPlacements.Add(placement);
+                    }
                 }
                 string sectionCommand = (item.Command ?? String.Empty).Trim();
                 bool isSectionBegin = sectionCommand.Equals("Section.Begin",
@@ -404,6 +416,17 @@ namespace BVE.Unity.Simulation
         public IList<BveRouteSignalPlacementInfo> GetSignalPlacements()
         {
             return Array.AsReadOnly(signalPlacements);
+        }
+
+        /// <summary>
+        /// Returns the loaded aspect definition associated with a placement, if its
+        /// key exists in one of the route's Signal.Load files.
+        /// </summary>
+        public bool TryGetSignalAspect(BveRouteSignalPlacementInfo placement,
+            out BveSignalAspectDefinition aspect)
+        {
+            aspect = placement == null ? null : placement.AspectDefinition;
+            return aspect != null;
         }
 
         /// <summary>
