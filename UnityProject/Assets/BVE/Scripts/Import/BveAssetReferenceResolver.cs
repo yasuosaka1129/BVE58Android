@@ -70,6 +70,7 @@ public static class BveAssetReferenceResolver
         {
             result.ResolvedPath = resolved;
             result.Exists = true;
+            result.FormatInfo = BveAssetFormatRegistry.GetOrUnknown(resolved);
             return result;
         }
 
