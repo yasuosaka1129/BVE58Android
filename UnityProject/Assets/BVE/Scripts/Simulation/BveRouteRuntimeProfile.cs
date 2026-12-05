@@ -25,6 +25,7 @@ namespace BVE.Unity.Simulation
         public double StoppageSeconds;
         public double RearToleranceMeters;
         public double FrontToleranceMeters;
+        public bool HasPlatformDoors;
     }
 
     public sealed class BveRouteRuntimeProfile
@@ -161,6 +162,31 @@ namespace BVE.Unity.Simulation
             }
             station = null;
             return false;
+        }
+
+        /// <summary>
+        /// Marks stations as platform-door equipped using user-supplied station keys or display names.
+        /// BVE Map station commands do not provide a universal platform-door flag.
+        /// </summary>
+        public void SetPlatformDoorStations(string stationNames)
+        {
+            var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!String.IsNullOrWhiteSpace(stationNames))
+            {
+                string[] tokens = stationNames.Split(new[] { ',', ';', '\\n', '\\r' },
+                    StringSplitOptions.RemoveEmptyEntries);
+                for (int i = 0; i < tokens.Length; i++)
+                {
+                    string value = tokens[i].Trim();
+                    if (value.Length > 0) selected.Add(value);
+                }
+            }
+            for (int i = 0; i < stationStops.Length; i++)
+            {
+                BveStationStopInfo station = stationStops[i];
+                station.HasPlatformDoors = selected.Contains(station.StationKey) ||
+                    selected.Contains(station.DisplayName ?? String.Empty);
+            }
         }
 
         public float GetGradePermille(double distanceMeters)
