@@ -271,6 +271,35 @@ namespace BVE.Unity.Simulation
             return null;
         }
 
+
+        /// <summary>
+        /// Reads the current runtime state of a registered traffic train.
+        /// Values are returned in route metres and metres per second so HUD,
+        /// diagnostics and later train-control systems can share one source of truth.
+        /// </summary>
+        public bool TryGetTrainState(string trainId, out double frontChainageMeters,
+            out double trainLengthMeters, out double speedMetersPerSecond,
+            out bool isAutonomous, out bool isTerminal)
+        {
+            frontChainageMeters = 0.0;
+            trainLengthMeters = 0.0;
+            speedMetersPerSecond = 0.0;
+            isAutonomous = false;
+            isTerminal = false;
+
+            if (String.IsNullOrWhiteSpace(trainId)) return false;
+            TrafficTrain train;
+            if (!trains.TryGetValue(trainId.Trim(), out train) || train == null)
+                return false;
+
+            frontChainageMeters = train.FrontChainageMeters;
+            trainLengthMeters = train.LengthMeters;
+            speedMetersPerSecond = train.SpeedMetersPerSecond;
+            isAutonomous = train.HasAutonomousMotion;
+            isTerminal = train.IsTerminal;
+            return true;
+        }
+
         public bool RemoveTrain(string trainId)
         {
             return !String.IsNullOrWhiteSpace(trainId) && trains.Remove(trainId.Trim());
