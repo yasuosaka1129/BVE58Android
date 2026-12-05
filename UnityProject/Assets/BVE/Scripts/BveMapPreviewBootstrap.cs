@@ -65,6 +65,13 @@ namespace BVE.Unity
         private double loadedRouteLengthMeters;
         private double lastTrackWindowStartMeters = Double.NaN;
         private const double TrackWindowRebuildThresholdMeters = 25.0;
+        private bool settingsVisible;
+        private int touchPowerNotch;
+        private int touchBrakeNotch;
+        private int reverserPosition;
+        private bool hornButtonActive;
+        private bool headlightsEnabled;
+
 
         private void Start()
         {
@@ -358,83 +365,164 @@ namespace BVE.Unity
 
         private void OnGUI()
         {
-            if (!String.IsNullOrEmpty(statusMessage))
+            if (trainDynamics == null)
             {
-                GUIStyle style = new GUIStyle(GUI.skin.box);
-                style.fontSize = Mathf.Clamp(Screen.width / 32, 18, 30);
-                style.alignment = TextAnchor.UpperLeft;
-                style.wordWrap = true;
-                float width = Mathf.Min(Screen.width - 32f, 760f);
-                GUI.Box(new Rect(16f, 16f, width, 160f),
-                    statusMessage + (String.IsNullOrEmpty(vehicleSummary) ? String.Empty : "\n" + vehicleSummary), style);
-            }
-
-            if (trainDynamics != null)
-            {
-                float speedKmh = trainDynamics.SpeedMps * 3.6f;
-                string drivingStatus = "速度 " + speedKmh.ToString("0.0") + " km/h"
-                    + "   制限 " + trainDynamics.CurrentSpeedLimitKmh.ToString("0") + " km/h"
-                    + "\n力行 " + trainDynamics.PowerNotch
-                    + "   ブレーキ " + trainDynamics.BrakeNotch
-                    + "\nブレーキ圧力応答 " + (trainDynamics.ServiceBrakePressureRatio * 100f).ToString("0") + "%"
-                    + " / 自動制動 " + (trainDynamics.AutomaticBrakeRatio * 100f).ToString("0") + "%"
-                    + (automaticSpeedLimitProtectionEnabled ? " / 速度制限保護ON" : " / 速度制限保護OFF")
-                    + (trainDynamics.EmergencyBrakeApplied ? " / 非常ブレーキ" : String.Empty)
-                    + "\nブレーキ方式 " + (String.IsNullOrEmpty(trainDynamics.BrakeSystemType)
-                        ? "未指定" : trainDynamics.BrakeSystemType)
-                    + " / 最大圧力設定 " + trainDynamics.MaximumBrakePressurePa.ToString("0") + " Pa";
-                if (routeRuntimeProfile != null)
+                if (!String.IsNullOrEmpty(statusMessage))
                 {
-                    BveStationStopInfo station;
-                    if (routeRuntimeProfile.TryGetNextStationStop(trainDynamics.DistanceMeters, out station))
-                    {
-                        double remaining = station.DistanceMeters - trainDynamics.DistanceMeters;
-                        string door = station.DoorSide < 0 ? "左側" :
-                            (station.DoorSide > 0 ? "右側" : "開扉指定なし");
-                        bool withinStopArea = remaining <= station.RearToleranceMeters &&
-                            remaining >= -station.FrontToleranceMeters;
-                        string stationState = withinStopArea && trainDynamics.SpeedMps < 0.3f
-                            ? "停車範囲内・停車中" : "停車位置まで " + remaining.ToString("0") + " m";
-                        string stationName = String.IsNullOrEmpty(station.DisplayName)
-                            ? station.StationKey : station.DisplayName;
-                        drivingStatus += "\n駅 " + stationName + " / " + door
-                            + "\n" + stationState;
-                        if (!String.IsNullOrEmpty(station.ArrivalTime) ||
-                            !String.IsNullOrEmpty(station.DepartureTime))
-                            drivingStatus += "\n到着 " + station.ParsedArrivalTime.ToDisplayString()
-                                + "  発車 " + station.ParsedDepartureTime.ToDisplayString();
-                        if (station.StoppageSeconds > 0.0)
-                            drivingStatus += "\n標準停車 " + station.StoppageSeconds.ToString("0.#") + " 秒";
-                    }
+                    GUIStyle loadingStyle = new GUIStyle(GUI.skin.box);
+                    loadingStyle.fontSize = Mathf.Clamp(Screen.width / 32, 16, 26);
+                    loadingStyle.wordWrap = true;
+                    GUI.Box(new Rect(12f, 12f, Mathf.Min(Screen.width - 24f, 720f), 110f),
+                        statusMessage, loadingStyle);
                 }
-                GUIStyle driveStyle = new GUIStyle(GUI.skin.box);
-                driveStyle.fontSize = Mathf.Clamp(Screen.width / 36, 16, 26);
-                driveStyle.alignment = TextAnchor.MiddleLeft;
-                driveStyle.normal.textColor = trainDynamics.IsOverspeed
-                    ? new Color(1f, 0.35f, 0.25f) : Color.white;
-                driveStyle.wordWrap = true;
-                float driveWidth = Mathf.Min(Screen.width - 32f, 420f);
-                GUI.Box(new Rect(Screen.width - driveWidth - 16f, 16f, driveWidth, 210f),
-                    drivingStatus + (trainDynamics.IsOverspeed
-                        ? "\n速度超過 +" + trainDynamics.OverspeedKmh.ToString("0.0") + " km/h"
-                        : String.Empty), driveStyle);
+                return;
             }
 
-            string autoModeLabel = automaticBrakeMode == BveAutomaticBrakeMode.Off ? "OFF" :
-                (automaticBrakeMode == BveAutomaticBrakeMode.AllStations ? "全駅" : "ホームドア駅のみ");
-            Rect speedProtectionButton = new Rect(16f, Screen.height - 120f, 300f, 48f);
-            if (GUI.Button(speedProtectionButton, "速度制限自動ブレーキ: " +
-                (automaticSpeedLimitProtectionEnabled ? "ON" : "OFF") + "  (切替)"))
-            {
-                automaticSpeedLimitProtectionEnabled = !automaticSpeedLimitProtectionEnabled;
-            }
+            float scale = Mathf.Clamp(Screen.width / 900f, 0.72f, 1.25f);
+            float buttonHeight = 58f * scale;
+            float buttonWidth = 112f * scale;
+            float margin = 14f * scale;
+            GUIStyle controlStyle = new GUIStyle(GUI.skin.button);
+            controlStyle.fontSize = Mathf.RoundToInt(19f * scale);
+            GUIStyle smallStyle = new GUIStyle(GUI.skin.box);
+            smallStyle.fontSize = Mathf.RoundToInt(18f * scale);
+            smallStyle.alignment = TextAnchor.MiddleCenter;
 
-            Rect autoBrakeButton = new Rect(16f, Screen.height - 64f, 300f, 48f);
-            if (GUI.Button(autoBrakeButton, "停車自動ブレーキ: " + autoModeLabel + "  (切替)"))
-            {
-                automaticBrakeMode = (BveAutomaticBrakeMode)(((int)automaticBrakeMode + 1) % 3);
-            }
+            // Minimal driving HUD: speed and the controls the driver needs at hand.
+            GUI.Box(new Rect(margin, margin, 190f * scale, 58f * scale),
+                "速度  " + (trainDynamics.SpeedMps * 3.6f).ToString("0.0") + " km/h", smallStyle);
+            Rect settingsRect = new Rect(Screen.width - 62f * scale - margin,
+                margin, 62f * scale, 58f * scale);
+            if (GUI.Button(settingsRect, "⚙", controlStyle))
+                settingsVisible = !settingsVisible;
+
+            float bottom = Screen.height - buttonHeight - margin;
+            float gap = 7f * scale;
+            float groupWidth = buttonWidth * 6f + gap * 5f;
+            float left = Mathf.Max(margin, (Screen.width - groupWidth) * 0.5f);
+
+            DrawControlButton(new Rect(left, bottom, buttonWidth, buttonHeight),
+                "マスコン −", controlStyle, delegate
+                {
+                    touchPowerNotch = Mathf.Max(0, touchPowerNotch - 1);
+                    ApplyTouchControls();
+                });
+            DrawControlButton(new Rect(left + (buttonWidth + gap), bottom, buttonWidth, buttonHeight),
+                "マスコン ＋", controlStyle, delegate
+                {
+                    touchPowerNotch = Mathf.Min(5, touchPowerNotch + 1);
+                    touchBrakeNotch = 0;
+                    ApplyTouchControls();
+                });
+            DrawControlButton(new Rect(left + 2f * (buttonWidth + gap), bottom, buttonWidth, buttonHeight),
+                "ブレーキ −", controlStyle, delegate
+                {
+                    touchBrakeNotch = Mathf.Max(0, touchBrakeNotch - 1);
+                    ApplyTouchControls();
+                });
+            DrawControlButton(new Rect(left + 3f * (buttonWidth + gap), bottom, buttonWidth, buttonHeight),
+                "ブレーキ ＋", controlStyle, delegate
+                {
+                    touchBrakeNotch = Mathf.Min(8, touchBrakeNotch + 1);
+                    touchPowerNotch = 0;
+                    ApplyTouchControls();
+                });
+            DrawControlButton(new Rect(left + 4f * (buttonWidth + gap), bottom, buttonWidth, buttonHeight),
+                reverserPosition > 0 ? "前進" : (reverserPosition < 0 ? "後進" : "中立"),
+                controlStyle, delegate
+                {
+                    reverserPosition = reverserPosition == 0 ? 1 :
+                        (reverserPosition == 1 ? -1 : 0);
+                });
+            DrawControlButton(new Rect(left + 5f * (buttonWidth + gap), bottom, buttonWidth, buttonHeight),
+                hornButtonActive ? "警笛中" : "警笛", controlStyle, delegate
+                {
+                    hornButtonActive = !hornButtonActive;
+                });
+
+            Rect lightRect = new Rect(margin, bottom - buttonHeight - gap,
+                buttonWidth, buttonHeight);
+            if (GUI.Button(lightRect, headlightsEnabled ? "ライト ON" : "ライト OFF", controlStyle))
+                headlightsEnabled = !headlightsEnabled;
+
+            if (settingsVisible)
+                DrawSettingsWindow(scale);
         }
+
+        private void DrawControlButton(Rect rect, string label, GUIStyle style, Action action)
+        {
+            if (GUI.Button(rect, label, style) && action != null) action();
+        }
+
+        private void ApplyTouchControls()
+        {
+            if (inputRouter == null) return;
+            inputRouter.SetTouchInput(
+                touchPowerNotch / 5f,
+                touchBrakeNotch / 8f,
+                false);
+        }
+
+        private void DrawSettingsWindow(float scale)
+        {
+            float width = Mathf.Min(Screen.width - 28f, 560f * scale);
+            float height = Mathf.Min(Screen.height - 40f, 470f * scale);
+            Rect panel = new Rect((Screen.width - width) * 0.5f,
+                (Screen.height - height) * 0.5f, width, height);
+            GUI.Box(panel, String.Empty);
+            GUIStyle titleStyle = new GUIStyle(GUI.skin.label);
+            titleStyle.fontSize = Mathf.RoundToInt(23f * scale);
+            titleStyle.fontStyle = FontStyle.Bold;
+            GUI.Label(new Rect(panel.x + 18f, panel.y + 12f, width - 90f, 38f),
+                "運転設定", titleStyle);
+            if (GUI.Button(new Rect(panel.xMax - 58f, panel.y + 10f, 42f, 38f), "×"))
+                settingsVisible = false;
+
+            float x = panel.x + 20f;
+            float y = panel.y + 62f;
+            float row = 42f * scale;
+            float labelWidth = width - 48f;
+            GUI.Label(new Rect(x, y, labelWidth, 28f), "速度制限自動ブレーキ");
+            automaticSpeedLimitProtectionEnabled = GUI.Toggle(
+                new Rect(x + labelWidth - 48f, y, 42f, 28f),
+                automaticSpeedLimitProtectionEnabled, "ON");
+            y += row;
+
+            string[] modes = { "OFF", "全駅", "ホームドア駅のみ" };
+            GUI.Label(new Rect(x, y, labelWidth, 26f), "駅停車自動ブレーキ");
+            int mode = GUI.SelectionGrid(new Rect(x, y + 25f, labelWidth, 34f * scale),
+                (int)automaticBrakeMode, modes, 3);
+            automaticBrakeMode = (BveAutomaticBrakeMode)Mathf.Clamp(mode, 0, 2);
+            y += row + 20f * scale;
+
+            GUI.Label(new Rect(x, y, labelWidth, 24f),
+                "速度制限保護の減速度  " + automaticSpeedLimitDecelerationMps2.ToString("0.00") + " m/s²");
+            automaticSpeedLimitDecelerationMps2 = GUI.HorizontalSlider(
+                new Rect(x, y + 25f, labelWidth, 24f),
+                automaticSpeedLimitDecelerationMps2, 0.1f, 1.2f);
+            y += row + 8f * scale;
+
+            GUI.Label(new Rect(x, y, labelWidth, 24f),
+                "駅停車ブレーキの減速度  " + automaticBrakeDecelerationMps2.ToString("0.00") + " m/s²");
+            automaticBrakeDecelerationMps2 = GUI.HorizontalSlider(
+                new Rect(x, y + 25f, labelWidth, 24f),
+                automaticBrakeDecelerationMps2, 0.1f, 1.0f);
+            y += row + 8f * scale;
+
+            GUI.Label(new Rect(x, y, labelWidth, 24f),
+                "停車後ブレーキ保持率  " + (automaticBrakeHoldRatio * 100f).ToString("0") + "%");
+            automaticBrakeHoldRatio = GUI.HorizontalSlider(
+                new Rect(x, y + 25f, labelWidth, 24f),
+                automaticBrakeHoldRatio, 0.1f, 1.0f);
+            y += row + 8f * scale;
+
+            GUI.Label(new Rect(x, y, labelWidth, 24f), "ホームドア駅名（カンマ区切り）");
+            platformDoorStationNames = GUI.TextField(
+                new Rect(x, y + 25f, labelWidth, 32f), platformDoorStationNames ?? String.Empty);
+            if (GUI.Button(new Rect(x, panel.yMax - 48f, labelWidth, 34f), "閉じる"))
+                settingsVisible = false;
+        }
+
         private void BuildTrackPreview(BveTrackGeometry geometry, double routeLength)
         {
             if (generatedTrack != null) DestroyGenerated(generatedTrack);
