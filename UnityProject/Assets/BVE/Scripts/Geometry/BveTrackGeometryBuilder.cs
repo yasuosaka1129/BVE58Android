@@ -58,6 +58,7 @@ namespace BVE.Unity.Geometry
                 var vertical = new List<BveTrackGeometry.ProfileElement>();
                 var trackCants = new List<BveTrackGeometry.ProfileElement>();
                 var trackGauges = new List<BveTrackGeometry.ProfileElement>();
+                var trackGaugeEvents = new List<BveRouteEvent>();
                 foreach (BveRouteEvent item in route.Events)
                 {
                     string eventKey;
@@ -78,8 +79,15 @@ namespace BVE.Unity.Geometry
                             item.DistanceMeters, lateral, vertical);
                         BuildTrackCantEvent(normalizedCommand, normalizedArguments,
                             item.DistanceMeters, trackCants);
-                        BuildTrackGaugeEvent(normalizedCommand, normalizedArguments,
-                            item.DistanceMeters, route.LengthMeters, trackGauges);
+                        if (IsTrackGaugeCommand(normalizedCommand))
+                            trackGaugeEvents.Add(new BveRouteEvent {
+                                DistanceMeters = item.DistanceMeters,
+                                Command = normalizedCommand,
+                                Arguments = normalizedArguments,
+                                SourceFile = item.SourceFile,
+                                SourceLine = item.SourceLine,
+                                Category = item.Category
+                            });
                     }
 
                     if (!explicitTrack || IsAlignmentCommand(normalizedCommand))
@@ -95,6 +103,7 @@ namespace BVE.Unity.Geometry
                     }
                 }
 
+                BuildTrackGaugeProfiles(trackGaugeEvents, route.LengthMeters, trackGauges);
                 result.Add(key, Build(trackRoute, integrationStep, lateral, vertical,
                     trackCants, trackGauges));
             }
@@ -163,28 +172,27 @@ namespace BVE.Unity.Geometry
             ReplaceOffsetProfile(cants, distance, target);
         }
 
-        private static void BuildTrackGaugeEvent(string command, string arguments, double distance,
-            double routeLength, List<BveTrackGeometry.ProfileElement> gauges)
+        private static bool IsTrackGaugeCommand(string command)
         {
             string name = (command ?? String.Empty).Trim().ToLowerInvariant();
-            if (name != "cant.setgauge" && name != "gauge") return;
+            return name == "cant.setgauge" || name == "gauge";
+        }
 
-            List<double> args = ReadArguments(arguments);
-            if (args.Count == 0 || args[0] <= 0.1 || args[0] > 3.0) return;
-
+        private static void BuildTrackGaugeProfiles(IEnumerable<BveRouteEvent> events,
+            double routeLength, List<BveTrackGeometry.ProfileElement> gauges)
+        {
             double currentGauge = 1.067;
-            if (gauges.Count > 0) currentGauge = gauges[gauges.Count - 1].EndValue;
-            if (distance > 0.0)
-                AddProfileConstant(gauges,
-                    gauges.Count == 0 ? 0.0 : gauges[gauges.Count - 1].End,
-                    distance, currentGauge);
-            else if (gauges.Count > 0)
-                gauges.RemoveAt(gauges.Count - 1);
+            double currentStart = 0.0;
+            foreach (BveRouteEvent item in events)
+            {
+                List<double> args = ReadArguments(item.Arguments);
+                if (args.Count == 0 || args[0] <= 0.1 || args[0] > 3.0) continue;
 
-            double nextGauge = args[0];
-            double end = Math.Max(routeLength, distance + 0.001);
-            if (end > distance)
-                AddProfileConstant(gauges, distance, end, nextGauge);
+                AddProfileConstant(gauges, currentStart, item.DistanceMeters, currentGauge);
+                currentGauge = args[0];
+                currentStart = item.DistanceMeters;
+            }
+            AddProfileConstant(gauges, currentStart, Math.Max(routeLength, currentStart), currentGauge);
         }
 
         private static void ReplaceOffsetProfile(List<BveTrackGeometry.ProfileElement> profile,
