@@ -729,6 +729,20 @@ if router_file.is_file():
             errors.append("Controller axis range calibration is incomplete: " + required)
 
 
+
+# Audio loop sources must restart after their state transition stops playback.
+# Without the isPlaying check, a clip left assigned by StopLoop() never resumes.
+audio_runtime = PROJECT / "Assets/BVE/Scripts/BveVehicleAudioRuntime.cs"
+if not audio_runtime.is_file():
+    errors.append("Vehicle audio runtime is missing.")
+else:
+    audio_text = audio_runtime.read_text(encoding="utf-8")
+    if "if (source.clip != clip || !source.isPlaying)" not in audio_text:
+        errors.append("Vehicle audio loops cannot reliably restart after being stopped.")
+    if "private void SetLoopClip(AudioSource source, AudioClip clip)" not in audio_text:
+        errors.append("Vehicle audio loop selection helper is missing.")
+
+
 if errors:
     print("Unity project integrity check: FAILED")
     for error in errors:
