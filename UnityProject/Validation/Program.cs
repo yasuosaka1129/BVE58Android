@@ -217,7 +217,7 @@ internal static class Program
             "root-level Nagoya_Common shared asset was not resolved");
         Assert(common.FormatInfo != null &&
             common.FormatInfo.Kind == BveAssetKind.Model &&
-            common.FormatInfo.SupportLevel == BveAssetSupportLevel.RecognizedOnly,
+            common.FormatInfo.SupportLevel == BveAssetSupportLevel.ParsedData,
             "resolved Nagoya_Common model did not expose its current support level");
 
         BveAssetReferenceResult local = BveAssetReferenceResolver.Resolve(
@@ -285,8 +285,8 @@ internal static class Program
             "Nagoya_Common/Structures/Platform.X", out info),
             "uppercase .X model extension was not recognized");
         Assert(info.Kind == BveAssetKind.Model &&
-            info.SupportLevel == BveAssetSupportLevel.RecognizedOnly,
-            "model format was incorrectly reported as runtime-ready");
+            info.SupportLevel == BveAssetSupportLevel.ParsedData,
+            "text .x parser support was not reported accurately");
 
         Assert(BveAssetFormatRegistry.TryGet("Textures/Platform.DDS", out info),
             "DDS texture extension was not recognized");
