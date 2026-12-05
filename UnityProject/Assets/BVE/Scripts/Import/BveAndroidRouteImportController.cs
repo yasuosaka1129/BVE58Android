@@ -21,7 +21,20 @@ namespace BVE.Unity
         private string installDirectory = String.Empty;
         private bool pickerOpen;
         private bool installing;
+        // The importer is shown on first launch, then hidden after a route loads.
+        // It can be opened again from the in-game settings screen.
+        private bool showImporter = true;
         private Task<BveRoutePackageInstaller.InstallResult> installTask;
+
+        public void ShowImporter()
+        {
+            if (!installing && !pickerOpen) showImporter = true;
+        }
+
+        public void HideImporter()
+        {
+            showImporter = false;
+        }
 
         public void OpenZipPicker()
         {
@@ -143,6 +156,8 @@ namespace BVE.Unity
 
         private void OnGUI()
         {
+            if (!showImporter) return;
+
             float width = Mathf.Min(Screen.width - 20f, 520f);
             if (width < 180f) return;
             float left = 10f;
@@ -186,6 +201,7 @@ namespace BVE.Unity
                         message = loaded
                             ? "路線を読み込みました: " + label
                             : "路線を読み込めませんでした。ファイル形式や参照先を確認してください: " + label;
+                        if (loaded) showImporter = false;
                     }
                 }
             }
