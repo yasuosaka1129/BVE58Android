@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+
+/// <summary>
+/// End-to-end result for opening a selected BVE scenario in the Unity world.
+/// Success means a route file was read, parsed and its currently supported
+/// track geometry was submitted to BveWorldRuntime; it does not imply full
+/// BVE compatibility or successful vehicle loading.
+/// </summary>
+public sealed class BveScenarioWorldLoadResult
+{
+    public BveScenarioLaunchPlan Plan;
+    public BveRouteLoadResult Route;
+    public bool WorldRendered;
+    public List<string> Diagnostics = new List<string>();
+
+    public bool Success
+    {
+        get { return Plan != null && Route != null && Route.Success && WorldRendered; }
+    }
+}
+
+/// <summary>
+/// Connects scenario selection, safe launch-plan resolution, Scenarios-tree
+/// route loading and Unity world rendering. The Android document-tree adapter
+/// remains responsible for implementing IBveScenarioTree.
+/// </summary>
+public static class BveScenarioWorldLauncher
+{
+    public static BveScenarioWorldLoadResult Open(
+        BveScenarioInfo scenario,
+        int routeIndex,
+        int vehicleIndex,
+        IBveScenarioTree scenarioTree,
+        BveWorldRuntime world)
+    {
+        var result = new BveScenarioWorldLoadResult();
+
+        if (world == null)
+        {
+            result.Diagnostics.Add("Unity 3Dワールドが初期化されていません。");
+            return result;
+        }
+
+        BveScenarioLaunchPlanResult planResult =
+            BveScenarioLaunchPlanBuilder.Build(scenario, routeIndex, vehicleIndex);
+        result.Diagnostics.AddRange(planResult.Diagnostics);
+        if (!planResult.Success)
+            return result;
+
+        result.Plan = planResult.Plan;
+        result.Route = BveRouteLoader.Load(result.Plan, scenarioTree);
+        if (result.Route == null || !result.Route.Success)
+        {
+            string error = result.Route == null
+                ? "Route ローダーから結果が返されませんでした。"
+                : result.Route.Error;
+            result.Diagnostics.Add(error);
+            if (result.Route != null && result.Route.Document != null)
+                result.Diagnostics.AddRange(result.Route.Document.Diagnostics);
+            return result;
+        }
+
+        List<string> renderDiagnostics;
+        result.WorldRendered = world.LoadRoute(
+            result.Route.Document, out renderDiagnostics);
+        if (renderDiagnostics != null)
+            result.Diagnostics.AddRange(renderDiagnostics);
+
+        if (!result.WorldRendered)
+            result.Diagnostics.Add("現在対応しているコマンドから3D線路を生成できませんでした。");
+
+        return result;
+    }
+}
