@@ -256,7 +256,7 @@ namespace BVE.Unity.Import
                 new UTF8Encoding(false, true).GetString(bytes);
                 return new UTF8Encoding(false, true);
             }
-            catch { return Encoding.GetEncoding(932); }
+            catch { return BveTextEncoding.GetCp932(); }
         }
 
         private static void ParseStructure(BveRouteDocument route, BveRouteEvent item,
