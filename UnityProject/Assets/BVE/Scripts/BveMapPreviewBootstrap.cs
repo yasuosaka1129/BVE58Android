@@ -180,6 +180,9 @@ namespace BVE.Unity
             inputRouter = GetComponent<BveControllerInputRouter>();
             if (inputRouter == null)
                 inputRouter = gameObject.AddComponent<BveControllerInputRouter>();
+            inputRouter.ConfigureNotches(trainDynamics.PowerNotches, trainDynamics.BrakeNotches);
+            touchPowerNotch = Mathf.Clamp(touchPowerNotch, 0, trainDynamics.PowerNotches);
+            touchBrakeNotch = Mathf.Clamp(touchBrakeNotch, 0, trainDynamics.BrakeNotches);
             if (panelRenderer != null)
                 panelRenderer.BindDynamics(trainDynamics);
         }
@@ -402,14 +405,13 @@ namespace BVE.Unity
             float leverWidth = Mathf.Clamp(Screen.width * 0.22f, 76f, 112f);
             float leverBottom = Screen.height - 18f * scale;
             float leverTop = leverBottom - leverHeight;
-            float leverInset = 18f * scale;
             float powerX = 18f * scale;
             float brakeX = Screen.width - leverWidth - 18f * scale;
 
             DrawNotchedLever(new Rect(powerX, leverTop, leverWidth, leverHeight),
-                "マスコン", "P", ref touchPowerNotch, 5, controlStyle);
+                "マスコン", "P", ref touchPowerNotch, trainDynamics.PowerNotches, controlStyle);
             DrawNotchedLever(new Rect(brakeX, leverTop, leverWidth, leverHeight),
-                "ブレーキ", "B", ref touchBrakeNotch, 8, controlStyle);
+                "ブレーキ", "B", ref touchBrakeNotch, trainDynamics.BrakeNotches, controlStyle);
 
             float centerWidth = Mathf.Max(80f, brakeX - (powerX + leverWidth) - 12f * scale);
             float centerX = powerX + leverWidth + 6f * scale;
@@ -502,8 +504,8 @@ namespace BVE.Unity
         {
             if (inputRouter == null) return;
             inputRouter.SetTouchInput(
-                touchPowerNotch / 5f,
-                touchBrakeNotch / 8f,
+                touchPowerNotch / (float)Math.Max(1, trainDynamics != null ? trainDynamics.PowerNotches : 5),
+                touchBrakeNotch / (float)Math.Max(1, trainDynamics != null ? trainDynamics.BrakeNotches : 8),
                 false);
         }
 
