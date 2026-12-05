@@ -21,6 +21,7 @@ internal static class Program
             TestTrackRibbonMeshBuilder();
             TestWorldRuntimeRoutePipeline();
             TestScenarioToWorldLaunch();
+            TestAndroidSafPathValidation();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -539,6 +540,25 @@ internal static class Program
                 throw new InvalidOperationException("Missing test file: " + relativePath);
             return bytes;
         }
+    }
+
+
+    private static void TestAndroidSafPathValidation()
+    {
+        string normalized;
+        Assert(BveAndroidSafScenarioTree.TryNormalizeRelativePath(
+            "Routes\\\\Main\\\\route.map", out normalized) &&
+            normalized == "Routes/Main/route.map",
+            "SAF path normalization did not convert Windows separators");
+        Assert(!BveAndroidSafScenarioTree.TryNormalizeRelativePath(
+            "../../outside.map", out normalized),
+            "SAF path traversal was accepted");
+        Assert(!BveAndroidSafScenarioTree.TryNormalizeRelativePath(
+            "C:\\\\outside.map", out normalized),
+            "SAF absolute drive path was accepted");
+        Assert(!BveAndroidSafScenarioTree.TryNormalizeRelativePath(
+            "/outside.map", out normalized),
+            "SAF absolute path was accepted");
     }
 
     private static void Assert(bool condition, string message)
