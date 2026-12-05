@@ -106,8 +106,17 @@ public static class BveRouteTextParser
                     continue;
                 }
 
-                List<string> chainSegments =
-                    BveRouteCommandChainTokenizer.Split(statement);
+                List<string> chainSegments;
+                string chainDiagnostic;
+                bool chainValid = BveRouteCommandChainTokenizer.TrySplit(
+                    statement, out chainSegments, out chainDiagnostic);
+                if (!chainValid)
+                {
+                    document.Diagnostics.Add("行 " +
+                        (lineIndex + 1).ToString(CultureInfo.InvariantCulture) +
+                        ": " + chainDiagnostic);
+                }
+
                 for (int segmentIndex = 0; segmentIndex < chainSegments.Count; segmentIndex++)
                 {
                     string segment = chainSegments[segmentIndex];
