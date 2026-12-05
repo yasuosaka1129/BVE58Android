@@ -15,6 +15,7 @@ This audit covers `UnityProject/Assets/BVE/Scripts/` only. Kotlin/Android applic
 5. **Malformed route command acceptance:** Empty command names and arbitrary text after a closing parenthesis were accepted. The tokenizer now reports these as diagnostics.
 6. **Invalid scenario path fallback:** An invalid scenario path could normalize to an empty path and then resolve references as though the scenario were at the Scenarios root. Invalid scenario paths are now rejected.
 7. **Invalid weighted references:** A malformed weight was diagnosed but the entire malformed text was still retained as a file path. Such entries are now skipped.
+8. **Rail geometry numeric safety:** Added independent per-rail sampling with curve, gradient, lateral and vertical offsets; validates ordered distances, finite inputs, sample limits and generated coordinates. Near-straight curves use a stable midpoint approximation.
 
 ## Unity project structure
 
@@ -25,13 +26,14 @@ Added the Unity editor version file for Unity 6000.0.32f1 and a package manifest
 A source-validation project compiles every C# script against a small set of Unity API stubs and runs smoke tests for command chaining, quoted arguments, route timeline construction, and scenario reference safety.
 
 - Validation workflow: `.github/workflows/unity-source-validation.yml`
-- Successful run for commit `cca0574262146d256382b6d273131d9e7a54b304`: https://github.com/yasuosaka1129/BVE58Android/actions/runs/47579418080
+- Successful run for commit `38554b46cf5658003db623c92ded1e0c60cb58ad`, including the independent rail geometry smoke tests: https://github.com/yasuosaka1129/BVE58Android/actions/runs/47579679136
 
 **Important limitation:** This is a C# source compile/smoke test, not a Unity Editor compile or Android IL2CPP build. Unity API compatibility, scene integration, Android audio playback, and runtime behavior still require validation in the actual Unity Editor/device environment.
 
 ## Remaining Unity-side work
 
 - The sound-entry type is a data model only; a BVE vehicle sound-section importer still needs to populate it.
+- The new rail sampler consumes already-interpreted `BveRailState` values. BVE `Curve`, `Gradient`, `Rail`, and `RailStart` command semantics still need to be parsed into those states, and no Unity mesh renderer is connected yet.
 - Shift_JIS / Windows-31J decoding needs a Unity Android-compatible implementation and runtime tests.
 - Route parsing currently extracts a subset of syntax; it does not implement full BVE5.8 command semantics.
 - Scenario SAF integration, vehicle configuration loading, scenery/model loading, track geometry, signal/block behavior, and full train operation are not complete.
