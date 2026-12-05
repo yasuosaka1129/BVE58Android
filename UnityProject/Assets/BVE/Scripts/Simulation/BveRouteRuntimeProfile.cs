@@ -138,8 +138,7 @@ namespace BVE.Unity.Simulation
                 speedLimitResets[i] = resets[sourceIndex];
             }
 
-            // Station approach lookup also expects increasing chainage. List.Sort
-            // is not stable, so explicitly retain source order for equal positions.
+            // Station approach lookup also expects increasing chainage.
             parsedStations.Sort((a, b) => a.DistanceMeters.CompareTo(b.DistanceMeters));
             stationStops = parsedStations.ToArray();
         }
