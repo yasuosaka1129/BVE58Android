@@ -167,6 +167,7 @@ public static class BveScenarioParser
                 else
                 {
                     diagnostics.Add(key + " の重みを解析できません: " + entry);
+                    continue;
                 }
             }
 
