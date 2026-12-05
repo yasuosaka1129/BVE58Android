@@ -38,6 +38,9 @@ namespace BVE.Unity.Core
         public double X, Y, Z, RotationX, RotationY, RotationZ;
         public int Tilt;
         public double Span;
+        public bool IsBetweenTracks;
+        public string SecondTrackKey;
+        public int BetweenTracksFlag;
         public string SourceFile;
         public int SourceLine;
     }
