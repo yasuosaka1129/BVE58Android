@@ -26,6 +26,7 @@ public enum BveAssetSupportLevel
 {
     Unsupported,
     RecognizedOnly,
+    ParsedData,
     MetadataOnly,
     RuntimePartial
 }
@@ -86,9 +87,12 @@ public static class BveAssetFormatRegistry
         var result = new Dictionary<string, BveAssetFormatInfo>(
             StringComparer.OrdinalIgnoreCase);
 
+        Add(result, BveAssetKind.Model, BveAssetSupportLevel.ParsedData,
+            "DirectXテキスト3Dモデル", "テキスト形式の .x から頂点・面・法線・UV・基本材質・テクスチャ名を解析できます。Unity Mesh生成、座標系変換、テクスチャ結合、描画は未実装です。",
+            ".x");
         Add(result, BveAssetKind.Model, BveAssetSupportLevel.RecognizedOnly,
-            "3Dモデル", "モデルのパーサー、材質変換、描画処理は未実装です。",
-            ".x", ".obj", ".fbx", ".3ds", ".dae", ".gltf", ".glb", ".stl", ".b3d");
+            "その他の3Dモデル", "この形式のモデルパーサーと描画処理は未実装です。",
+            ".obj", ".fbx", ".3ds", ".dae", ".gltf", ".glb", ".stl", ".b3d");
 
         Add(result, BveAssetKind.Texture, BveAssetSupportLevel.MetadataOnly,
             "テクスチャ", "DDSはヘッダー情報のみ解析します。画素デコードとUnity Texture生成は未実装です。",
