@@ -396,7 +396,7 @@ internal static class Program
             "MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; } " +
             "MeshMaterialList { 1; 1; 0;; " +
             "Material PlatformMat { 1;1;1;1;; 16; 0;0;0;; 0;0;0;; " +
-            "TextureFilename { \\"platform.dds\\"; } } } }";
+            "TextureFilename { \"platform.dds\"; } } } }";
         BveXModel parsed = BveXModelParser.Parse(fixture);
         Assert(parsed.IsValid, "mesh builder fixture did not parse: " +
             string.Join(" | ", parsed.Diagnostics));
