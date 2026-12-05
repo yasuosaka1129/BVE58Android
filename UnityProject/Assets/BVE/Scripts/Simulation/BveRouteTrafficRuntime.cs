@@ -122,14 +122,21 @@ namespace BVE.Unity.Simulation
                 // The leader's rear is the relevant boundary because its full length
                 // occupies the route behind its front chainage.
                 double leaderGap = FindGapToNearestTrainAhead(train);
+                const double followingSafetyMarginMeters = 5.0;
                 if (!Double.IsPositiveInfinity(leaderGap))
                 {
                     const double followingDecelerationMps2 = 1.0;
-                    const double safetyMarginMeters = 5.0;
-                    double usableGap = Math.Max(0.0, leaderGap - safetyMarginMeters);
+                    double usableGap = Math.Max(0.0,
+                        leaderGap - followingSafetyMarginMeters);
                     double followingSpeed = Math.Sqrt(
                         2.0 * followingDecelerationMps2 * usableGap);
                     targetSpeed = Math.Min(targetSpeed, followingSpeed);
+
+                    // If a large frame step or a pre-existing high speed exceeds the
+                    // braking model, the positional limit below remains the final
+                    // guard against advancing into the leader's occupied interval.
+                    if (leaderGap <= followingSafetyMarginMeters)
+                        targetSpeed = 0.0;
                 }
 
                 if (station != null)
@@ -157,8 +164,17 @@ namespace BVE.Unity.Simulation
                     train.SpeedMetersPerSecond = Math.Max(targetSpeed, oldSpeed - 1.0 * dt);
 
                 double averageSpeed = (oldSpeed + train.SpeedMetersPerSecond) * 0.5;
-                train.FrontChainageMeters = Math.Min(routeLengthMeters,
-                    train.FrontChainageMeters + averageSpeed * dt);
+                double nextFrontChainage = train.FrontChainageMeters + averageSpeed * dt;
+                if (!Double.IsPositiveInfinity(leaderGap))
+                {
+                    double maximumSafeFront = train.FrontChainageMeters +
+                        Math.Max(0.0, leaderGap - followingSafetyMarginMeters);
+                    nextFrontChainage = Math.Min(nextFrontChainage, maximumSafeFront);
+                    if (nextFrontChainage <= train.FrontChainageMeters + 1e-9 &&
+                        leaderGap <= followingSafetyMarginMeters)
+                        train.SpeedMetersPerSecond = 0.0;
+                }
+                train.FrontChainageMeters = Math.Min(routeLengthMeters, nextFrontChainage);
                 if (train.FrontChainageMeters >= routeLengthMeters)
                 {
                     train.SpeedMetersPerSecond = 0.0;
