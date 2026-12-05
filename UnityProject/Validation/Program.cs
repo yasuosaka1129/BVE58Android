@@ -154,6 +154,8 @@ internal static class Program
         Assert(Math.Abs(rail0[1].TrackPosition - 200.0) < 1e-9 &&
             Math.Abs(rail0[1].CurveRadius) < 1e-9,
             "later state update for rail 0 was not retained");
+        Assert(Math.Abs(rail0[1].Gradient - 0.01) < 1e-9,
+            "switching to another rail changed rail 0's independent gradient state");
 
         BveTrackRailGeometry geometry;
         Assert(BveTrackGeometryBuilder.TryBuildRail(1, rail1, 25.0, out geometry),
