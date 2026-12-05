@@ -39,6 +39,9 @@ namespace BVE.Unity
         public bool enablePrototypeDynamics = true;
         [Min(1f)] public float previewSpeedLimitKmh = 120f;
         public float previewGradePermille;
+        [Header("Automatic speed-limit protection")]
+        public bool automaticSpeedLimitProtectionEnabled = true;
+        [Range(0.1f, 1.2f)] public float automaticSpeedLimitDecelerationMps2 = 0.7f;
         [Header("Automatic station braking")]
         public BveAutomaticBrakeMode automaticBrakeMode = BveAutomaticBrakeMode.Off;
         [Tooltip("Comma- or semicolon-separated BVE station keys or display names with platform doors.")]
@@ -82,10 +85,43 @@ namespace BVE.Unity
             float speedLimit = routeRuntimeProfile != null
                 ? routeRuntimeProfile.GetSpeedLimitKmh(trainDynamics.DistanceMeters, previewSpeedLimitKmh)
                 : Mathf.Max(1f, previewSpeedLimitKmh);
-            float automaticBrake = CalculateAutomaticStationBrakeRatio();
+            float automaticBrake = Mathf.Max(
+                CalculateAutomaticStationBrakeRatio(),
+                CalculateAutomaticSpeedLimitBrakeRatio(speedLimit));
             trainDynamics.SetAutomaticBrakeRatio(automaticBrake);
             trainDynamics.Step(Time.deltaTime, grade, speedLimit);
             UpdateVisibleTrackWindow();
+        }
+
+        private float CalculateAutomaticSpeedLimitBrakeRatio(float currentLimitKmh)
+        {
+            if (!automaticSpeedLimitProtectionEnabled || routeRuntimeProfile == null ||
+                trainDynamics == null || trainDynamics.EmergencyBrakeApplied ||
+                trainDynamics.SpeedMps <= 0.1f)
+                return 0f;
+
+            double limitDistance;
+            float nextLimitKmh;
+            if (!routeRuntimeProfile.TryGetNextLowerSpeedLimit(
+                trainDynamics.DistanceMeters, currentLimitKmh,
+                out limitDistance, out nextLimitKmh))
+                return 0f;
+
+            double remaining = limitDistance - trainDynamics.DistanceMeters;
+            if (remaining <= 0.5) return 0f;
+
+            double targetSpeedMps = nextLimitKmh / 3.6;
+            double currentSpeedMps = trainDynamics.SpeedMps;
+            if (currentSpeedMps <= targetSpeedMps) return 0f;
+
+            double requiredDeceleration =
+                (currentSpeedMps * currentSpeedMps - targetSpeedMps * targetSpeedMps) /
+                Math.Max(1.0, 2.0 * remaining);
+            float deceleration = Mathf.Clamp((float)requiredDeceleration,
+                0f, Mathf.Clamp(automaticSpeedLimitDecelerationMps2, 0.1f, 1.2f));
+            float requestedForce = deceleration * trainDynamics.VehicleMassKg;
+            return Mathf.Clamp01(requestedForce /
+                Mathf.Max(1f, trainDynamics.MaximumServiceBrakeForceN));
         }
 
         private float CalculateAutomaticStationBrakeRatio()
@@ -342,6 +378,7 @@ namespace BVE.Unity
                     + "   ブレーキ " + trainDynamics.BrakeNotch
                     + "\nブレーキ圧力応答 " + (trainDynamics.ServiceBrakePressureRatio * 100f).ToString("0") + "%"
                     + " / 自動制動 " + (trainDynamics.AutomaticBrakeRatio * 100f).ToString("0") + "%"
+                    + (automaticSpeedLimitProtectionEnabled ? " / 速度制限保護ON" : " / 速度制限保護OFF")
                     + (trainDynamics.EmergencyBrakeApplied ? " / 非常ブレーキ" : String.Empty)
                     + "\nブレーキ方式 " + (String.IsNullOrEmpty(trainDynamics.BrakeSystemType)
                         ? "未指定" : trainDynamics.BrakeSystemType)
