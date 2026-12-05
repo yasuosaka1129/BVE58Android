@@ -16,6 +16,17 @@ namespace BVE.Unity.Rendering
     {
         private readonly List<GameObject> instances = new List<GameObject>();
         private readonly List<string> diagnostics = new List<string>();
+        private sealed class SignalVisualSet
+        {
+            public int SourceOrder;
+            public int CurrentSignalIndex;
+            public readonly Dictionary<int, GameObject> AspectModels =
+                new Dictionary<int, GameObject>();
+            public readonly Dictionary<int, GameObject> GlareModels =
+                new Dictionary<int, GameObject>();
+        }
+        private readonly Dictionary<int, SignalVisualSet> signalVisuals =
+            new Dictionary<int, SignalVisualSet>();
 
         public IReadOnlyList<string> Diagnostics { get { return diagnostics; } }
 
@@ -64,8 +75,8 @@ namespace BVE.Unity.Rendering
         }
 
         /// <summary>
-        /// Builds a static clear-ahead preview of placed ground signals. Signal
-        /// occupancy and moving-train aspects are not inferred by this renderer.
+        /// Builds all configured signal aspect models. Only the initial clear-ahead
+        /// model is enabled; callers can switch to another route-defined index at runtime.
         /// </summary>
         public void BuildSignals(BveRouteDocument route, BveRouteRuntimeProfile profile,
             BveTrackGeometry mainGeometry, IDictionary<string, BveTrackGeometry> trackGeometries,
@@ -92,27 +103,8 @@ namespace BVE.Unity.Rendering
             {
                 BveRouteSignalPlacementInfo placement = placements[i];
                 if (placement == null || placement.DistanceMeters < fromMeters ||
-                    placement.DistanceMeters > toMeters) continue;
-
-                int signalIndex;
-                string structureKey, glareStructureKey;
-                if (!profile.TryGetClearSignalStructureKeys(placement, out signalIndex,
-                    out structureKey, out glareStructureKey))
-                {
-                    diagnostics.Add("Could not resolve clear-ahead signal structure at " +
-                        placement.DistanceMeters.ToString("0.###") + " m (aspect " +
-                        placement.AspectKey + "). Check Section.Begin and Signal.Load.");
+                    placement.DistanceMeters > toMeters || placement.AspectDefinition == null)
                     continue;
-                }
-
-                BveStructureAsset asset;
-                if (!assets.TryGetValue(structureKey, out asset) || asset == null ||
-                    !asset.AssetExists || String.IsNullOrEmpty(asset.AssetPath))
-                {
-                    diagnostics.Add("Signal structure key was not found or its model is missing: " +
-                        structureKey);
-                    continue;
-                }
 
                 string trackKey = String.IsNullOrEmpty(placement.TrackKey) ? "0" : placement.TrackKey;
                 BveTrackGeometry signalGeometry = mainGeometry;
@@ -140,54 +132,125 @@ namespace BVE.Unity.Rendering
                     Mathf.Cos(sample.HeadingRadians));
                 Vector3 position = sample.Position + right * (float)placement.X +
                     Vector3.up * (float)placement.Y + forward * (float)placement.Z;
-                float heading = sample.HeadingRadians * Mathf.Rad2Deg;
-                var instance = new GameObject("BVE Signal - " + placement.AspectKey +
-                    " [" + signalIndex + "]");
-                instance.transform.SetParent(transform, false);
-                instance.transform.SetPositionAndRotation(position,
-                    Quaternion.Euler(0f, heading, 0f) *
+                Quaternion rotation = Quaternion.Euler(0f,
+                    sample.HeadingRadians * Mathf.Rad2Deg, 0f) *
                     Quaternion.Euler((float)placement.RotationX,
-                        (float)placement.RotationY, (float)placement.RotationZ));
+                        (float)placement.RotationY, (float)placement.RotationZ);
 
-                var modelRenderer = instance.AddComponent<BveXModelRenderer>();
-                if (!modelRenderer.LoadModel(asset.AssetPath))
-                {
-                    diagnostics.Add("Could not load signal .x model: " + asset.AssetPath);
-                    if (Application.isPlaying) Destroy(instance);
-                    else DestroyImmediate(instance);
-                    continue;
-                }
-                instances.Add(instance);
+                BveRouteBlockSectionInfo blockSection;
+                int initialIndex = -1;
+                if (profile.TryGetCurrentBlockSection(placement.DistanceMeters, out blockSection) &&
+                    blockSection != null)
+                    initialIndex = blockSection.GetClearSignalIndex();
 
-                if (!String.IsNullOrEmpty(glareStructureKey))
+                var visual = new SignalVisualSet {
+                    SourceOrder = placement.SourceOrder,
+                    CurrentSignalIndex = initialIndex
+                };
+                for (int aspectIndex = 0;
+                    aspectIndex < placement.AspectDefinition.StructureKeys.Count; aspectIndex++)
                 {
-                    BveStructureAsset glareAsset;
-                    if (!assets.TryGetValue(glareStructureKey, out glareAsset) ||
-                        glareAsset == null || !glareAsset.AssetExists ||
-                        String.IsNullOrEmpty(glareAsset.AssetPath))
+                    string structureKey = placement.AspectDefinition.GetStructureKey(aspectIndex);
+                    BveStructureAsset aspectAsset;
+                    if (String.IsNullOrEmpty(structureKey) ||
+                        !assets.TryGetValue(structureKey, out aspectAsset) ||
+                        aspectAsset == null || !aspectAsset.AssetExists ||
+                        String.IsNullOrEmpty(aspectAsset.AssetPath))
                     {
-                        diagnostics.Add("Signal glare structure key was not found: " + glareStructureKey);
+                        diagnostics.Add("Signal aspect model is missing for " + placement.AspectKey +
+                            " index " + aspectIndex + ": " + structureKey);
+                        continue;
                     }
-                    else
+
+                    GameObject aspectObject = CreateSignalModel(
+                        "BVE Signal - " + placement.AspectKey + " [" + aspectIndex + "]",
+                        aspectAsset.AssetPath, position, rotation);
+                    if (aspectObject == null) continue;
+                    visual.AspectModels[aspectIndex] = aspectObject;
+                    aspectObject.SetActive(aspectIndex == initialIndex);
+                    instances.Add(aspectObject);
+
+                    string glareKey = placement.AspectDefinition.GetGlareStructureKey(aspectIndex);
+                    if (!String.IsNullOrEmpty(glareKey))
                     {
-                        var glareObject = new GameObject("BVE Signal Glare - " + placement.AspectKey);
-                        glareObject.transform.SetParent(transform, false);
-                        glareObject.transform.SetPositionAndRotation(position, instance.transform.rotation);
-                        var glareRenderer = glareObject.AddComponent<BveXModelRenderer>();
-                        if (glareRenderer.LoadModel(glareAsset.AssetPath))
-                            instances.Add(glareObject);
+                        BveStructureAsset glareAsset;
+                        if (!assets.TryGetValue(glareKey, out glareAsset) ||
+                            glareAsset == null || !glareAsset.AssetExists ||
+                            String.IsNullOrEmpty(glareAsset.AssetPath))
+                        {
+                            diagnostics.Add("Signal glare structure key was not found: " + glareKey);
+                        }
                         else
                         {
-                            diagnostics.Add("Could not load signal glare .x model: " + glareAsset.AssetPath);
-                            if (Application.isPlaying) Destroy(glareObject);
-                            else DestroyImmediate(glareObject);
+                            GameObject glareObject = CreateSignalModel(
+                                "BVE Signal Glare - " + placement.AspectKey + " [" + aspectIndex + "]",
+                                glareAsset.AssetPath, position, rotation);
+                            if (glareObject != null)
+                            {
+                                visual.GlareModels[aspectIndex] = glareObject;
+                                glareObject.SetActive(aspectIndex == initialIndex);
+                                instances.Add(glareObject);
+                            }
                         }
                     }
                 }
+
+                if (visual.AspectModels.Count == 0)
+                {
+                    diagnostics.Add("No signal aspect models could be loaded for " + placement.AspectKey);
+                    continue;
+                }
+                signalVisuals[placement.SourceOrder] = visual;
+                if (initialIndex >= 0 && !visual.AspectModels.ContainsKey(initialIndex))
+                    diagnostics.Add("Initial clear-ahead signal index " + initialIndex +
+                        " has no loaded model for " + placement.AspectKey);
                 if (placement.Tilt != 0 || placement.Span > 0.0)
                     diagnostics.Add("Signal placement tilt/span is retained in route data but not yet applied: " +
                         placement.AspectKey);
             }
+        }
+
+        private GameObject CreateSignalModel(string objectName, string modelPath,
+            Vector3 position, Quaternion rotation)
+        {
+            var instance = new GameObject(objectName);
+            instance.transform.SetParent(transform, false);
+            instance.transform.SetPositionAndRotation(position, rotation);
+            var modelRenderer = instance.AddComponent<BveXModelRenderer>();
+            if (modelRenderer.LoadModel(modelPath)) return instance;
+
+            diagnostics.Add("Could not load signal .x model: " + modelPath);
+            if (Application.isPlaying) Destroy(instance);
+            else DestroyImmediate(instance);
+            return null;
+        }
+
+        /// <summary>Switches a placed signal to a route-defined signal index.</summary>
+        public bool UpdateSignalAspect(int placementSourceOrder, int signalIndex)
+        {
+            SignalVisualSet visual;
+            if (!signalVisuals.TryGetValue(placementSourceOrder, out visual) ||
+                !visual.AspectModels.ContainsKey(signalIndex))
+                return false;
+
+            foreach (KeyValuePair<int, GameObject> item in visual.AspectModels)
+                if (item.Value != null) item.Value.SetActive(item.Key == signalIndex);
+            foreach (KeyValuePair<int, GameObject> item in visual.GlareModels)
+                if (item.Value != null) item.Value.SetActive(item.Key == signalIndex);
+            visual.CurrentSignalIndex = signalIndex;
+            return true;
+        }
+
+        public bool TryGetCurrentSignalAspect(int placementSourceOrder, out int signalIndex)
+        {
+            SignalVisualSet visual;
+            if (signalVisuals.TryGetValue(placementSourceOrder, out visual))
+            {
+                signalIndex = visual.CurrentSignalIndex;
+                return true;
+            }
+            signalIndex = -1;
+            return false;
         }
 
         public void ClearInstances()
@@ -199,6 +262,7 @@ namespace BVE.Unity.Rendering
                 else DestroyImmediate(instances[i]);
             }
             instances.Clear();
+            signalVisuals.Clear();
         }
 
         private void AddPlacement(BveStructurePlacement placement,
