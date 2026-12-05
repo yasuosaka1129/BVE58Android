@@ -175,3 +175,20 @@ Current validation status:
 - Added `BveRouteLoader.cs` to connect a validated scenario launch plan to the selected `IBveScenarioTree` provider and route text parser.
 - This is an ingestion/tokenization milestone only. It does not implement BVE command semantics, track/rail geometry, structures, signals, scenery, gradients, curves, sounds, vehicle loading, or driving physics. Unsupported or malformed files must still be reported rather than treated as playable.
 - No Unity compilation, automated test, or Android device test has been performed.
+
+### Route command argument tokenization
+
+- Added BveRouteCommandTokenizer.cs as a generic tokenizer for the common .Command(arg1, arg2) statement shape.
+- Route command records now retain the command name, raw statement, argument strings, optional suffix text, and whether parentheses were present.
+- Commas inside quoted strings are not treated as argument separators; doubled quotes inside a quoted string are unescaped.
+- The tokenizer checks for an unmatched closing parenthesis and unclosed quoted strings, reporting diagnostics while preserving the raw command.
+- Arguments intentionally remain strings. No command-specific assumptions are made about Rail, Curve, Gradient, Structure, Signal, or other BVE commands yet.
+- Recommended parser checks before interpreting a command: verify command name, expected argument count, numeric formats, and referenced file paths; preserve unknown commands as unsupported diagnostics rather than silently ignoring them.
+
+Suggested isolated parser test inputs (not executed in Unity):
+- BveTs Map 2.02:Shift_JIS followed by distance 0, .Rail(0), distance 25.5, and .Curve(300, 0).
+- .Structure(0, "bridge, west") should produce two arguments, with the comma inside the quoted name retained.
+- .Background("sky""blue") should preserve the escaped quote in its string argument.
+- .Rail(0 should report an unmatched parenthesis.
+
+No Unity compilation or automated test has been run; these are test cases for the next validation pass.
