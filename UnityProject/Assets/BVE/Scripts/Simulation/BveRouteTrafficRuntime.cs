@@ -313,5 +313,42 @@ namespace BVE.Unity.Simulation
             }
             return low - 1;
         }
+
+        /// <summary>
+        /// Resolves the displayed signal structure from current traffic occupancy.
+        /// When no registered train occupies a section ahead, the route's clear-ahead
+        /// signal index is used. SectionOffset remains metadata-only until its exact
+        /// BVE placement semantics are verified against reference routes.
+        /// </summary>
+        public bool TryGetSignalStructureKeys(BveRouteSignalPlacementInfo placement,
+            out int signalIndex, out string structureKey, out string glareStructureKey)
+        {
+            signalIndex = -1;
+            structureKey = String.Empty;
+            glareStructureKey = String.Empty;
+            if (placement == null || placement.AspectDefinition == null)
+                return false;
+
+            BveRouteBlockSectionInfo section;
+            if (!profile.TryGetCurrentBlockSection(placement.DistanceMeters, out section) ||
+                section == null)
+                return false;
+
+            int occupiedSectionsAhead;
+            if (TryGetOccupiedSectionsAhead(placement.DistanceMeters,
+                out occupiedSectionsAhead))
+            {
+                signalIndex = section.GetSignalIndexForPrecedingTrain(
+                    occupiedSectionsAhead);
+            }
+            else
+            {
+                signalIndex = section.GetClearSignalIndex();
+            }
+
+            return profile.TryGetSignalStructureKeys(placement, signalIndex,
+                out structureKey, out glareStructureKey);
+        }
+
     }
 }
