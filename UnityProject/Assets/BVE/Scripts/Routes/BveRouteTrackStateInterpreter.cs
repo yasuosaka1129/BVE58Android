@@ -37,8 +37,7 @@ public static class BveRouteTrackStateInterpreter
         }
 
         int selectedRail = 0;
-        double curveRadius = 0.0;
-        double gradient = 0.0;
+        var activeStates = new Dictionary<int, BveRailState>();
         bool railWasExplicitlySelected = false;
 
         for (int p = 0; p < timeline.Positions.Count; p++)
@@ -63,8 +62,9 @@ public static class BveRouteTrackStateInterpreter
 
                     selectedRail = rail;
                     railWasExplicitlySelected = true;
-                    EnsureState(result, selectedRail, command.TrackPosition,
-                        curveRadius, gradient);
+                    BveRailState selectedState = GetOrCreateActiveState(
+                        activeStates, selectedRail, command.TrackPosition);
+                    AppendState(result, selectedRail, command.TrackPosition, selectedState);
                     continue;
                 }
 
@@ -80,9 +80,10 @@ public static class BveRouteTrackStateInterpreter
                         continue;
                     }
 
-                    curveRadius = radius;
-                    EnsureState(result, selectedRail, command.TrackPosition,
-                        curveRadius, gradient);
+                    BveRailState curveState = GetOrCreateActiveState(
+                        activeStates, selectedRail, command.TrackPosition);
+                    curveState.CurveRadius = radius;
+                    AppendState(result, selectedRail, command.TrackPosition, curveState);
                     if (command.Arguments.Count == 2)
                         AddDiagnostic(result, command,
                             "Curve のカント引数はまだ geometry に反映していません。");
@@ -99,15 +100,17 @@ public static class BveRouteTrackStateInterpreter
                         continue;
                     }
 
-                    gradient = perMille / 1000.0;
+                    double gradient = perMille / 1000.0;
                     if (!IsFinite(gradient))
                     {
                         AddDiagnostic(result, command, "Gradient の値が範囲外です。");
                         continue;
                     }
 
-                    EnsureState(result, selectedRail, command.TrackPosition,
-                        curveRadius, gradient);
+                    BveRailState gradientState = GetOrCreateActiveState(
+                        activeStates, selectedRail, command.TrackPosition);
+                    gradientState.Gradient = gradient;
+                    AppendState(result, selectedRail, command.TrackPosition, gradientState);
                     continue;
                 }
 
@@ -125,12 +128,30 @@ public static class BveRouteTrackStateInterpreter
         return result;
     }
 
-    private static void EnsureState(
+    private static BveRailState GetOrCreateActiveState(
+        Dictionary<int, BveRailState> activeStates,
+        int railIndex,
+        double position)
+    {
+        BveRailState state;
+        if (!activeStates.TryGetValue(railIndex, out state))
+        {
+            state = new BveRailState
+            {
+                TrackPosition = position,
+                CurveRadius = 0.0,
+                Gradient = 0.0
+            };
+            activeStates.Add(railIndex, state);
+        }
+        return state;
+    }
+
+    private static void AppendState(
         BveRouteTrackStateResult result,
         int railIndex,
         double position,
-        double radius,
-        double gradient)
+        BveRailState activeState)
     {
         List<BveRailState> states;
         if (!result.RailStates.TryGetValue(railIndex, out states))
@@ -139,20 +160,22 @@ public static class BveRouteTrackStateInterpreter
             result.RailStates.Add(railIndex, states);
         }
 
-        var state = new BveRailState
+        var snapshot = new BveRailState
         {
             TrackPosition = position,
-            CurveRadius = radius,
-            Gradient = gradient
+            LateralOffset = activeState.LateralOffset,
+            VerticalOffset = activeState.VerticalOffset,
+            CurveRadius = activeState.CurveRadius,
+            Gradient = activeState.Gradient
         };
 
         // Several commands can change the same rail at the same distance.
         // Replace the snapshot so the last command at that position wins.
         if (states.Count > 0 &&
             Math.Abs(states[states.Count - 1].TrackPosition - position) < 1e-9)
-            states[states.Count - 1] = state;
+            states[states.Count - 1] = snapshot;
         else if (states.Count == 0 || position > states[states.Count - 1].TrackPosition)
-            states.Add(state);
+            states.Add(snapshot);
         else
             result.Diagnostics.Add("距離順でない geometry state をスキップしました。");
     }
