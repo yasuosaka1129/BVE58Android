@@ -842,15 +842,22 @@ namespace BVE.Unity
             string nextSignalAspectKey;
             int nextSignalIndex;
             double nextSignalDistance;
+            string nextSignalStructureKey;
+            string nextSignalGlareStructureKey;
             if (TryGetNextSignalState(trainDynamics.DistanceMeters,
-                out nextSignalAspectKey, out nextSignalIndex, out nextSignalDistance))
+                out nextSignalAspectKey, out nextSignalIndex, out nextSignalDistance,
+                out nextSignalStructureKey, out nextSignalGlareStructureKey))
             {
                 double remainingToSignal = Math.Max(0.0,
                     nextSignalDistance - trainDynamics.DistanceMeters);
+                string signalModelLine = String.IsNullOrEmpty(nextSignalStructureKey)
+                    ? "モデル未定義"
+                    : "モデル " + nextSignalStructureKey;
                 GUI.Box(new Rect(Screen.width - 292f * scale - margin,
-                    margin + 222f * scale, 292f * scale, 46f * scale),
-                    "次信号 " + nextSignalAspectKey + " / 表示番号 " +
-                    nextSignalIndex + "\nあと " + remainingToSignal.ToString("0") + " m",
+                    margin + 222f * scale, 292f * scale, 62f * scale),
+                    "次信号 " + nextSignalAspectKey + " / 現示 " +
+                    nextSignalIndex + "\n" + signalModelLine +
+                    " / あと " + remainingToSignal.ToString("0") + " m",
                     statusStyle);
             }
             BveStationStopInfo hudStation;
