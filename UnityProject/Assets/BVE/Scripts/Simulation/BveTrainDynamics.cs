@@ -283,7 +283,13 @@ namespace BVE.Unity.Simulation
 
         public bool SetDoorsClosed(bool closed)
         {
-            if (!closed && (SpeedMps > 0.15f || BrakeNotch < Mathf.CeilToInt(vehicle.BrakeNotches * 0.625f)))
+            // Door opening is permitted only after the train has stopped and
+            // the simulated brake pressure has actually built up. Checking only
+            // BrakeNotch rejected automatic/emergency braking, while checking the
+            // handle alone could allow doors before the pneumatic response arrived.
+            const float minimumDoorBrakePressureRatio = 0.625f;
+            if (!closed && (SpeedMps > 0.15f ||
+                ServiceBrakePressureRatio < minimumDoorBrakePressureRatio))
                 return false;
             DoorsClosed = closed;
             return true;
