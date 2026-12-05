@@ -233,7 +233,7 @@ namespace BVE.Unity.Geometry
             ProfileElement e = list[low - 1];
             if (distance > e.End)
                 return e.End > e.Start ? e.EndValue : 0;
-            if (e.End <= e.Start) return 0;
+            if (e.End <= e.Start) return e.EndValue;
             return Lerp(e.StartValue, e.EndValue,
                 Clamp01((distance - e.Start) / (e.End - e.Start)));
         }
@@ -256,7 +256,9 @@ namespace BVE.Unity.Geometry
             double previousEnd = -1;
             foreach (var interval in intervals)
             {
-                if (interval.Item1 < 0 || interval.Item2 <= interval.Item1)
+                // Zero-length profile entries represent instantaneous BVE Position commands.
+                // Other geometric intervals must still have a positive length.
+                if (interval.Item1 < 0 || interval.Item2 < interval.Item1)
                     throw new ArgumentException("Invalid track geometry interval.");
                 if (interval.Item1 < previousEnd)
                     throw new ArgumentException("Overlapping track geometry intervals are not supported.");
