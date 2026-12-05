@@ -488,6 +488,39 @@ if map_bootstrap.is_file():
         if required not in bootstrap_text:
             errors.append("Traffic occupancy is not connected to live signal updates: " + required)
 
+# Station timetable clock conversion must be shared by route schedule snapshots
+# and autonomous traffic dwell handling. These are structural checks, not execution tests.
+station_time = PROJECT / "Assets/BVE/Scripts/Core/BveStationTime.cs"
+if not station_time.is_file():
+    errors.append("Station time value type is missing.")
+else:
+    station_time_text = station_time.read_text(encoding="utf-8")
+    for required in (
+        "TryGetOffsetSeconds(int originSecondsSinceMidnight",
+        "Kind != BveStationTimeKind.ClockTime",
+        "SecondsSinceMidnight >= 86400",
+        "originSecondsSinceMidnight >= 86400",
+        "if (offsetSeconds < 0) offsetSeconds += 86400",
+    ):
+        if required not in station_time_text:
+            errors.append("Station clock offset validation is incomplete: " + required)
+if route_profile.is_file():
+    profile_text = route_profile.read_text(encoding="utf-8")
+    for required in (
+        "TryGetArrivalOffsetSeconds(",
+        "TryGetDepartureOffsetSeconds(",
+        "ParsedArrivalTime.TryGetOffsetSeconds(",
+        "ParsedDepartureTime.TryGetOffsetSeconds(",
+    ):
+        if required not in profile_text:
+            errors.append("Station schedule snapshot does not use shared clock conversion: " + required)
+if traffic_runtime.is_file():
+    traffic_text = traffic_runtime.read_text(encoding="utf-8")
+    if "station.ParsedDepartureTime.TryGetOffsetSeconds(" not in traffic_text:
+        errors.append("AI station dwell does not use the shared midnight-aware clock conversion.")
+    if "SecondsSinceMidnight -" in traffic_text:
+        errors.append("AI station dwell contains a duplicate station clock offset calculation.")
+
 if errors:
     print("Unity project integrity check: FAILED")
     for error in errors:
