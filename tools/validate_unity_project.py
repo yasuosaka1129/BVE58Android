@@ -229,7 +229,7 @@ else:
         "TryGetTrackKey(item.Command, out key)",
         "BuildTrackPositionEvent(",
         "name == \"x.interpolate\"",
-        "name == \"y.interpolate\"",
+        "else y = args[0]",
         "TrackPrefix.Replace(item.Arguments",
         "result.Add(key, Build(trackRoute, integrationStep, lateral, vertical))",
     ):
