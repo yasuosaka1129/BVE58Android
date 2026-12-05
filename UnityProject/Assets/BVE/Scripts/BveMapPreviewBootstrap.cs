@@ -42,6 +42,10 @@ namespace BVE.Unity
         private BvePanelOnGuiRenderer panelRenderer;
         private BveRouteRuntimeProfile routeRuntimeProfile;
         private string importedPackageRoot = String.Empty;
+        private BveTrackGeometry loadedTrackGeometry;
+        private double loadedRouteLengthMeters;
+        private double lastTrackWindowStartMeters = Double.NaN;
+        private const double TrackWindowRebuildThresholdMeters = 25.0;
 
         private void Start()
         {
@@ -63,6 +67,7 @@ namespace BVE.Unity
                 ? routeRuntimeProfile.GetSpeedLimitKmh(trainDynamics.DistanceMeters, previewSpeedLimitKmh)
                 : Mathf.Max(1f, previewSpeedLimitKmh);
             trainDynamics.Step(Time.deltaTime, grade, speedLimit);
+            UpdateVisibleTrackWindow();
         }
 
         private void InitializeTrainRuntime(BveVehiclePerformance performance)
@@ -205,6 +210,8 @@ namespace BVE.Unity
                 }
 
                 BveTrackGeometry geometry = BveTrackGeometryBuilder.Build(route);
+                loadedTrackGeometry = geometry;
+                loadedRouteLengthMeters = Math.Max(0.0, route.LengthMeters);
                 routeRuntimeProfile = new BveRouteRuntimeProfile(route, geometry);
                 statusMessage = "読み込み完了: " + route.Title + " / " + route.Events.Count + " commands";
                 BuildTrackPreview(geometry, route.LengthMeters);
@@ -314,7 +321,9 @@ namespace BVE.Unity
             renderer.sharedMaterial = CreatePreviewMaterial("BVE Track", new Color(0.28f, 0.29f, 0.30f));
 
             var track = generatedTrack.AddComponent<BveTrackMeshRenderer>();
-            double safeRouteLength = Math.Max(0.0, routeLength);
+            loadedTrackGeometry = geometry;
+            loadedRouteLengthMeters = Math.Max(0.0, routeLength);
+            double safeRouteLength = loadedRouteLengthMeters;
             double windowStart = Math.Max(0.0, Math.Min(visibleStartMeters, safeRouteLength));
             double windowEnd = Math.Max(windowStart + 10.0,
                 Math.Min(Math.Max(visibleEndMeters, windowStart + 10.0),
@@ -323,6 +332,31 @@ namespace BVE.Unity
             track.lengthMeters = (float)(windowEnd - windowStart);
             track.sampleSpacingMeters = Mathf.Clamp(trackSampleSpacingMeters, 0.1f, 2f);
             track.SetGeometry(geometry);
+            lastTrackWindowStartMeters = windowStart;
+        }
+
+        private void UpdateVisibleTrackWindow()
+        {
+            if (trainDynamics == null || loadedTrackGeometry == null || generatedTrack == null)
+                return;
+            BveTrackMeshRenderer track = generatedTrack.GetComponent<BveTrackMeshRenderer>();
+            if (track == null) return;
+
+            double start = Math.Max(0.0, Math.Min(loadedRouteLengthMeters,
+                trainDynamics.DistanceMeters + Math.Max(0.0, visibleStartMeters)));
+            double end = Math.Max(start, Math.Min(loadedRouteLengthMeters,
+                trainDynamics.DistanceMeters + Math.Max(visibleEndMeters, visibleStartMeters + 10.0)));
+            if (end - start < 10.0)
+                start = Math.Max(0.0, end - Math.Min(10.0, loadedRouteLengthMeters));
+
+            if (!Double.IsNaN(lastTrackWindowStartMeters) &&
+                Math.Abs(start - lastTrackWindowStartMeters) < TrackWindowRebuildThresholdMeters)
+                return;
+
+            track.chainageStartMeters = (float)start;
+            track.lengthMeters = (float)Math.Max(0.1, end - start);
+            track.Rebuild();
+            lastTrackWindowStartMeters = start;
         }
 
         private Material CreatePreviewMaterial(string materialName, Color color)
