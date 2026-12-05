@@ -88,7 +88,7 @@ namespace BVE.Unity.Geometry
             @"^Track\[\d+\]\.", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex TrackIndexPattern = new Regex(
-            @"Track\\[(\\d+)\\]\\.", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            @"Track\[(\d+)\]\.", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static bool TryGetTrackIndex(string command, out int index)
         {
