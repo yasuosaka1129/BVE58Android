@@ -399,6 +399,19 @@ namespace BVE.Unity
             // Minimal driving HUD: speed and the controls the driver needs at hand.
             GUI.Box(new Rect(margin, margin, 190f * scale, 58f * scale),
                 "速度  " + (trainDynamics.SpeedMps * 3.6f).ToString("0.0") + " km/h", smallStyle);
+
+            GUIStyle statusStyle = new GUIStyle(GUI.skin.box);
+            statusStyle.fontSize = Mathf.RoundToInt(13f * scale);
+            statusStyle.alignment = TextAnchor.MiddleLeft;
+            statusStyle.wordWrap = false;
+            string inputName = inputRouter != null
+                ? inputRouter.ActiveDeviceName : "タッチ操作";
+            if (String.IsNullOrEmpty(inputName)) inputName = "タッチ操作";
+            GUI.Box(new Rect(margin, margin + 62f * scale, 190f * scale, 30f * scale),
+                "入力: " + inputName, statusStyle);
+            GUI.Box(new Rect(margin, margin + 96f * scale, 190f * scale, 30f * scale),
+                "P " + touchPowerNotch + " / B " + touchBrakeNotch, statusStyle);
+
             Rect settingsRect = new Rect(Screen.width - 62f * scale - margin,
                 margin, 62f * scale, 58f * scale);
             if (GUI.Button(settingsRect, "⚙", controlStyle))
