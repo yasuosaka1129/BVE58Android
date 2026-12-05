@@ -212,6 +212,41 @@ namespace BVE.Unity.Simulation
             return speedLimitValues[low - 1];
         }
 
+        /// <summary>
+        /// Finds the next upcoming speed-limit begin event that is more restrictive
+        /// than the speed limit currently applying at the train's position.
+        /// </summary>
+        public bool TryGetNextLowerSpeedLimit(double trainDistanceMeters,
+            float currentLimitKmh, out double limitDistanceMeters, out float nextLimitKmh)
+        {
+            double distance = Math.Max(0.0, trainDistanceMeters);
+            int low = 0;
+            int high = speedLimitDistances.Length;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (speedLimitDistances[middle] <= distance) low = middle + 1;
+                else high = middle;
+            }
+
+            float current = MathfSafeFallback(currentLimitKmh);
+            for (int i = low; i < speedLimitDistances.Length; i++)
+            {
+                if (speedLimitResets[i]) continue;
+                float candidate = speedLimitValues[i];
+                if (candidate > 0f && candidate < current)
+                {
+                    limitDistanceMeters = speedLimitDistances[i];
+                    nextLimitKmh = candidate;
+                    return true;
+                }
+            }
+
+            limitDistanceMeters = 0.0;
+            nextLimitKmh = current;
+            return false;
+        }
+
         private static float MathfSafeFallback(float value)
         {
             if (Single.IsNaN(value) || Single.IsInfinity(value)) return 120f;
