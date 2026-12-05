@@ -20,9 +20,9 @@ This is **not** a full BVE 5.8 implementation. The current parser and simulation
 
 - Transition curves and transition gradients are not yet modelled with full BVE semantics.
 - Track structures, scenery, animated objects, detailed cant/superelevation, accurate signal block logic and multiple-train occupancy are not implemented.
-- The train model currently uses prototype mass, traction and brake values; it does not yet load all vehicle performance, motor, brake and timetable parameters from vehicle data.
+- Vehicle 2.00 manifests and Parameters files are parsed for vehicle mass, motor-car count, handle notch counts and selected brake/door settings. Power/Brake Force performance tables are also parsed and linearly interpolated by speed; multiple curve columns are mapped approximately across the handle range. This is an intermediate model: step-parameter tables, current tables, exact BVE notch-to-curve switching, load compensation, jerk control and pneumatic/electric brake blending are not yet implemented.
 - Station stopping, door operation and signal aspects are starter approximations and require validation against actual route files.
-- The perspective track view draws a simplified track preview; it does not yet render BVE .x models, DDS textures, vehicles or full scenery.
+- The perspective track view draws a simplified track preview; full BVE .x model and DDS scenery rendering, vehicles and full scenery integration are not yet complete.
 - Windows ATS/BveEx/DetailManager/MotorMaster DLLs cannot be loaded directly on Android and require compatible native replacements.
 
 ## Build and test
