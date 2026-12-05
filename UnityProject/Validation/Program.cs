@@ -388,7 +388,7 @@ internal static class Program
     private static void TestXModelUnityMeshBuilder()
     {
         string fixture =
-            "xof 0303txt 0032\\n" +
+            "xof 0303txt 0032\n" +
             "Mesh Platform { 4; 0;0;0;, 1;0;0;, 1;1;0;, 0;1;0;; " +
             "1; 4; 0,1,2,3;; " +
             "MeshNormals { 4; 0;0;1;, 0;0;1;, 0;0;1;, 0;0;1;; " +
