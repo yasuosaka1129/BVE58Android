@@ -87,6 +87,20 @@ namespace BVE.Unity.Core
         public readonly List<string> GlareStructureKeys = new List<string>();
         public string SourceFile;
         public int SourceLine;
+
+        /// <summary>Gets the structure key mapped to a non-negative signal index.</summary>
+        public string GetStructureKey(int signalIndex)
+        {
+            return signalIndex >= 0 && signalIndex < StructureKeys.Count
+                ? StructureKeys[signalIndex] : String.Empty;
+        }
+
+        /// <summary>Gets the optional glare structure key mapped to a signal index.</summary>
+        public string GetGlareStructureKey(int signalIndex)
+        {
+            return signalIndex >= 0 && signalIndex < GlareStructureKeys.Count
+                ? GlareStructureKeys[signalIndex] : String.Empty;
+        }
     }
 
     public sealed class BveRouteDocument
