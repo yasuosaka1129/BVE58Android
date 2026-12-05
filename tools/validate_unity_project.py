@@ -228,6 +228,8 @@ else:
         "SortedDictionary<string, BveTrackGeometry> BuildAll(",
         "TryGetTrackKey(item.Command, out key)",
         "BuildTrackPositionEvent(",
+        "BuildTrackCantEvent(",
+        "BuildTrackGaugeProfiles(trackGaugeEvents",
         "name == \"x.interpolate\"",
         "else y = args[0]",
         "TrackPrefix.Replace(item.Arguments",
