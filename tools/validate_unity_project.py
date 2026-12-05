@@ -59,6 +59,10 @@ if map_bootstrap.is_file():
         errors.append("Route preview does not set the visible track window start.")
     if "track.lengthMeters = (float)(windowEnd - windowStart);" not in bootstrap_text:
         errors.append("Route preview still generates the full route track mesh.")
+    if "UpdateVisibleTrackWindow();" not in bootstrap_text or "TrackWindowRebuildThresholdMeters" not in bootstrap_text:
+        errors.append("Visible track mesh does not advance with the simulated train.")
+    if "track.Rebuild();" not in bootstrap_text or "trainDynamics.DistanceMeters" not in bootstrap_text:
+        errors.append("Moving visible track window is not rebuilt from train chainage.")
 
 # Geometry integration must use all four RK stages for heading, position and grade.
 geometry_file = PROJECT / "Assets/BVE/Scripts/Geometry/BveTrackGeometry.cs"
