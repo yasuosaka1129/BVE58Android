@@ -263,8 +263,35 @@ namespace BVE.Unity.Import
             }
 
             p.DoorCloseTimeSeconds = ReadFloat(result, "Door", "CloseTime", p.DoorCloseTimeSeconds);
+
+            // Reject implausible values before they reach the runtime physics model.
+            // The limits are defensive parser bounds, not claims about BVE's full
+            // vehicle-parameter specification.
+            ValidatePositiveFloat(result, "Dynamics.MotorcarWeight", ref p.MotorcarWeightKg, 1000000f);
+            ValidatePositiveFloat(result, "Dynamics.TrailerWeight", ref p.TrailerWeightKg, 1000000f);
+            ValidateCount(result, "Dynamics.MotorcarCount", ref p.MotorcarCount, 100);
+            ValidateCount(result, "Dynamics.TrailerCount", ref p.TrailerCount, 100);
+            ValidateNonNegativeFloat(result, "Dynamics.MotorcarInertiaFactor", ref p.MotorcarInertiaFactor, 10f);
+            ValidateNonNegativeFloat(result, "Dynamics.TrailerInertiaFactor", ref p.TrailerInertiaFactor, 10f);
+            ValidateCount(result, cabSection.Length == 0 ? "Cab.PowerNotchCount" : cabSection + ".PowerNotchCount",
+                ref p.PowerNotchCount, 32, 1);
+            ValidateCount(result, cabSection.Length == 0 ? "Cab.BrakeNotchCount" : cabSection + ".BrakeNotchCount",
+                ref p.BrakeNotchCount, 32, 1);
+            ValidatePositiveFloat(result, "Brake.MaximumPressure", ref p.MaximumBrakePressurePa, 2000000f);
+            ValidateNonNegativeFloat(result, "Door.CloseTime", ref p.DoorCloseTimeSeconds, 120f);
+
             p.TotalMassKg = p.MotorcarWeightKg * p.MotorcarCount +
                 p.TrailerWeightKg * p.TrailerCount;
+            if (Single.IsNaN(p.TotalMassKg) || Single.IsInfinity(p.TotalMassKg) ||
+                p.TotalMassKg <= 0f)
+            {
+                result.Diagnostics.Add("WARNING: 編成質量を正常に計算できないため、既定の質量を使用します。");
+                p.MotorcarWeightKg = 31500f;
+                p.TrailerWeightKg = 31500f;
+                p.MotorcarCount = 5;
+                p.TrailerCount = 5;
+                p.TotalMassKg = 315000f;
+            }
 
             // These values are the documented vehicle-level mass and handle counts. Force,
             // pressure dynamics and rotating-mass effects are still not fully simulated.
@@ -275,6 +302,43 @@ namespace BVE.Unity.Import
             result.Diagnostics.Add("INFO: 車両パラメーターを読み込みました。編成質量=" +
                 p.TotalMassKg.ToString("0", CultureInfo.InvariantCulture) + " kg / 力行=" +
                 p.PowerNotchCount + " 段 / 常用ブレーキ=" + p.BrakeNotchCount + " 段。");
+        }
+
+        private static void ValidatePositiveFloat(BveVehicleDocument result, string key,
+            ref float value, float maximum)
+        {
+            if (Single.IsNaN(value) || Single.IsInfinity(value) || value <= 0f || value > maximum)
+            {
+                result.Diagnostics.Add("WARNING: " + key + " の値が範囲外のため既定値を使用します。");
+                if (key == "Dynamics.MotorcarWeight") value = 31500f;
+                else if (key == "Dynamics.TrailerWeight") value = 31500f;
+                else if (key == "Brake.MaximumPressure") value = 440000f;
+            }
+        }
+
+        private static void ValidateNonNegativeFloat(BveVehicleDocument result, string key,
+            ref float value, float maximum)
+        {
+            if (Single.IsNaN(value) || Single.IsInfinity(value) || value < 0f || value > maximum)
+            {
+                result.Diagnostics.Add("WARNING: " + key + " の値が範囲外のため既定値を使用します。");
+                if (key == "Dynamics.MotorcarInertiaFactor") value = 0.1f;
+                else if (key == "Dynamics.TrailerInertiaFactor") value = 0.05f;
+                else if (key == "Door.CloseTime") value = 5f;
+            }
+        }
+
+        private static void ValidateCount(BveVehicleDocument result, string key,
+            ref int value, int maximum, int minimum = 0)
+        {
+            if (value < minimum || value > maximum)
+            {
+                result.Diagnostics.Add("WARNING: " + key + " の値が範囲外のため既定値を使用します。");
+                if (key == "Dynamics.MotorcarCount") value = 5;
+                else if (key == "Dynamics.TrailerCount") value = 5;
+                else if (key.EndsWith("PowerNotchCount", StringComparison.Ordinal)) value = 5;
+                else if (key.EndsWith("BrakeNotchCount", StringComparison.Ordinal)) value = 8;
+            }
         }
 
         private static float ReadFloat(BveVehicleDocument result, string section, string key, float fallback)
