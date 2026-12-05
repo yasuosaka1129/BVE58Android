@@ -546,3 +546,17 @@ if map_bootstrap.is_file():
     ):
         if required not in cab_text:
             errors.append("Touch emergency-brake control is incomplete: " + required)
+
+
+# Cab traction and direction selection are interlocked against open/closing doors
+# and neutral reverser in the shared train dynamics layer.
+dynamics_file = PROJECT / "Assets/BVE/Scripts/Simulation/BveTrainDynamics.cs"
+if dynamics_file.is_file():
+    dynamics_text = dynamics_file.read_text(encoding="utf-8")
+    for required in (
+        "if (requested != 0 && (!DoorsClosed || DoorsClosing))",
+        "EmergencyBrakeApplied || !DoorsClosed || DoorsClosing ||",
+        "ReverserPosition == 0",
+    ):
+        if required not in dynamics_text:
+            errors.append("Train control interlock is incomplete: " + required)
