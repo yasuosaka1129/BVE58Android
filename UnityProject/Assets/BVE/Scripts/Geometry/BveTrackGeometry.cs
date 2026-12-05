@@ -24,6 +24,7 @@ namespace BVE.Unity.Geometry
         public struct ProfileElement
         {
             public double Start, End, StartValue, EndValue;
+            public bool UseHalfSineInterpolation;
         }
 
         public struct TrackSample
@@ -234,8 +235,10 @@ namespace BVE.Unity.Geometry
             if (distance > e.End)
                 return e.End > e.Start ? e.EndValue : 0;
             if (e.End <= e.Start) return e.EndValue;
-            return Lerp(e.StartValue, e.EndValue,
-                Clamp01((distance - e.Start) / (e.End - e.Start)));
+            double t = Clamp01((distance - e.Start) / (e.End - e.Start));
+            if (e.UseHalfSineInterpolation)
+                t = (1.0 - Math.Cos(Math.PI * t)) * 0.5;
+            return Lerp(e.StartValue, e.EndValue, t);
         }
 
         private static double ToCurvature(double radius)
