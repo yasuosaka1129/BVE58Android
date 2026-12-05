@@ -560,3 +560,18 @@ if dynamics_file.is_file():
     ):
         if required not in dynamics_text:
             errors.append("Train control interlock is incomplete: " + required)
+
+
+# Centred power axes (gamepad sticks and many HID joysticks) must read zero
+# at their physical centre, not half traction.
+router_file = PROJECT / "Assets/BVE/Scripts/Input/BveControllerInputRouter.cs"
+if router_file.is_file():
+    router_text = router_file.read_text(encoding="utf-8")
+    for required in (
+        "Power = ReadCenteredPowerAxis(",
+        "private float ReadCenteredPowerAxis(float raw, float min, float max, bool invert)",
+        "if (centered <= deadZone) return 0f;",
+        "return Mathf.Clamp01((centered - deadZone) / (1f - deadZone));",
+    ):
+        if required not in router_text:
+            errors.append("Centred controller power-axis mapping is incomplete: " + required)
