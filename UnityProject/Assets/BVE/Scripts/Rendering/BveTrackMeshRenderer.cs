@@ -13,6 +13,7 @@ namespace BVE.Unity.Rendering
     public sealed class BveTrackMeshRenderer : MonoBehaviour
     {
         [Header("Alignment")]
+        [Min(0f)] public float chainageStartMeters;
         [Min(10)] public float lengthMeters = 500f;
         [Range(0.1f, 2f)] public float sampleSpacingMeters = 0.5f;
         [Header("Track dimensions")]
@@ -68,7 +69,8 @@ namespace BVE.Unity.Rendering
             int count = Mathf.Max(2, Mathf.CeilToInt(lengthMeters / sampleSpacingMeters) + 1);
             var samples = new List<BveTrackGeometry.TrackSample>(count);
             for (int i = 0; i < count; i++)
-                samples.Add(geometry.SampleAt(System.Math.Min(lengthMeters, i * sampleSpacingMeters)));
+                samples.Add(geometry.SampleAt(chainageStartMeters +
+                    System.Math.Min(lengthMeters, i * sampleSpacingMeters)));
 
             // Ballast ribbon.
             int ballastStart = vertices.Count;
@@ -149,7 +151,8 @@ namespace BVE.Unity.Rendering
             int count = Mathf.FloorToInt(lengthMeters / sleeperSpacingMeters) + 1;
             for (int i = 0; i < count; i++)
             {
-                double distance = System.Math.Min(lengthMeters, i * sleeperSpacingMeters);
+                double distance = chainageStartMeters +
+                    System.Math.Min(lengthMeters, i * sleeperSpacingMeters);
                 BveTrackGeometry.TrackSample sample = geometry.SampleAt(distance);
                 Vector3 forward = new Vector3(Mathf.Sin(sample.HeadingRadians), 0,
                     Mathf.Cos(sample.HeadingRadians)).normalized;
