@@ -114,7 +114,7 @@ namespace BVE.Unity
         }
 
         /// <summary>Updates the prototype motor and rolling loops from current train state.</summary>
-        public void UpdateTrainState(float speedMps, int powerNotch, int brakeNotch)
+        public void UpdateTrainState(float speedMps, int powerNotch, int brakeNotch, int brakeNotchCount)
         {
             if (!configured) return;
             speedMps = Mathf.Max(0f, speedMps);
@@ -143,7 +143,7 @@ namespace BVE.Unity
             else
                 StopLoop(brakeSource);
             brakeSource.volume = brakingWhileMoving
-                ? Mathf.Clamp01((float)brakeNotch / 8f) * 0.65f : 0f;
+                ? Mathf.Clamp01((float)brakeNotch / Mathf.Max(1, brakeNotchCount)) * 0.65f : 0f;
             brakeSource.pitch = Mathf.Clamp(0.9f + speedMps * 0.006f, 0.9f, 1.25f);
         }
 
