@@ -77,6 +77,17 @@ public static class BveScenarioLaunchPlanBuilder
                 : "選択した Route の参照先が存在しません。");
             return result;
         }
+        if (!IsValidWeight(route.Weight))
+        {
+            result.Diagnostics.Add("選択した Route の重みが不正です。");
+            return result;
+        }
+
+        if (vehicleIndex < -1)
+        {
+            result.Diagnostics.Add("Vehicle の候補番号が不正です。");
+            return result;
+        }
 
         BveResolvedReference vehicle = null;
         if (vehicleIndex >= 0)
@@ -95,6 +106,11 @@ public static class BveScenarioLaunchPlanBuilder
                 result.Diagnostics.Add(vehicle != null && !string.IsNullOrEmpty(vehicle.Diagnostic)
                     ? vehicle.Diagnostic
                     : "選択した Vehicle の参照先が存在しません。");
+                return result;
+            }
+            if (!IsValidWeight(vehicle.Weight))
+            {
+                result.Diagnostics.Add("選択した Vehicle の重みが不正です。");
                 return result;
             }
         }
@@ -121,5 +137,10 @@ public static class BveScenarioLaunchPlanBuilder
         };
 
         return result;
+    }
+
+    private static bool IsValidWeight(float weight)
+    {
+        return !float.IsNaN(weight) && !float.IsInfinity(weight) && weight >= 0f;
     }
 }
