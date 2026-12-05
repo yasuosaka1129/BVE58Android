@@ -101,7 +101,7 @@ namespace BVE.Unity.Geometry
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex TrackKeyPattern = new Regex(
-            @"Track\\s*\\[\\s*(?:'([^']+)'|""([^""]+)""|([A-Za-z0-9_+-]+))\\s*\\]\\s*\\.",
+            @"Track\s*\[\s*(?:'([^']+)'|""([^""]+)""|([A-Za-z0-9_+-]+))\s*\]\s*\.",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static bool TryGetTrackKey(string command, out string key)
