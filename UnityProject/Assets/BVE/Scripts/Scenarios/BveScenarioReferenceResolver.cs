@@ -87,7 +87,16 @@ public static class BveScenarioReferenceResolver
             (value.Length >= 2 && char.IsLetter(value[0]) && value[1] == ':'))
             return false;
 
-        return TryNormalizeTreePath(value, out normalized);
+        string[] segments = value.Split('/');
+        for (int i = 0; i < segments.Length; i++)
+        {
+            if (segments[i].IndexOf(':') >= 0) return false;
+        }
+
+        // Keep ".." segments until the scenario directory is prepended.
+        // The combined path is then checked against the Scenarios root.
+        normalized = value;
+        return normalized.Length > 0;
     }
 
     public static bool TryNormalizeTreePath(string path, out string normalized)
