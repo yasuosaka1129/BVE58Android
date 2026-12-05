@@ -101,7 +101,17 @@ public static class BveRouteCommandTokenizer
         for (int i = openIndex; i < value.Length; i++)
         {
             char c = value[i];
-            if (c == '"') inQuotes = !inQuotes;
+            if (c == '"')
+            {
+                // A doubled quote inside a quoted string represents one literal quote.
+                if (inQuotes && i + 1 < value.Length && value[i + 1] == '"')
+                {
+                    i++;
+                    continue;
+                }
+                inQuotes = !inQuotes;
+                continue;
+            }
             if (inQuotes) continue;
 
             if (c == '(') depth++;
