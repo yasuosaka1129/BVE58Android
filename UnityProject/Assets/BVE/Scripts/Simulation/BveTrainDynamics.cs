@@ -221,15 +221,11 @@ namespace BVE.Unity.Simulation
         public bool SetReverser(int position)
         {
             int requested = Mathf.Clamp(position, -1, 1);
-            if (requested != ReverserPosition && SpeedMps > 0.15f &&
-                (requested == 0 || ReverserPosition == 0 ||
-                 requested != ReverserPosition))
-            {
-                // Moving trains may coast into neutral, but cannot select a
-                // direction from neutral or reverse directly into the opposite
-                // direction until they have stopped.
-                if (requested != 0) return false;
-            }
+            // Moving trains may coast into neutral, but cannot select a
+            // direction from neutral or reverse directly into the opposite
+            // direction until they have stopped.
+            if (requested != ReverserPosition && requested != 0 && SpeedMps > 0.15f)
+                return false;
             ReverserPosition = requested;
             if (ReverserPosition != 0) travelDirection = ReverserPosition;
             else PowerNotch = 0;
