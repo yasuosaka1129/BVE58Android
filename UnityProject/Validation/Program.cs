@@ -15,6 +15,7 @@ internal static class Program
             TestSharedTextDecoder();
             TestSharedAssetReferenceResolver();
             TestDdsTextureHeader();
+            TestAssetFormatRegistry();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -269,6 +270,49 @@ internal static class Program
         bytes[offset + 1] = (byte)((value >> 8) & 0xff);
         bytes[offset + 2] = (byte)((value >> 16) & 0xff);
         bytes[offset + 3] = (byte)((value >> 24) & 0xff);
+    }
+
+
+    private static void TestAssetFormatRegistry()
+    {
+        BveAssetFormatInfo info;
+        Assert(BveAssetFormatRegistry.TryGet(
+            "Nagoya_Common/Structures/Platform.X", out info),
+            "uppercase .X model extension was not recognized");
+        Assert(info.Kind == BveAssetKind.Model &&
+            info.SupportLevel == BveAssetSupportLevel.RecognizedOnly,
+            "model format was incorrectly reported as runtime-ready");
+
+        Assert(BveAssetFormatRegistry.TryGet("Textures/Platform.DDS", out info),
+            "DDS texture extension was not recognized");
+        Assert(info.Kind == BveAssetKind.Texture &&
+            info.SupportLevel == BveAssetSupportLevel.MetadataOnly,
+            "DDS metadata-only support level is incorrect");
+
+        Assert(BveAssetFormatRegistry.TryGet("Sounds/Horn.WAV", out info),
+            "WAV audio extension was not recognized");
+        Assert(info.Kind == BveAssetKind.Audio &&
+            info.SupportLevel == BveAssetSupportLevel.RuntimePartial,
+            "audio partial runtime support was not reported");
+
+        Assert(BveAssetFormatRegistry.TryGet("route.map", out info) &&
+            info.Kind == BveAssetKind.RouteData,
+            "route data extension was not recognized");
+
+        info = BveAssetFormatRegistry.GetOrUnknown("unknown.custom");
+        Assert(info.Kind == BveAssetKind.Unknown &&
+            info.SupportLevel == BveAssetSupportLevel.Unsupported,
+            "unknown extension was not reported as unsupported");
+
+        List<BveAssetFormatInfo> classified =
+            BveAssetFormatRegistry.ClassifyPaths(new[]
+            {
+                "a.x", "b.dds", "c.wav", "d.unknown"
+            });
+        Assert(classified.Count == 4 &&
+            classified[0].Kind == BveAssetKind.Model &&
+            classified[3].Kind == BveAssetKind.Unknown,
+            "asset path batch classification lost entries or order");
     }
 
     private static void Assert(bool condition, string message)
