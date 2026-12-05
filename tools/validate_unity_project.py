@@ -216,6 +216,22 @@ for scene in (PROJECT / "Assets").rglob("*.unity"):
         if guid.lower() not in guid_to_path:
             errors.append(f"Unresolved script GUID {guid} in {scene.relative_to(PROJECT)}")
 
+# Multi-track geometry must preserve each Track[index] alignment independently.
+multi_track_builder = PROJECT / "Assets/BVE/Scripts/Geometry/BveTrackGeometryBuilder.cs"
+if not multi_track_builder.is_file():
+    errors.append("Multi-track geometry builder is missing.")
+else:
+    builder_text = multi_track_builder.read_text(encoding="utf-8")
+    for required in (
+        "SortedDictionary<int, BveTrackGeometry> BuildAll(",
+        "TryGetTrackIndex(item.Command, out index)",
+        "TrackPrefix.Replace(item.Arguments",
+        "result.Add(index, Build(trackRoute, integrationStep))",
+        '@"Track\\[(\\d+)\\]\\."',
+    ):
+        if required not in builder_text:
+            errors.append("Multi-track geometry support is incomplete: " + required)
+
 if errors:
     print("Unity project integrity check: FAILED")
     for error in errors:
