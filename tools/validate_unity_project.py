@@ -387,10 +387,36 @@ if runtime_profile.is_file():
         "TryGetSignalStructureKeys(BveRouteSignalPlacementInfo placement",
         "GetStructureKey(signalIndex)",
         "GetGlareStructureKey(signalIndex)",
+        "TryGetClearSignalStructureKeys(BveRouteSignalPlacementInfo placement",
+        "section.GetClearSignalIndex()",
         "undefined aspect key",
     ):
         if required not in runtime_profile_text:
             errors.append("Ground signal aspect resolution is incomplete: " + required)
+
+# Ground signal scene preview resolves loaded aspect structures and draws them on named tracks.
+signal_renderer = PROJECT / "Assets/BVE/Scripts/Rendering/BveStructureSceneRenderer.cs"
+preview_bootstrap = PROJECT / "Assets/BVE/Scripts/BveMapPreviewBootstrap.cs"
+if not signal_renderer.is_file():
+    errors.append("Structure/signal scene renderer is missing.")
+else:
+    signal_renderer_text = signal_renderer.read_text(encoding="utf-8")
+    for required in (
+        "BuildSignals(BveRouteDocument route, BveRouteRuntimeProfile profile",
+        "profile.GetSignalPlacements()",
+        "profile.TryGetClearSignalStructureKeys(",
+        'new GameObject("BVE Signal - "',
+        "BveXModelRenderer",
+        "Signal Glare - ",
+        "placement.Z",
+        "placement.RotationZ",
+    ):
+        if required not in signal_renderer_text:
+            errors.append("Ground signal scene preview is incomplete: " + required)
+if preview_bootstrap.is_file():
+    preview_bootstrap_text = preview_bootstrap.read_text(encoding="utf-8")
+    if "structureRenderer.BuildSignals(route, routeRuntimeProfile, geometry" not in preview_bootstrap_text:
+        errors.append("Route loading does not invoke the ground signal scene preview.")
 
 if errors:
     print("Unity project integrity check: FAILED")
