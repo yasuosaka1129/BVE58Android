@@ -141,6 +141,8 @@ else:
         "CreatePipelineAsset(renderer)",
         '"m_MainLightShadowsSupported", "m_SupportsMainLightShadows"',
         '"m_SoftShadowsSupported", "m_SupportsSoftShadows"',
+        'RequireEnum(serialized, "PerPixel", "m_MainLightRenderingMode");',
+        'RequireEnum(serialized, "_2048", "m_MainLightShadowmapResolution");',
         "pipeline.shadowDistance = 140f;",
         "pipeline.shadowCascadeCount = 2;",
         "GraphicsSettings.defaultRenderPipeline = pipeline;",
