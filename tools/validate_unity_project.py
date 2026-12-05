@@ -438,6 +438,42 @@ if preview_bootstrap.is_file():
         if required not in preview_bootstrap_text:
             errors.append("Runtime signal aspect update API is incomplete: " + required)
 
+
+# Route traffic occupancy is derived from registered forward traffic trains and
+# the route's own Section.Begin boundaries; no signal index is hard-coded.
+traffic_runtime = PROJECT / "Assets/BVE/Scripts/Simulation/BveRouteTrafficRuntime.cs"
+route_profile = PROJECT / "Assets/BVE/Scripts/Simulation/BveRouteRuntimeProfile.cs"
+if not traffic_runtime.is_file():
+    errors.append("Route traffic occupancy runtime is missing.")
+else:
+    traffic_text = traffic_runtime.read_text(encoding="utf-8")
+    for required in (
+        "class BveRouteTrafficRuntime",
+        "SetTrainPosition(",
+        "RemoveTrain(",
+        "TryGetOccupiedSectionsAhead(",
+        "GetBlockSections()",
+        "GetSignalIndexForPrecedingTrain(occupiedSectionsAhead)",
+        "GetClearSignalIndex()",
+    ):
+        if required not in traffic_text:
+            errors.append("Route traffic occupancy implementation is incomplete: " + required)
+if route_profile.is_file():
+    profile_text = route_profile.read_text(encoding="utf-8")
+    if "public IList<BveRouteBlockSectionInfo> GetBlockSections()" not in profile_text:
+        errors.append("Route profile does not expose ordered block boundaries to traffic runtime.")
+if map_bootstrap.is_file():
+    bootstrap_text = map_bootstrap.read_text(encoding="utf-8")
+    for required in (
+        "new BveRouteTrafficRuntime(routeRuntimeProfile)",
+        "SetTrafficTrainPosition(",
+        "RemoveTrafficTrain(",
+        "UpdateTrafficSignalAspects();",
+        "routeTrafficRuntime.TryGetOccupiedSectionsAhead(",
+    ):
+        if required not in bootstrap_text:
+            errors.append("Traffic occupancy is not connected to live signal updates: " + required)
+
 if errors:
     print("Unity project integrity check: FAILED")
     for error in errors:
