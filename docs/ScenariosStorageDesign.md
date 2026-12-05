@@ -192,3 +192,14 @@ Suggested isolated parser test inputs (not executed in Unity):
 - .Rail(0 should report an unmatched parenthesis.
 
 No Unity compilation or automated test has been run; these are test cases for the next validation pass.
+
+
+### Route timeline foundation
+
+- Added `BveRouteTimeline.cs` to group parsed route commands by track position.
+- Position groups are sorted in ascending distance order. Commands at the same distance retain their original source order.
+- The model preserves generic command records and does not assume the meaning of `.Rail(...)`, `.RailStart(...)`, or other command chains. This avoids incorrectly treating syntax tokens as implemented track geometry.
+- Invalid negative or non-finite positions and null command entries are skipped with diagnostics.
+- The timeline is an intermediate representation for later multi-rail interpretation; it does not create rails, calculate coordinates, render scenery, or enable driving.
+- Fixed doubled-quote handling in the command tokenizer's closing-parenthesis scan so parentheses inside escaped quoted strings are not mistaken for syntax.
+- These source changes have not been compiled or tested in Unity. Multi-rail command semantics remain unimplemented.
