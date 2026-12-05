@@ -182,6 +182,8 @@ namespace BVE.Unity.Input
 
             powerControl = FindDeviceAxis(device, powerPath, joystickPowerAlternatePath);
             brakeControl = FindDeviceAxis(device, brakePath, joystickBrakeAlternatePath);
+            if (brakeControl == null)
+                brakeControl = FindDeviceAxis(device, joystickBrakeSecondAlternatePath, null);
             if (!string.IsNullOrWhiteSpace(emergencyBrakeButtonPath))
                 emergencyButton = InputSystem.FindControl(emergencyBrakeButtonPath) as ButtonControl;
 
@@ -240,7 +242,7 @@ namespace BVE.Unity.Input
         {
             if (device == null) return null;
 
-            string[] paths = { primaryPath, alternatePath, joystickBrakeSecondAlternatePath };
+            string[] paths = { primaryPath, alternatePath };
             for (int i = 0; i < paths.Length; i++)
             {
                 if (string.IsNullOrWhiteSpace(paths[i])) continue;
