@@ -74,6 +74,50 @@ namespace BVE.Unity.Rendering
             return true;
         }
 
+        /// <summary>
+        /// Stretches a model across two track samples. Flag 0 also skews vertex height
+        /// between the two rails; flag 1 changes only the lateral span.
+        /// </summary>
+        public bool DeformBetweenTracks(float targetWidth, float verticalDifference,
+            bool deformVertical)
+        {
+            if (generatedMeshes.Count == 0 || targetWidth <= 0.0001f) return false;
+
+            float minX = float.PositiveInfinity;
+            float maxX = float.NegativeInfinity;
+            for (int meshIndex = 0; meshIndex < generatedMeshes.Count; meshIndex++)
+            {
+                Vector3[] vertices = generatedMeshes[meshIndex].vertices;
+                for (int i = 0; i < vertices.Length; i++)
+                {
+                    minX = Mathf.Min(minX, vertices[i].x);
+                    maxX = Mathf.Max(maxX, vertices[i].x);
+                }
+            }
+
+            float sourceWidth = maxX - minX;
+            if (sourceWidth <= 0.0001f) return false;
+            float centerX = (minX + maxX) * 0.5f;
+            float scaleX = targetWidth / sourceWidth;
+
+            for (int meshIndex = 0; meshIndex < generatedMeshes.Count; meshIndex++)
+            {
+                Mesh mesh = generatedMeshes[meshIndex];
+                Vector3[] vertices = mesh.vertices;
+                for (int i = 0; i < vertices.Length; i++)
+                {
+                    float across = (vertices[i].x - minX) / sourceWidth;
+                    vertices[i].x = (vertices[i].x - centerX) * scaleX;
+                    if (deformVertical)
+                        vertices[i].y += (across - 0.5f) * verticalDifference;
+                }
+                mesh.vertices = vertices;
+                mesh.RecalculateNormals();
+                mesh.RecalculateBounds();
+            }
+            return true;
+        }
+
         public void ClearGenerated()
         {
             for (int i = 0; i < generatedObjects.Count; i++)
