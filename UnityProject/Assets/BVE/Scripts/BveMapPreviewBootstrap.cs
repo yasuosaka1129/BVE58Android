@@ -44,6 +44,7 @@ namespace BVE.Unity
         [Tooltip("Comma- or semicolon-separated BVE station keys or display names with platform doors.")]
         public string platformDoorStationNames = "";
         [Range(0.1f, 1.0f)] public float automaticBrakeDecelerationMps2 = 0.65f;
+        [Range(0.1f, 1.0f)] public float automaticBrakeHoldRatio = 0.35f;
         private GameObject generatedTrack;
         private GameObject generatedGround;
         private readonly List<Material> generatedMaterials = new List<Material>();
@@ -102,6 +103,16 @@ namespace BVE.Unity
                 return 0f;
 
             double remaining = station.DistanceMeters - trainDynamics.DistanceMeters;
+            bool insideStopArea = remaining <= station.RearToleranceMeters &&
+                remaining >= -station.FrontToleranceMeters;
+            if (insideStopArea)
+            {
+                // Keep the train secured after it reaches the station stop window.
+                // If it is still moving, retain a stronger request until it settles.
+                return trainDynamics.SpeedMps > 0.15f
+                    ? Mathf.Max(0.7f, Mathf.Clamp01(automaticBrakeHoldRatio))
+                    : Mathf.Clamp01(automaticBrakeHoldRatio);
+            }
             if (remaining <= 0.5 || trainDynamics.SpeedMps <= 0.1f)
                 return 0f;
 
@@ -330,6 +341,7 @@ namespace BVE.Unity
                     + "\n力行 " + trainDynamics.PowerNotch
                     + "   ブレーキ " + trainDynamics.BrakeNotch
                     + "\nブレーキ圧力応答 " + (trainDynamics.ServiceBrakePressureRatio * 100f).ToString("0") + "%"
+                    + " / 自動制動 " + (trainDynamics.AutomaticBrakeRatio * 100f).ToString("0") + "%"
                     + (trainDynamics.EmergencyBrakeApplied ? " / 非常ブレーキ" : String.Empty)
                     + "\nブレーキ方式 " + (String.IsNullOrEmpty(trainDynamics.BrakeSystemType)
                         ? "未指定" : trainDynamics.BrakeSystemType)
