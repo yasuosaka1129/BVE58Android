@@ -83,6 +83,8 @@ namespace BVE.Unity
         private string timetableAnchorStationKey = String.Empty;
         private string timetableStartTimeInput = "08:00:00";
         private bool timetableStartTimeOverridden;
+        private bool operationStarted;
+        private bool operationPaused;
 
 
         private const string SettingsPrefix = "BVE58Android.Settings.";
@@ -100,6 +102,11 @@ namespace BVE.Unity
         private void Update()
         {
             UpdateHeadlightRig();
+            if (!operationStarted || operationPaused)
+            {
+                UpdateTrafficSignalAspects();
+                return;
+            }
             if (routeTrafficRuntime != null && loadedRouteLengthMeters > 0.0)
                 routeTrafficRuntime.Step(Time.deltaTime, loadedRouteLengthMeters);
             if (!enablePrototypeDynamics || trainDynamics == null)
@@ -384,6 +391,8 @@ namespace BVE.Unity
                 stationDwellRemainingSeconds = 0f;
                 stationDwellStarted = false;
                 simulationElapsedSeconds = 0.0;
+                operationStarted = false;
+                operationPaused = false;
                 timetableClockAvailable = false;
                 timetableStartSeconds = 0;
                 timetableAnchorStationKey = String.Empty;
@@ -677,6 +686,16 @@ namespace BVE.Unity
                     simulationTime.Seconds.ToString("00");
             GUI.Box(new Rect(margin, margin + 130f * scale, 190f * scale, 28f * scale),
                 "運転経過 " + clockText, statusStyle);
+            string operationState = !operationStarted ? "未開始" :
+                (operationPaused ? "一時停止中" : "運転中");
+            GUI.Box(new Rect(margin, margin + 162f * scale, 190f * scale, 28f * scale),
+                "状態 " + operationState, statusStyle);
+            Rect operationRect = new Rect(Screen.width - 190f * scale - margin,
+                margin + 64f * scale, 190f * scale, 42f * scale);
+            string operationButtonLabel = !operationStarted ? "運転開始" :
+                (operationPaused ? "運転再開" : "一時停止");
+            if (GUI.Button(operationRect, operationButtonLabel, controlStyle))
+                ToggleOperationState();
 
             float hudSpeedLimitKmh = routeRuntimeProfile != null
                 ? routeRuntimeProfile.GetSpeedLimitKmh(trainDynamics.DistanceMeters, previewSpeedLimitKmh)
@@ -684,7 +703,7 @@ namespace BVE.Unity
             float hudGradePermille = routeRuntimeProfile != null
                 ? routeRuntimeProfile.GetGradePermille(trainDynamics.DistanceMeters)
                 : previewGradePermille;
-            GUI.Box(new Rect(margin, margin + 162f * scale, 230f * scale, 48f * scale),
+            GUI.Box(new Rect(margin, margin + 194f * scale, 230f * scale, 48f * scale),
                 "位置  " + trainDynamics.DistanceMeters.ToString("0") + " m\n" +
                 "制限 " + hudSpeedLimitKmh.ToString("0") + " km/h  /  勾配 " +
                 hudGradePermille.ToString("+0.0;-0.0;0.0") + "‰", statusStyle);
@@ -736,6 +755,8 @@ namespace BVE.Unity
 
             // Hmmsim-inspired touch controls: independent notched vertical handles.
             // The handles stay at the lower left/right edges to leave the cab view clear.
+            bool previousGuiEnabled = GUI.enabled;
+            GUI.enabled = previousGuiEnabled && operationStarted && !operationPaused;
             float leverHeight = Mathf.Clamp(Screen.height * 0.34f, 132f, 220f);
             float leverWidth = Mathf.Clamp(Screen.width * 0.22f, 76f, 112f);
             float leverBottom = Screen.height - 18f * scale;
@@ -790,7 +811,6 @@ namespace BVE.Unity
             string rightDoorLabel = trainDynamics.RightDoorsClosing
                 ? "右 閉鎖中 " + trainDynamics.RightDoorCloseRemainingSeconds.ToString("0.0")
                 : (trainDynamics.RightDoorsClosed ? "右 開" : "右 閉");
-            bool previousGuiEnabled = GUI.enabled;
             GUI.enabled = previousGuiEnabled &&
                 (!trainDynamics.LeftDoorsClosed ||
                     (insideDoorStation && allowedDoorSide <= 0));
@@ -831,6 +851,7 @@ namespace BVE.Unity
                 PlayerPrefs.Save();
                 UpdateHeadlightRig();
             }
+            GUI.enabled = previousGuiEnabled;
 
             if (settingsVisible)
             {
@@ -838,6 +859,32 @@ namespace BVE.Unity
                 GUI.changed = false;
                 DrawSettingsWindow(scale);
                 if (GUI.changed) SaveUserSettings();
+            }
+        }
+
+        private void ToggleOperationState()
+        {
+            if (!operationStarted)
+            {
+                operationStarted = true;
+                operationPaused = false;
+                simulationElapsedSeconds = 0.0;
+                return;
+            }
+
+            operationPaused = !operationPaused;
+            if (operationPaused)
+            {
+                if (trainDynamics != null)
+                {
+                    trainDynamics.SetPower(0);
+                    trainDynamics.SetBrake(0);
+                }
+                touchPowerNotch = 0;
+                touchBrakeNotch = 0;
+                hornButtonActive = false;
+                if (vehicleAudioRuntime != null)
+                    vehicleAudioRuntime.SetHornHeld(false);
             }
         }
 
