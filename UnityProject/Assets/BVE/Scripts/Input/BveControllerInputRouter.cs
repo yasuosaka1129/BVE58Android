@@ -21,6 +21,7 @@ namespace BVE.Unity.Input
         // left/right stick vertical axes without requiring a hard-coded device ID.
         [SerializeField] private string joystickPowerAlternatePath = "<Joystick>/y";
         [SerializeField] private string joystickBrakeAlternatePath = "<Joystick>/rz";
+        [SerializeField] private string joystickBrakeSecondAlternatePath = "<Joystick>/z";
         [SerializeField] private string emergencyBrakeButtonPath = "";
 
         [Header("Axis calibration")]
@@ -190,7 +191,7 @@ namespace BVE.Unity.Input
         {
             if (device == null) return null;
 
-            string[] paths = { primaryPath, alternatePath };
+            string[] paths = { primaryPath, alternatePath, joystickBrakeSecondAlternatePath };
             for (int i = 0; i < paths.Length; i++)
             {
                 if (string.IsNullOrWhiteSpace(paths[i])) continue;
