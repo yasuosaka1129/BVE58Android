@@ -246,7 +246,7 @@ namespace BVE.Unity.Import
                     if (assignment.Success)
                     {
                         double variableValue;
-                        if (TryEvaluate(assignment.Groups[2].Value, out variableValue))
+                        if (TryEvaluate(assignment.Groups[2].Value, out variableValue, currentDistance))
                             variables[assignment.Groups[1].Value] = variableValue;
                         else
                             route.Diagnostics.Add(Path.GetFileName(fullPath) + ":" + sourceLine +
@@ -261,7 +261,7 @@ namespace BVE.Unity.Import
                         line.Substring(0, markerEnd).IndexOf('=') < 0)
                     {
                         double marker;
-                        if (TryEvaluate(line.Substring(0, markerEnd), out marker))
+                        if (TryEvaluate(line.Substring(0, markerEnd), out marker, currentDistance))
                         {
                             currentDistance = Math.Max(0.0, marker);
                             string remainder = line.Substring(markerEnd + 1).Trim();
@@ -277,7 +277,7 @@ namespace BVE.Unity.Import
                     if (comma >= 0)
                     {
                         double localDistance;
-                        if (TryEvaluate(line.Substring(0, comma).Trim(), out localDistance))
+                        if (TryEvaluate(line.Substring(0, comma).Trim(), out localDistance, currentDistance))
                         {
                             double distance = Math.Max(0.0, offset + localDistance);
                             ParseCommands(line.Substring(comma + 1), fullPath, includeBaseDirectory,
@@ -354,9 +354,10 @@ namespace BVE.Unity.Import
                         route.Diagnostics.Add(Path.GetFileName(sourceFile) + ":" + lineNumber +
                             " Include not found or invalid path: " + includeName);
                     else
-                        // Included Map files start their own distance marker state at 0 m.
-                        // The parent file's current distance is restored naturally on return.
-                        ParseMap(child, 0.0, depth + 1, Path.GetDirectoryName(child));
+                        // Each included file starts its own distance marker state at 0 m, while
+                        // nested Include paths remain relative to the entry Map file.
+                        // The caller's current distance is restored naturally on return.
+                        ParseMap(child, 0.0, depth + 1, includeBaseDirectory);
                     continue;
                 }
 
@@ -390,11 +391,11 @@ namespace BVE.Unity.Import
             return BveCommandCategory.Other;
         }
 
-        private bool TryEvaluate(string expression, out double value)
+        private bool TryEvaluate(string expression, out double value, double currentDistance = 0.0)
         {
             try
             {
-                var parser = new NumericExpressionParser(expression, variables);
+                var parser = new NumericExpressionParser(expression, variables, currentDistance);
                 value = parser.Parse();
                 return !Double.IsNaN(value) && !Double.IsInfinity(value);
             }
@@ -724,12 +725,14 @@ namespace BVE.Unity.Import
         {
             private readonly string text;
             private readonly IDictionary<string, double> values;
+            private readonly double currentDistance;
             private int position;
 
-            public NumericExpressionParser(string expression, IDictionary<string, double> variables)
+            public NumericExpressionParser(string expression, IDictionary<string, double> variables, double distance)
             {
                 text = expression ?? "";
                 values = variables;
+                currentDistance = distance;
             }
 
             public double Parse()
@@ -782,6 +785,14 @@ namespace BVE.Unity.Import
                     double value;
                     if (!values.TryGetValue(name, out value)) throw new FormatException("Unknown variable $" + name);
                     return value;
+                }
+                if (position < text.Length &&
+                    (Char.IsLetter(text[position]) || text[position] == '_'))
+                {
+                    string identifier = ReadIdentifier();
+                    if (String.Equals(identifier, "distance", StringComparison.OrdinalIgnoreCase))
+                        return currentDistance;
+                    throw new FormatException("Unknown identifier " + identifier);
                 }
                 return ReadNumber();
             }
