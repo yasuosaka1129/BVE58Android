@@ -163,8 +163,26 @@ namespace BVE.Unity.Rendering
                 {
                     BveStructureAsset glareAsset;
                     if (!assets.TryGetValue(glareStructureKey, out glareAsset) ||
-                        glareAsset == null || !glareAsset.AssetExists)
+                        glareAsset == null || !glareAsset.AssetExists ||
+                        String.IsNullOrEmpty(glareAsset.AssetPath))
+                    {
                         diagnostics.Add("Signal glare structure key was not found: " + glareStructureKey);
+                    }
+                    else
+                    {
+                        var glareObject = new GameObject("BVE Signal Glare - " + placement.AspectKey);
+                        glareObject.transform.SetParent(transform, false);
+                        glareObject.transform.SetPositionAndRotation(position, instance.transform.rotation);
+                        var glareRenderer = glareObject.AddComponent<BveXModelRenderer>();
+                        if (glareRenderer.LoadModel(glareAsset.AssetPath))
+                            instances.Add(glareObject);
+                        else
+                        {
+                            diagnostics.Add("Could not load signal glare .x model: " + glareAsset.AssetPath);
+                            if (Application.isPlaying) Destroy(glareObject);
+                            else DestroyImmediate(glareObject);
+                        }
+                    }
                 }
                 if (placement.Tilt != 0 || placement.Span > 0.0)
                     diagnostics.Add("Signal placement tilt/span is retained in route data but not yet applied: " +
