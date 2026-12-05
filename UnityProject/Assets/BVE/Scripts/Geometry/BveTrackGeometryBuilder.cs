@@ -146,16 +146,20 @@ namespace BVE.Unity.Geometry
                 return false;
 
             List<double> args = ReadArguments(arguments);
-            if (args.Count == 0) return true;
             double x = lateral.Count == 0 ? 0.0 : lateral[lateral.Count - 1].EndValue;
             double y = vertical.Count == 0 ? 0.0 : vertical[vertical.Count - 1].EndValue;
             if (name == "position")
             {
-                x = args[0];
-                if (args.Count > 1) y = args[1];
+                // BVE Position defaults omitted coordinates to zero; X/Y.Interpolate
+                // instead retain the previous value when their coordinate is omitted.
+                x = args.Count > 0 ? args[0] : 0.0;
+                y = args.Count > 1 ? args[1] : 0.0;
             }
-            else if (name == "x.interpolate") x = args[0];
-            else y = args[0];
+            else if (name == "x.interpolate")
+            {
+                if (args.Count > 0) x = args[0];
+            }
+            else if (args.Count > 0) y = args[0];
 
             ReplaceOffsetProfile(lateral, distance, x);
             ReplaceOffsetProfile(vertical, distance, y);
