@@ -24,7 +24,20 @@ public static class BveScenarioCatalog
         if (tree == null) throw new ArgumentNullException(nameof(tree));
 
         var scenarios = new List<BveScenarioInfo>();
-        foreach (string relativePath in tree.EnumerateFilesRecursively())
+        var allPaths = new List<string>();
+        var availablePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (string path in tree.EnumerateFilesRecursively())
+        {
+            if (string.IsNullOrWhiteSpace(path)) continue;
+            allPaths.Add(path);
+
+            string normalized;
+            if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
+                availablePaths.Add(normalized);
+        }
+
+        foreach (string relativePath in allPaths)
         {
             if (string.IsNullOrWhiteSpace(relativePath) ||
                 !relativePath.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
@@ -64,10 +77,30 @@ public static class BveScenarioCatalog
                 continue;
 
             BveScenarioInfo info = BveScenarioParser.Parse(relativePath, text);
+
+            List<BveResolvedReference> routeResults =
+                BveScenarioReferenceResolver.Resolve(relativePath, info.Routes, availablePaths);
+            List<BveResolvedReference> vehicleResults =
+                BveScenarioReferenceResolver.Resolve(relativePath, info.Vehicles, availablePaths);
+
+            AddReferenceDiagnostics(info, routeResults, "Route");
+            AddReferenceDiagnostics(info, vehicleResults, "Vehicle");
             scenarios.Add(info);
         }
 
         return scenarios;
+    }
+
+    private static void AddReferenceDiagnostics(BveScenarioInfo info,
+        List<BveResolvedReference> references, string kind)
+    {
+        for (int i = 0; i < references.Count; i++)
+        {
+            BveResolvedReference reference = references[i];
+            if (reference != null && !reference.Exists &&
+                !string.IsNullOrEmpty(reference.Diagnostic))
+                info.Diagnostics.Add(kind + ": " + reference.Diagnostic);
+        }
     }
 
     private static string DetectEncodingName(string header)
