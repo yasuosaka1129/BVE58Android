@@ -56,6 +56,25 @@ namespace BVE.Unity.Core
             return new BveStationTime { Kind = BveStationTimeKind.Invalid };
         }
 
+        /// <summary>
+        /// Converts a clock value to elapsed seconds from a service origin.
+        /// A negative difference is interpreted as crossing midnight once.
+        /// Non-clock values and invalid clock ranges are rejected.
+        /// </summary>
+        public bool TryGetOffsetSeconds(int originSecondsSinceMidnight,
+            out int offsetSeconds)
+        {
+            offsetSeconds = 0;
+            if (Kind != BveStationTimeKind.ClockTime ||
+                SecondsSinceMidnight < 0 || SecondsSinceMidnight >= 86400 ||
+                originSecondsSinceMidnight < 0 || originSecondsSinceMidnight >= 86400)
+                return false;
+
+            offsetSeconds = SecondsSinceMidnight - originSecondsSinceMidnight;
+            if (offsetSeconds < 0) offsetSeconds += 86400;
+            return true;
+        }
+
         public string ToDisplayString()
         {
             if (Kind == BveStationTimeKind.Pass) return "通過";
