@@ -81,6 +81,7 @@ namespace BVE.Unity
         private bool timetableClockAvailable;
         private int timetableStartSeconds;
         private string timetableAnchorStationKey = String.Empty;
+        private double timetableAnchorDistanceMeters = Double.NaN;
         private string timetableStartTimeInput = "08:00:00";
         private bool timetableStartTimeOverridden;
         private bool operationStarted;
@@ -94,6 +95,8 @@ namespace BVE.Unity
         private readonly HashSet<string> resultArrivalObserved = new HashSet<string>();
         private readonly HashSet<string> resultArrivalRecorded = new HashSet<string>();
         private readonly HashSet<string> resultDepartureRecorded = new HashSet<string>();
+        private readonly List<string> resultEventLines = new List<string>();
+        private Vector2 resultScrollPosition;
         private double resultDistanceMeters;
         private double resultElapsedSeconds;
 
@@ -414,11 +417,14 @@ namespace BVE.Unity
                 resultArrivalObserved.Clear();
                 resultArrivalRecorded.Clear();
                 resultDepartureRecorded.Clear();
+                resultEventLines.Clear();
+                resultScrollPosition = Vector2.zero;
                 resultDistanceMeters = 0.0;
                 resultElapsedSeconds = 0.0;
                 timetableClockAvailable = false;
                 timetableStartSeconds = 0;
                 timetableAnchorStationKey = String.Empty;
+                timetableAnchorDistanceMeters = Double.NaN;
                 timetableStartTimeOverridden = false;
                 if (!String.IsNullOrEmpty(route.VehicleFilePath))
                 {
@@ -937,13 +943,13 @@ namespace BVE.Unity
                 {
                     resultArrivalObserved.Add(key);
                     if (resultArrivalRecorded.Add(key))
-                        CountResultTimetableEvent(station, station.ParsedArrivalTime, actualSeconds);
+                        CountResultTimetableEvent(station, station.ParsedArrivalTime, actualSeconds, "着");
                 }
 
                 if (resultArrivalObserved.Contains(key) &&
                     trainDistance > station.DistanceMeters + station.FrontToleranceMeters &&
                     resultDepartureRecorded.Add(key))
-                    CountResultTimetableEvent(station, station.ParsedDepartureTime, actualSeconds);
+                    CountResultTimetableEvent(station, station.ParsedDepartureTime, actualSeconds, "発");
             }
         }
 
@@ -954,11 +960,10 @@ namespace BVE.Unity
         }
 
         private void CountResultTimetableEvent(
-            BveStationStopInfo station, BveStationTime scheduledTime, double actualSeconds)
+            BveStationStopInfo station, BveStationTime scheduledTime,
+            double actualSeconds, string eventKind)
         {
-            if (!timetableClockAvailable || station == null ||
-                String.Equals(station.StationKey ?? String.Empty, timetableAnchorStationKey,
-                    StringComparison.OrdinalIgnoreCase) ||
+            if (!timetableClockAvailable || station == null || IsTimetableAnchorStation(station) ||
                 scheduledTime.Kind != BveStationTimeKind.ClockTime)
                 return;
 
@@ -967,15 +972,45 @@ namespace BVE.Unity
             if (difference > 43200.0) difference -= 86400.0;
             else if (difference < -43200.0) difference += 86400.0;
             resultScheduledEvents++;
-            if (Math.Abs(difference) <= 30.0) resultOnTimeEvents++;
-            else if (difference < 0.0) resultEarlyEvents++;
-            else resultLateEvents++;
+            string resultLabel;
+            if (Math.Abs(difference) <= 30.0)
+            {
+                resultOnTimeEvents++;
+                resultLabel = "定時";
+            }
+            else if (difference < 0.0)
+            {
+                resultEarlyEvents++;
+                resultLabel = "早着 " + FormatTimetableDeviation(difference);
+            }
+            else
+            {
+                resultLateEvents++;
+                resultLabel = "遅延 " + FormatTimetableDeviation(difference);
+            }
+
+            double normalizedActual = (actualSeconds % 86400.0 + 86400.0) % 86400.0;
+            TimeSpan actualClock = TimeSpan.FromSeconds(normalizedActual);
+            string actualText = ((int)actualClock.TotalHours).ToString("00") + ":" +
+                actualClock.Minutes.ToString("00") + ":" + actualClock.Seconds.ToString("00");
+            string stationName = String.IsNullOrEmpty(station.DisplayName)
+                ? station.StationKey : station.DisplayName;
+            resultEventLines.Add(stationName + " " + eventKind + " 予定 " +
+                scheduledTime.ToDisplayString() + " / 実績 " + actualText + "  " + resultLabel);
+        }
+
+        private bool IsTimetableAnchorStation(BveStationStopInfo station)
+        {
+            return station != null &&
+                Math.Abs(station.DistanceMeters - timetableAnchorDistanceMeters) <= 0.01 &&
+                String.Equals(station.StationKey ?? String.Empty, timetableAnchorStationKey,
+                    StringComparison.OrdinalIgnoreCase);
         }
 
         private void DrawOperationResult(float scale)
         {
             float width = Mathf.Min(Screen.width - 32f, 520f * scale);
-            float height = Mathf.Min(Screen.height - 32f, 390f * scale);
+            float height = Mathf.Min(Screen.height - 32f, 470f * scale);
             Rect panel = new Rect((Screen.width - width) * 0.5f,
                 (Screen.height - height) * 0.5f, width, height);
             GUI.Box(panel, String.Empty);
@@ -1013,6 +1048,23 @@ namespace BVE.Unity
                 GUI.Label(new Rect(x, y, width - 48f, line),
                     "※時刻表の基準時刻が未設定のため、定時性は集計していません。", body);
             }
+
+            y += line;
+            GUI.Label(new Rect(x, y, width - 48f, line), "駅ごとの実績", body);
+            y += line;
+            float listHeight = Mathf.Max(36f, panel.yMax - 68f - y);
+            Rect listRect = new Rect(x, y, width - 48f, listHeight);
+            float contentHeight = Mathf.Max(listHeight, resultEventLines.Count * 28f);
+            Rect contentRect = new Rect(0f, 0f, listRect.width - 18f, contentHeight);
+            resultScrollPosition = GUI.BeginScrollView(
+                listRect, resultScrollPosition, contentRect);
+            for (int i = 0; i < resultEventLines.Count; i++)
+            {
+                GUI.Label(new Rect(4f, i * 28f, contentRect.width - 8f, 26f),
+                    resultEventLines[i], body);
+            }
+            GUI.EndScrollView();
+
             if (GUI.Button(new Rect(panel.x + 24f, panel.yMax - 54f,
                 width - 48f, 38f * scale), "結果を閉じる"))
                 operationResultVisible = false;
@@ -1072,10 +1124,12 @@ namespace BVE.Unity
             {
                 timetableClockAvailable = true;
                 timetableAnchorStationKey = String.Empty;
+                timetableAnchorDistanceMeters = Double.NaN;
                 return;
             }
             timetableClockAvailable = false;
             timetableAnchorStationKey = String.Empty;
+            timetableAnchorDistanceMeters = Double.NaN;
             if (routeRuntimeProfile == null) return;
 
             IList<BveStationStopInfo> stations = routeRuntimeProfile.GetStationStops();
@@ -1092,6 +1146,7 @@ namespace BVE.Unity
 
             timetableStartSeconds = startTime.SecondsSinceMidnight;
             timetableAnchorStationKey = first.StationKey ?? String.Empty;
+            timetableAnchorDistanceMeters = first.DistanceMeters;
             timetableStartTimeInput = startTime.ToDisplayString();
             timetableClockAvailable = true;
         }
@@ -1100,9 +1155,7 @@ namespace BVE.Unity
             BveStationStopInfo station, BveStationTime scheduledTime, out double deviationSeconds)
         {
             deviationSeconds = 0.0;
-            if (!timetableClockAvailable || station == null ||
-                String.Equals(station.StationKey ?? String.Empty, timetableAnchorStationKey,
-                    StringComparison.OrdinalIgnoreCase) ||
+            if (!timetableClockAvailable || station == null || IsTimetableAnchorStation(station) ||
                 scheduledTime.Kind != BveStationTimeKind.ClockTime)
                 return false;
 
