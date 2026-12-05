@@ -167,7 +167,36 @@ namespace BVE.Unity.Simulation
             // Station approach lookup also expects increasing chainage.
             parsedStations.Sort((a, b) => a.DistanceMeters.CompareTo(b.DistanceMeters));
             stationStops = parsedStations.ToArray();
+            // Route events are normally chainage-sorted by the parser. Sort explicitly
+            // here as this profile is also consumed by editor tools and future importers.
+            parsedSignals.Sort((a, b) => a.DistanceMeters.CompareTo(b.DistanceMeters));
             signalEvents = parsedSignals.ToArray();
+        }
+
+        /// <summary>
+        /// Returns the most recent Signal/Section event at or behind the train.
+        /// This exposes route state only; it does not calculate a signal aspect.
+        /// </summary>
+        public bool TryGetPreviousSignalEvent(double trainDistanceMeters,
+            out BveRouteSignalEventInfo signalEvent)
+        {
+            double distance = Math.Max(0.0, trainDistanceMeters);
+            int low = 0;
+            int high = signalEvents.Length;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (signalEvents[middle].DistanceMeters <= distance) low = middle + 1;
+                else high = middle;
+            }
+
+            if (low > 0)
+            {
+                signalEvent = signalEvents[low - 1];
+                return true;
+            }
+            signalEvent = null;
+            return false;
         }
 
         /// <summary>
