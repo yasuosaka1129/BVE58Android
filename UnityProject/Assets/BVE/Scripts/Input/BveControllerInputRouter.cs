@@ -160,9 +160,16 @@ namespace BVE.Unity.Input
         {
             if (dynamics == null) return;
 
-            int brake = CurrentState.EmergencyBrake
-                ? brakeNotches
-                : Mathf.RoundToInt(CurrentState.Brake * brakeNotches);
+            dynamics.SetEmergencyBrake(CurrentState.EmergencyBrake);
+            if (CurrentState.EmergencyBrake)
+            {
+                // Emergency braking is a separate command, not merely the highest
+                // service-brake notch. The dynamics model also cuts traction.
+                dynamics.SetBrake(brakeNotches);
+                return;
+            }
+
+            int brake = Mathf.RoundToInt(CurrentState.Brake * brakeNotches);
             int power = brake > 0 ? 0 : Mathf.RoundToInt(CurrentState.Power * powerNotches);
 
             if (brake > 0) dynamics.SetBrake(brake);
