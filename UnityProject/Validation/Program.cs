@@ -214,6 +214,10 @@ internal static class Program
         Assert(common.Exists &&
             common.ResolvedPath == "Nagoya_Common/Structures/Platform.x",
             "root-level Nagoya_Common shared asset was not resolved");
+        Assert(common.FormatInfo != null &&
+            common.FormatInfo.Kind == BveAssetKind.Model &&
+            common.FormatInfo.SupportLevel == BveAssetSupportLevel.RecognizedOnly,
+            "resolved Nagoya_Common model did not expose its current support level");
 
         BveAssetReferenceResult local = BveAssetReferenceResolver.Resolve(
             "LocalRoute/main.map",
