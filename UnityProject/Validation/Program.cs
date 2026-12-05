@@ -14,6 +14,7 @@ internal static class Program
             TestRouteTrackStateInterpreter();
             TestSharedTextDecoder();
             TestSharedAssetReferenceResolver();
+            TestDdsTextureHeader();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -228,6 +229,46 @@ internal static class Program
         Assert(!unsafeReference.Exists &&
             !string.IsNullOrEmpty(unsafeReference.Diagnostic),
             "asset reference escaping the Scenarios tree was accepted");
+    }
+
+
+    private static void TestDdsTextureHeader()
+    {
+        byte[] dds = new byte[128];
+        dds[0] = (byte)'D';
+        dds[1] = (byte)'D';
+        dds[2] = (byte)'S';
+        dds[3] = (byte)' ';
+        SetUInt32(dds, 4, 124);
+        SetUInt32(dds, 12, 256);
+        SetUInt32(dds, 16, 512);
+        SetUInt32(dds, 28, 9);
+        SetUInt32(dds, 76, 32);
+        SetUInt32(dds, 80, 4);
+        dds[84] = (byte)'D';
+        dds[85] = (byte)'X';
+        dds[86] = (byte)'T';
+        dds[87] = (byte)'1';
+
+        BveDdsTextureInfo info;
+        Assert(BveDdsTextureHeader.TryRead(dds, out info),
+            "valid DXT1 DDS header was rejected");
+        Assert(info.Width == 512 && info.Height == 256 &&
+            info.MipMapCount == 9 && info.FourCc == "DXT1",
+            "DDS header metadata was read incorrectly");
+
+        dds[0] = (byte)'X';
+        Assert(!BveDdsTextureHeader.TryRead(dds, out info) &&
+            !string.IsNullOrEmpty(info.Diagnostic),
+            "invalid DDS magic was accepted without a diagnostic");
+    }
+
+    private static void SetUInt32(byte[] bytes, int offset, uint value)
+    {
+        bytes[offset] = (byte)(value & 0xff);
+        bytes[offset + 1] = (byte)((value >> 8) & 0xff);
+        bytes[offset + 2] = (byte)((value >> 16) & 0xff);
+        bytes[offset + 3] = (byte)((value >> 24) & 0xff);
     }
 
     private static void Assert(bool condition, string message)
