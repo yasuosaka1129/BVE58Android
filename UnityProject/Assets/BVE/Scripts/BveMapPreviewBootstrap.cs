@@ -90,6 +90,21 @@ namespace BVE.Unity
             LoadRoutePreview();
         }
 
+        /// <summary>
+        /// Loads a selected route and reports whether a route was actually built.
+        /// </summary>
+        public bool TryLoadRoutePreviewFromPath(string absoluteMapPath)
+        {
+            if (String.IsNullOrWhiteSpace(absoluteMapPath))
+            {
+                statusMessage = "読み込む路線ファイルが指定されていません。";
+                return false;
+            }
+            mapFilePath = absoluteMapPath;
+            LoadRoutePreview();
+            return statusMessage.StartsWith("読み込み完了:", StringComparison.Ordinal);
+        }
+
         [ContextMenu("Load BVE Map Preview")]
         public void LoadRoutePreview()
         {
