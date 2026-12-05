@@ -709,22 +709,54 @@ namespace BVE.Unity.Simulation
             for (int i = 0; i < stationStops.Length; i++)
             {
                 BveStationStopInfo station = stationStops[i];
-                if (station == null) continue;
-                result.Add(new BveRouteStationScheduleEntry
-                {
-                    StationKey = station.StationKey ?? String.Empty,
-                    DisplayName = station.DisplayName ?? station.StationKey ?? String.Empty,
-                    DistanceMeters = station.DistanceMeters,
-                    DoorSide = station.DoorSide,
-                    ArrivalTime = station.ArrivalTime ?? String.Empty,
-                    DepartureTime = station.DepartureTime ?? String.Empty,
-                    ParsedArrivalTime = station.ParsedArrivalTime,
-                    ParsedDepartureTime = station.ParsedDepartureTime,
-                    StoppageSeconds = station.StoppageSeconds,
-                    HasPlatformDoors = station.HasPlatformDoors
-                });
+                if (station != null) result.Add(CreateStationScheduleEntry(station));
             }
             return result.AsReadOnly();
+        }
+
+        /// <summary>
+        /// Finds the next station that has not yet been cleared, using the same
+        /// stopping-boundary rule as the driving HUD and automatic station brake.
+        /// The returned schedule row is detached from the runtime profile.
+        /// </summary>
+        public bool TryGetNextStationSchedule(double trainDistanceMeters,
+            out BveRouteStationScheduleEntry schedule, out double distanceToStopMeters)
+        {
+            double distance = NormalizeRouteDistance(trainDistanceMeters);
+            for (int i = 0; i < stationStops.Length; i++)
+            {
+                BveStationStopInfo candidate = stationStops[i];
+                if (candidate == null) continue;
+                double passedStopBoundary = candidate.DistanceMeters +
+                    candidate.FrontToleranceMeters;
+                if (distance > passedStopBoundary) continue;
+
+                schedule = CreateStationScheduleEntry(candidate);
+                distanceToStopMeters = candidate.DistanceMeters - distance;
+                return true;
+            }
+
+            schedule = null;
+            distanceToStopMeters = 0.0;
+            return false;
+        }
+
+        private static BveRouteStationScheduleEntry CreateStationScheduleEntry(
+            BveStationStopInfo station)
+        {
+            return new BveRouteStationScheduleEntry
+            {
+                StationKey = station.StationKey ?? String.Empty,
+                DisplayName = station.DisplayName ?? station.StationKey ?? String.Empty,
+                DistanceMeters = station.DistanceMeters,
+                DoorSide = station.DoorSide,
+                ArrivalTime = station.ArrivalTime ?? String.Empty,
+                DepartureTime = station.DepartureTime ?? String.Empty,
+                ParsedArrivalTime = station.ParsedArrivalTime,
+                ParsedDepartureTime = station.ParsedDepartureTime,
+                StoppageSeconds = station.StoppageSeconds,
+                HasPlatformDoors = station.HasPlatformDoors
+            };
         }
 
         public bool TryGetNextStationStop(double trainDistanceMeters, out BveStationStopInfo station)
