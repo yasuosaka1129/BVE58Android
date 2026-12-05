@@ -595,8 +595,15 @@ if map_bootstrap.is_file():
         "private void DrawControllerSettingsWindow(float scale)",
         "inputRouter.GetAxisDiagnostics(16)",
         "inputRouter.SetCustomAxisPaths(",
+        "inputRouter.ConfigureAxisCalibration(",
+        "controllerInvertPowerAxis = GUI.Toggle(",
+        "controllerInvertBrakeAxis = GUI.Toggle(",
+        "controllerAxisDeadZone = GUI.HorizontalSlider(",
         'SettingsPrefix + "ControllerPowerAxis"',
         'SettingsPrefix + "ControllerBrakeAxis"',
+        'SettingsPrefix + "ControllerInvertPower"',
+        'SettingsPrefix + "ControllerInvertBrake"',
+        'SettingsPrefix + "ControllerDeadZone"',
         '"コントローラー設定"',
         '"自動判定に戻す"',
     ):
@@ -607,6 +614,8 @@ if map_bootstrap.is_file():
 if router_file.is_file():
     for required in (
         "public void SetCustomAxisPaths(string powerPath, string brakePath)",
+        "public void ConfigureAxisCalibration(",
+        "deadZone = Mathf.Clamp(axisDeadZone, 0f, 0.3f)",
         "public string GetAxisDiagnostics(int maximumAxes = 12)",
         "foreach (var control in activeDevice.allControls)",
         "if (brakeControl == null)",
