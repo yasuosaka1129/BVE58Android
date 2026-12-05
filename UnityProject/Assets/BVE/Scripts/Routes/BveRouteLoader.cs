@@ -8,6 +8,7 @@ using System;
 public sealed class BveRouteLoadResult
 {
     public BveRouteDocument Document;
+    public BveRouteTimeline Timeline;
     public string Error;
 
     public bool Success
@@ -48,6 +49,7 @@ public static class BveRouteLoader
             }
 
             result.Document = BveRouteTextParser.ParseBytes(plan.RoutePath, bytes);
+            result.Timeline = BveRouteTimelineBuilder.Build(result.Document);
             if (result.Document.Diagnostics.Count > 0 &&
                 result.Document.Commands.Count == 0)
             {
