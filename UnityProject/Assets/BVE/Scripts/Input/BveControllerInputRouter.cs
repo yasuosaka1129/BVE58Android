@@ -91,7 +91,17 @@ namespace BVE.Unity.Input
         {
             ResolveDeviceIfNeeded();
 
-            if (powerControl != null && brakeControl != null)
+            // A non-neutral touch lever takes priority over a connected HID device.
+            // This lets the on-screen cab controls remain usable even when a USB
+            // controller is connected. Returning both touch handles to neutral
+            // hands control back to the physical device.
+            bool touchHasCommand = touchState.EmergencyBrake ||
+                touchState.Power > 0.001f || touchState.Brake > 0.001f;
+            if (touchHasCommand || powerControl == null || brakeControl == null)
+            {
+                CurrentState = touchState;
+            }
+            else
             {
                 CurrentState = new BveTrainInputState
                 {
@@ -99,10 +109,6 @@ namespace BVE.Unity.Input
                     Brake = Mathf.Clamp01(ReadAxis(brakeControl.ReadValue(), brakeAxisMin, brakeAxisMax, invertBrakeAxis)),
                     EmergencyBrake = emergencyButton != null && emergencyButton.isPressed
                 };
-            }
-            else
-            {
-                CurrentState = touchState;
             }
         }
 
