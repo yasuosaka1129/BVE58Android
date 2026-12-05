@@ -331,6 +331,11 @@ namespace BVE.Unity.Simulation
             float manualBrakeRatio = (float)BrakeNotch / Mathf.Max(1, vehicle.BrakeNotches);
             float brakeCommandRatio = EmergencyBrakeApplied ? 1f :
                 Mathf.Max(manualBrakeRatio, AutomaticBrakeRatio);
+            // Keep the train secured while doors are open. Without this interlock,
+            // releasing the brake handle could vent the simulated pressure even
+            // though the door-open force floor below still prevents traction.
+            if (!DoorsClosed)
+                brakeCommandRatio = Mathf.Max(brakeCommandRatio, 0.7f);
 
             // Approximate pneumatic brake-cylinder response instead of applying
             // the handle command instantaneously. Emergency application builds
