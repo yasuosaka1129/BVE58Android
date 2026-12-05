@@ -87,6 +87,20 @@ picker_controller = PROJECT / "Assets/BVE/Scripts/Import/BveAndroidRouteImportCo
 for required in (picker_manifest, picker_bridge, picker_activity, picker_controller):
     if not required.is_file():
         errors.append(f"Android route picker file is missing: {required.relative_to(PROJECT)}")
+# Route selection must show relative paths and reflect the actual parser result.
+map_bootstrap = PROJECT / "Assets/BVE/Scripts/BveMapPreviewBootstrap.cs"
+if map_bootstrap.is_file() and picker_controller.is_file():
+    bootstrap_text = map_bootstrap.read_text(encoding="utf-8")
+    controller_text = picker_controller.read_text(encoding="utf-8")
+    if "TryLoadRoutePreviewFromPath" not in bootstrap_text:
+        errors.append("Route bootstrap does not expose a load-result API for the importer.")
+    if "bootstrap.TryLoadRoutePreviewFromPath(path)" not in controller_text:
+        errors.append("Android importer does not check the actual route-load result.")
+    if "path.Substring(installDirectory.Length)" not in controller_text:
+        errors.append("Android route candidates are not displayed with their relative folder paths.")
+    if "route.Events.Count == 0" in bootstrap_text and "読み込めるイベントがありません" not in bootstrap_text:
+        errors.append("Empty route data does not produce a clear load-failure status.")
+
 if picker_manifest.is_file():
     manifest_text = picker_manifest.read_text(encoding="utf-8")
     if "com.bve.filepicker.BveDocumentPickerActivity" not in manifest_text:
