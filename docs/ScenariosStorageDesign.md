@@ -151,3 +151,16 @@ The four Osaka Monorail scenario files remain a planned local validation set; th
 - Filtering preserves the selected scenario when it remains visible; otherwise the first visible result is selected. Empty results produce a null selected scenario.
 - This is a data/model foundation only: no Unity Canvas, Android SAF bridge, file provider, route parser, or driving-screen transition has been implemented.
 - Compilation and automated/runtime tests remain pending.
+
+### Scenario launch-plan preparation
+
+- Added `BveScenarioListModel.cs` as the UI-independent scenario filtering/selection model.
+- Added `BveScenarioLaunchPlan.cs` to validate an explicitly selected Route candidate and, when supplied, Vehicle candidate.
+- The launch plan carries normalized relative paths, declared weights, scenario identity, and the resolved preview-image path for the future loading layer.
+- A missing/unselected Vehicle does not invalidate a valid Route selection; the result clearly reports that only Route preparation is complete and a vehicle must be selected separately.
+- Invalid candidate indexes, missing files, and non-finite or negative weights are rejected with diagnostics.
+- Important: building a launch plan does not read route/vehicle contents, interpret BVE route commands, instantiate a train, or start driving. It is only the hand-off contract for those future systems.
+
+Current validation status:
+- Source changes have been committed to the development branch.
+- Unity compilation, automated tests, and Android runtime tests have not been performed. The repository still needs a complete Unity project structure and the Android SAF adapter before an APK can be produced.
