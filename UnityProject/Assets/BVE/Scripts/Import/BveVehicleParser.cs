@@ -74,7 +74,23 @@ namespace BVE.Unity.Import
 
         public BveVehicleDocument Load(string vehicleFilePath)
         {
+            return Load(vehicleFilePath, null);
+        }
+
+        public BveVehicleDocument Load(string vehicleFilePath, string packageRootDirectory)
+        {
             var result = new BveVehicleDocument();
+            string allowedRoot;
+            try
+            {
+                allowedRoot = String.IsNullOrWhiteSpace(packageRootDirectory)
+                    ? String.Empty : Path.GetFullPath(packageRootDirectory);
+            }
+            catch (Exception ex)
+            {
+                result.Diagnostics.Add("ERROR: 路線パッケージの基準フォルダが不正です: " + ex.Message);
+                return result;
+            }
             if (String.IsNullOrWhiteSpace(vehicleFilePath))
             {
                 result.Diagnostics.Add("ERROR: 車両ファイルのパスが指定されていません。");
@@ -148,7 +164,7 @@ namespace BVE.Unity.Import
                 bool plugin = key.Equals("Ats", StringComparison.OrdinalIgnoreCase) ||
                     key.Equals("Ats32", StringComparison.OrdinalIgnoreCase) ||
                     key.Equals("Ats64", StringComparison.OrdinalIgnoreCase);
-                string resolved = ResolveRelative(root, declared);
+                string resolved = ResolveRelative(root, declared, allowedRoot);
                 var reference = new BveVehicleFileReference
                 {
                     Key = key,
@@ -169,7 +185,7 @@ namespace BVE.Unity.Import
 
             BveVehicleFileReference performance = result.FindReference("PerformanceCurve");
             if (performance != null && performance.Exists)
-                ReadPerformanceManifest(result, performance.ResolvedPath);
+                ReadPerformanceManifest(result, performance.ResolvedPath, allowedRoot);
 
             BveVehicleFileReference parameters = result.FindReference("Parameters");
             if (parameters != null && parameters.Exists)
@@ -286,7 +302,7 @@ namespace BVE.Unity.Import
             return fallback;
         }
 
-        private static void ReadPerformanceManifest(BveVehicleDocument result, string path)
+        private static void ReadPerformanceManifest(BveVehicleDocument result, string path, string allowedRoot)
         {
             string[] lines;
             try { lines = ReadLines(path); }
@@ -317,13 +333,13 @@ namespace BVE.Unity.Import
                 if (key.Length == 0 || value.Length == 0) continue;
                 result.PerformanceSections[section][key] = value;
 
-                string resolved = ResolveRelative(Path.GetDirectoryName(path), value);
+                string resolved = ResolveRelative(Path.GetDirectoryName(path), value, allowedRoot);
                 if (resolved == null || !File.Exists(resolved))
                     result.Diagnostics.Add("WARNING: 性能テーブル参照が見つかりません: [" +
                         section + "] " + key + " = " + value);
             }
 
-            BveVehiclePerformanceCurve powerCurve = ReadForceTable(result, path, "Power");
+            BveVehiclePerformanceCurve powerCurve = ReadForceTable(result, path, "Power", allowedRoot);
             if (powerCurve != null)
             {
                 result.FallbackPerformance.TractiveForceCurve = powerCurve;
@@ -331,7 +347,7 @@ namespace BVE.Unity.Import
                     powerCurve.ValuesByCurve.Length + " 本の特性曲線）。");
             }
 
-            BveVehiclePerformanceCurve brakeCurve = ReadForceTable(result, path, "Brake");
+            BveVehiclePerformanceCurve brakeCurve = ReadForceTable(result, path, "Brake", allowedRoot);
             if (brakeCurve != null)
             {
                 result.FallbackPerformance.ElectricBrakeForceCurve = brakeCurve;
@@ -347,14 +363,14 @@ namespace BVE.Unity.Import
 
 
         private static BveVehiclePerformanceCurve ReadForceTable(
-            BveVehicleDocument result, string performanceFile, string sectionName)
+            BveVehicleDocument result, string performanceFile, string sectionName, string allowedRoot)
         {
             Dictionary<string, string> section;
             string declaredPath;
             if (!result.PerformanceSections.TryGetValue(sectionName, out section) ||
                 !section.TryGetValue("Force", out declaredPath)) return null;
 
-            string tablePath = ResolveRelative(Path.GetDirectoryName(performanceFile), declaredPath);
+            string tablePath = ResolveRelative(Path.GetDirectoryName(performanceFile), declaredPath, allowedRoot);
             if (tablePath == null || !File.Exists(tablePath)) return null;
 
             string[] lines;
@@ -431,7 +447,7 @@ namespace BVE.Unity.Import
             return new BveVehiclePerformanceCurve(speeds.ToArray(), valuesByCurve);
         }
 
-        private static string ResolveRelative(string baseDirectory, string relative)
+        private static string ResolveRelative(string baseDirectory, string relative, string allowedRoot)
         {
             try
             {
@@ -440,7 +456,17 @@ namespace BVE.Unity.Import
                 string normalized = relative.Replace('\\', Path.DirectorySeparatorChar)
                     .Replace('/', Path.DirectorySeparatorChar);
                 if (Path.IsPathRooted(normalized)) return null;
-                return Path.GetFullPath(Path.Combine(baseDirectory, normalized));
+                string resolved = Path.GetFullPath(Path.Combine(baseDirectory, normalized));
+                if (!String.IsNullOrEmpty(allowedRoot))
+                {
+                    string root = Path.GetFullPath(allowedRoot).TrimEnd(
+                        Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    string prefix = root + Path.DirectorySeparatorChar;
+                    bool sameRoot = String.Equals(resolved, root, StringComparison.OrdinalIgnoreCase);
+                    bool insideRoot = resolved.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+                    if (!sameRoot && !insideRoot) return null;
+                }
+                return resolved;
             }
             catch { return null; }
         }
