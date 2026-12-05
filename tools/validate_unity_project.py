@@ -730,6 +730,15 @@ if router_file.is_file():
 
 
 
+
+# Import-layer parsers remain independent of UnityEngine so they can be
+# exercised with deterministic file-based tests and do not need Unity math APIs.
+vehicle_parser_file = PROJECT / "Assets/BVE/Scripts/Import/BveVehicleParser.cs"
+if vehicle_parser_file.is_file():
+    vehicle_parser_text = vehicle_parser_file.read_text(encoding="utf-8")
+    if "Mathf." in vehicle_parser_text:
+        errors.append("Vehicle parser references Mathf without a UnityEngine dependency; use System.Math for parser bounds.")
+
 # Audio loop sources must restart after their state transition stops playback.
 # Without the isPlaying check, a clip left assigned by StopLoop() never resumes.
 audio_runtime = PROJECT / "Assets/BVE/Scripts/BveVehicleAudioRuntime.cs"
