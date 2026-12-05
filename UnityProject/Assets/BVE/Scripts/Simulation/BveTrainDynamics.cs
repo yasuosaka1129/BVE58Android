@@ -163,9 +163,18 @@ namespace BVE.Unity.Simulation
         public float AccelerationMps2 { get; private set; }
         public int PowerNotch { get; private set; }
         public int BrakeNotch { get; private set; }
-        public bool DoorsClosed { get; private set; } = true;
-        public bool DoorsClosing { get; private set; }
-        public float DoorCloseRemainingSeconds { get; private set; }
+        public bool LeftDoorsClosed { get; private set; } = true;
+        public bool RightDoorsClosed { get; private set; } = true;
+        public bool LeftDoorsClosing { get; private set; }
+        public bool RightDoorsClosing { get; private set; }
+        public float LeftDoorCloseRemainingSeconds { get; private set; }
+        public float RightDoorCloseRemainingSeconds { get; private set; }
+        public bool DoorsClosed { get { return LeftDoorsClosed && RightDoorsClosed; } }
+        public bool DoorsClosing { get { return LeftDoorsClosing || RightDoorsClosing; } }
+        public float DoorCloseRemainingSeconds
+        {
+            get { return Mathf.Max(LeftDoorCloseRemainingSeconds, RightDoorCloseRemainingSeconds); }
+        }
         public bool EmergencyBrakeApplied { get; private set; }
         public float ServiceBrakePressureRatio { get; private set; }
         public float AutomaticBrakeRatio { get; private set; }
@@ -289,36 +298,81 @@ namespace BVE.Unity.Simulation
             if (AutomaticBrakeRatio > 0f) PowerNotch = 0;
         }
 
-        public bool SetDoorsClosed(bool closed)
+        /// <summary>Controls one platform side: -1 left, +1 right, 0 both.</summary>
+        public bool SetDoorSideClosed(int side, bool closed)
         {
-            if (closed)
+            if (side < -1 || side > 1) return false;
+            if (side == 0)
             {
-                if (DoorsClosed || DoorsClosing) return true;
-                // Keep the train secured throughout the configured door-closing
-                // interval. Traction remains inhibited until the timer completes.
-                DoorsClosing = true;
-                PowerNotch = 0;
-                DoorCloseRemainingSeconds = vehicle.DoorCloseTimeSeconds;
-                if (DoorCloseRemainingSeconds <= 0f)
-                {
-                    DoorsClosing = false;
-                    DoorsClosed = true;
-                }
+                if (!closed && !CanOpenDoors()) return false;
+                SetSingleDoorSideClosed(-1, closed);
+                SetSingleDoorSideClosed(1, closed);
                 return true;
             }
 
-            // Door opening is permitted only after the train has stopped and
-            // the simulated brake pressure has actually built up. Checking actual
-            // pressure also permits automatic and emergency-brake applications.
-            const float minimumDoorBrakePressureRatio = 0.625f;
-            if (SpeedMps > 0.15f ||
-                ServiceBrakePressureRatio < minimumDoorBrakePressureRatio)
-                return false;
-
-            DoorsClosing = false;
-            DoorCloseRemainingSeconds = 0f;
-            DoorsClosed = false;
+            if (!closed && !CanOpenDoors()) return false;
+            SetSingleDoorSideClosed(side, closed);
             return true;
+        }
+
+        /// <summary>Compatibility wrapper that controls both sides together.</summary>
+        public bool SetDoorsClosed(bool closed)
+        {
+            return SetDoorSideClosed(0, closed);
+        }
+
+        private bool CanOpenDoors()
+        {
+            // Door opening requires a stopped train and established brake pressure.
+            const float minimumDoorBrakePressureRatio = 0.625f;
+            return SpeedMps <= 0.15f &&
+                ServiceBrakePressureRatio >= minimumDoorBrakePressureRatio;
+        }
+
+        private void SetSingleDoorSideClosed(int side, bool closed)
+        {
+            if (side < 0)
+            {
+                if (closed)
+                {
+                    if (LeftDoorsClosed || LeftDoorsClosing) return;
+                    LeftDoorsClosing = true;
+                    LeftDoorCloseRemainingSeconds = vehicle.DoorCloseTimeSeconds;
+                    if (LeftDoorCloseRemainingSeconds <= 0f)
+                    {
+                        LeftDoorsClosing = false;
+                        LeftDoorsClosed = true;
+                    }
+                }
+                else
+                {
+                    LeftDoorsClosing = false;
+                    LeftDoorCloseRemainingSeconds = 0f;
+                    LeftDoorsClosed = false;
+                }
+            }
+            else
+            {
+                if (closed)
+                {
+                    if (RightDoorsClosed || RightDoorsClosing) return;
+                    RightDoorsClosing = true;
+                    RightDoorCloseRemainingSeconds = vehicle.DoorCloseTimeSeconds;
+                    if (RightDoorCloseRemainingSeconds <= 0f)
+                    {
+                        RightDoorsClosing = false;
+                        RightDoorsClosed = true;
+                    }
+                }
+                else
+                {
+                    RightDoorsClosing = false;
+                    RightDoorCloseRemainingSeconds = 0f;
+                    RightDoorsClosed = false;
+                }
+            }
+
+            if (closed) PowerNotch = 0;
         }
 
         public void Step(float deltaTime, float gradePermille, float speedLimitKmh)
@@ -346,13 +400,24 @@ namespace BVE.Unity.Simulation
 
         private void StepFixed(float dt, float gradePermille, float speedLimitKmh)
         {
-            if (DoorsClosing)
+            if (LeftDoorsClosing)
             {
-                DoorCloseRemainingSeconds = Mathf.Max(0f, DoorCloseRemainingSeconds - dt);
-                if (DoorCloseRemainingSeconds <= 0f)
+                LeftDoorCloseRemainingSeconds = Mathf.Max(0f,
+                    LeftDoorCloseRemainingSeconds - dt);
+                if (LeftDoorCloseRemainingSeconds <= 0f)
                 {
-                    DoorsClosing = false;
-                    DoorsClosed = true;
+                    LeftDoorsClosing = false;
+                    LeftDoorsClosed = true;
+                }
+            }
+            if (RightDoorsClosing)
+            {
+                RightDoorCloseRemainingSeconds = Mathf.Max(0f,
+                    RightDoorCloseRemainingSeconds - dt);
+                if (RightDoorCloseRemainingSeconds <= 0f)
+                {
+                    RightDoorsClosing = false;
+                    RightDoorsClosed = true;
                 }
             }
 
