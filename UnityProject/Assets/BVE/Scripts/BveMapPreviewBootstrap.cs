@@ -583,6 +583,39 @@ namespace BVE.Unity
                 maximumSpeedMetersPerSecond, accelerationMetersPerSecondSquared);
         }
 
+        /// <summary>
+        /// Adds an autonomous traffic train and synchronizes its timetable clock
+        /// to the supplied seconds-since-midnight start time.
+        /// </summary>
+        public bool AddTrafficTrain(string trainId, double frontChainageMeters,
+            double trainLengthMeters, double initialSpeedMetersPerSecond,
+            double maximumSpeedMetersPerSecond, double accelerationMetersPerSecondSquared,
+            int timetableStartSecondsSinceMidnight)
+        {
+            if (routeTrafficRuntime == null || !routeTrafficRuntime.SetTrainMotion(
+                trainId, frontChainageMeters, trainLengthMeters, initialSpeedMetersPerSecond,
+                maximumSpeedMetersPerSecond, accelerationMetersPerSecondSquared))
+                return false;
+
+            if (routeTrafficRuntime.SetTrainTimetableStartTime(
+                trainId, timetableStartSecondsSinceMidnight))
+                return true;
+
+            routeTrafficRuntime.RemoveTrain(trainId);
+            return false;
+        }
+
+        /// <summary>
+        /// Applies or resets timetable synchronization for an existing autonomous train.
+        /// </summary>
+        public bool SetTrafficTrainTimetableStartTime(string trainId,
+            int startSecondsSinceMidnight)
+        {
+            return routeTrafficRuntime != null &&
+                routeTrafficRuntime.SetTrainTimetableStartTime(
+                    trainId, startSecondsSinceMidnight);
+        }
+
         public bool RemoveTrafficTrain(string trainId)
         {
             return routeTrafficRuntime != null && routeTrafficRuntime.RemoveTrain(trainId);
