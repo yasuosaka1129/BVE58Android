@@ -55,6 +55,11 @@ else:
         errors.append("Sleeper mesh does not use the visible-window chainage origin.")
     if "runtimeTrackMesh.Clear();" not in renderer_text or "runtimeSleeperMesh.Clear();" not in renderer_text:
         errors.append("Track and sleeper meshes are not reused between visible-window rebuilds.")
+    if "trackRenderer.shadowCastingMode = ShadowCastingMode.On;" not in renderer_text:
+        errors.append("Procedural track does not explicitly cast realtime shadows.")
+    if "trackRenderer.receiveShadows = true;" not in renderer_text:
+        errors.append("Procedural track does not explicitly receive realtime shadows.")
+
     if ("List<Vector3> vertices = trackVertices;" not in renderer_text or
             "List<int> triangles = trackTriangles;" not in renderer_text or
             "List<Vector2> uv = trackUv;" not in renderer_text or
@@ -76,6 +81,20 @@ if map_bootstrap.is_file():
         errors.append("Route preview does not configure secondary-track meshes.")
     if "UpdateVisibleTrackWindow();" not in bootstrap_text or "TrackWindowRebuildThresholdMeters" not in bootstrap_text:
         errors.append("Visible track mesh does not advance with the simulated train.")
+    for required_shadow_setting in (
+        "using UnityEngine.Rendering.Universal;",
+        "public bool enableRealtimeShadows = true;",
+        "public LightShadows realtimeShadowType = LightShadows.Soft;",
+        "pipeline.shadowDistance = Mathf.Clamp(realtimeShadowDistanceMeters, 25f, 500f);",
+        "pipeline.shadowCascadeCount = Mathf.Clamp(realtimeShadowCascadeCount, 1, 4);",
+        "directional.shadows = enableRealtimeShadows ? realtimeShadowType : LightShadows.None;",
+        "renderer.shadowCastingMode = enableRealtimeShadows",
+        "renderer.receiveShadows = enableRealtimeShadows;",
+        "ApplyShadowCastingToGeneratedRenderers();",
+    ):
+        if required_shadow_setting not in bootstrap_text:
+            errors.append("Realtime shadow setup is incomplete: " + required_shadow_setting)
+
     if "track.Rebuild();" not in bootstrap_text or "trainDynamics.DistanceMeters" not in bootstrap_text:
         errors.append("Moving visible track window is not rebuilt from train chainage.")
 
