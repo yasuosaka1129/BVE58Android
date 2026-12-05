@@ -19,6 +19,7 @@ public static class BveAndroidBuild
 
     public static void BuildAndroidFromCommandLine()
     {
+        BveWorldSceneInstaller.EnsureWorldScene();
         var enabledScenes = new System.Collections.Generic.List<string>();
         foreach (EditorBuildSettingsScene scene in EditorBuildSettings.scenes)
         {
