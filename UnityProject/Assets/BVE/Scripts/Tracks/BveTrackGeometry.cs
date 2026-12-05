@@ -28,10 +28,16 @@ public struct BveRouteVector3
     {
         get
         {
-            double length = Magnitude;
-            return length <= 1e-12
-                ? new BveRouteVector3(0.0, 0.0, 0.0)
-                : new BveRouteVector3(X / length, Y / length, Z / length);
+            double scale = Math.Max(Math.Abs(X), Math.Max(Math.Abs(Y), Math.Abs(Z)));
+            if (scale <= 1e-12)
+                return new BveRouteVector3(0.0, 0.0, 0.0);
+
+            double sx = X / scale;
+            double sy = Y / scale;
+            double sz = Z / scale;
+            double scaledLength = Math.Sqrt(sx * sx + sy * sy + sz * sz);
+            return new BveRouteVector3(
+                sx / scaledLength, sy / scaledLength, sz / scaledLength);
         }
     }
 
