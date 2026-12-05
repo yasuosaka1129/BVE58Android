@@ -1,3 +1,4 @@
+using System.Text;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
@@ -22,6 +23,8 @@ namespace BVE.Unity.Input
         [SerializeField] private string joystickPowerAlternatePath = "<Joystick>/y";
         [SerializeField] private string joystickBrakeAlternatePath = "<Joystick>/rz";
         [SerializeField] private string joystickBrakeSecondAlternatePath = "<Joystick>/z";
+        private string customPowerAxisPath = "";
+        private string customBrakeAxisPath = "";
         [SerializeField] private string emergencyBrakeButtonPath = "";
 
         [Header("Axis calibration")]
@@ -134,8 +137,10 @@ namespace BVE.Unity.Input
             if (Joystick.current != null)
             {
                 device = Joystick.current;
-                powerPath = joystickPowerPath;
-                brakePath = joystickBrakePath;
+                powerPath = string.IsNullOrWhiteSpace(customPowerAxisPath)
+                    ? joystickPowerPath : customPowerAxisPath;
+                brakePath = string.IsNullOrWhiteSpace(customBrakeAxisPath)
+                    ? joystickBrakePath : customBrakeAxisPath;
             }
             else if (Gamepad.current != null)
             {
@@ -184,6 +189,50 @@ namespace BVE.Unity.Input
             if (powerControl != null && powerControl.device != device) powerControl = null;
             if (brakeControl != null && brakeControl.device != device) brakeControl = null;
             if (emergencyButton != null && emergencyButton.device != device) emergencyButton = null;
+        }
+
+        /// <summary>
+        /// Overrides the generic joystick paths after the user identifies the correct
+        /// controls in the controller diagnostic view. Empty values restore defaults.
+        /// </summary>
+        public void SetCustomAxisPaths(string powerPath, string brakePath)
+        {
+            customPowerAxisPath = powerPath == null ? string.Empty : powerPath.Trim();
+            customBrakeAxisPath = brakePath == null ? string.Empty : brakePath.Trim();
+            // Force the resolver to rebind the same device on the next Update.
+            resolvedDeviceId = "\\0";
+        }
+
+        /// <summary>Returns live float-axis paths and values for the active HID device.</summary>
+        public string GetAxisDiagnostics(int maximumAxes = 12)
+        {
+            InputDevice activeDevice = null;
+            foreach (InputDevice candidate in InputSystem.devices)
+            {
+                if (candidate != null && candidate.deviceId.ToString() == resolvedDeviceId)
+                {
+                    activeDevice = candidate;
+                    break;
+                }
+            }
+
+            if (activeDevice == null) return "USBコントローラー未接続";
+
+            StringBuilder result = new StringBuilder();
+            result.Append(activeDevice.displayName).AppendLine();
+            int shown = 0;
+            foreach (var control in activeDevice.allControls)
+            {
+                if (!(control is InputControl<float> axis)) continue;
+                if (shown >= Mathf.Clamp(maximumAxes, 1, 32)) break;
+                result.Append(axis.path).Append(" = ")
+                    .Append(axis.ReadValue().ToString("0.000"))
+                    .AppendLine();
+                shown++;
+            }
+
+            if (shown == 0) result.Append("利用可能な数値軸がありません");
+            return result.ToString().TrimEnd();
         }
 
         private InputControl<float> FindDeviceAxis(
