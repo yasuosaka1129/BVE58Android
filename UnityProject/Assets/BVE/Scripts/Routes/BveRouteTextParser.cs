@@ -222,17 +222,6 @@ public static class BveRouteTextParser
             CultureInfo.InvariantCulture, out distance);
     }
 
-    private static string ExtractCommandName(string statement)
-    {
-        string value = statement.Trim();
-        if (value.StartsWith(".", StringComparison.Ordinal))
-            value = value.Substring(1);
-
-        int end = value.IndexOfAny(new char[] { '(', ' ', '\t' });
-        if (end >= 0) value = value.Substring(0, end);
-        return value.Trim();
-    }
-
     private static string StripInlineComment(string line)
     {
         if (string.IsNullOrEmpty(line)) return string.Empty;
@@ -240,7 +229,18 @@ public static class BveRouteTextParser
 
         for (int i = 0; i + 1 < line.Length; i++)
         {
-            if (line[i] == '"') inQuotes = !inQuotes;
+            if (line[i] == '"')
+            {
+                // A doubled quote inside a quoted string is data, not a quote boundary.
+                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
+                {
+                    i++;
+                    continue;
+                }
+                inQuotes = !inQuotes;
+                continue;
+            }
+
             if (!inQuotes && line[i] == '/' && line[i + 1] == '/')
                 return line.Substring(0, i);
         }
