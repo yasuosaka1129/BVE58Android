@@ -117,6 +117,21 @@ namespace BVE.Unity.Simulation
 
                 BveStationStopInfo station = GetNextStoppingStation(train);
                 double targetSpeed = train.MaximumSpeedMetersPerSecond;
+
+                // Keep autonomous and externally positioned traffic separated.
+                // The leader's rear is the relevant boundary because its full length
+                // occupies the route behind its front chainage.
+                double leaderGap = FindGapToNearestTrainAhead(train);
+                if (!Double.IsPositiveInfinity(leaderGap))
+                {
+                    const double followingDecelerationMps2 = 1.0;
+                    const double safetyMarginMeters = 5.0;
+                    double usableGap = Math.Max(0.0, leaderGap - safetyMarginMeters);
+                    double followingSpeed = Math.Sqrt(
+                        2.0 * followingDecelerationMps2 * usableGap);
+                    targetSpeed = Math.Min(targetSpeed, followingSpeed);
+                }
+
                 if (station != null)
                 {
                     double remaining = station.DistanceMeters - train.FrontChainageMeters;
@@ -150,6 +165,23 @@ namespace BVE.Unity.Simulation
                     train.IsTerminal = true;
                 }
             }
+        }
+
+        private double FindGapToNearestTrainAhead(TrafficTrain follower)
+        {
+            double nearestGap = Double.PositiveInfinity;
+            foreach (TrafficTrain other in trains.Values)
+            {
+                if (other == null || Object.ReferenceEquals(other, follower) ||
+                    other.FrontChainageMeters <= follower.FrontChainageMeters)
+                    continue;
+
+                double leaderRear = Math.Max(0.0,
+                    other.FrontChainageMeters - other.LengthMeters);
+                double gap = leaderRear - follower.FrontChainageMeters;
+                if (gap < nearestGap) nearestGap = gap;
+            }
+            return nearestGap;
         }
 
         private int FindNextStoppingStation(double chainageMeters)
