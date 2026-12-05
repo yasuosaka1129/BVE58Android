@@ -56,3 +56,13 @@ A source-validation project compiles every C# script against a small set of Unit
 - The parser/importer produce data and resolved paths only; Unity Mesh creation, coordinate conversion, texture pixel decoding/upload and scene rendering are still pending.
 - Clean-room fixture tests cover a quad mesh, normals, UVs, one material/texture reference, invalid indices, binary rejection and empty documents.
 - Unity C# source validation for the parser fixture commit `42baf9e7f22df819c79cefd16361855ace0dd52c` completed successfully: https://github.com/yasuosaka1129/BVE58Android/actions/runs/47583726461
+
+
+## Unity Mesh generation for parsed text .x models
+
+- Added `BveXUnityMeshBuilder` to convert the currently parsed .x mesh subset into Unity `Mesh` data.
+- Expands face corners so per-face-corner normals can be represented without losing hard edges; carries UVs and groups triangles into material-indexed submeshes.
+- Uses 32-bit mesh indices when expanded vertex count exceeds 65,535 and rejects invalid face, vertex, normal, UV, or material references with diagnostics.
+- Source vertex coordinates are preserved intentionally. Route placement and the definitive BVE-to-Unity coordinate transform remain the responsibility of the renderer and are not yet established.
+- Added validation stubs and tests for quad conversion, UV/normal preservation, material submesh triangles, and invalid material indices.
+- This conversion creates Mesh data only: it does not create Unity Materials, decode DDS/other texture pixels, instantiate GameObjects, or place scenery along a route.
