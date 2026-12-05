@@ -433,6 +433,7 @@ namespace BVE.Unity.Import
 
             string body = command.Substring(open + 1, close - open - 1);
             int start = 0;
+            int nesting = 0;
             char quote = '\0';
             for (int i = 0; i < body.Length; i++)
             {
@@ -440,14 +441,31 @@ namespace BVE.Unity.Import
                 if (quote != '\0')
                 {
                     if (c == quote && (i == 0 || body[i - 1] != '\\')) quote = '\0';
+                    continue;
                 }
-                else if (c == '\'' || c == '"') quote = c;
-                else if (c == ',')
+
+                if (c == '\'' || c == '"')
+                {
+                    quote = c;
+                }
+                else if (c == '(')
+                {
+                    nesting++;
+                }
+                else if (c == ')')
+                {
+                    nesting--;
+                    if (nesting < 0) return new List<string>();
+                }
+                else if (c == ',' && nesting == 0)
                 {
                     result.Add(body.Substring(start, i - start).Trim());
                     start = i + 1;
                 }
             }
+
+            // Reject malformed argument lists instead of silently producing shifted values.
+            if (quote != '\0' || nesting != 0) return new List<string>();
             result.Add(body.Substring(start).Trim());
             return result;
         }
@@ -461,7 +479,8 @@ namespace BVE.Unity.Import
         private static bool TryNumber(string source, out double value)
         {
             return Double.TryParse(Unquote(source), NumberStyles.Float,
-                CultureInfo.InvariantCulture, out value);
+                CultureInfo.InvariantCulture, out value) &&
+                !Double.IsNaN(value) && !Double.IsInfinity(value);
         }
 
         private static bool TryInteger(string source, out int value)
