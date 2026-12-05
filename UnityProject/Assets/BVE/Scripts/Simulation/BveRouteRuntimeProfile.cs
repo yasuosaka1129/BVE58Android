@@ -631,6 +631,12 @@ namespace BVE.Unity.Simulation
             return false;
         }
 
+        /// <summary>Returns the route's station stop points in map-event order.</summary>
+        public IList<BveStationStopInfo> GetStationStops()
+        {
+            return Array.AsReadOnly(stationStops);
+        }
+
         public bool TryGetNextStationStop(double trainDistanceMeters, out BveStationStopInfo station)
         {
             double distance = Math.Max(0.0, trainDistanceMeters);
