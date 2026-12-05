@@ -389,7 +389,9 @@ namespace BVE.Unity.Import
                 (float)Math.Max(1.0, effectiveInertialMass);
             result.FallbackPerformance.PowerNotches = Math.Max(1, p.PowerNotchCount);
             result.FallbackPerformance.BrakeNotches = Math.Max(1, p.BrakeNotchCount);
-            result.FallbackPerformance.MotorcarCount = Math.Max(1, p.MotorcarCount);
+            // Preserve zero powered cars for trailer-only consists; the dynamics
+            // engine must not invent a motor car when the parsed count is zero.
+            result.FallbackPerformance.MotorcarCount = Mathf.Clamp(p.MotorcarCount, 0, 100);
             // Preserve the parsed brake-system metadata for the runtime. The current
             // pressure response remains normalized and generic until each BVE brake
             // system's actual semantics and response parameters are implemented.
