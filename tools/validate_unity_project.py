@@ -351,6 +351,7 @@ if map_bootstrap.is_file() and picker_controller.is_file():
         PROJECT / "Assets/BVE/Scripts/Import/BveVehicleParser.cs",
         PROJECT / "Assets/BVE/Scripts/Import/BvePanelParser.cs",
         PROJECT / "Assets/BVE/Scripts/Import/BveRoutePackageInstaller.cs",
+        PROJECT / "Assets/BVE/Scripts/Import/BveStructureCommandBuilder.cs",
     )
     if not encoding_helper.is_file():
         errors.append("Shared BVE CP932 encoding helper is missing.")
