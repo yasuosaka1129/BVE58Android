@@ -470,6 +470,10 @@ else:
     ):
         if required not in traffic_text:
             errors.append("Route traffic occupancy implementation is incomplete: " + required)
+    if "if (stationRemaining <= 0.0)" not in traffic_text:
+        errors.append("AI station overshoot handling does not use its local remaining-distance value.")
+    if "if (remaining <= 0.0)" in traffic_text or "if (stationRemaining <= 0.0) return;" in traffic_text:
+        errors.append("AI station braking contains an out-of-scope remaining-distance reference.")
 if route_profile.is_file():
     profile_text = route_profile.read_text(encoding="utf-8")
     if "public IList<BveRouteBlockSectionInfo> GetBlockSections()" not in profile_text:
