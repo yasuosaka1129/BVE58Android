@@ -168,8 +168,12 @@ namespace BVE.Unity
                     if (panelReference != null && panelReference.Exists)
                     {
                         string vehicleRoot = Path.GetDirectoryName(route.VehicleFilePath);
+                        // Imported packages may intentionally share panel images across folders.
+                        // Keep those references inside the ZIP root, not only the vehicle folder.
+                        string panelAssetRoot = String.IsNullOrEmpty(importedPackageRoot)
+                            ? vehicleRoot : importedPackageRoot;
                         BvePanelDocument panel = new BvePanelParser().Load(
-                            panelReference.ResolvedPath, vehicleRoot);
+                            panelReference.ResolvedPath, panelAssetRoot);
                         int availableImages = 0;
                         for (int i = 0; i < panel.Elements.Count; i++)
                             availableImages += panel.Elements[i].ImagePaths.Count;
