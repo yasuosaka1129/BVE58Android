@@ -26,7 +26,7 @@ Added the Unity editor version file for Unity 6000.0.32f1 and a package manifest
 A source-validation project compiles every C# script against a small set of Unity API stubs and runs smoke tests for command chaining, quoted arguments, route timeline construction, scenario reference safety, independent rail geometry, and the limited route-to-rail-state interpreter.
 
 - Validation workflow: `.github/workflows/unity-source-validation.yml`
-- Previous successful run for commit `38554b46cf5658003db623c92ded1e0c60cb58ad` (geometry foundation): https://github.com/yasuosaka1129/BVE58Android/actions/runs/47579679136\n- New interpreter and multi-rail regression tests are running on commit `84e7d4185423bf2ce796e7fd01a31b7984b69b26`; see https://github.com/yasuosaka1129/BVE58Android/actions/runs/47580591436
+- Previous successful run for commit `38554b46cf5658003db623c92ded1e0c60cb58ad` (geometry foundation): https://github.com/yasuosaka1129/BVE58Android/actions/runs/47579679136\n- Interpreter and multi-rail regression tests passed on commit `4d0f07a0a6409535e0e90805c85d717f1f7ab05a`: https://github.com/yasuosaka1129/BVE58Android/actions/runs/47580671137\n- A follow-up change isolates each rail's active curve/gradient state and adds a regression assertion; validation is running on commit `92bc52925c51763806625e5579482803ccd25e9d`: https://github.com/yasuosaka1129/BVE58Android/actions/runs/47580736868
 
 **Important limitation:** This is a C# source compile/smoke test, not a Unity Editor compile or Android IL2CPP build. Unity API compatibility, scene integration, Android audio playback, and runtime behavior still require validation in the actual Unity Editor/device environment.
 
