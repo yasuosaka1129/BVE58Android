@@ -621,21 +621,32 @@ namespace BVE.Unity
         /// in the route station list as its timetable origin. The train should
         /// be spawned at or before that station's stop point.
         /// </summary>
+        /// <summary>
+        /// Adds an autonomous traffic train immediately before the next station
+        /// with a usable clock time. Registration is limited to 0.75 metres before
+        /// that stop marker so the timetable clock is not started far in advance.
+        /// </summary>
         public bool AddTrafficTrainUsingRouteTimetable(string trainId,
             double frontChainageMeters, double trainLengthMeters,
             double initialSpeedMetersPerSecond, double maximumSpeedMetersPerSecond,
             double accelerationMetersPerSecondSquared)
         {
-            if (routeTrafficRuntime == null || routeRuntimeProfile == null)
+            if (routeTrafficRuntime == null || routeRuntimeProfile == null ||
+                Double.IsNaN(frontChainageMeters) || Double.IsInfinity(frontChainageMeters) ||
+                frontChainageMeters < 0.0)
                 return false;
 
             IList<BveStationStopInfo> stations = routeRuntimeProfile.GetStationStops();
             if (stations == null) return false;
 
+            const double timetableRegistrationWindowMeters = 0.75;
             for (int i = 0; i < stations.Count; i++)
             {
                 BveStationStopInfo station = stations[i];
-                if (station == null || station.DistanceMeters < frontChainageMeters)
+                if (station == null) continue;
+                double distanceToStop = station.DistanceMeters - frontChainageMeters;
+                if (distanceToStop <= 0.0 ||
+                    distanceToStop > timetableRegistrationWindowMeters)
                     continue;
 
                 int timetableOriginSeconds;
