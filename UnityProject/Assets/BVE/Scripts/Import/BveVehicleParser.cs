@@ -397,6 +397,11 @@ namespace BVE.Unity.Import
             // system's actual semantics and response parameters are implemented.
             result.FallbackPerformance.BrakeSystemType = p.BrakeSystemType;
             result.FallbackPerformance.MaximumBrakePressurePa = p.MaximumBrakePressurePa;
+            // Carry the parsed door-close duration into the train runtime so
+            // closing and traction interlocking use the selected vehicle's data.
+            result.FallbackPerformance.DoorCloseTimeSeconds = p.DoorCloseTimeSeconds;
+            result.Diagnostics.Add("INFO: ドア閉時間=" +
+                p.DoorCloseTimeSeconds.ToString("0.###", CultureInfo.InvariantCulture) + " 秒。");
             result.Diagnostics.Add("INFO: ブレーキ方式=" +
                 (String.IsNullOrEmpty(p.BrakeSystemType) ? "未指定" : p.BrakeSystemType) +
                 " / 最大圧力設定値=" +
