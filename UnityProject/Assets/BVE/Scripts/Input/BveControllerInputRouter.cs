@@ -52,6 +52,33 @@ namespace BVE.Unity.Input
         public void ClearTouchInput()
         {
             touchState = BveTrainInputState.Neutral;
+            if (powerControl == null || brakeControl == null)
+                CurrentState = BveTrainInputState.Neutral;
+        }
+
+        /// <summary>
+        /// Never retain a held power/brake command when the app loses focus or is paused.
+        /// Mobile operating systems may suspend Unity without delivering a pointer-up event.
+        /// </summary>
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus) ResetInputState();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) ResetInputState();
+        }
+
+        private void OnDisable()
+        {
+            ResetInputState();
+        }
+
+        private void ResetInputState()
+        {
+            touchState = BveTrainInputState.Neutral;
+            CurrentState = BveTrainInputState.Neutral;
         }
 
         private void Update()
@@ -97,6 +124,8 @@ namespace BVE.Unity.Input
             if (deviceId == resolvedDeviceId) return;
 
             resolvedDeviceId = deviceId;
+            // Drop the previous device's held command immediately on disconnect/switch.
+            CurrentState = touchState;
             powerControl = null;
             brakeControl = null;
             emergencyButton = null;
