@@ -230,6 +230,7 @@ else:
         "BuildTrackPositionEvent(",
         "BuildTrackCantEvent(",
         "BuildTrackGaugeProfiles(trackGaugeEvents",
+        "if (explicitTrack && !String.Equals(eventKey, key",
         "name == \"x.interpolate\"",
         "else y = args[0]",
         "TrackPrefix.Replace(item.Arguments",
@@ -240,6 +241,20 @@ else:
     for required in ("lateralOffsets", "verticalOffsets", "sampled.Position += right * lateral"):
         if required not in geometry_text:
             errors.append("Track-relative position sampling is incomplete: " + required)
+
+# The preview must assemble all generated per-track meshes and update their visible windows together.
+preview_bootstrap = PROJECT / "Assets/BVE/Scripts/BveMapPreviewBootstrap.cs"
+if preview_bootstrap.is_file():
+    preview_text = preview_bootstrap.read_text(encoding="utf-8")
+    for required in (
+        "BveTrackGeometryBuilder.BuildAll(route)",
+        "loadedTrackGeometries",
+        "ConfigureTrackRenderer(secondaryTrack",
+        "generatedTrackRenderers.Add(secondaryTrack)",
+        "for (int i = 0; i < generatedTrackRenderers.Count; i++)",
+    ):
+        if required not in preview_text:
+            errors.append("Multi-track preview assembly is incomplete: " + required)
 
 if errors:
     print("Unity project integrity check: FAILED")
