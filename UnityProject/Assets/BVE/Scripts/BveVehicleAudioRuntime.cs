@@ -155,7 +155,7 @@ namespace BVE.Unity
         private void SetLoopClip(AudioSource source, AudioClip clip)
         {
             if (source == null || clip == null) return;
-            if (source.clip != clip)
+            if (source.clip != clip || !source.isPlaying)
             {
                 source.Stop();
                 source.clip = clip;
