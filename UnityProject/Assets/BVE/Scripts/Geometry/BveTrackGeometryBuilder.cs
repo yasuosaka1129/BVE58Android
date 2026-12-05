@@ -97,7 +97,7 @@ namespace BVE.Unity.Geometry
         }
 
         private static readonly Regex TrackPrefix = new Regex(
-            @"^Track\\s*\\[\\s*(?:'([^']+)'|""([^""]+)""|([A-Za-z0-9_+-]+))\\s*\\]\\s*\\.",
+            @"^Track\s*\[\s*(?:'([^']+)'|""([^""]+)""|([A-Za-z0-9_+-]+))\s*\]\s*\.",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex TrackKeyPattern = new Regex(
