@@ -418,24 +418,34 @@ namespace BVE.Unity
             float centerX = powerX + leverWidth + 6f * scale;
             float centerY = leverBottom - 58f * scale;
             float centerButtonWidth = Mathf.Max(64f, (centerWidth - 12f * scale) * 0.5f);
-            Rect reverserRect = new Rect(centerX, centerY - 58f * scale,
-                centerButtonWidth, 48f * scale);
-            string reverserLabel = reverserPosition > 0 ? "前進" :
-                (reverserPosition < 0 ? "後進" : "中立");
-            if (GUI.Button(reverserRect, "方向  " + reverserLabel, controlStyle))
-            {
-                int requestedPosition = reverserPosition == 0 ? 1 :
-                    (reverserPosition == 1 ? -1 : 0);
-                if (trainDynamics != null && trainDynamics.SetReverser(requestedPosition))
-                    reverserPosition = trainDynamics.ReverserPosition;
-            }
-            if (trainDynamics != null && trainDynamics.SpeedMps > 0.15f)
+            float reverserButtonGap = 3f * scale;
+            float reverserButtonWidth = Mathf.Max(34f,
+                (centerWidth - reverserButtonGap * 2f) / 3f);
+            float reverserY = centerY - 58f * scale;
+            Rect reverseRect = new Rect(centerX, reverserY,
+                reverserButtonWidth, 48f * scale);
+            Rect neutralRect = new Rect(centerX + reverserButtonWidth + reverserButtonGap,
+                reverserY, reverserButtonWidth, 48f * scale);
+            Rect forwardRect = new Rect(centerX + (reverserButtonWidth + reverserButtonGap) * 2f,
+                reverserY, reverserButtonWidth, 48f * scale);
+            if (GUI.Button(reverseRect, reverserPosition < 0 ? "後進 ✓" : "後進", controlStyle) &&
+                trainDynamics != null && trainDynamics.SetReverser(-1))
+                reverserPosition = trainDynamics.ReverserPosition;
+            if (GUI.Button(neutralRect, reverserPosition == 0 ? "中立 ✓" : "中立", controlStyle) &&
+                trainDynamics != null && trainDynamics.SetReverser(0))
+                reverserPosition = trainDynamics.ReverserPosition;
+            if (GUI.Button(forwardRect, reverserPosition > 0 ? "前進 ✓" : "前進", controlStyle) &&
+                trainDynamics != null && trainDynamics.SetReverser(1))
+                reverserPosition = trainDynamics.ReverserPosition;
+
+            if (trainDynamics != null && trainDynamics.SpeedMps > 0.15f &&
+                reverserPosition != 0)
             {
                 GUIStyle interlockStyle = new GUIStyle(GUI.skin.label);
                 interlockStyle.fontSize = Mathf.Clamp(Screen.width / 62, 10, 14);
                 interlockStyle.alignment = TextAnchor.MiddleCenter;
-                GUI.Label(new Rect(centerX, reverserRect.yMax, centerButtonWidth,
-                    18f * scale), "方向切替は停車中のみ", interlockStyle);
+                GUI.Label(new Rect(centerX, reverseRect.yMax, centerWidth,
+                    18f * scale), "反対方向への切替は停車後に行ってください", interlockStyle);
             }
             Rect hornRect = new Rect(centerX, centerY,
                 centerButtonWidth, 48f * scale);
