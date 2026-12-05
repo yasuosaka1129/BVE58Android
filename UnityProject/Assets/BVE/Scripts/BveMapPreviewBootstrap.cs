@@ -8,6 +8,8 @@ using BVE.Unity.Rendering;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace BVE.Unity
 {
@@ -35,6 +37,12 @@ namespace BVE.Unity
         public bool createPreviewCameraIfMissing = true;
         public bool createGround = true;
         public float trackSampleSpacingMeters = 0.5f;
+        [Header("Realtime shadow rendering")]
+        public bool enableRealtimeShadows = true;
+        public LightShadows realtimeShadowType = LightShadows.Soft;
+        [Range(0.1f, 1f)] public float realtimeShadowStrength = 0.85f;
+        [Range(25f, 500f)] public float realtimeShadowDistanceMeters = 140f;
+        [Range(0f, 4f)] public int realtimeShadowCascadeCount = 2;
         [Header("Prototype train simulation")]
         public bool enablePrototypeDynamics = true;
         [Min(1f)] public float previewSpeedLimitKmh = 120f;
@@ -440,6 +448,7 @@ namespace BVE.Unity
             try
             {
                 if (createPreviewCameraIfMissing) EnsurePreviewCamera();
+                ApplyRealtimeShadowSettings();
                 string resolvedMapPath = Path.IsPathRooted(mapFilePath)
                     ? mapFilePath : Path.Combine(Application.persistentDataPath, mapFilePath);
                 if (!File.Exists(resolvedMapPath))
@@ -571,6 +580,7 @@ namespace BVE.Unity
                 structureRenderer.Build(route, geometry, loadedTrackGeometries,
                     Math.Max(0.0, visibleStartMeters),
                     Math.Max(visibleStartMeters, visibleEndMeters));
+                ApplyShadowCastingToGeneratedRenderers();
                 if (routeRuntimeProfile != null)
                     structureRenderer.BuildSignals(route, routeRuntimeProfile, geometry,
                         loadedTrackGeometries, Math.Max(0.0, visibleStartMeters),
@@ -2188,14 +2198,79 @@ namespace BVE.Unity
             camera.farClipPlane = 3000f;
             cameraObject.AddComponent<AudioListener>();
             }
-            if (FindObjectOfType<Light>() == null)
+            EnsureDirectionalShadowLight();
+            ApplyRealtimeShadowSettings();
+        }
+
+        private void EnsureDirectionalShadowLight()
+        {
+            Light[] lights = FindObjectsOfType<Light>();
+            Light directional = null;
+            for (int i = 0; i < lights.Length; i++)
+            {
+                if (lights[i] != null && lights[i].type == LightType.Directional)
+                {
+                    directional = lights[i];
+                    break;
+                }
+            }
+
+            if (directional == null)
             {
                 var lightObject = new GameObject("BVE Preview Directional Light");
                 lightObject.transform.SetParent(transform, false);
                 lightObject.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
-                var light = lightObject.AddComponent<Light>();
-                light.type = LightType.Directional;
-                light.intensity = 1.1f;
+                directional = lightObject.AddComponent<Light>();
+                directional.type = LightType.Directional;
+                directional.intensity = 1.1f;
+            }
+
+            directional.enabled = true;
+            directional.shadows = enableRealtimeShadows ? realtimeShadowType : LightShadows.None;
+            directional.shadowStrength = Mathf.Clamp01(realtimeShadowStrength);
+            directional.shadowResolution = LightShadowResolution.Medium;
+            directional.shadowBias = 0.05f;
+            directional.shadowNormalBias = 0.4f;
+            directional.shadowNearPlane = 0.2f;
+        }
+
+        private void ApplyRealtimeShadowSettings()
+        {
+            UniversalRenderPipelineAsset pipeline =
+                GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+            if (pipeline != null)
+            {
+                if (pipeline.supportsMainLightShadows)
+                {
+                    pipeline.shadowDistance = Mathf.Clamp(realtimeShadowDistanceMeters, 25f, 500f);
+                    pipeline.shadowCascadeCount = Mathf.Clamp(realtimeShadowCascadeCount, 1, 4);
+                }
+                else if (enableRealtimeShadows)
+                {
+                    Debug.LogWarning("URPアセットでメインライトの影が無効です。URP Asset の Main Light > Cast Shadows を有効にしてください。", this);
+                }
+                if (realtimeShadowType == LightShadows.Soft && !pipeline.supportsSoftShadows)
+                    realtimeShadowType = LightShadows.Hard;
+            }
+            else
+            {
+                // Built-in fallback. URP projects should configure shadow support in their URP Asset.
+                QualitySettings.shadowDistance = Mathf.Clamp(realtimeShadowDistanceMeters, 25f, 500f);
+            }
+
+            EnsureDirectionalShadowLight();
+        }
+
+        private void ApplyShadowCastingToGeneratedRenderers()
+        {
+            Renderer[] renderers = GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                Renderer renderer = renderers[i];
+                if (renderer == null) continue;
+                renderer.shadowCastingMode = enableRealtimeShadows
+                    ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                renderer.receiveShadows = enableRealtimeShadows;
             }
         }
 
