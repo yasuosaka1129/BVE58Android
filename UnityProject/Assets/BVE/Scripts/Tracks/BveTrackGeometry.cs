@@ -100,7 +100,7 @@ public sealed class BveTrackRailGeometry
 public static class BveTrackGeometryBuilder
 {
     private const int MaximumSampleCount = 1000000;
-    private const double StraightRadiusThreshold = 1e-9;
+    private const double StraightCurvatureThreshold = 1e-9;
 
     public static bool TryBuildRail(
         int railIndex,
@@ -159,16 +159,20 @@ public static class BveTrackGeometryBuilder
                 if (!IsFinite(curvature))
                     return Fail(geometry, "曲線半径が小さすぎるため計算できません。");
 
-                if (Math.Abs(curvature) >= StraightRadiusThreshold)
+                nextHeading += step * curvature;
+                if (!IsFinite(nextHeading))
+                    return Fail(geometry, "曲線の方向計算で不正な値が発生しました。");
+
+                if (Math.Abs(curvature) >= StraightCurvatureThreshold)
                 {
-                    nextHeading += step * curvature;
                     x += (Math.Cos(heading) - Math.Cos(nextHeading)) / curvature;
                     z += (Math.Sin(nextHeading) - Math.Sin(heading)) / curvature;
                 }
                 else
                 {
-                    z += step * Math.Cos(heading);
-                    x += step * Math.Sin(heading);
+                    double middleHeading = (heading + nextHeading) * 0.5;
+                    z += step * Math.Cos(middleHeading);
+                    x += step * Math.Sin(middleHeading);
                 }
 
                 y += step * active.Gradient;
