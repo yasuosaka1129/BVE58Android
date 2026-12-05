@@ -110,6 +110,10 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
         if (stationGap > 1.5 && stationGap <= stoppingDistance + 1.0) {
             tractionForce = 0.0
             serviceBrakeForce = max(serviceBrakeForce, 115_000.0)
+        } else if (stationGap <= 1.5) {
+            // Hold the train at the station instead of re-applying traction.
+            tractionForce = 0.0
+            serviceBrakeForce = max(serviceBrakeForce, 180_000.0)
         }
         val nextLimit = changes.firstOrNull { it.command.contains("speedlimit") && it.distance > s.distance }
         val upcomingLimitKmh = nextLimit?.values?.firstOrNull()?.toDoubleOrNull()
@@ -140,7 +144,7 @@ class BveSimulationEngine(route: BveRouteEngine.RouteDocument) {
         // A station marker is a hard stop target in this starter simulator.
         // Clamp the final integration step so floating-point/frame timing cannot skip it.
         val reachedStation = nextStation?.takeIf {
-            stationGap >= -1.0 && proposedDistance >= it.distance
+            stationGap >= -1.0 && (proposedDistance >= it.distance || (stationGap <= 1.5 && speed < 0.5))
         }
         if (reachedStation != null) {
             distance = reachedStation.distance
