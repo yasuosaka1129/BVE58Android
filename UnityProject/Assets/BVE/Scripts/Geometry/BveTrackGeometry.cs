@@ -233,7 +233,7 @@ namespace BVE.Unity.Geometry
 
             ProfileElement e = list[low - 1];
             if (distance > e.End)
-                return e.End > e.Start ? e.EndValue : 0;
+                return e.EndValue;
             if (e.End <= e.Start) return e.EndValue;
             double t = Clamp01((distance - e.Start) / (e.End - e.Start));
             if (e.UseHalfSineInterpolation)
