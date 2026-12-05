@@ -99,13 +99,30 @@ namespace BVE.Unity
         private Vector2 resultScrollPosition;
         private double resultDistanceMeters;
         private double resultElapsedSeconds;
+        private bool previousResultVisible;
+        private SavedOperationResult previousOperationResult;
 
+        [Serializable]
+        private sealed class SavedOperationResult
+        {
+            public string savedAt;
+            public string routeName;
+            public double elapsedSeconds;
+            public double distanceMeters;
+            public int scheduledEvents;
+            public int onTimeEvents;
+            public int earlyEvents;
+            public int lateEvents;
+            public string[] eventLines;
+        }
 
+        private const string SavedOperationResultKey = "BVE58Android.OperationResult.Latest";
         private const string SettingsPrefix = "BVE58Android.Settings.";
 
         private void Start()
         {
             LoadUserSettings();
+            LoadPreviousOperationResult();
             if (Application.platform == RuntimePlatform.Android &&
                 GetComponent<BveAndroidRouteImportController>() == null)
                 gameObject.AddComponent<BveAndroidRouteImportController>();
@@ -732,6 +749,15 @@ namespace BVE.Unity
                     margin + 146f * scale, 190f * scale, 36f * scale),
                     "運転終了・結果表示", controlStyle))
                 FinishOperation();
+            if (previousOperationResult != null &&
+                GUI.Button(new Rect(Screen.width - 190f * scale - margin,
+                    margin + 186f * scale, 190f * scale, 34f * scale),
+                    "前回の運転結果", controlStyle))
+            {
+                resultScrollPosition = Vector2.zero;
+                previousResultVisible = true;
+                operationResultVisible = false;
+            }
 
             float hudSpeedLimitKmh = routeRuntimeProfile != null
                 ? routeRuntimeProfile.GetSpeedLimitKmh(trainDynamics.DistanceMeters, previewSpeedLimitKmh)
@@ -897,6 +923,73 @@ namespace BVE.Unity
                 if (GUI.changed) SaveUserSettings();
             }
             if (operationResultVisible) DrawOperationResult(scale);
+            if (previousResultVisible) DrawPreviousOperationResult(scale);
+        }
+
+        private void DrawPreviousOperationResult(float scale)
+        {
+            if (previousOperationResult == null)
+            {
+                previousResultVisible = false;
+                return;
+            }
+
+            float width = Mathf.Min(Screen.width - 32f, 520f * scale);
+            float height = Mathf.Min(Screen.height - 32f, 420f * scale);
+            Rect panel = new Rect((Screen.width - width) * 0.5f,
+                (Screen.height - height) * 0.5f, width, height);
+            GUI.Box(panel, String.Empty);
+            GUIStyle heading = new GUIStyle(GUI.skin.label);
+            heading.fontSize = Mathf.RoundToInt(22f * scale);
+            heading.fontStyle = FontStyle.Bold;
+            heading.alignment = TextAnchor.MiddleCenter;
+            GUI.Label(new Rect(panel.x + 16f, panel.y + 10f, width - 32f, 34f),
+                "前回の運転結果", heading);
+
+            GUIStyle body = new GUIStyle(GUI.skin.label);
+            body.fontSize = Mathf.RoundToInt(16f * scale);
+            float x = panel.x + 22f;
+            float y = panel.y + 54f * scale;
+            float line = 30f * scale;
+            GUI.Label(new Rect(x, y, width - 44f, line),
+                "保存日時  " + (previousOperationResult.savedAt ?? "--"), body);
+            y += line;
+            GUI.Label(new Rect(x, y, width - 44f, line),
+                "路線  " + (previousOperationResult.routeName ?? "--"), body);
+            y += line;
+            TimeSpan elapsed = TimeSpan.FromSeconds(
+                Math.Max(0.0, previousOperationResult.elapsedSeconds));
+            GUI.Label(new Rect(x, y, width - 44f, line),
+                "運転時間  " + ((int)elapsed.TotalHours).ToString("00") + ":" +
+                elapsed.Minutes.ToString("00") + ":" + elapsed.Seconds.ToString("00"), body);
+            y += line;
+            GUI.Label(new Rect(x, y, width - 44f, line),
+                "走行距離  " + previousOperationResult.distanceMeters.ToString("0.0") + " m", body);
+            y += line;
+            GUI.Label(new Rect(x, y, width - 44f, line),
+                "時刻表  対象 " + previousOperationResult.scheduledEvents +
+                " / 定時 " + previousOperationResult.onTimeEvents +
+                " / 早着 " + previousOperationResult.earlyEvents +
+                " / 遅延 " + previousOperationResult.lateEvents, body);
+            y += line;
+            GUI.Label(new Rect(x, y, width - 44f, line), "駅ごとの実績", body);
+            y += line;
+            float listHeight = Mathf.Max(30f, panel.yMax - 68f - y);
+            Rect listRect = new Rect(x, y, width - 44f, listHeight);
+            string[] lines = previousOperationResult.eventLines ??
+                new string[0];
+            float contentHeight = Mathf.Max(listHeight, lines.Length * 26f);
+            Rect contentRect = new Rect(0f, 0f, listRect.width - 18f, contentHeight);
+            resultScrollPosition = GUI.BeginScrollView(
+                listRect, resultScrollPosition, contentRect);
+            for (int i = 0; i < lines.Length; i++)
+                GUI.Label(new Rect(4f, i * 26f, contentRect.width - 8f, 24f),
+                    lines[i] ?? String.Empty, body);
+            GUI.EndScrollView();
+
+            if (GUI.Button(new Rect(panel.x + 22f, panel.yMax - 50f,
+                width - 44f, 34f * scale), "閉じる"))
+                previousResultVisible = false;
         }
 
         private void FinishOperation()
@@ -919,6 +1012,47 @@ namespace BVE.Unity
             resultElapsedSeconds = Math.Max(0.0, simulationElapsedSeconds);
             resultDistanceMeters = trainDynamics != null
                 ? Math.Max(0.0, trainDynamics.DistanceMeters) : 0.0;
+            SaveCompletedOperationResult();
+        }
+
+        private void SaveCompletedOperationResult()
+        {
+            var record = new SavedOperationResult
+            {
+                savedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                routeName = Path.GetFileName(mapFilePath ?? String.Empty),
+                elapsedSeconds = resultElapsedSeconds,
+                distanceMeters = resultDistanceMeters,
+                scheduledEvents = resultScheduledEvents,
+                onTimeEvents = resultOnTimeEvents,
+                earlyEvents = resultEarlyEvents,
+                lateEvents = resultLateEvents,
+                eventLines = resultEventLines.ToArray()
+            };
+            string json = JsonUtility.ToJson(record);
+            PlayerPrefs.SetString(SavedOperationResultKey, json);
+            PlayerPrefs.Save();
+            previousOperationResult = record;
+        }
+
+        private void LoadPreviousOperationResult()
+        {
+            string json = PlayerPrefs.GetString(SavedOperationResultKey, String.Empty);
+            if (String.IsNullOrEmpty(json))
+            {
+                previousOperationResult = null;
+                return;
+            }
+
+            try
+            {
+                previousOperationResult = JsonUtility.FromJson<SavedOperationResult>(json);
+            }
+            catch (Exception ex)
+            {
+                previousOperationResult = null;
+                Debug.LogWarning("保存済み運転結果を読み込めませんでした: " + ex.Message, this);
+            }
         }
 
         private void UpdateTimetableResultTracking()
