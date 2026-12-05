@@ -135,8 +135,10 @@ public static class BveRouteTextParser
             return failed;
         }
 
-        string asciiHeader = Encoding.ASCII.GetString(bytes, 0,
-            Math.Min(bytes.Length, 256));
+        int headerOffset = bytes.Length >= 3 &&
+            bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+        string asciiHeader = Encoding.ASCII.GetString(bytes, headerOffset,
+            Math.Min(bytes.Length - headerOffset, 256));
         string firstLine = FirstNonEmptyLine(asciiHeader);
         string encodingName = ReadEncodingName(firstLine);
 
