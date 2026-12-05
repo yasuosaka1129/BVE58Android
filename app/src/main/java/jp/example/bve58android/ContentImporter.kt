@@ -15,12 +15,18 @@ class ContentImporter(private val appFiles: File) {
 
     fun importZip(resolver: ContentResolver, uri: Uri): ImportResult {
         val target = File(appFiles, "BVEData/Scenarios")
-        val parent = target.parentFile ?: return ImportResult("読み込み失敗", "保存先を作成できません。")
+        val parent = target.parentFile
+            ?: return ImportResult("読み込み失敗", "保存先を作成できません。")
         val staging = File(parent, "Scenarios.importing")
         val backup = File(parent, "Scenarios.backup")
-        parent.mkdirs()
+        if (!parent.exists() && !parent.mkdirs()) {
+            return ImportResult("読み込み失敗", "保存先フォルダを作成できません。")
+        }
         staging.deleteRecursively()
-        staging.mkdirs()
+        if (!staging.mkdirs()) {
+            return ImportResult("読み込み失敗", "一時保存フォルダを作成できません。")
+        }
+
         var count = 0
         var totalBytes = 0L
         try {
@@ -68,21 +74,23 @@ class ContentImporter(private val appFiles: File) {
                 }
             }
         } catch (e: Exception) {
-            backup.deleteRecursively()
-            val hadPreviousImport = target.exists()
-            if (hadPreviousImport && !target.renameTo(backup)) {
-                throw IllegalStateException("既存データを一時退避できませんでした。")
-            }
-            if (!staging.renameTo(target)) {
-                if (hadPreviousImport) backup.renameTo(target)
-                throw IllegalStateException("新しいデータを保存先へ反映できませんでした。")
-            }
-            backup.deleteRecursively()
-        } catch (e: Exception) {
             staging.deleteRecursively()
-            if (!target.exists() && backup.exists()) backup.renameTo(target)
             return ImportResult("ZIPの読み込みに失敗しました", e.message ?: "不明なエラー")
         }
+
+        // すべて展開できた場合だけ入れ替える。失敗時は従来データを残す。
+        backup.deleteRecursively()
+        val hadPreviousImport = target.exists()
+        if (hadPreviousImport && !target.renameTo(backup)) {
+            staging.deleteRecursively()
+            return ImportResult("取り込み失敗", "既存データを一時退避できませんでした。")
+        }
+        if (!staging.renameTo(target)) {
+            if (hadPreviousImport) backup.renameTo(target)
+            staging.deleteRecursively()
+            return ImportResult("取り込み失敗", "新しいデータを保存先へ反映できませんでした。")
+        }
+        backup.deleteRecursively()
 
         return ImportResult(
             "取り込み完了：${count}ファイル（${totalBytes / (1024 * 1024)} MB）",
