@@ -56,7 +56,7 @@ namespace BVE.Unity.Simulation
         public bool TryGetArrivalOffsetSeconds(int serviceOriginSecondsSinceMidnight,
             out int offsetSeconds)
         {
-            return TryGetClockOffset(ParsedArrivalTime, serviceOriginSecondsSinceMidnight,
+            return ParsedArrivalTime.TryGetOffsetSeconds(serviceOriginSecondsSinceMidnight,
                 out offsetSeconds);
         }
 
@@ -64,25 +64,8 @@ namespace BVE.Unity.Simulation
         public bool TryGetDepartureOffsetSeconds(int serviceOriginSecondsSinceMidnight,
             out int offsetSeconds)
         {
-            return TryGetClockOffset(ParsedDepartureTime, serviceOriginSecondsSinceMidnight,
+            return ParsedDepartureTime.TryGetOffsetSeconds(serviceOriginSecondsSinceMidnight,
                 out offsetSeconds);
-        }
-
-        private static bool TryGetClockOffset(BveStationTime stationTime,
-            int serviceOriginSecondsSinceMidnight, out int offsetSeconds)
-        {
-            offsetSeconds = 0;
-            if (stationTime.Kind != BveStationTimeKind.ClockTime ||
-                stationTime.SecondsSinceMidnight < 0 ||
-                stationTime.SecondsSinceMidnight >= 86400 ||
-                serviceOriginSecondsSinceMidnight < 0 ||
-                serviceOriginSecondsSinceMidnight >= 86400)
-                return false;
-
-            offsetSeconds = stationTime.SecondsSinceMidnight -
-                serviceOriginSecondsSinceMidnight;
-            if (offsetSeconds < 0) offsetSeconds += 86400;
-            return true;
         }
     }
 
