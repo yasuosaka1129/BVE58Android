@@ -182,7 +182,7 @@ namespace BVE.Unity
                     else
                     {
                         message = "路線を読み込んでいます: " + label;
-                        bool loaded = bootstrap.TryLoadRoutePreviewFromPath(path);
+                        bool loaded = bootstrap.TryLoadRoutePreviewFromPath(path, installDirectory);
                         message = loaded
                             ? "路線を読み込みました: " + label
                             : "路線を読み込めませんでした。ファイル形式や参照先を確認してください: " + label;
