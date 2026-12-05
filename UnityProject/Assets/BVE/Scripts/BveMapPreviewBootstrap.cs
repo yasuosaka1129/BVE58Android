@@ -73,8 +73,11 @@ namespace BVE.Unity
         private bool headlightsEnabled;
 
 
+        private const string SettingsPrefix = "BVE58Android.Settings.";
+
         private void Start()
         {
+            LoadUserSettings();
             if (Application.platform == RuntimePlatform.Android &&
                 GetComponent<BveAndroidRouteImportController>() == null)
                 gameObject.AddComponent<BveAndroidRouteImportController>();
@@ -457,11 +460,18 @@ namespace BVE.Unity
                 controlStyle))
             {
                 headlightsEnabled = !headlightsEnabled;
+                PlayerPrefs.SetInt(SettingsPrefix + "Headlights", headlightsEnabled ? 1 : 0);
+                PlayerPrefs.Save();
                 UpdateHeadlightRig();
             }
 
             if (settingsVisible)
+            {
+                // Track only edits made inside the settings panel, not ordinary HUD repaint.
+                GUI.changed = false;
                 DrawSettingsWindow(scale);
+                if (GUI.changed) SaveUserSettings();
+            }
         }
 
         private void DrawNotchedLever(Rect rect, string title, string prefix,
@@ -672,6 +682,43 @@ namespace BVE.Unity
             material.color = color;
             generatedMaterials.Add(material);
             return material;
+        }
+
+        private void LoadUserSettings()
+        {
+            automaticSpeedLimitProtectionEnabled =
+                PlayerPrefs.GetInt(SettingsPrefix + "SpeedProtection", automaticSpeedLimitProtectionEnabled ? 1 : 0) != 0;
+            automaticSpeedLimitDecelerationMps2 =
+                Mathf.Clamp(PlayerPrefs.GetFloat(SettingsPrefix + "SpeedDeceleration", automaticSpeedLimitDecelerationMps2), 0.1f, 1.2f);
+            automaticBrakeMode = (BveAutomaticBrakeMode)Mathf.Clamp(
+                PlayerPrefs.GetInt(SettingsPrefix + "StationBrakeMode", (int)automaticBrakeMode), 0, 2);
+            automaticBrakeDecelerationMps2 =
+                Mathf.Clamp(PlayerPrefs.GetFloat(SettingsPrefix + "StationDeceleration", automaticBrakeDecelerationMps2), 0.1f, 1.0f);
+            automaticBrakeHoldRatio =
+                Mathf.Clamp(PlayerPrefs.GetFloat(SettingsPrefix + "BrakeHoldRatio", automaticBrakeHoldRatio), 0.1f, 1.0f);
+            platformDoorStationNames =
+                PlayerPrefs.GetString(SettingsPrefix + "PlatformDoorStations", platformDoorStationNames ?? String.Empty);
+            headlightsEnabled = PlayerPrefs.GetInt(SettingsPrefix + "Headlights", 0) != 0;
+        }
+
+        private void SaveUserSettings()
+        {
+            PlayerPrefs.SetInt(SettingsPrefix + "SpeedProtection", automaticSpeedLimitProtectionEnabled ? 1 : 0);
+            PlayerPrefs.SetFloat(SettingsPrefix + "SpeedDeceleration", automaticSpeedLimitDecelerationMps2);
+            PlayerPrefs.SetInt(SettingsPrefix + "StationBrakeMode", (int)automaticBrakeMode);
+            PlayerPrefs.SetFloat(SettingsPrefix + "StationDeceleration", automaticBrakeDecelerationMps2);
+            PlayerPrefs.SetFloat(SettingsPrefix + "BrakeHoldRatio", automaticBrakeHoldRatio);
+            PlayerPrefs.SetString(SettingsPrefix + "PlatformDoorStations", platformDoorStationNames ?? String.Empty);
+            PlayerPrefs.SetInt(SettingsPrefix + "Headlights", headlightsEnabled ? 1 : 0);
+            PlayerPrefs.Save();
+
+            if (routeRuntimeProfile != null)
+                routeRuntimeProfile.SetPlatformDoorStations(platformDoorStationNames);
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) SaveUserSettings();
         }
 
         private void UpdateHeadlightRig()
