@@ -100,9 +100,12 @@ These files are an initial parser/catalog foundation, not a completed Android fo
 - Normalizes Windows separators and dot segments.
 - Rejects absolute paths, drive-qualified paths, and any combined path that escapes the selected Scenarios tree.
 - Compares discovered paths case-insensitively and reports missing files without throwing.
-- This is a pure path-resolution helper. It is not yet wired into the catalog UI or Android SAF adapter.
+- This is a pure path-resolution helper; it is now called by the catalog scanner for Route/Vehicle file-presence checks.
 
 Still not implemented or verified:
 - No concrete Android SAF tree provider or permission persistence.
 - No scenario list UI and no actual route/vehicle command parsing.
 - No Unity compilation, automated tests, or Android device verification.
+
+- Updated `BveScenarioCatalog.Scan` to collect relative file paths from the selected tree and validate parsed Route/Vehicle references during catalog creation.
+- Missing route/vehicle targets are appended to each scenario's diagnostics. This checks file presence only; it does not parse route or vehicle contents.
