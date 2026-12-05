@@ -750,6 +750,14 @@ else:
         errors.append("Vehicle audio loops cannot reliably restart after being stopped.")
     if "private void SetLoopClip(AudioSource source, AudioClip clip)" not in audio_text:
         errors.append("Vehicle audio loop selection helper is missing.")
+    if "if (source.clip != clip || !source.isPlaying)" not in audio_text:
+        errors.append("Vehicle audio loops cannot reliably restart after being stopped.")
+    if "float lowestThreshold = Single.PositiveInfinity;" not in audio_text:
+        errors.append("Run sound fallback does not select the lowest speed threshold deterministically.")
+    if "int lowestKey = Int32.MaxValue;" not in audio_text:
+        errors.append("Motor sound fallback does not select the lowest notch deterministically.")
+    if "CultureInfo.InvariantCulture, out sampleNotch" not in audio_text:
+        errors.append("Motor sound notch parsing is not culture invariant.")
 
 
 if errors:
