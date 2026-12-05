@@ -35,6 +35,16 @@ namespace BVE.Unity.Import
     }
 
     [Serializable]
+    public sealed class BveVehicleSoundEntry
+    {
+        public string Section;
+        public string Key;
+        public string DeclaredPath;
+        public string ResolvedPath;
+        public bool Exists;
+    }
+
+    [Serializable]
     public sealed class BveVehicleDocument
     {
         public string VehicleFilePath;
@@ -48,6 +58,7 @@ namespace BVE.Unity.Import
             new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         public BveVehicleParameters Parameters = new BveVehicleParameters();
         public readonly List<string> Diagnostics = new List<string>();
+        public readonly List<BveVehicleSoundEntry> SoundEntries = new List<BveVehicleSoundEntry>();
         public BveVehiclePerformance FallbackPerformance = new BveVehiclePerformance();
 
         public BveVehicleFileReference FindReference(string key)
@@ -187,6 +198,10 @@ namespace BVE.Unity.Import
             if (performance != null && performance.Exists)
                 ReadPerformanceManifest(result, performance.ResolvedPath, allowedRoot);
 
+            BveVehicleFileReference sound = result.FindReference("Sound");
+            if (sound != null && sound.Exists)
+                ReadSoundManifest(result, sound.ResolvedPath, allowedRoot);
+
             BveVehicleFileReference parameters = result.FindReference("Parameters");
             if (parameters != null && parameters.Exists)
                 ReadParameterManifest(result, parameters.ResolvedPath);
@@ -198,6 +213,64 @@ namespace BVE.Unity.Import
                 result.Diagnostics.Add("INFO: Parameters が指定されていません。車両質量・ブレーキ等は未確定です。");
 
             return result;
+        }
+
+        private static void ReadSoundManifest(BveVehicleDocument result, string path,
+            string allowedRoot)
+        {
+            string[] lines;
+            try { lines = ReadLines(path); }
+            catch (Exception ex)
+            {
+                result.Diagnostics.Add("WARNING: 車両サウンド定義を読めません: " + ex.Message);
+                return;
+            }
+
+            string root = Path.GetDirectoryName(path);
+            string section = String.Empty;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = StripComment(lines[i]).Trim();
+                if (line.Length == 0 || line.StartsWith("BveTs", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (line.StartsWith("[") && line.EndsWith("]"))
+                {
+                    section = line.Substring(1, line.Length - 2).Trim();
+                    continue;
+                }
+
+                int equals = line.IndexOf('=');
+                if (equals <= 0) continue;
+                string key = line.Substring(0, equals).Trim();
+                string value = Unquote(line.Substring(equals + 1).Trim());
+                if (key.Length == 0 || value.Length == 0) continue;
+                string extension = Path.GetExtension(value);
+                if (!IsSupportedAudioExtension(extension)) continue;
+
+                string resolved = ResolveRelative(root, value, allowedRoot);
+                var entry = new BveVehicleSoundEntry
+                {
+                    Section = section, Key = key, DeclaredPath = value,
+                    ResolvedPath = resolved ?? String.Empty,
+                    Exists = resolved != null && File.Exists(resolved)
+                };
+                result.SoundEntries.Add(entry);
+                if (resolved == null)
+                    result.Diagnostics.Add("WARNING: サウンド参照が許可された車両フォルダ外のため除外しました: " + value);
+                else if (!entry.Exists)
+                    result.Diagnostics.Add("WARNING: サウンドファイルが見つかりません: " + value);
+            }
+            result.Diagnostics.Add("INFO: Sound.cfg の音声ファイル参照を " +
+                result.SoundEntries.Count + " 件確認しました。再生対応は別途必要です。");
+        }
+
+        private static bool IsSupportedAudioExtension(string extension)
+        {
+            return String.Equals(extension, ".wav", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(extension, ".ogg", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(extension, ".mp3", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(extension, ".aiff", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(extension, ".aif", StringComparison.OrdinalIgnoreCase);
         }
 
         private static void ReadParameterManifest(BveVehicleDocument result, string path)
