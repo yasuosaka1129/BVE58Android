@@ -101,6 +101,26 @@ public static class BveXModelParser
 
         for (int i = 0; i < tokens.Count; i++)
         {
+            // Template declarations describe schemas, not instances. Skip their
+            // complete balanced body so a template named Mesh is not mistaken
+            // for a scenery mesh object.
+            if (Is(tokens[i], "template"))
+            {
+                int templateOpen = FindNext(tokens, i + 1, "{");
+                if (templateOpen < 0)
+                {
+                    model.Diagnostics.Add(At(tokens, i, "template 宣言の開始括弧がありません。"));
+                    return model;
+                }
+                int afterTemplate = SkipBlock(tokens, templateOpen);
+                if (afterTemplate < 0)
+                {
+                    model.Diagnostics.Add(At(tokens, templateOpen, "template 宣言が閉じていません。"));
+                    return model;
+                }
+                i = afterTemplate - 1;
+                continue;
+            }
             if (!Is(tokens[i], "Mesh")) continue;
             BveXMesh mesh;
             int next;
@@ -233,6 +253,17 @@ public static class BveXModelParser
         {
             diagnostic = At(t, p, "MeshNormals の面数が Mesh と一致しません。");
             return false;
+        }
+        if (mesh.FaceNormals.Count > 0)
+        {
+            for (int i = 0; i < mesh.Faces.Count; i++)
+            {
+                if (mesh.FaceNormals[i].Length != mesh.Faces[i].Length)
+                {
+                    diagnostic = At(t, p, "MeshNormals の面頂点数が Mesh と一致しません。");
+                    return false;
+                }
+            }
         }
         if (mesh.TextureCoordinates.Count > 0 &&
             mesh.TextureCoordinates.Count != mesh.Vertices.Count)
