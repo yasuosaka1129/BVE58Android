@@ -156,6 +156,8 @@ namespace BVE.Unity.Simulation
         public int PowerNotch { get; private set; }
         public int BrakeNotch { get; private set; }
         public bool DoorsClosed { get; private set; } = true;
+        public bool EmergencyBrakeApplied { get; private set; }
+        public float ServiceBrakePressureRatio { get; private set; }
         public float CurrentSpeedLimitKmh { get; private set; } = 120f;
         public float OverspeedKmh { get; private set; }
         public bool IsOverspeed { get; private set; }
@@ -204,6 +206,17 @@ namespace BVE.Unity.Simulation
             if (BrakeNotch > 0) PowerNotch = 0;
         }
 
+        /// <summary>
+        /// Applies or releases the emergency-brake command. This is a prototype
+        /// pneumatic-pressure model; vehicle-specific BVE brake-cylinder data is
+        /// not yet parsed, so the rates are deliberately generic.
+        /// </summary>
+        public void SetEmergencyBrake(bool applied)
+        {
+            EmergencyBrakeApplied = applied;
+            if (applied) PowerNotch = 0;
+        }
+
         public bool SetDoorsClosed(bool closed)
         {
             if (!closed && (SpeedMps > 0.15f || BrakeNotch < Mathf.CeilToInt(vehicle.BrakeNotches * 0.625f)))
@@ -221,8 +234,21 @@ namespace BVE.Unity.Simulation
                 ? 120f : Mathf.Clamp(speedLimitKmh, 1f, 1000f);
             OverspeedKmh = Mathf.Max(0f, SpeedMps * 3.6f - CurrentSpeedLimitKmh);
             IsOverspeed = OverspeedKmh > 0.5f;
-            float powerRatio = (float)PowerNotch / Mathf.Max(1, vehicle.PowerNotches);
-            float brakeRatio = (float)BrakeNotch / Mathf.Max(1, vehicle.BrakeNotches);
+            float powerRatio = EmergencyBrakeApplied ? 0f :
+                (float)PowerNotch / Mathf.Max(1, vehicle.PowerNotches);
+            float brakeCommandRatio = EmergencyBrakeApplied ? 1f :
+                (float)BrakeNotch / Mathf.Max(1, vehicle.BrakeNotches);
+
+            // Approximate pneumatic brake-cylinder response instead of applying
+            // the handle command instantaneously. Emergency application builds
+            // pressure faster; release remains gradual. Rates will later be
+            // replaced by parsed vehicle brake-system characteristics.
+            float pressureRate = brakeCommandRatio >= ServiceBrakePressureRatio
+                ? (EmergencyBrakeApplied ? 3.0f : 1.5f) : 0.8f;
+            ServiceBrakePressureRatio = Mathf.MoveTowards(
+                ServiceBrakePressureRatio, brakeCommandRatio, pressureRate * dt);
+
+            float brakeRatio = ServiceBrakePressureRatio;
             float speedKmh = SpeedMps * 3.6f;
             float tractionPerMotor = vehicle.TractiveForceCurve != null
                 ? vehicle.TractiveForceCurve.Evaluate(speedKmh, powerRatio)
@@ -238,8 +264,14 @@ namespace BVE.Unity.Simulation
             // service-brake floor rather than allowing a low-speed electric-brake taper
             // to remove all service braking.
             float brake = Mathf.Max(vehicle.MaximumServiceBrakeForceN * brakeRatio,
-                brakePerMotor * motorCount);
-            if (!DoorsClosed) { traction = 0; brake = Mathf.Max(brake, vehicle.MaximumServiceBrakeForceN * 0.7f); }
+                brakePerMotor * motorCount * brakeRatio);
+            if (EmergencyBrakeApplied)
+                brake = Mathf.Max(brake, vehicle.MaximumServiceBrakeForceN * ServiceBrakePressureRatio);
+            if (!DoorsClosed)
+            {
+                traction = 0f;
+                brake = Mathf.Max(brake, vehicle.MaximumServiceBrakeForceN * 0.7f);
+            }
             float resistance = vehicle.RollingResistanceN + vehicle.SpeedResistanceNsPerM * SpeedMps;
             float gradeForce = vehicle.MassKg * 9.80665f * gradePermille / 1000f;
             float force = traction - brake - resistance - gradeForce;
