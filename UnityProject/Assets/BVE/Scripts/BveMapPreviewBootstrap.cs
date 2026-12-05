@@ -175,7 +175,10 @@ namespace BVE.Unity
                 // station dwell. Once the dwell expires, the driver may depart normally.
                 if (trainDynamics.SpeedMps > 0.15f)
                     return Mathf.Max(0.7f, Mathf.Clamp01(automaticBrakeHoldRatio));
-                return stationDwellRemainingSeconds > 0f
+                // Never release station holding force while a platform door is open
+                // or still closing, even if the scheduled dwell timer has elapsed.
+                return stationDwellRemainingSeconds > 0f ||
+                    !trainDynamics.DoorsClosed || trainDynamics.DoorsClosing
                     ? Mathf.Clamp01(automaticBrakeHoldRatio) : 0f;
             }
             if (remaining <= 0.5 || trainDynamics.SpeedMps <= 0.1f)
@@ -356,6 +359,9 @@ namespace BVE.Unity
                 vehicleSummary = String.Empty;
                 trainDynamics = null;
                 routeRuntimeProfile = null;
+                stationDwellStationKey = String.Empty;
+                stationDwellRemainingSeconds = 0f;
+                stationDwellStarted = false;
                 if (!String.IsNullOrEmpty(route.VehicleFilePath))
                 {
                     BveVehicleDocument vehicle = new BveVehicleParser().Load(route.VehicleFilePath, importedPackageRoot);
@@ -647,6 +653,23 @@ namespace BVE.Unity
                 "位置  " + trainDynamics.DistanceMeters.ToString("0") + " m\n" +
                 "制限 " + hudSpeedLimitKmh.ToString("0") + " km/h  /  勾配 " +
                 hudGradePermille.ToString("+0.0;-0.0;0.0") + "‰", statusStyle);
+            BveStationStopInfo hudStation;
+            if (routeRuntimeProfile != null && routeRuntimeProfile.TryGetNextStationStop(
+                trainDynamics.DistanceMeters, out hudStation))
+            {
+                double stationDistance = hudStation.DistanceMeters - trainDynamics.DistanceMeters;
+                string stationLine = stationDistance > hudStation.RearToleranceMeters
+                    ? "次駅 " + (hudStation.DisplayName ?? hudStation.StationKey) +
+                        "  あと " + stationDistance.ToString("0") + " m"
+                    : "停車駅 " + (hudStation.DisplayName ?? hudStation.StationKey);
+                if (!String.IsNullOrEmpty(hudStation.DepartureTime))
+                    stationLine += "  発 " + hudStation.DepartureTime;
+                GUI.Box(new Rect(margin, margin + 182f * scale, 260f * scale, 30f * scale),
+                    stationLine, statusStyle);
+            }
+            if (stationDwellStarted && stationDwellRemainingSeconds > 0f)
+                GUI.Box(new Rect(margin, margin + 216f * scale, 230f * scale, 28f * scale),
+                    "発車まで " + stationDwellRemainingSeconds.ToString("0.0") + " 秒", statusStyle);
 
             Rect settingsRect = new Rect(Screen.width - 62f * scale - margin,
                 margin, 62f * scale, 58f * scale);
