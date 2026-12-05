@@ -33,6 +33,72 @@ namespace BVE.Unity.Geometry
             return new BveTrackGeometry(horizontal, grades, cants, integrationStep, gauges);
         }
 
+        /// <summary>
+        /// Builds independent alignment models for every explicitly referenced BVE Track[index].
+        /// Unqualified Curve/Gradient commands belong to Track 0. Track indices are retained
+        /// independently so a later switch/branch resolver can position and connect them.
+        /// </summary>
+        public static SortedDictionary<int, BveTrackGeometry> BuildAll(
+            BveRouteDocument route, double integrationStep = 0.25)
+        {
+            if (route == null) throw new ArgumentNullException(nameof(route));
+
+            var indices = new SortedSet<int> { 0 };
+            foreach (BveRouteEvent item in route.Events)
+            {
+                int index;
+                if (TryGetTrackIndex(item.Command, out index))
+                    indices.Add(index);
+            }
+
+            var result = new SortedDictionary<int, BveTrackGeometry>();
+            foreach (int index in indices)
+            {
+                var trackRoute = new BveRouteDocument { Title = route.Title, LengthMeters = route.LengthMeters };
+                foreach (BveRouteEvent item in route.Events)
+                {
+                    int eventTrack;
+                    bool explicitTrack = TryGetTrackIndex(item.Command, out eventTrack);
+                    if (explicitTrack ? eventTrack != index : index != 0)
+                        continue;
+
+                    string normalizedCommand = explicitTrack
+                        ? TrackPrefix.Replace(item.Command ?? String.Empty, String.Empty)
+                        : item.Command;
+                    string normalizedArguments = explicitTrack
+                        ? TrackPrefix.Replace(item.Arguments ?? String.Empty, String.Empty)
+                        : item.Arguments;
+
+                    trackRoute.Events.Add(new BveRouteEvent {
+                        DistanceMeters = item.DistanceMeters,
+                        Command = normalizedCommand,
+                        Arguments = normalizedArguments,
+                        SourceFile = item.SourceFile,
+                        SourceLine = item.SourceLine,
+                        Category = item.Category
+                    });
+                }
+
+                result.Add(index, Build(trackRoute, integrationStep));
+            }
+            return result;
+        }
+
+        private static readonly Regex TrackPrefix = new Regex(
+            @"^Track\\[\\d+\\]\\.", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex TrackIndexPattern = new Regex(
+            @"Track\\[(\\d+)\\]\\.", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static bool TryGetTrackIndex(string command, out int index)
+        {
+            index = 0;
+            if (String.IsNullOrEmpty(command)) return false;
+            Match match = TrackIndexPattern.Match(command.Trim());
+            return match.Success && Int32.TryParse(match.Groups[1].Value,
+                NumberStyles.None, CultureInfo.InvariantCulture, out index) && index >= 0;
+        }
+
         private static void BuildGaugeProfiles(IEnumerable<BveRouteEvent> events, double routeLength,
             List<BveTrackGeometry.ProfileElement> gauges)
         {
