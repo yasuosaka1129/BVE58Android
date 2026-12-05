@@ -486,7 +486,7 @@ namespace BVE.Unity
 
             float x = panel.x + 20f;
             float y = panel.y + 62f;
-            float row = 42f * scale;
+            float row = 34f * scale;
             float labelWidth = width - 48f;
             GUI.Label(new Rect(x, y, labelWidth, 28f), "速度制限自動ブレーキ");
             automaticSpeedLimitProtectionEnabled = GUI.Toggle(
@@ -496,15 +496,15 @@ namespace BVE.Unity
 
             string[] modes = { "OFF", "全駅", "ホームドア駅のみ" };
             GUI.Label(new Rect(x, y, labelWidth, 26f), "駅停車自動ブレーキ");
-            int mode = GUI.SelectionGrid(new Rect(x, y + 25f, labelWidth, 34f * scale),
+            int mode = GUI.SelectionGrid(new Rect(x, y + 20f, labelWidth, 28f * scale),
                 (int)automaticBrakeMode, modes, 3);
             automaticBrakeMode = (BveAutomaticBrakeMode)Mathf.Clamp(mode, 0, 2);
-            y += row + 20f * scale;
+            y += row + 10f * scale;
 
             GUI.Label(new Rect(x, y, labelWidth, 24f),
                 "速度制限保護の減速度  " + automaticSpeedLimitDecelerationMps2.ToString("0.00") + " m/s²");
             automaticSpeedLimitDecelerationMps2 = GUI.HorizontalSlider(
-                new Rect(x, y + 25f, labelWidth, 24f),
+                new Rect(x, y + 18f, labelWidth, 20f),
                 automaticSpeedLimitDecelerationMps2, 0.1f, 1.2f);
             y += row + 8f * scale;
 
@@ -524,7 +524,7 @@ namespace BVE.Unity
 
             GUI.Label(new Rect(x, y, labelWidth, 24f), "ホームドア駅名（カンマ区切り）");
             platformDoorStationNames = GUI.TextField(
-                new Rect(x, y + 25f, labelWidth, 32f), platformDoorStationNames ?? String.Empty);
+                new Rect(x, y + 18f, labelWidth, 28f), platformDoorStationNames ?? String.Empty);
             if (routeRuntimeProfile != null)
                 routeRuntimeProfile.SetPlatformDoorStations(platformDoorStationNames);
             if (GUI.Button(new Rect(x, panel.yMax - 48f, labelWidth, 34f), "閉じる"))
