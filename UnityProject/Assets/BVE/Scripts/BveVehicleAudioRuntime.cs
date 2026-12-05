@@ -61,7 +61,11 @@ namespace BVE.Unity
 
         public void Configure(IList<BveVehicleSoundEntry> entries)
         {
+            // Reconfiguration can happen when the user loads another vehicle.
+            // Release the previous vehicle's clips before starting new requests.
             StopAllCoroutines();
+            StopAndClearSources();
+            ReleaseLoadedClips();
             hornBeginClip = null;
             hornEndClip = null;
             brakeClip = null;
@@ -265,8 +269,45 @@ namespace BVE.Unity
             return AudioType.UNKNOWN;
         }
 
+        private void StopAndClearSources()
+        {
+            if (hornSource != null)
+            {
+                hornSource.Stop();
+                hornSource.clip = null;
+            }
+            if (motorSource != null)
+            {
+                motorSource.Stop();
+                motorSource.clip = null;
+            }
+            if (runSource != null)
+            {
+                runSource.Stop();
+                runSource.clip = null;
+            }
+            if (brakeSource != null)
+            {
+                brakeSource.Stop();
+                brakeSource.clip = null;
+            }
+        }
+
+        private void ReleaseLoadedClips()
+        {
+            if (hornBeginClip != null) Destroy(hornBeginClip);
+            if (hornEndClip != null) Destroy(hornEndClip);
+            if (brakeClip != null) Destroy(brakeClip);
+            for (int i = 0; i < motorSamples.Count; i++)
+                if (motorSamples[i].Clip != null) Destroy(motorSamples[i].Clip);
+            for (int i = 0; i < runSamples.Count; i++)
+                if (runSamples[i].Clip != null) Destroy(runSamples[i].Clip);
+        }
+
         private void OnDestroy()
         {
+            StopAndClearSources();
+            ReleaseLoadedClips();
             if (hornSource != null) hornSource.Stop();
             if (motorSource != null) motorSource.Stop();
             if (runSource != null) runSource.Stop();
