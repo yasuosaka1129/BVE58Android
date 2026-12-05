@@ -16,6 +16,7 @@ internal static class Program
             TestSharedAssetReferenceResolver();
             TestDdsTextureHeader();
             TestAssetFormatRegistry();
+            TestTextXModelParser();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -317,6 +318,56 @@ internal static class Program
             classified[0].Kind == BveAssetKind.Model &&
             classified[3].Kind == BveAssetKind.Unknown,
             "asset path batch classification lost entries or order");
+    }
+
+
+    private static void TestTextXModelParser()
+    {
+        string fixture =
+            "xof 0303txt 0032\n" +
+            "Mesh Platform {\n" +
+            "4; 0;0;0;, 1;0;0;, 1;1;0;, 0;1;0;;\n" +
+            "1; 4; 0,1,2,3;;\n" +
+            " MeshNormals { 4; 0;0;1;, 0;0;1;, 0;0;1;, 0;0;1;; " +
+            "1; 4; 0,1,2,3;; }\n" +
+            " MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; }\n" +
+            " MeshMaterialList { 1; 1; 0;; " +
+            "Material PlatformMat { 1;1;1;1;; 16; 0;0;0;; 0;0;0;; " +
+            "TextureFilename { \"platform.dds\"; } } }\n" +
+            "}\n";
+
+        BveXModel model = BveXModelParser.Parse(fixture);
+        Assert(model.IsValid && model.Meshes.Count == 1,
+            "valid text .x mesh fixture was rejected");
+        BveXMesh mesh = model.Meshes[0];
+        Assert(mesh.Name == "Platform" && mesh.Vertices.Count == 4,
+            "mesh name or vertex data was not parsed");
+        Assert(mesh.Faces.Count == 1 && mesh.Triangles.Count == 2,
+            "quad face was not triangulated into two triangles");
+        Assert(mesh.Normals.Count == 4 && mesh.FaceNormals.Count == 1,
+            "mesh normals were not parsed");
+        Assert(mesh.TextureCoordinates.Count == 4 &&
+            Math.Abs(mesh.TextureCoordinates[2].U - 1f) < 1e-6,
+            "mesh texture coordinates were not parsed");
+        Assert(mesh.Materials.Count == 1 &&
+            mesh.Materials[0].TextureFilename == "platform.dds" &&
+            mesh.FaceMaterialIndices[0] == 0,
+            "material or texture filename was not parsed");
+
+        string badIndex =
+            "xof 0303txt 0032\nMesh Bad { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,9;; }";
+        model = BveXModelParser.Parse(badIndex);
+        Assert(!model.IsValid && model.Diagnostics.Count > 0,
+            "out-of-range mesh vertex index was accepted");
+
+        model = BveXModelParser.Parse("xof 0303bin 0032");
+        Assert(!model.IsValid && model.Diagnostics.Count > 0,
+            "binary .x file was accepted as text");
+
+        model = BveXModelParser.Parse(
+            "xof 0303txt 0032\n// no mesh follows\n");
+        Assert(!model.IsValid, "empty text .x document was accepted");
     }
 
     private static void Assert(bool condition, string message)
