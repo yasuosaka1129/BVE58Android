@@ -186,15 +186,30 @@ namespace BVE.Unity.Simulation
         private double FindGapToNearestTrainAhead(TrafficTrain follower)
         {
             double nearestGap = Double.PositiveInfinity;
+            double followerRear = Math.Max(0.0,
+                follower.FrontChainageMeters - follower.LengthMeters);
             foreach (TrafficTrain other in trains.Values)
             {
-                if (other == null || Object.ReferenceEquals(other, follower) ||
-                    other.FrontChainageMeters <= follower.FrontChainageMeters)
+                if (other == null || Object.ReferenceEquals(other, follower))
                     continue;
 
-                double leaderRear = Math.Max(0.0,
+                double otherRear = Math.Max(0.0,
                     other.FrontChainageMeters - other.LengthMeters);
-                double gap = leaderRear - follower.FrontChainageMeters;
+
+                // Treat already-overlapping occupied intervals (including trains
+                // with identical front positions) as a zero-gap obstruction. Looking
+                // only at the other train's front would miss these cases entirely.
+                bool intervalsOverlap =
+                    other.FrontChainageMeters > followerRear &&
+                    otherRear < follower.FrontChainageMeters;
+                if (intervalsOverlap)
+                    return 0.0;
+
+                // A train entirely behind the follower is not its forward leader.
+                if (otherRear < follower.FrontChainageMeters)
+                    continue;
+
+                double gap = otherRear - follower.FrontChainageMeters;
                 if (gap < nearestGap) nearestGap = gap;
             }
             return nearestGap;
