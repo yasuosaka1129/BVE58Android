@@ -137,7 +137,8 @@ public static class BveTrackGeometryBuilder
         double z = states[0].TrackPosition;
         double heading = 0.0;
 
-        AddSample(geometry, states[0], states[0].TrackPosition, x, y, z, heading);
+        if (!AddSample(geometry, states[0], states[0].TrackPosition, x, y, z, heading))
+            return Fail(geometry, "Rail の初期座標を計算できません。");
 
         for (int stateIndex = 0; stateIndex < states.Count - 1; stateIndex++)
         {
@@ -178,19 +179,22 @@ public static class BveTrackGeometryBuilder
                 y += step * active.Gradient;
                 heading = nextHeading;
                 distance = targetDistance;
+                if (!IsFinite(x) || !IsFinite(y) || !IsFinite(z))
+                    return Fail(geometry, "Rail の座標計算で不正な値が発生しました。");
 
                 if (geometry.Samples.Count >= MaximumSampleCount)
                     return Fail(geometry, "Rail のサンプル数が上限を超えました。");
 
                 BveRailState offsetState = distance >= next.TrackPosition ? next : active;
-                AddSample(geometry, offsetState, distance, x, y, z, heading);
+                if (!AddSample(geometry, offsetState, distance, x, y, z, heading))
+                    return Fail(geometry, "Rail の姿勢を計算できません（距離 " + distance + "）。");
             }
         }
 
         return geometry.Samples.Count > 0;
     }
 
-    private static void AddSample(
+    private static bool AddSample(
         BveTrackRailGeometry geometry,
         BveRailState state,
         double distance,
@@ -208,6 +212,10 @@ public static class BveTrackGeometryBuilder
             lateral * state.LateralOffset +
             normal * state.VerticalOffset;
 
+        if (!IsFiniteVector(position) || !IsFiniteVector(tangent) ||
+            !IsFiniteVector(normal) || !IsFiniteVector(binormal))
+            return false;
+
         geometry.Samples.Add(new BveRailSample
         {
             TrackPosition = distance,
@@ -216,6 +224,12 @@ public static class BveTrackGeometryBuilder
             Normal = normal,
             Binormal = binormal
         });
+        return true;
+    }
+
+    private static bool IsFiniteVector(BveRouteVector3 value)
+    {
+        return IsFinite(value.X) && IsFinite(value.Y) && IsFinite(value.Z);
     }
 
     private static bool Fail(BveTrackRailGeometry geometry, string diagnostic)
