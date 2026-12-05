@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using BVE.Unity.Core;
 using BVE.Unity.Geometry;
-using BVE.Unity.Import;
+using BVE.Unity.Import;\nusing BVE.Unity.Simulation;
 using UnityEngine;
 
 namespace BVE.Unity.Rendering
@@ -59,6 +59,115 @@ namespace BVE.Unity.Rendering
                 foreach (BveStructurePlacement placement in
                     BveStructureCommandBuilder.EnumerateRepeaterPlacements(segment, fromMeters, toMeters))
                     AddPlacement(placement, assets, geometry, trackGeometries);
+            }
+        }
+
+        /// <summary>
+        /// Builds a static clear-ahead preview of placed ground signals. Signal
+        /// occupancy and moving-train aspects are not inferred by this renderer.
+        /// </summary>
+        public void BuildSignals(BveRouteDocument route, BveRouteRuntimeProfile profile,
+            BveTrackGeometry mainGeometry, IDictionary<string, BveTrackGeometry> trackGeometries,
+            double fromMeters, double toMeters)
+        {
+            if (route == null || profile == null || mainGeometry == null)
+            {
+                diagnostics.Add("Route, signal profile and main track geometry are required for signal preview.");
+                return;
+            }
+            if (toMeters < fromMeters)
+            {
+                diagnostics.Add("Signal preview chainage range is invalid.");
+                return;
+            }
+
+            var assets = new Dictionary<string, BveStructureAsset>(StringComparer.OrdinalIgnoreCase);
+            foreach (BveStructureAsset asset in route.StructureAssets)
+                if (asset != null && !String.IsNullOrEmpty(asset.Key))
+                    assets[asset.Key] = asset;
+
+            IList<BveRouteSignalPlacementInfo> placements = profile.GetSignalPlacements();
+            for (int i = 0; i < placements.Count; i++)
+            {
+                BveRouteSignalPlacementInfo placement = placements[i];
+                if (placement == null || placement.DistanceMeters < fromMeters ||
+                    placement.DistanceMeters > toMeters) continue;
+
+                int signalIndex;
+                string structureKey, glareStructureKey;
+                if (!profile.TryGetClearSignalStructureKeys(placement, out signalIndex,
+                    out structureKey, out glareStructureKey))
+                {
+                    diagnostics.Add("Could not resolve clear-ahead signal structure at " +
+                        placement.DistanceMeters.ToString("0.###") + " m (aspect " +
+                        placement.AspectKey + "). Check Section.Begin and Signal.Load.");
+                    continue;
+                }
+
+                BveStructureAsset asset;
+                if (!assets.TryGetValue(structureKey, out asset) || asset == null ||
+                    !asset.AssetExists || String.IsNullOrEmpty(asset.AssetPath))
+                {
+                    diagnostics.Add("Signal structure key was not found or its model is missing: " +
+                        structureKey);
+                    continue;
+                }
+
+                string trackKey = String.IsNullOrEmpty(placement.TrackKey) ? "0" : placement.TrackKey;
+                BveTrackGeometry signalGeometry = mainGeometry;
+                if (!String.Equals(trackKey, "0", StringComparison.OrdinalIgnoreCase) &&
+                    (trackGeometries == null ||
+                     !trackGeometries.TryGetValue(trackKey, out signalGeometry) ||
+                     signalGeometry == null))
+                {
+                    diagnostics.Add("Signal placement references an unavailable track: " + trackKey);
+                    continue;
+                }
+
+                BveTrackGeometry.TrackSample sample;
+                try { sample = signalGeometry.SampleAt(Math.Max(0.0, placement.DistanceMeters)); }
+                catch (Exception ex)
+                {
+                    diagnostics.Add("Could not sample track for signal " + placement.AspectKey +
+                        ": " + ex.Message);
+                    continue;
+                }
+
+                Vector3 right = new Vector3(Mathf.Cos(sample.HeadingRadians), 0f,
+                    -Mathf.Sin(sample.HeadingRadians));
+                Vector3 forward = new Vector3(Mathf.Sin(sample.HeadingRadians), 0f,
+                    Mathf.Cos(sample.HeadingRadians));
+                Vector3 position = sample.Position + right * (float)placement.X +
+                    Vector3.up * (float)placement.Y + forward * (float)placement.Z;
+                float heading = sample.HeadingRadians * Mathf.Rad2Deg;
+                var instance = new GameObject("BVE Signal - " + placement.AspectKey +
+                    " [" + signalIndex + "]");
+                instance.transform.SetParent(transform, false);
+                instance.transform.SetPositionAndRotation(position,
+                    Quaternion.Euler(0f, heading, 0f) *
+                    Quaternion.Euler((float)placement.RotationX,
+                        (float)placement.RotationY, (float)placement.RotationZ));
+
+                var modelRenderer = instance.AddComponent<BveXModelRenderer>();
+                if (!modelRenderer.LoadModel(asset.AssetPath))
+                {
+                    diagnostics.Add("Could not load signal .x model: " + asset.AssetPath);
+                    if (Application.isPlaying) Destroy(instance);
+                    else DestroyImmediate(instance);
+                    continue;
+                }
+                instances.Add(instance);
+
+                if (!String.IsNullOrEmpty(glareStructureKey))
+                {
+                    BveStructureAsset glareAsset;
+                    if (!assets.TryGetValue(glareStructureKey, out glareAsset) ||
+                        glareAsset == null || !glareAsset.AssetExists)
+                        diagnostics.Add("Signal glare structure key was not found: " + glareStructureKey);
+                }
+                if (placement.Tilt != 0 || placement.Span > 0.0)
+                    diagnostics.Add("Signal placement tilt/span is retained in route data but not yet applied: " +
+                        placement.AspectKey);
             }
         }
 
