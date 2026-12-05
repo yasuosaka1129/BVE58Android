@@ -125,14 +125,19 @@ namespace BVE.Unity.Editor
         private static void ConfigureShadows(UniversalRenderPipelineAsset pipeline)
         {
             SerializedObject serialized = new SerializedObject(pipeline);
-            SetBool(serialized, true, "m_MainLightShadowsSupported", "m_SupportsMainLightShadows");
-            SetBool(serialized, true, "m_SoftShadowsSupported", "m_SupportsSoftShadows");
-            SetInt(serialized, 1, "m_MainLightRenderingMode");
-            SetInt(serialized, 2048, "m_MainLightShadowmapResolution");
-            SetFloat(serialized, 140f, "m_ShadowDistance");
-            SetInt(serialized, 1, "m_ShadowCascades");
-            SetInt(serialized, 2, "m_ShadowCascadeCount");
+            RequireBool(serialized, true, "m_MainLightShadowsSupported", "m_SupportsMainLightShadows");
+            RequireBool(serialized, true, "m_SoftShadowsSupported", "m_SupportsSoftShadows");
+            RequireInt(serialized, 1, "m_MainLightRenderingMode");
+            RequireInt(serialized, 2048, "m_MainLightShadowmapResolution");
+            RequireInt(serialized, 1, "m_ShadowCascades");
+            pipeline.shadowDistance = 140f;
+            pipeline.shadowCascadeCount = 2;
             serialized.ApplyModifiedPropertiesWithoutUndo();
+
+            if (!pipeline.supportsMainLightShadows)
+                throw new InvalidOperationException("URP main-light shadow support is still disabled after configuration.");
+            if (!pipeline.supportsSoftShadows)
+                Debug.LogWarning("[BVE URP] Soft shadows are unavailable; hard shadows will be used.");
         }
 
         private static SerializedProperty Find(SerializedObject obj, params string[] names)
@@ -145,26 +150,25 @@ namespace BVE.Unity.Editor
             return null;
         }
 
-        private static void SetBool(SerializedObject obj, bool value, params string[] names)
+        private static void RequireBool(SerializedObject obj, bool value, params string[] names)
         {
             SerializedProperty p = Find(obj, names);
-            if (p != null) p.boolValue = value;
+            if (p == null || p.propertyType != SerializedPropertyType.Boolean)
+                throw new InvalidOperationException("URP shadow setting was not found: " + String.Join("/", names));
+            p.boolValue = value;
         }
 
-        private static void SetInt(SerializedObject obj, int value, params string[] names)
+        private static void RequireInt(SerializedObject obj, int value, params string[] names)
         {
             SerializedProperty p = Find(obj, names);
-            if (p == null) return;
+            if (p == null)
+                throw new InvalidOperationException("URP rendering setting was not found: " + String.Join("/", names));
             if (p.propertyType == SerializedPropertyType.Enum)
                 p.enumValueIndex = Mathf.Clamp(value, 0, p.enumNames.Length - 1);
-            else
+            else if (p.propertyType == SerializedPropertyType.Integer)
                 p.intValue = value;
-        }
-
-        private static void SetFloat(SerializedObject obj, float value, params string[] names)
-        {
-            SerializedProperty p = Find(obj, names);
-            if (p != null) p.floatValue = value;
+            else
+                throw new InvalidOperationException("URP rendering setting has an unexpected type: " + names[0]);
         }
 
         private static void AssignQualityOverrides(UniversalRenderPipelineAsset pipeline)
