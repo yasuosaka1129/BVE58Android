@@ -558,11 +558,8 @@ namespace BVE.Unity.Import
 
         private static string NormalizeRoot(string root)
         {
-            try
-            {
-                return String.IsNullOrWhiteSpace(root) ? String.Empty : Path.GetFullPath(root);
-            }
-            catch { return String.Empty; }
+            // Fail closed: an invalid package root must not silently disable path containment.
+            return String.IsNullOrWhiteSpace(root) ? String.Empty : Path.GetFullPath(root);
         }
 
         private string ResolveSafe(string directory, string relative)
