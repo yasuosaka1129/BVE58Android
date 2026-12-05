@@ -511,8 +511,9 @@ namespace BVE.Unity.Import
                     }
                     for (int column = 1; column < columns.Count; column++)
                     {
+                        // Keep empty columns: each CSV position is a signal index.
                         string glareKey = columns[column].Trim();
-                        if (glareKey.Length > 0) previousAspect.GlareStructureKeys.Add(glareKey);
+                        previousAspect.GlareStructureKeys.Add(glareKey);
                     }
                     continue;
                 }
@@ -525,8 +526,9 @@ namespace BVE.Unity.Import
                 };
                 for (int column = 1; column < columns.Count; column++)
                 {
+                    // Keep empty columns so structure keys remain aligned with BVE signal indices.
                     string structureKey = columns[column].Trim();
-                    if (structureKey.Length > 0) aspect.StructureKeys.Add(structureKey);
+                    aspect.StructureKeys.Add(structureKey);
                 }
                 if (aspect.StructureKeys.Count == 0)
                     route.Diagnostics.Add(Path.GetFileName(fullPath) + ":" + (i + 1) +
