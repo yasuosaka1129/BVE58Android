@@ -41,6 +41,7 @@ namespace BVE.Unity
         private BveControllerInputRouter inputRouter;
         private BvePanelOnGuiRenderer panelRenderer;
         private BveRouteRuntimeProfile routeRuntimeProfile;
+        private string importedPackageRoot = String.Empty;
 
         private void Start()
         {
@@ -81,12 +82,19 @@ namespace BVE.Unity
         /// </summary>
         public void LoadRoutePreviewFromPath(string absoluteMapPath)
         {
+            LoadRoutePreviewFromPath(absoluteMapPath, null);
+        }
+
+        public void LoadRoutePreviewFromPath(string absoluteMapPath, string packageRootDirectory)
+        {
             if (String.IsNullOrWhiteSpace(absoluteMapPath))
             {
                 statusMessage = "読み込む路線ファイルが指定されていません。";
                 return;
             }
             mapFilePath = absoluteMapPath;
+            importedPackageRoot = String.IsNullOrWhiteSpace(packageRootDirectory)
+                ? String.Empty : Path.GetFullPath(packageRootDirectory);
             LoadRoutePreview();
         }
 
@@ -95,12 +103,19 @@ namespace BVE.Unity
         /// </summary>
         public bool TryLoadRoutePreviewFromPath(string absoluteMapPath)
         {
+            return TryLoadRoutePreviewFromPath(absoluteMapPath, null);
+        }
+
+        public bool TryLoadRoutePreviewFromPath(string absoluteMapPath, string packageRootDirectory)
+        {
             if (String.IsNullOrWhiteSpace(absoluteMapPath))
             {
                 statusMessage = "読み込む路線ファイルが指定されていません。";
                 return false;
             }
             mapFilePath = absoluteMapPath;
+            importedPackageRoot = String.IsNullOrWhiteSpace(packageRootDirectory)
+                ? String.Empty : Path.GetFullPath(packageRootDirectory);
             LoadRoutePreview();
             return statusMessage.StartsWith("読み込み完了:", StringComparison.Ordinal);
         }
@@ -135,8 +150,8 @@ namespace BVE.Unity
                     firstLine = (reader.ReadLine() ?? String.Empty).TrimStart('\uFEFF').Trim();
                 bool isScenario = firstLine.StartsWith("BveTs Scenario", StringComparison.OrdinalIgnoreCase);
                 BveRouteDocument route = isScenario
-                    ? parser.LoadScenario(resolvedMapPath)
-                    : parser.LoadMapFile(resolvedMapPath);
+                    ? parser.LoadScenario(resolvedMapPath, importedPackageRoot)
+                    : parser.LoadMapFile(resolvedMapPath, importedPackageRoot);
 
                 vehicleSummary = String.Empty;
                 trainDynamics = null;
