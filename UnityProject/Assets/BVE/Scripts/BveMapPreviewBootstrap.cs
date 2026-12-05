@@ -372,6 +372,14 @@ namespace BVE.Unity
                         ? "\n速度超過 +" + trainDynamics.OverspeedKmh.ToString("0.0") + " km/h"
                         : String.Empty), driveStyle);
             }
+
+            string autoModeLabel = automaticBrakeMode == BveAutomaticBrakeMode.Off ? "OFF" :
+                (automaticBrakeMode == BveAutomaticBrakeMode.AllStations ? "全駅" : "ホームドア駅のみ");
+            Rect autoBrakeButton = new Rect(16f, Screen.height - 64f, 300f, 48f);
+            if (GUI.Button(autoBrakeButton, "停車自動ブレーキ: " + autoModeLabel + "  (切替)"))
+            {
+                automaticBrakeMode = (BveAutomaticBrakeMode)(((int)automaticBrakeMode + 1) % 3);
+            }
         }
         private void BuildTrackPreview(BveTrackGeometry geometry, double routeLength)
         {
