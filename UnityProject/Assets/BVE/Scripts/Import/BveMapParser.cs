@@ -361,6 +361,9 @@ namespace BVE.Unity.Import
                     continue;
                 }
 
+                // Resolve numeric BVE variables in command arguments before downstream builders parse them.
+                commandLine = ExpandNumericVariables(commandLine);
+
                 string command = commandLine.Split('(')[0].Split('=')[0].Trim();
                 if (command.Length == 0) continue;
 
@@ -373,6 +376,47 @@ namespace BVE.Unity.Import
                     Category = Classify(command)
                 });
             }
+        }
+
+        private string ExpandNumericVariables(string source)
+        {
+            if (String.IsNullOrEmpty(source) || variables.Count == 0) return source;
+            var result = new StringBuilder(source.Length);
+            char quote = '\0';
+            for (int i = 0; i < source.Length; i++)
+            {
+                char current = source[i];
+                if (quote != '\0')
+                {
+                    result.Append(current);
+                    if (current == quote && (i == 0 || source[i - 1] != '\\')) quote = '\0';
+                    continue;
+                }
+                if (current == '"' || current == '\'')
+                {
+                    quote = current;
+                    result.Append(current);
+                    continue;
+                }
+                if (current == '$' && i + 1 < source.Length &&
+                    (Char.IsLetter(source[i + 1]) || source[i + 1] == '_'))
+                {
+                    int start = i + 1;
+                    int end = start;
+                    while (end < source.Length &&
+                        (Char.IsLetterOrDigit(source[end]) || source[end] == '_')) end++;
+                    double value;
+                    string name = source.Substring(start, end - start);
+                    if (variables.TryGetValue(name, out value))
+                    {
+                        result.Append(value.ToString("R", CultureInfo.InvariantCulture));
+                        i = end - 1;
+                        continue;
+                    }
+                }
+                result.Append(current);
+            }
+            return result.ToString();
         }
 
         private static BveCommandCategory Classify(string command)
