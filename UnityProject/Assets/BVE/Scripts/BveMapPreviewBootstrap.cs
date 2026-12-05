@@ -114,6 +114,7 @@ namespace BVE.Unity
                 return;
             }
 
+            statusMessage = "路線を解析しています...";
             try
             {
                 if (createPreviewCameraIfMissing) EnsurePreviewCamera();
@@ -179,6 +180,7 @@ namespace BVE.Unity
 
                 if (route.Events.Count == 0)
                 {
+                    statusMessage = "路線データに読み込めるイベントがありません。Map 2.02形式か確認してください。";
                     Debug.LogError("No route events were loaded. Check the selected Map 2.02 file.", this);
                     return;
                 }
