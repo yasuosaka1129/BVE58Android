@@ -166,6 +166,8 @@ namespace BVE.Unity.Simulation
         public float CurrentSpeedLimitKmh { get; private set; } = 120f;
         public float OverspeedKmh { get; private set; }
         public bool IsOverspeed { get; private set; }
+        /// <summary>Selected travel direction: -1 reverse, 0 neutral, +1 forward.</summary>
+        public int ReverserPosition { get; private set; }
         public string BrakeSystemType { get { return vehicle.BrakeSystemType; } }
         public float MaximumBrakePressurePa { get { return vehicle.MaximumBrakePressurePa; } }
         public float VehicleMassKg { get { return vehicle.MassKg; } }
@@ -174,6 +176,8 @@ namespace BVE.Unity.Simulation
         public int BrakeNotches { get { return vehicle.BrakeNotches; } }
 
         private readonly BveVehiclePerformance vehicle;
+        private double routeLengthMeters = Double.PositiveInfinity;
+
         public BveTrainDynamics(BveVehiclePerformance performance)
         {
             vehicle = performance ?? new BveVehiclePerformance();
@@ -207,6 +211,29 @@ namespace BVE.Unity.Simulation
         {
             return !IsFinite(value) || value < 0f || value > maximum
                 ? fallback : value;
+        }
+
+        /// <summary>
+        /// Selects the train direction. Direction changes are interlocked while
+        /// the train is moving to avoid an instantaneous reversal of motion.
+        /// </summary>
+        public bool SetReverser(int position)
+        {
+            int requested = Mathf.Clamp(position, -1, 1);
+            if (requested != ReverserPosition && SpeedMps > 0.15f)
+                return false;
+            ReverserPosition = requested;
+            if (ReverserPosition == 0) PowerNotch = 0;
+            return true;
+        }
+
+        /// <summary>Sets the route chainage limit used to stop at its endpoints.</summary>
+        public void SetRouteLength(double lengthMeters)
+        {
+            routeLengthMeters = !Double.IsNaN(lengthMeters) &&
+                !Double.IsInfinity(lengthMeters) && lengthMeters > 0.0
+                ? lengthMeters : Double.PositiveInfinity;
+            DistanceMeters = Math.Max(0.0, Math.Min(DistanceMeters, routeLengthMeters));
         }
 
         public void SetPower(int notch)
@@ -261,7 +288,7 @@ namespace BVE.Unity.Simulation
                 ? 120f : Mathf.Clamp(speedLimitKmh, 1f, 1000f);
             OverspeedKmh = Mathf.Max(0f, SpeedMps * 3.6f - CurrentSpeedLimitKmh);
             IsOverspeed = OverspeedKmh > 0.5f;
-            float powerRatio = EmergencyBrakeApplied ? 0f :
+            float powerRatio = EmergencyBrakeApplied || ReverserPosition == 0 ? 0f :
                 (float)PowerNotch / Mathf.Max(1, vehicle.PowerNotches);
             float manualBrakeRatio = (float)BrakeNotch / Mathf.Max(1, vehicle.BrakeNotches);
             float brakeCommandRatio = EmergencyBrakeApplied ? 1f :
@@ -302,7 +329,10 @@ namespace BVE.Unity.Simulation
             }
             float resistance = vehicle.RollingResistanceN + vehicle.SpeedResistanceNsPerM * SpeedMps;
             float gradeForce = vehicle.MassKg * 9.80665f * gradePermille / 1000f;
-            float force = traction - brake - resistance - gradeForce;
+            // Grade is defined in route-forward coordinates. In reverse travel,
+            // its component along the train's direction changes sign.
+            float direction = ReverserPosition == 0 ? 0f : ReverserPosition;
+            float force = traction - brake - resistance - gradeForce * direction;
             if (!IsFinite(force)) force = 0f;
             float acceleration = Mathf.Clamp(force / Mathf.Max(1f, vehicle.MassKg), -1.2f, 1.0f);
             if (!IsFinite(acceleration)) acceleration = 0f;
@@ -311,7 +341,19 @@ namespace BVE.Unity.Simulation
             // governor. Keep the vehicle's physical maximum here; overspeed protection
             // belongs to signal/ATS runtime systems and must apply an explicit brake.
             nextSpeed = Mathf.Min(nextSpeed, vehicle.MaximumSpeedMps);
-            DistanceMeters += (SpeedMps + nextSpeed) * 0.5f * dt;
+            double nextDistance = DistanceMeters +
+                direction * (SpeedMps + nextSpeed) * 0.5f * dt;
+            if (nextDistance < 0.0)
+            {
+                nextDistance = 0.0;
+                nextSpeed = 0f;
+            }
+            else if (nextDistance > routeLengthMeters)
+            {
+                nextDistance = routeLengthMeters;
+                nextSpeed = 0f;
+            }
+            DistanceMeters = nextDistance;
             SpeedMps = nextSpeed;
             AccelerationMps2 = acceleration;
         }
