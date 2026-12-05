@@ -102,6 +102,9 @@ namespace BVE.Unity
                 CalculateAutomaticSpeedLimitBrakeRatio(speedLimit));
             trainDynamics.SetAutomaticBrakeRatio(automaticBrake);
             trainDynamics.Step(Time.deltaTime, grade, speedLimit);
+            if (vehicleAudioRuntime != null)
+                vehicleAudioRuntime.UpdateTrainState(
+                    trainDynamics.SpeedMps, trainDynamics.PowerNotch, trainDynamics.BrakeNotch);
             UpdateVisibleTrackWindow();
         }
 
