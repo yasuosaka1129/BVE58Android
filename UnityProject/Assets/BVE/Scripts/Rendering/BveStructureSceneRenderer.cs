@@ -8,9 +8,8 @@ using UnityEngine;
 namespace BVE.Unity.Rendering
 {
     /// <summary>
-    /// Places imported .x models along the main track for a requested visible chainage window.
-    /// This is a first-pass placement renderer; branch tracks, span deformation and advanced culling
-    /// are intentionally left for later stages.
+    /// Places imported .x models along named tracks, including first-pass deformation between two tracks.
+    /// Curve-span correction, full switch topology and advanced culling remain future work.
     /// </summary>
     public sealed class BveStructureSceneRenderer : MonoBehaviour
     {
