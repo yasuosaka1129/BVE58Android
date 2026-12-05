@@ -343,6 +343,50 @@ if preview_bootstrap.is_file():
         if required not in preview_text:
             errors.append("Multi-track preview assembly is incomplete: " + required)
 
+# Signal aspect lists are loaded from Signal.Load and attached to placed ground signals.
+signal_data = PROJECT / "Assets/BVE/Scripts/Core/BveRouteData.cs"
+map_parser = PROJECT / "Assets/BVE/Scripts/Import/BveMapParser.cs"
+runtime_profile = PROJECT / "Assets/BVE/Scripts/Simulation/BveRouteRuntimeProfile.cs"
+if not signal_data.is_file():
+    errors.append("Signal aspect data model is missing.")
+if not map_parser.is_file():
+    errors.append("BVE map parser is missing.")
+if not runtime_profile.is_file():
+    errors.append("BVE route runtime profile is missing.")
+if signal_data.is_file():
+    signal_data_text = signal_data.read_text(encoding="utf-8")
+    for required in (
+        "class BveSignalAspectDefinition",
+        "StructureKeys",
+        "GlareStructureKeys",
+        "SignalAspectListFiles",
+        "SignalAspects",
+    ):
+        if required not in signal_data_text:
+            errors.append("Signal aspect data model is incomplete: " + required)
+if map_parser.is_file():
+    map_parser_text = map_parser.read_text(encoding="utf-8")
+    for required in (
+        "SignalLoadCall",
+        "LoadSignalAspectList(signalFile)",
+        "BveTs Signal Aspects List",
+        "previousAspect.GlareStructureKeys.Add(glareKey)",
+        "route.SignalAspects[key] = aspect",
+        "ResolveSafe(Path.GetDirectoryName(sourceFile), signalLoad.Groups[1].Value)",
+    ):
+        if required not in map_parser_text:
+            errors.append("Signal.Load CSV parsing is incomplete: " + required)
+if runtime_profile.is_file():
+    runtime_profile_text = runtime_profile.read_text(encoding="utf-8")
+    for required in (
+        "route.SignalAspects.TryGetValue(placement.AspectKey",
+        "placement.AspectDefinition",
+        "TryGetSignalAspect(BveRouteSignalPlacementInfo placement",
+        "undefined aspect key",
+    ):
+        if required not in runtime_profile_text:
+            errors.append("Ground signal aspect resolution is incomplete: " + required)
+
 if errors:
     print("Unity project integrity check: FAILED")
     for error in errors:
