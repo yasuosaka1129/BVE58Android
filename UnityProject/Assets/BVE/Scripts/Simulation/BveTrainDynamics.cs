@@ -162,6 +162,7 @@ namespace BVE.Unity.Simulation
         public bool DoorsClosed { get; private set; } = true;
         public bool EmergencyBrakeApplied { get; private set; }
         public float ServiceBrakePressureRatio { get; private set; }
+        public float AutomaticBrakeRatio { get; private set; }
         public float CurrentSpeedLimitKmh { get; private set; } = 120f;
         public float OverspeedKmh { get; private set; }
         public bool IsOverspeed { get; private set; }
@@ -232,6 +233,13 @@ namespace BVE.Unity.Simulation
             if (applied) PowerNotch = 0;
         }
 
+        /// <summary>Sets the automatic service-brake request (0..1).</summary>
+        public void SetAutomaticBrakeRatio(float ratio)
+        {
+            AutomaticBrakeRatio = IsFinite(ratio) ? Mathf.Clamp01(ratio) : 0f;
+            if (AutomaticBrakeRatio > 0f) PowerNotch = 0;
+        }
+
         public bool SetDoorsClosed(bool closed)
         {
             if (!closed && (SpeedMps > 0.15f || BrakeNotch < Mathf.CeilToInt(vehicle.BrakeNotches * 0.625f)))
@@ -251,8 +259,9 @@ namespace BVE.Unity.Simulation
             IsOverspeed = OverspeedKmh > 0.5f;
             float powerRatio = EmergencyBrakeApplied ? 0f :
                 (float)PowerNotch / Mathf.Max(1, vehicle.PowerNotches);
+            float manualBrakeRatio = (float)BrakeNotch / Mathf.Max(1, vehicle.BrakeNotches);
             float brakeCommandRatio = EmergencyBrakeApplied ? 1f :
-                (float)BrakeNotch / Mathf.Max(1, vehicle.BrakeNotches);
+                Mathf.Max(manualBrakeRatio, AutomaticBrakeRatio);
 
             // Approximate pneumatic brake-cylinder response instead of applying
             // the handle command instantaneously. Emergency application builds
