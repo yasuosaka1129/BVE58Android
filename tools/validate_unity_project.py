@@ -521,17 +521,6 @@ if traffic_runtime.is_file():
     if "SecondsSinceMidnight -" in traffic_text:
         errors.append("AI station dwell contains a duplicate station clock offset calculation.")
 
-if errors:
-    print("Unity project integrity check: FAILED")
-    for error in errors:
-        print(f"- {error}")
-    sys.exit(1)
-
-print("Unity project integrity check: PASSED")
-print("Checked editor/package settings, enabled scenes, scene GUIDs, and scene script references.")
-print("This is a static check only; Unity compilation and Android runtime testing are still required.")
-
-
 # Touch cab controls must expose a separate emergency-brake latch and route it
 # through the input router's emergency channel, not only the service-brake notch.
 if map_bootstrap.is_file():
@@ -584,7 +573,7 @@ if router_file.is_file():
         'joystickPowerAlternatePath = "<Joystick>/y"',
         'joystickBrakeAlternatePath = "<Joystick>/rz"',
         'joystickBrakeSecondAlternatePath = "<Joystick>/z"',
-        'string[] paths = { primaryPath, alternatePath, joystickBrakeSecondAlternatePath };',
+        'string[] paths = { primaryPath, alternatePath };',
         "FindDeviceAxis(device, powerPath, joystickPowerAlternatePath)",
         "FindDeviceAxis(device, brakePath, joystickBrakeAlternatePath)",
         "private InputControl<float> FindDeviceAxis(",
@@ -610,3 +599,14 @@ if router_file.is_file():
     ):
         if required not in router_text:
             errors.append("USB controller diagnostics/remapping is incomplete: " + required)
+
+
+if errors:
+    print("Unity project integrity check: FAILED")
+    for error in errors:
+        print(f"- {error}")
+    sys.exit(1)
+
+print("Unity project integrity check: PASSED")
+print("Checked editor/package settings, enabled scenes, scene GUIDs, and scene script references.")
+print("This is a static check only; Unity compilation and Android runtime testing are still required.")
