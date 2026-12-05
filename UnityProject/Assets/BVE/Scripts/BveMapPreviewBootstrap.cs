@@ -405,44 +405,37 @@ namespace BVE.Unity
             float left = (Screen.width - gridWidth) * 0.5f;
             float bottom = Screen.height - buttonHeight * rows - gap - margin;
 
-            Rect ControlRect(int index)
-            {
-                int column = index % columns;
-                int row = index / columns;
-                return new Rect(left + column * (buttonWidth + gap),
-                    bottom + row * (buttonHeight + gap), buttonWidth, buttonHeight);
-            }
-
-            DrawControlButton(ControlRect(0), "マスコン −", controlStyle, delegate
+            DrawControlButton(GetControlRect(0, columns, left, bottom,
+                buttonWidth, buttonHeight, gap), "マスコン −", controlStyle, delegate
             {
                 touchPowerNotch = Mathf.Max(0, touchPowerNotch - 1);
                 ApplyTouchControls();
             });
-            DrawControlButton(ControlRect(1), "マスコン ＋", controlStyle, delegate
+            DrawControlButton(GetControlRect(1, columns, left, bottom, buttonWidth, buttonHeight, gap), "マスコン ＋", controlStyle, delegate
             {
                 touchPowerNotch = Mathf.Min(5, touchPowerNotch + 1);
                 touchBrakeNotch = 0;
                 ApplyTouchControls();
             });
-            DrawControlButton(ControlRect(2), "ブレーキ −", controlStyle, delegate
+            DrawControlButton(GetControlRect(2, columns, left, bottom, buttonWidth, buttonHeight, gap), "ブレーキ −", controlStyle, delegate
             {
                 touchBrakeNotch = Mathf.Max(0, touchBrakeNotch - 1);
                 ApplyTouchControls();
             });
-            DrawControlButton(ControlRect(3), "ブレーキ ＋", controlStyle, delegate
+            DrawControlButton(GetControlRect(3, columns, left, bottom, buttonWidth, buttonHeight, gap), "ブレーキ ＋", controlStyle, delegate
             {
                 touchBrakeNotch = Mathf.Min(8, touchBrakeNotch + 1);
                 touchPowerNotch = 0;
                 ApplyTouchControls();
             });
-            DrawControlButton(ControlRect(4),
+            DrawControlButton(GetControlRect(4, columns, left, bottom, buttonWidth, buttonHeight, gap),
                 reverserPosition > 0 ? "前進" : (reverserPosition < 0 ? "後進" : "中立"),
                 controlStyle, delegate
                 {
                     reverserPosition = reverserPosition == 0 ? 1 :
                         (reverserPosition == 1 ? -1 : 0);
                 });
-            DrawControlButton(ControlRect(5), hornButtonActive ? "警笛中" : "警笛",
+            DrawControlButton(GetControlRect(5, columns, left, bottom, buttonWidth, buttonHeight, gap), hornButtonActive ? "警笛中" : "警笛",
                 controlStyle, delegate { hornButtonActive = !hornButtonActive; });
             if (GUI.Button(new Rect(margin, margin + 66f * scale,
                 buttonWidth, 48f * scale), headlightsEnabled ? "ライト ON" : "ライト OFF",
@@ -451,6 +444,15 @@ namespace BVE.Unity
 
             if (settingsVisible)
                 DrawSettingsWindow(scale);
+        }
+
+        private static Rect GetControlRect(int index, int columns, float left,
+            float top, float width, float height, float gap)
+        {
+            int column = index % columns;
+            int row = index / columns;
+            return new Rect(left + column * (width + gap),
+                top + row * (height + gap), width, height);
         }
 
         private void DrawControlButton(Rect rect, string label, GUIStyle style, Action action)
