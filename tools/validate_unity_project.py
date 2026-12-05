@@ -232,6 +232,8 @@ else:
         "SortedDictionary<string, BveTrackGeometry> BuildAll(",
         "TryGetTrackKey(item.Command, out key)",
         "BuildTrackPositionEvent(",
+        "SetOffsetProfileImmediately(lateral, distance, x)",
+        "SetOffsetProfileImmediately(vertical, distance, y)",
         "BuildTrackCantEvent(",
         "BuildTrackGaugeProfiles(trackGaugeEvents",
         "if (explicitTrack && !String.Equals(eventKey, key",
@@ -244,7 +246,7 @@ else:
     ):
         if required not in builder_text:
             errors.append("Named multi-track geometry support is incomplete: " + required)
-    for required in ("lateralOffsets", "verticalOffsets", "sampled.Position += right * lateral"):
+    for required in ("lateralOffsets", "verticalOffsets", "sampled.Position += right * lateral", "if (e.End <= e.Start) return e.EndValue;", "interval.Item2 < interval.Item1"):
         if required not in geometry_text:
             errors.append("Track-relative position sampling is incomplete: " + required)
 
