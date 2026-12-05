@@ -63,7 +63,9 @@ namespace BVE.Unity.Geometry
                 {
                     string eventKey;
                     bool explicitTrack = TryGetTrackKey(item.Command, out eventKey);
-                    if (explicitTrack ? !String.Equals(eventKey, key, StringComparison.OrdinalIgnoreCase) : key != "0")
+                    // Main-track Curve/Gradient commands define the reference alignment
+                    // for every secondary track. Only explicitly keyed commands are filtered.
+                    if (explicitTrack && !String.Equals(eventKey, key, StringComparison.OrdinalIgnoreCase))
                         continue;
 
                     string normalizedCommand = explicitTrack
