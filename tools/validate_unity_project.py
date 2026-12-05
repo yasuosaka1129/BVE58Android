@@ -529,6 +529,8 @@ else:
         "simulationRemaining -= dt;",
         "RemoveTrain(",
         "TryGetOccupiedSectionsAhead(",
+        "occupiedSectionsAhead = Math.Max(0,",
+        "nearestOccupiedSection - signalSectionIndex);",
         "GetBlockSections()",
         "GetStationStops()",
         "GetNextStoppingStation(",
