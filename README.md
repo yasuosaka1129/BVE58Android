@@ -27,7 +27,7 @@ This is **not** a full BVE 5.8 implementation. The current parser and simulation
 
 ## Build and test
 
-Open the project in Android Studio with JDK 17 and Android SDK Platform 35, or use the **Build Android APK** GitHub Actions workflow. A successful workflow uploads a debug APK artifact.
+Open the project in Android Studio with JDK 17 and Android SDK Platform 35, or use the **Build Legacy Android Prototype APK** GitHub Actions workflow. That Gradle workflow builds the older native Android prototype and does **not** package the Unity 3D runtime. The Unity project has a separate Editor build command: **BVE → Build Android APK** (or `BveAndroidBuild.BuildAndroidFromCommandLine`), which outputs `Builds/BVE58Android-Unity.apk` after Unity Editor and Android Build Support are installed and configured.
 
 Build success confirms compilation only. It does not prove route correctness or runtime compatibility. Test with route data that you are authorized to use, and report any parser diagnostics or unexpected behaviour so the supported command set can be expanded.
 
