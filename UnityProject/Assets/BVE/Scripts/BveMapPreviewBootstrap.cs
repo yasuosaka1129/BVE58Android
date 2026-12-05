@@ -58,6 +58,7 @@ namespace BVE.Unity
         private BvePanelOnGuiRenderer panelRenderer;
         private BveVehicleAudioRuntime vehicleAudioRuntime;
         private BveRouteRuntimeProfile routeRuntimeProfile;
+        private BveRouteTrafficRuntime routeTrafficRuntime;
         private string importedPackageRoot = String.Empty;
         private BveTrackGeometry loadedTrackGeometry;
         private SortedDictionary<string, BveTrackGeometry> loadedTrackGeometries;
@@ -89,7 +90,11 @@ namespace BVE.Unity
         private void Update()
         {
             UpdateHeadlightRig();
-            if (!enablePrototypeDynamics || trainDynamics == null) return;
+            if (!enablePrototypeDynamics || trainDynamics == null)
+            {
+                UpdateTrafficSignalAspects();
+                return;
+            }
             if (inputRouter != null) inputRouter.ApplyTo(trainDynamics);
             float grade = routeRuntimeProfile != null
                 ? routeRuntimeProfile.GetGradePermille(trainDynamics.DistanceMeters)
@@ -102,6 +107,7 @@ namespace BVE.Unity
                 CalculateAutomaticSpeedLimitBrakeRatio(speedLimit));
             trainDynamics.SetAutomaticBrakeRatio(automaticBrake);
             trainDynamics.Step(Time.deltaTime, grade, speedLimit);
+            UpdateTrafficSignalAspects();
             if (vehicleAudioRuntime != null)
                 vehicleAudioRuntime.UpdateTrainState(
                     trainDynamics.SpeedMps, trainDynamics.PowerNotch,
@@ -344,6 +350,7 @@ namespace BVE.Unity
                 if (trainDynamics != null)
                     trainDynamics.SetRouteLength(loadedRouteLengthMeters);
                 routeRuntimeProfile = new BveRouteRuntimeProfile(route, geometry);
+                routeTrafficRuntime = new BveRouteTrafficRuntime(routeRuntimeProfile);
                 routeRuntimeProfile.SetPlatformDoorStations(platformDoorStationNames);
                 statusMessage = "読み込み完了: " + route.Title + " / " + route.Events.Count + " commands";
                 BveAndroidRouteImportController routeImporter =
@@ -378,6 +385,49 @@ namespace BVE.Unity
             {
                 statusMessage = "路線の読み込みに失敗しました: " + ex.Message;
                 Debug.LogException(ex, this);
+            }
+        }
+
+        /// <summary>
+        /// Supplies a forward-moving traffic train to the route occupancy model.
+        /// Position is the train's front chainage; length extends backward from it.
+        /// The player train is deliberately not inserted as preceding traffic.
+        /// </summary>
+        public bool SetTrafficTrainPosition(string trainId, double frontChainageMeters,
+            double trainLengthMeters)
+        {
+            return routeTrafficRuntime != null &&
+                routeTrafficRuntime.SetTrainPosition(trainId, frontChainageMeters, trainLengthMeters);
+        }
+
+        public bool RemoveTrafficTrain(string trainId)
+        {
+            return routeTrafficRuntime != null && routeTrafficRuntime.RemoveTrain(trainId);
+        }
+
+        private void UpdateTrafficSignalAspects()
+        {
+            if (routeRuntimeProfile == null || routeTrafficRuntime == null) return;
+            BveStructureSceneRenderer renderer = GetComponent<BveStructureSceneRenderer>();
+            if (renderer == null) return;
+
+            IList<BveRouteSignalPlacementInfo> placements =
+                routeRuntimeProfile.GetSignalPlacements();
+            for (int i = 0; i < placements.Count; i++)
+            {
+                BveRouteSignalPlacementInfo placement = placements[i];
+                if (placement == null) continue;
+                BveRouteBlockSectionInfo section;
+                if (!routeRuntimeProfile.TryGetCurrentBlockSection(
+                    placement.DistanceMeters, out section) || section == null)
+                    continue;
+
+                int occupiedSectionsAhead;
+                int signalIndex = routeTrafficRuntime.TryGetOccupiedSectionsAhead(
+                    placement.DistanceMeters, out occupiedSectionsAhead)
+                    ? section.GetSignalIndexForPrecedingTrain(occupiedSectionsAhead)
+                    : section.GetClearSignalIndex();
+                renderer.UpdateSignalAspect(placement.SourceOrder, signalIndex);
             }
         }
 
