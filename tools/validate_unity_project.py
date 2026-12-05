@@ -273,6 +273,19 @@ if multi_track_builder.is_file() and track_geometry.is_file():
         if required not in geometry_text:
             errors.append("Track profile interpolation function is incomplete: " + required)
 
+# Secondary-track yaw follows the derivative of smooth lateral displacement.
+if geometry_file.is_file():
+    geometry_text = geometry_file.read_text(encoding="utf-8")
+    for required in (
+        "ProfileDerivativeAt(lateralOffsets, chainage)",
+        "double tangentX = Math.Sin(baseHeading) + Math.Cos(baseHeading) * lateralSlope;",
+        "double tangentZ = Math.Cos(baseHeading) - Math.Sin(baseHeading) * lateralSlope;",
+        "sampled.HeadingRadians = (float)Math.Atan2(tangentX, tangentZ);",
+        "if (e.End <= e.Start || distance > e.End) return 0.0;",
+    ):
+        if required not in geometry_text:
+            errors.append("Secondary-track offset tangent calculation is incomplete: " + required)
+
 # Structure.PutBetween is parsed and deforms the model across two named track samples.
 structure_builder = PROJECT / "Assets/BVE/Scripts/Import/BveStructureCommandBuilder.cs"
 structure_data = PROJECT / "Assets/BVE/Scripts/Core/BveRouteData.cs"
