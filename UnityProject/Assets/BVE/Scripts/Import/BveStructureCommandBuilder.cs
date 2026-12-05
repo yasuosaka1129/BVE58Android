@@ -90,7 +90,9 @@ namespace BVE.Unity.Import
         private static void LoadStructureLists(BveRouteDocument route)
         {
             if (String.IsNullOrEmpty(route.ScenarioPath)) return;
-            string root = Path.GetFullPath(Path.GetDirectoryName(route.ScenarioPath));
+            string root = !String.IsNullOrWhiteSpace(route.PackageRootDirectory)
+                ? Path.GetFullPath(route.PackageRootDirectory)
+                : Path.GetFullPath(Path.GetDirectoryName(route.ScenarioPath));
 
             foreach (BveRouteEvent item in route.Events)
             {
@@ -105,7 +107,7 @@ namespace BVE.Unity.Import
                 }
 
                 string mapDirectory = Path.GetDirectoryName(item.SourceFile);
-                string listPath = ResolveWithinRoot(root, mapDirectory, Unquote(args[0]));
+                string listPath = ResolveWithinRoot(route.PackageRootDirectory, mapDirectory, Unquote(args[0]));
                 if (listPath == null || !File.Exists(listPath))
                 {
                     route.Diagnostics.Add(Location(item) + " Structure list not found: " + args[0]);
@@ -137,7 +139,7 @@ namespace BVE.Unity.Import
 
                     string key = Unquote(line.Substring(0, comma));
                     string relativeAsset = Unquote(line.Substring(comma + 1));
-                    string assetPath = ResolveWithinRoot(root, listDirectory, relativeAsset);
+                    string assetPath = ResolveWithinRoot(route.PackageRootDirectory, listDirectory, relativeAsset);
                     if (assetPath != null) assetPath = ResolveCaseInsensitive(root, assetPath);
                     if (key.Length == 0 || assetPath == null)
                     {
@@ -171,6 +173,17 @@ namespace BVE.Unity.Import
                     .Replace('/', Path.DirectorySeparatorChar);
                 if (Path.IsPathRooted(normalized)) return null;
                 string candidate = Path.GetFullPath(Path.Combine(directory, normalized));
+                // Imported packages must resolve every dependency inside their extracted root.
+                // Manual/legacy loads keep their historical relative-path behavior.
+                if (!String.IsNullOrWhiteSpace(root))
+                {
+                    string rootPath = Path.GetFullPath(root).TrimEnd(
+                        Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    string rootPrefix = rootPath + Path.DirectorySeparatorChar;
+                    bool isRoot = String.Equals(candidate, rootPath, StringComparison.OrdinalIgnoreCase);
+                    bool isInsideRoot = candidate.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase);
+                    if (!isRoot && !isInsideRoot) return null;
+                }
                 return candidate;
             }
             catch { return null; }
