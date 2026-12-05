@@ -346,6 +346,9 @@ namespace BVE.Unity
                 routeRuntimeProfile = new BveRouteRuntimeProfile(route, geometry);
                 routeRuntimeProfile.SetPlatformDoorStations(platformDoorStationNames);
                 statusMessage = "読み込み完了: " + route.Title + " / " + route.Events.Count + " commands";
+                BveAndroidRouteImportController routeImporter =
+                    GetComponent<BveAndroidRouteImportController>();
+                if (routeImporter != null) routeImporter.HideImporter();
                 BuildTrackPreview(geometry, route.LengthMeters);
                 if (createPreviewCameraIfMissing) EnsurePreviewCamera();
                 if (createGround) EnsureGround(route.LengthMeters);
@@ -627,7 +630,17 @@ namespace BVE.Unity
                 new Rect(x, y + 18f, labelWidth, 28f), platformDoorStationNames ?? String.Empty);
             if (routeRuntimeProfile != null)
                 routeRuntimeProfile.SetPlatformDoorStations(platformDoorStationNames);
-            if (GUI.Button(new Rect(x, panel.yMax - 48f, labelWidth, 34f), "閉じる"))
+            float actionY = panel.yMax - 88f;
+            BveAndroidRouteImportController routeImporter =
+                GetComponent<BveAndroidRouteImportController>();
+            if (routeImporter != null && GUI.Button(
+                new Rect(x, actionY, labelWidth * 0.62f, 34f), "路線データを読み込む"))
+            {
+                settingsVisible = false;
+                routeImporter.ShowImporter();
+            }
+            if (GUI.Button(new Rect(x + labelWidth * 0.65f, actionY,
+                labelWidth * 0.35f, 34f), "閉じる"))
                 settingsVisible = false;
         }
 
