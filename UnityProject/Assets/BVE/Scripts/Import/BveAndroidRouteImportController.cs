@@ -112,7 +112,7 @@ namespace BVE.Unity
                 {
                     using (var reader = new StreamReader(candidate, true))
                     {
-                        string header = (reader.ReadLine() ?? String.Empty).TrimStart('\\uFEFF').Trim();
+                        string header = (reader.ReadLine() ?? String.Empty).TrimStart('\uFEFF').Trim();
                         if (header.StartsWith("BveTs Scenario", StringComparison.OrdinalIgnoreCase))
                             scenarios.Add(candidate);
                         else if (header.StartsWith("BveTs Map", StringComparison.OrdinalIgnoreCase))
@@ -141,7 +141,7 @@ namespace BVE.Unity
             {
                 using (var reader = new StreamReader(path, true))
                 {
-                    string header = (reader.ReadLine() ?? String.Empty).TrimStart('\\uFEFF').Trim();
+                    string header = (reader.ReadLine() ?? String.Empty).TrimStart('\uFEFF').Trim();
                     return header.StartsWith("BveTs Scenario", StringComparison.OrdinalIgnoreCase);
                 }
             }
