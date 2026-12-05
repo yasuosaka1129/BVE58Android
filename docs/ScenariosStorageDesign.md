@@ -164,3 +164,14 @@ The four Osaka Monorail scenario files remain a planned local validation set; th
 Current validation status:
 - Source changes have been committed to the development branch.
 - Unity compilation, automated tests, and Android runtime tests have not been performed. The repository still needs a complete Unity project structure and the Android SAF adapter before an APK can be produced.
+
+### First-stage route text ingestion
+
+- Added `BveRouteTextParser.cs` under `UnityProject/Assets/BVE/Scripts/Routes/`.
+- Recognizes the `BveTs Map` header and its declared encoding name.
+- Extracts distance markers and semicolon-delimited raw statements, preserving line numbers, current track position, and a basic command-name token.
+- Handles quoted semicolons while splitting statements and strips simple unquoted `//` inline comments.
+- Handles a UTF-8 BOM during byte-level header detection. Shift_JIS decoding still depends on code-page support in the eventual Unity Android runtime.
+- Added `BveRouteLoader.cs` to connect a validated scenario launch plan to the selected `IBveScenarioTree` provider and route text parser.
+- This is an ingestion/tokenization milestone only. It does not implement BVE command semantics, track/rail geometry, structures, signals, scenery, gradients, curves, sounds, vehicle loading, or driving physics. Unsupported or malformed files must still be reported rather than treated as playable.
+- No Unity compilation, automated test, or Android device test has been performed.
