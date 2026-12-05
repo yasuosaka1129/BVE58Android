@@ -44,6 +44,11 @@ public static class BveRouteCommandTokenizer
 
         result.CommandName = value.Substring(0, open).Trim();
         result.HasParentheses = true;
+        if (result.CommandName.Length == 0)
+        {
+            result.Diagnostic = "コマンド名がありません。";
+            return result;
+        }
 
         int close = FindClosingParenthesis(value, open);
         if (close < 0)
@@ -53,6 +58,13 @@ public static class BveRouteCommandTokenizer
         }
 
         result.Suffix = value.Substring(close + 1).Trim();
+        if (result.Suffix.Length > 0)
+        {
+            result.Diagnostic = "コマンドの閉じ括弧 ')' の後に余分な文字があります: " +
+                result.Suffix;
+            return result;
+        }
+
         string argumentText = value.Substring(open + 1, close - open - 1);
         if (argumentText.Trim().Length == 0) return result;
 
