@@ -2,7 +2,8 @@ using System;
 using System.Collections.Generic;
 using BVE.Unity.Core;
 using BVE.Unity.Geometry;
-using BVE.Unity.Import;\nusing BVE.Unity.Simulation;
+using BVE.Unity.Import;
+using BVE.Unity.Simulation;
 using UnityEngine;
 
 namespace BVE.Unity.Rendering
