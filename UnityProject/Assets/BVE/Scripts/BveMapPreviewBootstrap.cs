@@ -91,6 +91,9 @@ namespace BVE.Unity
         private int resultOnTimeEvents;
         private int resultEarlyEvents;
         private int resultLateEvents;
+        private readonly HashSet<string> resultArrivalObserved = new HashSet<string>();
+        private readonly HashSet<string> resultArrivalRecorded = new HashSet<string>();
+        private readonly HashSet<string> resultDepartureRecorded = new HashSet<string>();
         private double resultDistanceMeters;
         private double resultElapsedSeconds;
 
@@ -137,6 +140,7 @@ namespace BVE.Unity
                 CalculateAutomaticSpeedLimitBrakeRatio(speedLimit));
             trainDynamics.SetAutomaticBrakeRatio(automaticBrake);
             trainDynamics.Step(Time.deltaTime, grade, speedLimit);
+            UpdateTimetableResultTracking();
             UpdateTrafficSignalAspects();
             if (vehicleAudioRuntime != null)
                 vehicleAudioRuntime.UpdateTrainState(
@@ -407,6 +411,9 @@ namespace BVE.Unity
                 resultOnTimeEvents = 0;
                 resultEarlyEvents = 0;
                 resultLateEvents = 0;
+                resultArrivalObserved.Clear();
+                resultArrivalRecorded.Clear();
+                resultDepartureRecorded.Clear();
                 resultDistanceMeters = 0.0;
                 resultElapsedSeconds = 0.0;
                 timetableClockAvailable = false;
@@ -906,26 +913,48 @@ namespace BVE.Unity
             resultElapsedSeconds = Math.Max(0.0, simulationElapsedSeconds);
             resultDistanceMeters = trainDynamics != null
                 ? Math.Max(0.0, trainDynamics.DistanceMeters) : 0.0;
-            resultScheduledEvents = 0;
-            resultOnTimeEvents = 0;
-            resultEarlyEvents = 0;
-            resultLateEvents = 0;
-            if (routeRuntimeProfile == null || trainDynamics == null) return;
+        }
+
+        private void UpdateTimetableResultTracking()
+        {
+            if (!operationStarted || operationPaused || operationFinished ||
+                !timetableClockAvailable || routeRuntimeProfile == null || trainDynamics == null)
+                return;
 
             IList<BveStationStopInfo> stations = routeRuntimeProfile.GetStationStops();
             if (stations == null) return;
+            double trainDistance = trainDynamics.DistanceMeters;
+            double actualSeconds = timetableStartSeconds + simulationElapsedSeconds;
             for (int i = 0; i < stations.Count; i++)
             {
                 BveStationStopInfo station = stations[i];
-                if (station == null || station.DistanceMeters > resultDistanceMeters + 1.0)
-                    continue;
-                CountResultTimetableEvent(station, station.ParsedArrivalTime);
-                CountResultTimetableEvent(station, station.ParsedDepartureTime);
+                if (station == null) continue;
+                string key = GetTimetableResultKey(station);
+                double offset = station.DistanceMeters - trainDistance;
+                bool insideStopArea = offset <= station.RearToleranceMeters &&
+                    offset >= -station.FrontToleranceMeters;
+                if (insideStopArea && trainDynamics.SpeedMps <= 0.15f)
+                {
+                    resultArrivalObserved.Add(key);
+                    if (resultArrivalRecorded.Add(key))
+                        CountResultTimetableEvent(station, station.ParsedArrivalTime, actualSeconds);
+                }
+
+                if (resultArrivalObserved.Contains(key) &&
+                    trainDistance > station.DistanceMeters + station.FrontToleranceMeters &&
+                    resultDepartureRecorded.Add(key))
+                    CountResultTimetableEvent(station, station.ParsedDepartureTime, actualSeconds);
             }
         }
 
+        private static string GetTimetableResultKey(BveStationStopInfo station)
+        {
+            return (station.StationKey ?? String.Empty) + "|" +
+                station.DistanceMeters.ToString("R") + "|" + station.SourceOrder;
+        }
+
         private void CountResultTimetableEvent(
-            BveStationStopInfo station, BveStationTime scheduledTime)
+            BveStationStopInfo station, BveStationTime scheduledTime, double actualSeconds)
         {
             if (!timetableClockAvailable || station == null ||
                 String.Equals(station.StationKey ?? String.Empty, timetableAnchorStationKey,
@@ -933,8 +962,7 @@ namespace BVE.Unity
                 scheduledTime.Kind != BveStationTimeKind.ClockTime)
                 return;
 
-            double difference = timetableStartSeconds + resultElapsedSeconds -
-                scheduledTime.SecondsSinceMidnight;
+            double difference = actualSeconds - scheduledTime.SecondsSinceMidnight;
             difference %= 86400.0;
             if (difference > 43200.0) difference -= 86400.0;
             else if (difference < -43200.0) difference += 86400.0;
