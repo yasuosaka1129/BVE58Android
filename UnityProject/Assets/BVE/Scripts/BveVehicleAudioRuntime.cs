@@ -171,6 +171,23 @@ namespace BVE.Unity
                 }
             }
             if (best != null) return best.Clip;
+
+            // Before the first speed threshold, use the lowest numeric band rather
+            // than whichever asynchronous audio request happened to finish first.
+            SoundSample lowest = null;
+            float lowestThreshold = Single.PositiveInfinity;
+            for (int i = 0; i < runSamples.Count; i++)
+            {
+                float threshold;
+                if (!Single.TryParse(runSamples[i].Key, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out threshold)) continue;
+                if (threshold < lowestThreshold)
+                {
+                    lowest = runSamples[i];
+                    lowestThreshold = threshold;
+                }
+            }
+            if (lowest != null) return lowest.Clip;
             for (int i = 0; i < runSamples.Count; i++)
                 if (runSamples[i].Clip != null) return runSamples[i].Clip;
             return null;
@@ -191,13 +208,27 @@ namespace BVE.Unity
                     bestKey = sampleNotch;
                 }
             }
-            if (best == null)
+            if (best != null) return best.Clip;
+
+            // If the current notch is below every declared sample, choose the
+            // lowest numeric notch deterministically (loads complete asynchronously).
+            SoundSample lowest = null;
+            int lowestKey = Int32.MaxValue;
+            for (int i = 0; i < motorSamples.Count; i++)
             {
-                for (int i = 0; i < motorSamples.Count; i++)
-                    if (motorSamples[i].Clip != null) return motorSamples[i].Clip;
-                return null;
+                int sampleNotch;
+                if (!Int32.TryParse(motorSamples[i].Key, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out sampleNotch)) continue;
+                if (sampleNotch < lowestKey)
+                {
+                    lowest = motorSamples[i];
+                    lowestKey = sampleNotch;
+                }
             }
-            return best.Clip;
+            if (lowest != null) return lowest.Clip;
+            for (int i = 0; i < motorSamples.Count; i++)
+                if (motorSamples[i].Clip != null) return motorSamples[i].Clip;
+            return null;
         }
 
         private void SetLoopClip(AudioSource source, AudioClip clip)
