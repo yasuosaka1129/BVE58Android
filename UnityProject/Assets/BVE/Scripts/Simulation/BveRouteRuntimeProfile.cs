@@ -57,6 +57,25 @@ namespace BVE.Unity.Simulation
         public int[] SignalIndices;
         public int SourceOrder;
         public bool StartsNewSection;
+
+        /// <summary>
+        /// Resolves the route-defined signal index for a preceding train in the
+        /// requested number of sections ahead. Values beyond the configured
+        /// range use the final (most distant) entry.
+        /// </summary>
+        public int GetSignalIndexForPrecedingTrain(int sectionsAhead)
+        {
+            if (SignalIndices == null || SignalIndices.Length == 0) return 0;
+            int index = Math.Max(0, Math.Min(sectionsAhead, SignalIndices.Length - 1));
+            return SignalIndices[index];
+        }
+
+        /// <summary>Returns the final configured signal index for the clear-ahead case.</summary>
+        public int GetClearSignalIndex()
+        {
+            return SignalIndices == null || SignalIndices.Length == 0
+                ? 0 : SignalIndices[SignalIndices.Length - 1];
+        }
     }
 
     public sealed class BveRouteRuntimeProfile
