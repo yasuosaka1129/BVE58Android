@@ -116,9 +116,31 @@ namespace BVE.Unity.Simulation
                 values.Add(limit);
                 resets[resets.Count - 1] = reset;
             }
-            speedLimitDistances = distances.ToArray();
-            speedLimitValues = values.ToArray();
-            speedLimitResets = resets.ToArray();
+            // Runtime lookup uses binary search, so normalize the event arrays by
+            // chainage. Preserve source order for events at the same chainage: the
+            // last event in the original map file must continue to win.
+            var speedOrder = new List<int>(distances.Count);
+            for (int i = 0; i < distances.Count; i++) speedOrder.Add(i);
+            speedOrder.Sort((a, b) =>
+            {
+                int byDistance = distances[a].CompareTo(distances[b]);
+                return byDistance != 0 ? byDistance : a.CompareTo(b);
+            });
+
+            speedLimitDistances = new double[speedOrder.Count];
+            speedLimitValues = new float[speedOrder.Count];
+            speedLimitResets = new bool[speedOrder.Count];
+            for (int i = 0; i < speedOrder.Count; i++)
+            {
+                int sourceIndex = speedOrder[i];
+                speedLimitDistances[i] = distances[sourceIndex];
+                speedLimitValues[i] = values[sourceIndex];
+                speedLimitResets[i] = resets[sourceIndex];
+            }
+
+            // Station approach lookup also expects increasing chainage. List.Sort
+            // is not stable, so explicitly retain source order for equal positions.
+            parsedStations.Sort((a, b) => a.DistanceMeters.CompareTo(b.DistanceMeters));
             stationStops = parsedStations.ToArray();
         }
 
