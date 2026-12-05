@@ -170,7 +170,9 @@ namespace BVE.Unity.Simulation
                     double remaining = station.DistanceMeters - train.FrontChainageMeters;
                     if (remaining <= 0.0)
                     {
-                        train.FrontChainageMeters = station.DistanceMeters;
+                        // A train may be registered just beyond a stop point. Do not
+                        // teleport it backwards to the platform marker; hold its current
+                        // chainage and complete the station dwell there.
                         train.SpeedMetersPerSecond = 0.0;
                         train.NextStationIndex++;
                         train.DwellRemainingSeconds = Math.Max(0.0, station.StoppageSeconds);
@@ -200,6 +202,20 @@ namespace BVE.Unity.Simulation
                         leaderGap <= followingSafetyMarginMeters)
                         train.SpeedMetersPerSecond = 0.0;
                 }
+                // Integrate to the exact station marker when this frame crosses it.
+                // Without this clamp, the next frame's pre-step check would snap the
+                // train backwards after a small discrete-time overshoot.
+                if (station != null &&
+                    nextFrontChainage >= station.DistanceMeters)
+                {
+                    train.FrontChainageMeters = station.DistanceMeters;
+                    train.SpeedMetersPerSecond = 0.0;
+                    train.NextStationIndex++;
+                    train.DwellRemainingSeconds = Math.Max(0.0, station.StoppageSeconds);
+                    train.IsTerminal = station.ParsedDepartureTime.Kind == BveStationTimeKind.Terminal;
+                    continue;
+                }
+
                 train.FrontChainageMeters = Math.Min(routeLengthMeters, nextFrontChainage);
                 if (train.FrontChainageMeters >= routeLengthMeters)
                 {
