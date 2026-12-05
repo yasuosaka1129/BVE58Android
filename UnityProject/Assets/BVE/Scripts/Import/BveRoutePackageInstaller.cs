@@ -178,9 +178,7 @@ namespace BVE.Unity.Import
             files.Sort(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < files.Count; i++)
             {
-                string firstLine;
-                using (var reader = new StreamReader(files[i], Encoding.UTF8, true))
-                    firstLine = (reader.ReadLine() ?? String.Empty).TrimStart('\uFEFF').Trim();
+                string firstLine = ReadFirstLine(files[i]);
 
                 if (firstLine.StartsWith("BveTs Scenario", StringComparison.OrdinalIgnoreCase) ||
                     firstLine.StartsWith("BveTs Map", StringComparison.OrdinalIgnoreCase))
@@ -192,13 +190,64 @@ namespace BVE.Unity.Import
         {
             for (int i = 0; i < routeFiles.Count; i++)
             {
-                string firstLine;
-                using (var reader = new StreamReader(routeFiles[i], Encoding.UTF8, true))
-                    firstLine = (reader.ReadLine() ?? String.Empty).TrimStart('\uFEFF').Trim();
+                string firstLine = ReadFirstLine(routeFiles[i]);
                 if (firstLine.StartsWith("BveTs Scenario", StringComparison.OrdinalIgnoreCase))
                     return routeFiles[i];
             }
             return routeFiles[0];
+        }
+
+        private static string ReadFirstLine(string path)
+        {
+            byte[] bytes;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                int length = (int)Math.Min(stream.Length, 65536L);
+                bytes = new byte[length];
+                int offset = 0;
+                while (offset < length)
+                {
+                    int read = stream.Read(bytes, offset, length - offset);
+                    if (read <= 0) break;
+                    offset += read;
+                }
+                if (offset != length) Array.Resize(ref bytes, offset);
+            }
+
+            int start = 0;
+            Encoding encoding;
+            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+            {
+                encoding = new UTF8Encoding(true, true);
+                start = 3;
+            }
+            else if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+            {
+                encoding = new UnicodeEncoding(false, true, true);
+                start = 2;
+            }
+            else if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+            {
+                encoding = new UnicodeEncoding(true, true, true);
+                start = 2;
+            }
+            else
+            {
+                try
+                {
+                    encoding = new UTF8Encoding(false, true);
+                    encoding.GetString(bytes);
+                }
+                catch (DecoderFallbackException)
+                {
+                    encoding = Encoding.GetEncoding(932);
+                }
+            }
+
+            string text = encoding.GetString(bytes, start, bytes.Length - start);
+            int newline = text.IndexOfAny(new[] { '\r', '\n' });
+            return (newline >= 0 ? text.Substring(0, newline) : text)
+                .TrimStart('\uFEFF').Trim();
         }
 
         private static string SanitizeName(string value)
