@@ -2,6 +2,10 @@
 
 This folder starts the Unity-based rendering/runtime migration while the existing Kotlin Android prototype remains intact as a compatibility reference. Do not delete the Kotlin implementation until the Unity implementation passes route-by-route parity checks.
 
+## Android APK build
+
+See [ANDROID_BUILD.md](ANDROID_BUILD.md) for the Unity license setup, GitHub Actions build procedure, and APK artifact download steps. The workflow performs a real Unity Editor Android build only when the UNITY_LICENSE repository secret is configured; otherwise it explicitly skips compilation.
+
 ## Open in Unity
 
 Open this folder as a Unity project using Unity 6 (6000.0.32f1 baseline) with the Universal Render Pipeline (URP). The initial Android preview scene is `Assets/Scenes/BvePreview.unity` and is already listed in `ProjectSettings/EditorBuildSettings.asset`. The scripts are under `Assets/BVE/Scripts`. To test the route preview on Android, extract an authorized BVE route package into `Application.persistentDataPath/BVE/Routes/` while preserving its folder structure; the initial scene looks for `BVE/Routes/Train_1107_1.txt`. Change `mapFilePath` in the Inspector if the route's entry Map filename differs. When no map is present, the scene shows a basic placeholder track and the expected file path. Create another scene with:
