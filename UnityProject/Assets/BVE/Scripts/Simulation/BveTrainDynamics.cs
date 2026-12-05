@@ -246,6 +246,10 @@ namespace BVE.Unity.Simulation
             // direction until they have stopped.
             if (requested != ReverserPosition && requested != 0 && SpeedMps > 0.15f)
                 return false;
+            // Direction selection is interlocked while either platform door is
+            // open or completing its closing sequence.
+            if (requested != 0 && (!DoorsClosed || DoorsClosing))
+                return false;
             ReverserPosition = requested;
             if (ReverserPosition != 0) travelDirection = ReverserPosition;
             else PowerNotch = 0;
@@ -265,7 +269,8 @@ namespace BVE.Unity.Simulation
         {
             // Prevent a queued power command from taking effect while doors are
             // open or still completing their configured closing animation/time.
-            if (EmergencyBrakeApplied || !DoorsClosed || DoorsClosing)
+            if (EmergencyBrakeApplied || !DoorsClosed || DoorsClosing ||
+                ReverserPosition == 0)
             {
                 PowerNotch = 0;
                 return;
