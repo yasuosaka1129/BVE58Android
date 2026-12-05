@@ -37,7 +37,7 @@ def validate_csharp_delimiters(path: Path) -> list[str]:
             line += 1
 
         if state == "line_comment":
-            if char == "\\n":
+            if char == "\n":
                 state = "code"
             index += 1
             continue
@@ -67,7 +67,7 @@ def validate_csharp_delimiters(path: Path) -> list[str]:
                 index += 1
             continue
         if state == "char":
-            if char == "\\\\":
+            if char == "\\":
                 index += 2
             elif char == "'":
                 state = "code"
