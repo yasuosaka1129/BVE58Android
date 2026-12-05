@@ -81,6 +81,8 @@ namespace BVE.Unity
         private bool timetableClockAvailable;
         private int timetableStartSeconds;
         private string timetableAnchorStationKey = String.Empty;
+        private string timetableStartTimeInput = "08:00:00";
+        private bool timetableStartTimeOverridden;
 
 
         private const string SettingsPrefix = "BVE58Android.Settings.";
@@ -838,8 +840,36 @@ namespace BVE.Unity
             }
         }
 
+        private static float labelWidthForPanel(float panelWidth)
+        {
+            return panelWidth - 48f;
+        }
+
+        private static bool TryParseClockTime(string value, out int seconds)
+        {
+            seconds = 0;
+            if (String.IsNullOrEmpty(value)) return false;
+            string[] fields = value.Trim().Split(':');
+            int hours, minutes, secs;
+            if (fields.Length != 3 ||
+                !Int32.TryParse(fields[0], out hours) ||
+                !Int32.TryParse(fields[1], out minutes) ||
+                !Int32.TryParse(fields[2], out secs) ||
+                hours < 0 || hours > 23 || minutes < 0 || minutes > 59 ||
+                secs < 0 || secs > 59)
+                return false;
+            seconds = hours * 3600 + minutes * 60 + secs;
+            return true;
+        }
+
         private void ConfigureTimetableClock()
         {
+            if (timetableStartTimeOverridden)
+            {
+                timetableClockAvailable = true;
+                timetableAnchorStationKey = String.Empty;
+                return;
+            }
             timetableClockAvailable = false;
             timetableAnchorStationKey = String.Empty;
             if (routeRuntimeProfile == null) return;
@@ -965,7 +995,7 @@ namespace BVE.Unity
         private void DrawSettingsWindow(float scale)
         {
             float width = Mathf.Min(Screen.width - 28f, 560f * scale);
-            float height = Mathf.Min(Screen.height - 40f, 470f * scale);
+            float height = Mathf.Min(Screen.height - 40f, 530f * scale);
             Rect panel = new Rect((Screen.width - width) * 0.5f,
                 (Screen.height - height) * 0.5f, width, height);
             GUI.Box(panel, String.Empty);
@@ -980,6 +1010,30 @@ namespace BVE.Unity
             float x = panel.x + 20f;
             float y = panel.y + 62f;
             float row = 34f * scale;
+            GUI.Label(new Rect(x, y, labelWidthForPanel(width), 24f),
+                "運転時刻の基準 (HH:mm:ss)");
+            timetableStartTimeInput = GUI.TextField(
+                new Rect(x, y + 22f, 150f * scale, 28f * scale),
+                timetableStartTimeInput ?? String.Empty);
+            if (GUI.Button(new Rect(x + 160f * scale, y + 22f, 110f * scale, 28f * scale),
+                "時刻を設定"))
+            {
+                int parsedSeconds;
+                if (TryParseClockTime(timetableStartTimeInput, out parsedSeconds))
+                {
+                    timetableStartSeconds = parsedSeconds;
+                    timetableClockAvailable = true;
+                    timetableStartTimeOverridden = true;
+                    simulationElapsedSeconds = 0.0;
+                }
+                else
+                {
+                    statusMessage = "時刻は HH:mm:ss 形式で入力してください。";
+                }
+            }
+            GUI.Label(new Rect(x, y + 54f * scale, labelWidthForPanel(width), 22f * scale),
+                timetableClockAvailable ? "時刻表判定: 有効" : "時刻表判定: 未設定");
+            y += 84f * scale;
             float labelWidth = width - 48f;
             GUI.Label(new Rect(x, y, labelWidth, 28f), "速度制限自動ブレーキ");
             automaticSpeedLimitProtectionEnabled = GUI.Toggle(
