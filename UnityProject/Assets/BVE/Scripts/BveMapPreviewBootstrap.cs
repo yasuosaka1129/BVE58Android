@@ -710,15 +710,20 @@ namespace BVE.Unity
                 bool atStation = stationOffset <= hudStation.RearToleranceMeters &&
                     stationOffset >= -hudStation.FrontToleranceMeters &&
                     trainDynamics.SpeedMps <= 0.15f;
-                if (atStation && TryGetTimetableDeviation(hudStation, out timetableDeviationSeconds))
+                if (atStation)
                 {
-                    string deviationText = FormatTimetableDeviation(timetableDeviationSeconds);
-                    GUI.Box(new Rect(margin, margin + 280f * scale, 280f * scale, 28f * scale),
-                        "時刻差 " + deviationText, statusStyle);
+                    if (TryGetTimetableDeviation(hudStation,
+                        hudStation.ParsedArrivalTime, out timetableDeviationSeconds))
+                        GUI.Box(new Rect(margin, margin + 280f * scale, 280f * scale, 28f * scale),
+                            "到着 " + FormatTimetableDeviation(timetableDeviationSeconds), statusStyle);
+                    if (TryGetTimetableDeviation(hudStation,
+                        hudStation.ParsedDepartureTime, out timetableDeviationSeconds))
+                        GUI.Box(new Rect(margin, margin + 312f * scale, 280f * scale, 28f * scale),
+                            "発車 " + FormatTimetableDeviation(timetableDeviationSeconds), statusStyle);
                 }
             }
             if (stationDwellStarted && stationDwellRemainingSeconds > 0f)
-                GUI.Box(new Rect(margin, margin + 280f * scale, 230f * scale, 28f * scale),
+                GUI.Box(new Rect(margin, margin + 344f * scale, 230f * scale, 28f * scale),
                     "停車残り " + stationDwellRemainingSeconds.ToString("0.0") + " 秒", statusStyle);
 
             Rect settingsRect = new Rect(Screen.width - 62f * scale - margin,
@@ -856,17 +861,18 @@ namespace BVE.Unity
             timetableClockAvailable = true;
         }
 
-        private bool TryGetTimetableDeviation(BveStationStopInfo station, out double deviationSeconds)
+        private bool TryGetTimetableDeviation(
+            BveStationStopInfo station, BveStationTime scheduledTime, out double deviationSeconds)
         {
             deviationSeconds = 0.0;
             if (!timetableClockAvailable || station == null ||
                 String.Equals(station.StationKey ?? String.Empty, timetableAnchorStationKey,
                     StringComparison.OrdinalIgnoreCase) ||
-                station.ParsedArrivalTime.Kind != BveStationTimeKind.ClockTime)
+                scheduledTime.Kind != BveStationTimeKind.ClockTime)
                 return false;
 
             double actualSeconds = timetableStartSeconds + simulationElapsedSeconds;
-            double difference = actualSeconds - station.ParsedArrivalTime.SecondsSinceMidnight;
+            double difference = actualSeconds - scheduledTime.SecondsSinceMidnight;
             // Normalize across midnight to the nearest signed clock difference.
             difference %= 86400.0;
             if (difference > 43200.0) difference -= 86400.0;
