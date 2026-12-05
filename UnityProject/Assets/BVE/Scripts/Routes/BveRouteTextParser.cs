@@ -14,6 +14,9 @@ public sealed class BveRouteCommand
     public int LineNumber;
     public string RawStatement;
     public string CommandName;
+    public List<string> Arguments = new List<string>();
+    public string CommandSuffix;
+    public bool HasParentheses;
 }
 
 /// <summary>
@@ -103,13 +106,25 @@ public static class BveRouteTextParser
                     continue;
                 }
 
-                document.Commands.Add(new BveRouteCommand
+                BveRouteCommandArguments parsed =
+                    BveRouteCommandTokenizer.Tokenize(statement);
+                var command = new BveRouteCommand
                 {
                     TrackPosition = currentPosition,
                     LineNumber = lineIndex + 1,
                     RawStatement = statement,
-                    CommandName = ExtractCommandName(statement)
-                });
+                    CommandName = parsed.CommandName,
+                    CommandSuffix = parsed.Suffix,
+                    HasParentheses = parsed.HasParentheses
+                };
+                command.Arguments.AddRange(parsed.Values);
+                if (!string.IsNullOrEmpty(parsed.Diagnostic))
+                {
+                    document.Diagnostics.Add("行 " +
+                        (lineIndex + 1).ToString(CultureInfo.InvariantCulture) +
+                        ": " + parsed.Diagnostic);
+                }
+                document.Commands.Add(command);
             }
         }
 
