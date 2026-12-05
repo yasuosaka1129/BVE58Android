@@ -114,7 +114,7 @@ namespace BVE.Unity.Simulation
         private readonly BveRouteSignalPlacementInfo[] signalPlacements;
         private readonly BveRouteBlockSectionInfo[] blockSections;
         private static readonly Regex SignalPutPattern = new Regex(
-            @"(?i)^\\s*Signal\\s*\\[\\s*(?<key>'[^']*'|\"[^\"]*\"|[^\\]]+)\\s*\\]\\s*\\.\\s*Put\\s*\\((?<args>.*)\\)\\s*;?\\s*$",
+            @"(?i)^\s*Signal\s*\[\s*(?<key>[^\]]+)\s*\]\s*\.\s*Put\s*\((?<args>.*)\)\s*;?\s*$",
             RegexOptions.Compiled | RegexOptions.Singleline);
         private static readonly Regex StationPutPattern = new Regex(
             @"(?i)Station\s*\[\s*['""](?<key>[^'""]+)['""]\s*\]\s*\.\s*Put\s*\((?<args>[^)]*)\)",
@@ -360,17 +360,17 @@ namespace BVE.Unity.Simulation
         {
             var values = new List<string>();
             int start = 0;
-            char quote = '\\0';
+            char quote = '\0';
             int depth = 0;
             for (int i = 0; i < source.Length; i++)
             {
                 char c = source[i];
-                if (quote != '\\0')
+                if (quote != '\0')
                 {
-                    if (c == quote && (i == 0 || source[i - 1] != '\\\\')) quote = '\\0';
+                    if (c == quote && (i == 0 || source[i - 1] != '\\')) quote = '\0';
                     continue;
                 }
-                if (c == '\\'' || c == '"') quote = c;
+                if (c == '\'' || c == '"') quote = c;
                 else if (c == '(') depth++;
                 else if (c == ')') depth--;
                 else if (c == ',' && depth == 0)
@@ -387,8 +387,8 @@ namespace BVE.Unity.Simulation
         {
             string trimmed = (value ?? String.Empty).Trim();
             if (trimmed.Length >= 2 &&
-                ((trimmed[0] == '\\'' && trimmed[trimmed.Length - 1] == '\\'') ||
-                 (trimmed[0] == '"' && trimmed[trimmed.Length - 1] == '"')))
+                ((trimmed[0] == '\'' && trimmed[trimmed.Length - 1] == '\'') ||
+                ((trimmed[0] == '\'' && trimmed[trimmed.Length - 1] == '\'') ||
                 return trimmed.Substring(1, trimmed.Length - 2).Trim();
             return trimmed;
         }
