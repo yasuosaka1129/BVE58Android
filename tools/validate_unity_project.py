@@ -33,7 +33,7 @@ def validate_csharp_delimiters(path: Path) -> list[str]:
     while index < len(source):
         char = source[index]
         following = source[index + 1] if index + 1 < len(source) else ""
-        if char == "\\n":
+        if char == "\n":
             line += 1
 
         if state == "line_comment":
@@ -49,7 +49,7 @@ def validate_csharp_delimiters(path: Path) -> list[str]:
                 index += 1
             continue
         if state == "string":
-            if char == "\\\\":
+            if char == "\\":
                 index += 2
             elif char == '"':
                 state = "code"
@@ -299,7 +299,7 @@ for serialized_asset in list((PROJECT / "Assets").rglob("*.unity")) + list((PROJ
         errors.append(f"Unity serialized asset is not UTF-8 text: {serialized_asset.relative_to(PROJECT)}")
         continue
     for script_guid in re.findall(
-        r"m_Script:\\s*\\{fileID:\\s*11500000,\\s*guid:\\s*([0-9a-fA-F]{32})",
+        r"m_Script:\s*\{fileID:\s*11500000,\s*guid:\s*([0-9a-fA-F]{32})",
         serialized_text,
     ):
         if script_guid.lower() not in guid_to_path:
