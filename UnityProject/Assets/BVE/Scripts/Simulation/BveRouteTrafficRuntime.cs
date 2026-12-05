@@ -147,10 +147,16 @@ namespace BVE.Unity.Simulation
                 routeLengthMeters <= 0.0)
                 return;
 
-            double dt = Math.Max(0.0, Math.Min(0.05, deltaTime));
-            if (dt <= 0.0) return;
-            foreach (TrafficTrain train in trains.Values)
+            // Use bounded fixed substeps instead of truncating every frame to
+            // 50 ms. The previous clamp made traffic trains run in slow motion
+            // whenever a frame took longer than 50 ms.
+            double remaining = Math.Min(0.25, deltaTime);
+            if (remaining <= 0.0) return;
+            while (remaining > 1e-9)
             {
+                double dt = Math.Min(0.05, remaining);
+                foreach (TrafficTrain train in trains.Values)
+                {
                 if (train == null || !train.HasAutonomousMotion || train.IsTerminal) continue;
                 if (train.HasTimetableClock)
                     train.TimetableElapsedSeconds += dt;
@@ -268,6 +274,7 @@ namespace BVE.Unity.Simulation
                     train.SpeedMetersPerSecond = 0.0;
                     train.IsTerminal = true;
                 }
+                remaining -= dt;
             }
         }
 
