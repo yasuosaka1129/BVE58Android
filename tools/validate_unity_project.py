@@ -20,6 +20,102 @@ def require_file(relative: str) -> Path | None:
     return path
 
 
+def validate_csharp_delimiters(path: Path) -> list[str]:
+    """Catch unbalanced C# blocks while ignoring comments and string/char literals."""
+    source = path.read_text(encoding="utf-8")
+    pairs = {")": "(", "]": "[", "}": "{"}
+    stack: list[tuple[str, int]] = []
+    issues: list[str] = []
+    state = "code"
+    line = 1
+    index = 0
+
+    while index < len(source):
+        char = source[index]
+        following = source[index + 1] if index + 1 < len(source) else ""
+        if char == "\\n":
+            line += 1
+
+        if state == "line_comment":
+            if char == "\\n":
+                state = "code"
+            index += 1
+            continue
+        if state == "block_comment":
+            if char == "*" and following == "/":
+                state = "code"
+                index += 2
+            else:
+                index += 1
+            continue
+        if state == "string":
+            if char == "\\\\":
+                index += 2
+            elif char == '"':
+                state = "code"
+                index += 1
+            else:
+                index += 1
+            continue
+        if state == "verbatim_string":
+            if char == '"' and following == '"':
+                index += 2
+            elif char == '"':
+                state = "code"
+                index += 1
+            else:
+                index += 1
+            continue
+        if state == "char":
+            if char == "\\\\":
+                index += 2
+            elif char == "'":
+                state = "code"
+                index += 1
+            else:
+                index += 1
+            continue
+
+        if char == "/" and following == "/":
+            state = "line_comment"
+            index += 2
+        elif char == "/" and following == "*":
+            state = "block_comment"
+            index += 2
+        elif source.startswith('$@"', index) or source.startswith('@$"', index):
+            state = "verbatim_string"
+            index += 3
+        elif source.startswith('@"', index):
+            state = "verbatim_string"
+            index += 2
+        elif source.startswith('$"', index):
+            state = "string"
+            index += 2
+        elif char == '"':
+            state = "string"
+            index += 1
+        elif char == "'":
+            state = "char"
+            index += 1
+        elif char in "([{":
+            stack.append((char, line))
+            index += 1
+        elif char in ")]}":
+            if not stack or stack[-1][0] != pairs[char]:
+                issues.append(f"unmatched {char} at line {line}")
+            else:
+                stack.pop()
+            index += 1
+        else:
+            index += 1
+
+    if state in ("block_comment", "string", "verbatim_string", "char"):
+        issues.append(f"unterminated {state.replace('_', ' ')}")
+    for opening, opening_line in stack[-5:]:
+        issues.append(f"unclosed {opening} from line {opening_line}")
+    return issues
+
+
 version_file = require_file("ProjectSettings/ProjectVersion.txt")
 manifest_file = require_file("Packages/manifest.json")
 build_settings_file = require_file("ProjectSettings/EditorBuildSettings.asset")
@@ -178,6 +274,8 @@ if build_settings_file:
 for script in (PROJECT / "Assets").rglob("*.cs"):
     if not Path(str(script) + ".meta").is_file():
         errors.append(f"Unity C# script is missing its .meta file: {script.relative_to(PROJECT)}")
+    for issue in validate_csharp_delimiters(script):
+        errors.append(f"C# delimiter check failed in {script.relative_to(PROJECT)}: {issue}")
 
 guid_to_path: dict[str, str] = {}
 for meta in (PROJECT / "Assets").rglob("*.meta"):
@@ -191,6 +289,24 @@ for meta in (PROJECT / "Assets").rglob("*.meta"):
         if guid in guid_to_path:
             errors.append(f"Duplicate asset GUID {guid}: {guid_to_path[guid]} and {meta}")
         guid_to_path[guid] = str(meta.relative_to(PROJECT))
+
+# Every MonoBehaviour script reference in Unity YAML scenes/prefabs must resolve
+# to a tracked asset GUID, not merely to an existing script filename.
+for serialized_asset in list((PROJECT / "Assets").rglob("*.unity")) + list((PROJECT / "Assets").rglob("*.prefab")):
+    try:
+        serialized_text = serialized_asset.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        errors.append(f"Unity serialized asset is not UTF-8 text: {serialized_asset.relative_to(PROJECT)}")
+        continue
+    for script_guid in re.findall(
+        r"m_Script:\\s*\\{fileID:\\s*11500000,\\s*guid:\\s*([0-9a-fA-F]{32})",
+        serialized_text,
+    ):
+        if script_guid.lower() not in guid_to_path:
+            errors.append(
+                f"Unresolved MonoBehaviour script GUID {script_guid} in "
+                f"{serialized_asset.relative_to(PROJECT)}"
+            )
 
 # Android Storage Access Framework picker integration.
 android_plugin = PROJECT / "Assets/Plugins/Android/BVEFilePicker.androidlib"
