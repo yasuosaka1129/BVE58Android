@@ -109,3 +109,11 @@ Still not implemented or verified:
 
 - Updated `BveScenarioCatalog.Scan` to collect relative file paths from the selected tree and validate parsed Route/Vehicle references during catalog creation.
 - Missing route/vehicle targets are appended to each scenario's diagnostics. This checks file presence only; it does not parse route or vehicle contents.
+
+
+### Latest parser/catalog hardening
+
+- The metadata parser now strips a UTF-8 BOM from the first meaningful line, so BOM-prefixed scenario headers can be recognized.
+- Optional reference weights are accepted only when they are valid finite numbers greater than or equal to zero. Invalid values are reported as diagnostics.
+- The catalog now validates the optional scenario preview-image path against the selected Scenarios tree, using the same relative-path and traversal protections as Route/Vehicle references. It checks existence only; image decoding/display is not implemented.
+- These changes have been committed to the work branch. They have not been compiled or run in Unity, so they remain source-level changes pending verification.
