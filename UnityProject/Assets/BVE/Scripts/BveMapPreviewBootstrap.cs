@@ -409,8 +409,14 @@ namespace BVE.Unity
             if (String.IsNullOrEmpty(inputName)) inputName = "タッチ操作";
             GUI.Box(new Rect(margin, margin + 62f * scale, 190f * scale, 30f * scale),
                 "入力: " + inputName, statusStyle);
+            int shownPowerNotch = inputRouter != null
+                ? Mathf.RoundToInt(inputRouter.CurrentState.Power * trainDynamics.PowerNotches)
+                : touchPowerNotch;
+            int shownBrakeNotch = inputRouter != null
+                ? Mathf.RoundToInt(inputRouter.CurrentState.Brake * trainDynamics.BrakeNotches)
+                : touchBrakeNotch;
             GUI.Box(new Rect(margin, margin + 96f * scale, 190f * scale, 30f * scale),
-                "P " + touchPowerNotch + " / B " + touchBrakeNotch, statusStyle);
+                "P " + shownPowerNotch + " / B " + shownBrakeNotch, statusStyle);
 
             Rect settingsRect = new Rect(Screen.width - 62f * scale - margin,
                 margin, 62f * scale, 58f * scale);
