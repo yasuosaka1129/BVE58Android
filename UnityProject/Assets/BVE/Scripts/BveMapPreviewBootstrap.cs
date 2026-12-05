@@ -829,7 +829,7 @@ namespace BVE.Unity
                 GUI.Box(new Rect(Screen.width - 292f * scale - margin,
                     margin + 222f * scale, 292f * scale, 46f * scale),
                     "次信号 " + nextSignalAspectKey + " / 表示番号 " +
-                    nextSignalIndex + "\\nあと " + remainingToSignal.ToString("0") + " m",
+                    nextSignalIndex + "\nあと " + remainingToSignal.ToString("0") + " m",
                     statusStyle);
             }
             BveStationStopInfo hudStation;
