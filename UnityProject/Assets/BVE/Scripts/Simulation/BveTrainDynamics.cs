@@ -254,7 +254,9 @@ namespace BVE.Unity.Simulation
 
         public void SetPower(int notch)
         {
-            if (EmergencyBrakeApplied)
+            // Prevent a queued power command from taking effect while doors are
+            // open or still completing their configured closing animation/time.
+            if (EmergencyBrakeApplied || !DoorsClosed || DoorsClosing)
             {
                 PowerNotch = 0;
                 return;
@@ -295,6 +297,7 @@ namespace BVE.Unity.Simulation
                 // Keep the train secured throughout the configured door-closing
                 // interval. Traction remains inhibited until the timer completes.
                 DoorsClosing = true;
+                PowerNotch = 0;
                 DoorCloseRemainingSeconds = vehicle.DoorCloseTimeSeconds;
                 if (DoorCloseRemainingSeconds <= 0f)
                 {
