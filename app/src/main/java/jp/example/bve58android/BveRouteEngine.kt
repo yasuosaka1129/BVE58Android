@@ -81,7 +81,8 @@ object BveRouteEngine {
                 parseMap(map, 0.0, visited, mapFiles, events, diagnostics, 0)
             }
         }
-        val sorted = events.sortedWith(compareBy<RouteEvent> { it.distance }.thenBy { it.source }.thenBy { it.line })
+        // Kotlin's sortedBy is stable: events at the same distance retain source/include order.
+        val sorted = events.sortedBy { it.distance }
         return RouteDocument(title, scenario, mapFiles.toList(), sorted, diagnostics,
             sorted.maxOfOrNull { it.distance } ?: 0.0)
     }
@@ -100,44 +101,62 @@ object BveRouteEngine {
             return
         }
         val canonical = runCatching { file.canonicalFile }.getOrNull() ?: return
-        if (!visited.add(canonical.path)) return
-        mapFiles += canonical
-        val lines = runCatching { readText(canonical).lines() }.getOrElse {
-            diagnostics += "Mapを読み込めません: ${canonical.name}"
+        // visited is the active recursion stack, not a global "ever seen" set.
+        // The same Map may legitimately be included again at a different offset.
+        if (!visited.add(canonical.path)) {
+            diagnostics += "Includeの循環参照を検出しました: ${canonical.name}"
             return
         }
+        mapFiles += canonical
+        try {
+            val lines = runCatching { readText(canonical).lines() }.getOrElse {
+                diagnostics += "Mapを読み込めません: ${canonical.name}"
+                return
+            }
 
-        lines.forEachIndexed { index, original ->
-            val line = stripComment(original).trim()
-            if (line.isBlank() || line.startsWith(";")) return@forEachIndexed
-            val comma = findOutsideQuotes(line, ',')
-            if (comma < 0) {
-                // BVE map header and legacy standalone directives are ignored here.
-                return@forEachIndexed
-            }
-            val distanceText = line.substring(0, comma).trim()
-            val localDistance = distanceText.toDoubleOrNull()
-            if (localDistance == null || !localDistance.isFinite()) {
-                return@forEachIndexed
-            }
-            val distance = max(0.0, localDistance + offset)
-            val commandText = line.substring(comma + 1).trim()
-            splitCommands(commandText).forEach { command ->
-                val include = includeCall.find(command)
-                if (include != null) {
-                    val child = resolve(canonical.parentFile, include.groupValues[1])
-                    if (child == null || !child.isFile) {
-                        diagnostics += "${canonical.name}:${index + 1} Include先が見つかりません: ${include.groupValues[1]}"
+            lines.forEachIndexed { index, original ->
+                val line = stripComment(original).trim()
+                if (line.isBlank() || line.startsWith(";")) return@forEachIndexed
+                val comma = findOutsideQuotes(line, ',')
+                if (comma < 0) {
+                    // BVE map header and legacy standalone directives are ignored here.
+                    return@forEachIndexed
+                }
+                val distanceText = line.substring(0, comma).trim()
+                val localDistance = distanceText.toDoubleOrNull()
+                if (localDistance == null || !localDistance.isFinite()) {
+                    diagnostics += "${canonical.name}:${index + 1} 距離指定を解析できません: $distanceText"
+                    return@forEachIndexed
+                }
+                if (localDistance < 0.0) {
+                    diagnostics += "${canonical.name}:${index + 1} 負の距離指定は現在サポートしていません: $distanceText"
+                    return@forEachIndexed
+                }
+                val distance = localDistance + offset
+                if (!distance.isFinite()) {
+                    diagnostics += "${canonical.name}:${index + 1} 距離計算が範囲外です。"
+                    return@forEachIndexed
+                }
+                val commandText = line.substring(comma + 1).trim()
+                splitCommands(commandText).forEach { command ->
+                    val include = includeCall.find(command)
+                    if (include != null) {
+                        val child = resolve(canonical.parentFile, include.groupValues[1])
+                        if (child == null || !child.isFile) {
+                            diagnostics += "${canonical.name}:${index + 1} Include先が見つかりません: ${include.groupValues[1]}"
+                        } else {
+                            parseMap(child, distance, visited, mapFiles, events, diagnostics, depth + 1)
+                        }
                     } else {
-                        parseMap(child, distance, visited, mapFiles, events, diagnostics, depth + 1)
-                    }
-                } else {
-                    val name = command.substringBefore('(').substringBefore('=').trim()
-                    if (name.isNotBlank()) {
-                        events += RouteEvent(distance, name, classify(name), command, canonical.path, index + 1)
+                        val name = command.substringBefore('(').substringBefore('=').trim()
+                        if (name.isNotBlank()) {
+                            events += RouteEvent(distance, name, classify(name), command, canonical.path, index + 1)
+                        }
                     }
                 }
             }
+        } finally {
+            visited.remove(canonical.path)
         }
     }
 
