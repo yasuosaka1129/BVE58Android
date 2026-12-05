@@ -169,13 +169,13 @@ internal static class Program
     private static void TestSharedTextDecoder()
     {
         byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(
-            "BveTs Map 2.02:utf-8\\n0; .Rail(0)\\n");
+            "BveTs Map 2.02:utf-8\n0; .Rail(0)\n");
         BveRouteDocument route = BveRouteTextParser.ParseBytes("utf8.map", utf8);
         Assert(route.Commands.Count == 1,
             "shared UTF-8 route decoding did not preserve the route command");
 
         byte[] scenarioBytes = System.Text.Encoding.UTF8.GetBytes(
-            "BveTs Scenario\\nTitle = Decoder Test\\nRoute = route.map\\n");
+            "BveTs Scenario\nTitle = Decoder Test\nRoute = route.map\n");
         string scenarioText = BveTextEncodingDecoder.Decode(scenarioBytes, "UTF-8");
         BveScenarioInfo scenario = BveScenarioParser.Parse("scenario.txt", scenarioText);
         Assert(scenario.Title == "Decoder Test" && scenario.Routes.Count == 1,
