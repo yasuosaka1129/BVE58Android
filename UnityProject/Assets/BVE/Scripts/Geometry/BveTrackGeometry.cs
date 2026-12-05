@@ -121,14 +121,41 @@ namespace BVE.Unity.Geometry
             {
                 TrackSample previous = sampleCache[sampleCache.Count - 1];
                 double cursor = previous.Chainage;
-                double k = (CurvatureAt(cursor + step * 0.25) +
-                    CurvatureAt(cursor + step * 0.75)) * 0.5;
-                double mid = previous.HeadingRadians + k * step * 0.5;
-                double x = previous.Position.x + Math.Sin(mid) * step;
-                double z = previous.Position.z + Math.Cos(mid) * step;
-                double y = previous.Position.y + GradeAt(cursor + step * 0.5) / 1000.0 * step;
-                double heading = previous.HeadingRadians + k * step;
-                double nextChainage = cursor + step;
+                // Integrate the alignment differential equations with RK4.
+                // This is more accurate than a single midpoint estimate when curvature
+                // changes continuously through a transition curve.
+                double h = step;
+                double k1 = CurvatureAt(cursor);
+                double k2 = CurvatureAt(cursor + h * 0.5);
+                double k3 = CurvatureAt(cursor + h * 0.5);
+                double k4 = CurvatureAt(cursor + h);
+
+                double theta0 = previous.HeadingRadians;
+                double theta2 = theta0 + k1 * h * 0.5;
+                double theta3 = theta0 + k2 * h * 0.5;
+                double theta4 = theta0 + k3 * h;
+
+                double dx1 = Math.Sin(theta0);
+                double dx2 = Math.Sin(theta2);
+                double dx3 = Math.Sin(theta3);
+                double dx4 = Math.Sin(theta4);
+                double dz1 = Math.Cos(theta0);
+                double dz2 = Math.Cos(theta2);
+                double dz3 = Math.Cos(theta3);
+                double dz4 = Math.Cos(theta4);
+
+                double x = previous.Position.x + h * (dx1 + 2.0 * dx2 + 2.0 * dx3 + dx4) / 6.0;
+                double z = previous.Position.z + h * (dz1 + 2.0 * dz2 + 2.0 * dz3 + dz4) / 6.0;
+                double heading = theta0 + h * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0;
+
+                double grade1 = GradeAt(cursor);
+                double grade2 = GradeAt(cursor + h * 0.5);
+                double grade3 = GradeAt(cursor + h * 0.5);
+                double grade4 = GradeAt(cursor + h);
+                double y = previous.Position.y + h *
+                    (grade1 + 2.0 * grade2 + 2.0 * grade3 + grade4) / 6000.0;
+
+                double nextChainage = cursor + h;
                 double curvature = CurvatureAt(nextChainage);
 
                 sampleCache.Add(new TrackSample {
