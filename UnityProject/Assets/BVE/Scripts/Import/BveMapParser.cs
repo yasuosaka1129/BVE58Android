@@ -790,22 +790,43 @@ namespace BVE.Unity.Import
             {
                 SkipSpaces();
                 int start = position;
-                bool dot = false;
-                while (position < text.Length)
+                bool hasDigits = false;
+                while (position < text.Length && Char.IsDigit(text[position]))
                 {
-                    char c = text[position];
-                    if (Char.IsDigit(c)) { position++; continue; }
-                    if (c == '.' && !dot) { dot = true; position++; continue; }
-                    break;
+                    hasDigits = true;
+                    position++;
                 }
-                if (start == position) throw new FormatException("Number expected");
+                if (position < text.Length && text[position] == '.')
+                {
+                    position++;
+                    while (position < text.Length && Char.IsDigit(text[position]))
+                    {
+                        hasDigits = true;
+                        position++;
+                    }
+                }
+                if (!hasDigits) throw new FormatException("Number expected");
+
+                // BVE route expressions may use invariant-culture scientific notation,
+                // for example 1.25e-3. Consume the exponent only when it has digits;
+                // malformed suffixes are then rejected by the outer expression parser.
+                if (position < text.Length && (text[position] == 'e' || text[position] == 'E'))
+                {
+                    int exponentStart = position++;
+                    if (position < text.Length && (text[position] == '+' || text[position] == '-'))
+                        position++;
+                    int exponentDigits = position;
+                    while (position < text.Length && Char.IsDigit(text[position])) position++;
+                    if (position == exponentDigits) position = exponentStart;
+                }
+
                 double value;
                 if (!Double.TryParse(text.Substring(start, position - start),
-                    NumberStyles.Float, CultureInfo.InvariantCulture, out value))
-                    throw new FormatException("Invalid number");
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
+                    Double.IsNaN(value) || Double.IsInfinity(value))
+                    throw new FormatException("Invalid finite number");
                 return value;
             }
-
             private string ReadIdentifier()
             {
                 int start = position;
