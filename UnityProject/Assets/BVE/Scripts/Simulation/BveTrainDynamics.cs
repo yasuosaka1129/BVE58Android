@@ -344,7 +344,9 @@ namespace BVE.Unity.Simulation
             float brakePerMotor = vehicle.ElectricBrakeForceCurve != null
                 ? vehicle.ElectricBrakeForceCurve.Evaluate(speedKmh, brakeRatio)
                 : vehicle.MaximumServiceBrakeForceN * brakeRatio;
-            float motorCount = Mathf.Max(1, vehicle.MotorcarCount);
+            // A trailer-only consist has no traction motors. Keep zero here rather
+            // than silently treating it as a single powered car.
+            float motorCount = Mathf.Clamp(vehicle.MotorcarCount, 0, 100);
             float traction = tractionPerMotor * motorCount;
             // The BVE Brake/Force table describes the electric-brake characteristic.
             // Until pneumatic brake-system dynamics are implemented, retain the starter
