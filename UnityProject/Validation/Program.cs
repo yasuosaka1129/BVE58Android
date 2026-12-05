@@ -354,6 +354,19 @@ internal static class Program
             mesh.FaceMaterialIndices[0] == 0,
             "material or texture filename was not parsed");
 
+        var modelAssets = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Scenery/Models/platform.x",
+            "Scenery/Models/platform.dds"
+        };
+        BveXModelImportResult imported = BveXModelImporter.ImportText(
+            "Scenery/Models/platform.x", fixture, modelAssets);
+        Assert(imported.IsValid && imported.Textures.Count == 1 &&
+            imported.Textures[0].Resolution.Exists &&
+            imported.Textures[0].Resolution.ResolvedPath ==
+                "Scenery/Models/platform.dds",
+            "model material texture reference was not resolved relative to the model");
+
         string badIndex =
             "xof 0303txt 0032\nMesh Bad { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
             "1; 3; 0,1,9;; }";
