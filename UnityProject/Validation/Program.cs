@@ -20,6 +20,7 @@ internal static class Program
             TestXModelUnityMeshBuilder();
             TestTrackRibbonMeshBuilder();
             TestWorldRuntimeRoutePipeline();
+            TestScenarioToWorldLaunch();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -471,6 +472,73 @@ internal static class Program
         Assert(world.LoadRoute(route, out diagnostics),
             "Unity world runtime did not render interpreted route geometry: " +
             string.Join(" | ", diagnostics));
+    }
+
+
+    private static void TestScenarioToWorldLaunch()
+    {
+        BveScenarioInfo scenario = BveScenarioParser.Parse(
+            "Sample/scenario.txt",
+            "BveTs Scenario\n" +
+            "Title = World Launch Test\n" +
+            "Route = route.map\n" +
+            "Vehicle = vehicle.train\n");
+
+        var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Sample/scenario.txt",
+            "Sample/route.map",
+            "Sample/vehicle.train"
+        };
+        scenario.ResolvedRoutes = BveScenarioReferenceResolver.Resolve(
+            scenario.SourceName, scenario.Routes, available);
+        scenario.ResolvedVehicles = BveScenarioReferenceResolver.Resolve(
+            scenario.SourceName, scenario.Vehicles, available);
+
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Sample/route.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Rail(0).Curve(0)\n" +
+            "100; .Curve(0)\n");
+        tree.Add("Sample/vehicle.train", "placeholder");
+
+        var world = new BveWorldRuntime();
+        BveScenarioWorldLoadResult opened = BveScenarioWorldLauncher.Open(
+            scenario, 0, 0, tree, world);
+
+        Assert(opened.Success,
+            "scenario -> route loader -> Unity world launch failed: " +
+            string.Join(" | ", opened.Diagnostics));
+        Assert(opened.Plan != null &&
+            opened.Plan.RoutePath == "Sample/route.map" &&
+            opened.Plan.VehiclePath == "Sample/vehicle.train",
+            "scenario launch plan paths were not preserved");
+        Assert(opened.Route != null && opened.Route.Document.Commands.Count == 2,
+            "route commands did not reach the world launch result");
+    }
+
+    private sealed class InMemoryScenarioTree : IBveScenarioTree
+    {
+        private readonly Dictionary<string, byte[]> files =
+            new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+
+        public void Add(string path, string text)
+        {
+            files[path] = System.Text.Encoding.UTF8.GetBytes(text);
+        }
+
+        public IEnumerable<string> EnumerateFilesRecursively()
+        {
+            return files.Keys;
+        }
+
+        public byte[] ReadAllBytes(string relativePath)
+        {
+            byte[] bytes;
+            if (!files.TryGetValue(relativePath, out bytes))
+                throw new InvalidOperationException("Missing test file: " + relativePath);
+            return bytes;
+        }
     }
 
     private static void Assert(bool condition, string message)
