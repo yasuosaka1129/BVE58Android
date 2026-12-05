@@ -42,13 +42,17 @@ namespace BVE.Unity.Geometry
         private readonly List<ProfileElement> grades;
         private readonly List<ProfileElement> cants;
         private readonly List<ProfileElement> gauges;
+        private readonly List<ProfileElement> lateralOffsets;
+        private readonly List<ProfileElement> verticalOffsets;
         private readonly List<TrackSample> sampleCache = new List<TrackSample>();
         private readonly double step;
 
         public BveTrackGeometry(IEnumerable<HorizontalElement> horizontalElements,
             IEnumerable<ProfileElement> gradeElements = null,
             IEnumerable<ProfileElement> cantElements = null, double integrationStep = 0.25,
-            IEnumerable<ProfileElement> gaugeElements = null)
+            IEnumerable<ProfileElement> gaugeElements = null,
+            IEnumerable<ProfileElement> lateralOffsetElements = null,
+            IEnumerable<ProfileElement> verticalOffsetElements = null)
         {
             if (integrationStep < 0.02 || integrationStep > 2.0)
                 throw new ArgumentOutOfRangeException(nameof(integrationStep));
@@ -61,10 +65,16 @@ namespace BVE.Unity.Geometry
                 .OrderBy(e => e.Start).ToList();
             gauges = (gaugeElements ?? Enumerable.Empty<ProfileElement>())
                 .OrderBy(e => e.Start).ToList();
+            lateralOffsets = (lateralOffsetElements ?? Enumerable.Empty<ProfileElement>())
+                .OrderBy(e => e.Start).ToList();
+            verticalOffsets = (verticalOffsetElements ?? Enumerable.Empty<ProfileElement>())
+                .OrderBy(e => e.Start).ToList();
             Validate(horizontal.Select(e => Tuple.Create(e.Start, e.End)));
             Validate(grades.Select(e => Tuple.Create(e.Start, e.End)));
             Validate(cants.Select(e => Tuple.Create(e.Start, e.End)));
             Validate(gauges.Select(e => Tuple.Create(e.Start, e.End)));
+            Validate(lateralOffsets.Select(e => Tuple.Create(e.Start, e.End)));
+            Validate(verticalOffsets.Select(e => Tuple.Create(e.Start, e.End)));
 
             sampleCache.Add(new TrackSample {
                 Chainage = 0,
@@ -95,24 +105,32 @@ namespace BVE.Unity.Geometry
             }
 
             TrackSample upper = sampleCache[low];
-            if (low == 0 || Math.Abs(upper.Chainage - chainage) < 1e-9)
-                return upper;
+            TrackSample sampled = upper;
+            if (low > 0 && Math.Abs(upper.Chainage - chainage) >= 1e-9)
+            {
+                TrackSample lower = sampleCache[low - 1];
+                double span = upper.Chainage - lower.Chainage;
+                float t = span <= 0 ? 0f : (float)((chainage - lower.Chainage) / span);
+                sampled = new TrackSample {
+                    Chainage = chainage,
+                    Position = Vector3.LerpUnclamped(lower.Position, upper.Position, t),
+                    HeadingRadians = Mathf.LerpUnclamped(lower.HeadingRadians, upper.HeadingRadians, t)
+                };
+            }
 
-            TrackSample lower = sampleCache[low - 1];
-            double span = upper.Chainage - lower.Chainage;
-            float t = span <= 0 ? 0f : (float)((chainage - lower.Chainage) / span);
             double curvature = CurvatureAt(chainage);
-
-            return new TrackSample {
-                Chainage = chainage,
-                Position = Vector3.LerpUnclamped(lower.Position, upper.Position, t),
-                HeadingRadians = Mathf.LerpUnclamped(lower.HeadingRadians, upper.HeadingRadians, t),
-                Curvature = curvature,
-                Radius = RadiusFromCurvature(curvature),
-                GradePermille = GradeAt(chainage),
-                CantMeters = CantAt(chainage),
-                GaugeMeters = GaugeAt(chainage)
-            };
+            float heading = sampled.HeadingRadians;
+            float lateral = (float)ProfileAt(lateralOffsets, chainage);
+            float vertical = (float)ProfileAt(verticalOffsets, chainage);
+            Vector3 right = new Vector3(Mathf.Cos(heading), 0f, -Mathf.Sin(heading));
+            sampled.Position += right * lateral + Vector3.up * vertical;
+            sampled.Chainage = chainage;
+            sampled.Curvature = curvature;
+            sampled.Radius = RadiusFromCurvature(curvature);
+            sampled.GradePermille = GradeAt(chainage);
+            sampled.CantMeters = CantAt(chainage);
+            sampled.GaugeMeters = GaugeAt(chainage);
+            return sampled;
         }
 
         private void EnsureCached(double chainage)
