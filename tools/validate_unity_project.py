@@ -216,21 +216,28 @@ for scene in (PROJECT / "Assets").rglob("*.unity"):
         if guid.lower() not in guid_to_path:
             errors.append(f"Unresolved script GUID {guid} in {scene.relative_to(PROJECT)}")
 
-# Multi-track geometry must preserve each Track[index] alignment independently.
+# Multi-track geometry must retain named BVE track keys and position profiles.
 multi_track_builder = PROJECT / "Assets/BVE/Scripts/Geometry/BveTrackGeometryBuilder.cs"
-if not multi_track_builder.is_file():
-    errors.append("Multi-track geometry builder is missing.")
+track_geometry = PROJECT / "Assets/BVE/Scripts/Geometry/BveTrackGeometry.cs"
+if not multi_track_builder.is_file() or not track_geometry.is_file():
+    errors.append("Multi-track geometry builder or runtime model is missing.")
 else:
     builder_text = multi_track_builder.read_text(encoding="utf-8")
+    geometry_text = track_geometry.read_text(encoding="utf-8")
     for required in (
-        "SortedDictionary<int, BveTrackGeometry> BuildAll(",
-        "TryGetTrackIndex(item.Command, out index)",
+        "SortedDictionary<string, BveTrackGeometry> BuildAll(",
+        "TryGetTrackKey(item.Command, out key)",
+        "BuildTrackPositionEvent(",
+        "name == \"x.interpolate\"",
+        "name == \"y.interpolate\"",
         "TrackPrefix.Replace(item.Arguments",
-        "result.Add(index, Build(trackRoute, integrationStep))",
-        '@"Track\\[(\\d+)\\]\\."',
+        "result.Add(key, Build(trackRoute, integrationStep, lateral, vertical))",
     ):
         if required not in builder_text:
-            errors.append("Multi-track geometry support is incomplete: " + required)
+            errors.append("Named multi-track geometry support is incomplete: " + required)
+    for required in ("lateralOffsets", "verticalOffsets", "sampled.Position += right * lateral"):
+        if required not in geometry_text:
+            errors.append("Track-relative position sampling is incomplete: " + required)
 
 if errors:
     print("Unity project integrity check: FAILED")
