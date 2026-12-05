@@ -55,8 +55,15 @@ else:
         errors.append("Sleeper mesh does not use the visible-window chainage origin.")
     if "runtimeTrackMesh.Clear();" not in renderer_text or "runtimeSleeperMesh.Clear();" not in renderer_text:
         errors.append("Track and sleeper meshes are not reused between visible-window rebuilds.")
-    if "trackVertices.Clear();" not in renderer_text or "sleeperVertices.Clear();" not in renderer_text:
-        errors.append("Procedural mesh buffers are not reused between rebuilds.")
+    if ("List<Vector3> vertices = trackVertices;" not in renderer_text or
+            "List<int> triangles = trackTriangles;" not in renderer_text or
+            "List<Vector2> uv = trackUv;" not in renderer_text or
+            "List<Vector3> vertices = sleeperVertices;" not in renderer_text or
+            "List<int> triangles = sleeperTriangles;" not in renderer_text or
+            "vertices.Clear();" not in renderer_text or
+            "triangles.Clear();" not in renderer_text or
+            "uv.Clear();" not in renderer_text):
+        errors.append("Procedural mesh rebuilds do not reuse and clear their persistent buffers.")
 if map_bootstrap.is_file():
     bootstrap_text = map_bootstrap.read_text(encoding="utf-8")
     if "track.chainageStartMeters = (float)windowStart;" not in bootstrap_text:
