@@ -453,8 +453,6 @@ else:
         "RemoveTrain(",
         "TryGetOccupiedSectionsAhead(",
         "GetBlockSections()",
-        "GetSignalIndexForPrecedingTrain(occupiedSectionsAhead)",
-        "GetClearSignalIndex()",
     ):
         if required not in traffic_text:
             errors.append("Route traffic occupancy implementation is incomplete: " + required)
@@ -470,6 +468,8 @@ if map_bootstrap.is_file():
         "RemoveTrafficTrain(",
         "UpdateTrafficSignalAspects();",
         "routeTrafficRuntime.TryGetOccupiedSectionsAhead(",
+        "section.GetSignalIndexForPrecedingTrain(occupiedSectionsAhead)",
+        "section.GetClearSignalIndex()",
     ):
         if required not in bootstrap_text:
             errors.append("Traffic occupancy is not connected to live signal updates: " + required)
