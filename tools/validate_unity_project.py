@@ -592,3 +592,19 @@ if router_file.is_file():
     ):
         if required not in router_text:
             errors.append("JC-PS201U alternate HID axis mapping is incomplete: " + required)
+
+
+# USB controller diagnostics and runtime axis remapping support 101U/201U
+# without assuming that all HID adapters expose identical control names.
+if router_file.is_file():
+    for required in (
+        "public void SetCustomAxisPaths(string powerPath, string brakePath)",
+        "public string GetAxisDiagnostics(int maximumAxes = 12)",
+        "foreach (var control in activeDevice.allControls)",
+        "axis.path",
+        "axis.ReadValue().ToString(\"0.000\")",
+        'powerPath = string.IsNullOrWhiteSpace(customPowerAxisPath)',
+        'brakePath = string.IsNullOrWhiteSpace(customBrakeAxisPath)',
+    ):
+        if required not in router_text:
+            errors.append("USB controller diagnostics/remapping is incomplete: " + required)
