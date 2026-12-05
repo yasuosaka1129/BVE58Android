@@ -1,0 +1,74 @@
+# BVE5.8 Compatibility Roadmap
+
+## Goal
+
+The long-term product goal is the highest practical compatibility with BVE Trainsim 5.8 route, vehicle, sound, scenery, signalling, safety-system and driving behaviour on Android. Complete compatibility is a target, not a claim of current feature parity. Each feature must be implemented against documented behaviour and validated fixtures before it is marked compatible.
+
+## Compatibility rules
+
+1. Preserve BVE5.8 file syntax, defaults, units, evaluation order and error behaviour wherever verified.
+2. Keep parsing, semantic interpretation, simulation state and rendering separate.
+3. Never silently ignore unsupported commands. Retain source file/line diagnostics and expose unsupported features to users.
+4. Prefer exact deterministic behaviour over visual approximations.
+5. Keep Android-specific storage, audio and input adapters outside the format/semantics core.
+6. Do not execute Windows-only plugins/DLLs on Android. Implement documented behaviour in managed code where legally and technically possible, otherwise report the missing plugin explicitly.
+7. Do not bundle third-party routes, vehicles, sounds or models without redistribution permission.
+8. Every compatibility claim must be linked to a fixture and automated test; device-only behaviour additionally needs Unity Editor/device verification.
+
+## Compatibility areas and acceptance criteria
+
+| Area | Required work | Acceptance evidence |
+|---|---|---|
+| Scenario files | Encoding, comments, metadata, route/vehicle references, weighted choices, relative paths | Valid/invalid scenario fixture suite |
+| Text and encoding | UTF-8 and Windows-31J/Shift_JIS handling with deterministic fallback/diagnostics | Japanese fixture round-trip and Android runtime test |
+| Map syntax | Full command tokenizer, includes, command chaining, quoting, numeric formats, source provenance | Parser corpus from varied BVE5.8 maps |
+| Track semantics | Rail indices, RailStart, Rail, Curve, Gradient, cant, rail offsets, structures, track events | Golden event/state fixtures and route-distance comparisons |
+| Track graph | Turnouts, branches, merges, route selection and continuous path traversal | Junction fixtures with path continuity checks |
+| Scenery | .x and supported model formats, textures, transparency, transforms, LOD and visibility | Model/texture fixture gallery and visual comparisons |
+| Vehicle configuration | Vehicle parameters, panels, train formations, car dimensions, bogies and device definitions | Vehicle import fixtures and parameter comparison |
+| Vehicle physics | Mass, acceleration, resistance, braking, adhesion and train formation effects | Deterministic reference calculations and recorded runs |
+| Sound | Motor, running, flange, brake, horn, door, plugin-provided sounds and sound position/loop rules | Audio event timeline comparison and Android playback test |
+| Signalling | Signal aspects, signal placement, blocks, section occupancy and speed limits | Signal/block state fixtures and route playback tests |
+| Safety systems | ATS and other supported BVE5.8 safety-system behaviours, acknowledgements, alarms and interventions | State-machine fixtures and scenario-based tests |
+| Driving input | Master controller, brake, reverser, horn, lights, keyboard mappings and touch controls | Input equivalence tests; PC-like keyboard operation |
+| Rendering | Lighting, shadows, fog, draw distance, camera, cab/panel rendering and animation | Unity Editor and Android device visual checks |
+| Storage and lifecycle | Shared Scenarios folder, Android permissions/SAF where required, import errors and resume behaviour | Android storage/device tests |
+| Performance | Long routes, many rails/models, memory/audio lifecycle and frame pacing | Defined Android device performance budget |
+
+## Current verified baseline (2026-12-06)
+
+- A limited route geometry interpreter exists for Rail(index), Curve(radius) and Gradient(per-mille).
+- Independent per-rail geometry state and rail sampling foundations exist.
+- A source-validation project compiles the current Unity C# source against Unity API stubs and runs smoke tests.
+- This source validation is not a Unity Editor compile, Android IL2CPP build, or device test.
+- RailStart, cant, turnout traversal, mesh rendering, scenery, full vehicle import/physics, signals and safety systems are not complete.
+- Shift_JIS/Windows-31J Android runtime decoding remains unimplemented.
+- The parser does not yet implement the complete BVE5.8 command set.
+
+## Delivery phases
+
+### Phase 1 — Format and semantic core
+Build encoding support, complete tokenization, source diagnostics, include handling and a typed command/event model. Add fixtures before implementing each command family.
+
+### Phase 2 — Track and route graph
+Complete rail-state semantics, cant/offsets, RailStart and explicit connection/turnout graph. Keep geometry independent from active train path.
+
+### Phase 3 — Vehicle and simulation
+Import vehicle configuration and formations, then implement deterministic vehicle physics and train operation.
+
+### Phase 4 — Environment and systems
+Implement scenery/model rendering, sound event behaviour, signalling and supported safety systems.
+
+### Phase 5 — Android product integration
+Finish shared Scenarios storage, permissions, touch/keyboard equivalence, performance, lifecycle and device validation.
+
+### Phase 6 — Compatibility certification
+Run a broad, permission-cleared route/vehicle corpus. Compare parser outputs, event timelines, train state and visual/audio behaviour with BVE5.8 reference runs. Publish a feature matrix distinguishing verified, partial, unsupported and untested behaviours.
+
+## Immediate next tasks
+
+1. Add per-command typed event models with source file, line and route-distance provenance.
+2. Expand the current rail interpreter to preserve per-rail state and implement documented RailStart/Curve/Gradient/Rail semantics with tests.
+3. Add Windows-31J/Shift_JIS decoding support suitable for Unity Android.
+4. Create a small clean-room map fixture suite for parallel rails, curves, gradients and junctions.
+5. Add a compatibility diagnostic report so every unsupported command is visible rather than silently discarded.
