@@ -530,3 +530,18 @@ if errors:
 print("Unity project integrity check: PASSED")
 print("Checked editor/package settings, enabled scenes, scene GUIDs, and scene script references.")
 print("This is a static check only; Unity compilation and Android runtime testing are still required.")
+
+
+# Touch cab controls must expose a separate emergency-brake latch and route it
+# through the input router's emergency channel, not only the service-brake notch.
+if map_bootstrap.is_file():
+    cab_text = map_bootstrap.read_text(encoding="utf-8")
+    for required in (
+        "private bool touchEmergencyBrake;",
+        "touchEmergencyBrake ? \"非常ブレーキ ON（解除）\" : \"非常ブレーキ\"",
+        "touchEmergencyBrake = !touchEmergencyBrake;",
+        "ApplyTouchControls();",
+        "touchEmergencyBrake);",
+    ):
+        if required not in cab_text:
+            errors.append("Touch emergency-brake control is incomplete: " + required)
