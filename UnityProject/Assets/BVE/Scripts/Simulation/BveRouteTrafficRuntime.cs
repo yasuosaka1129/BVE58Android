@@ -276,15 +276,15 @@ namespace BVE.Unity.Simulation
         {
             double dwellSeconds = station == null
                 ? 0.0 : Math.Max(0.0, station.StoppageSeconds);
-            if (train == null || station == null || !train.HasTimetableClock ||
-                station.ParsedDepartureTime.Kind != BveStationTimeKind.ClockTime)
+            if (train == null || station == null || !train.HasTimetableClock)
                 return dwellSeconds;
 
-            // Convert the scheduled departure into elapsed seconds from the train's
-            // configured start time. A negative offset belongs to the next day.
-            int departureOffset = station.ParsedDepartureTime.SecondsSinceMidnight -
-                train.TimetableStartSeconds;
-            if (departureOffset < 0) departureOffset += 86400;
+            // Share the same validated midnight-aware clock conversion used by
+            // the route timetable API. Non-clock entries leave the base dwell intact.
+            int departureOffset;
+            if (!station.ParsedDepartureTime.TryGetOffsetSeconds(
+                train.TimetableStartSeconds, out departureOffset))
+                return dwellSeconds;
             if (train.TimetableElapsedSeconds >= departureOffset)
                 return dwellSeconds;
 
