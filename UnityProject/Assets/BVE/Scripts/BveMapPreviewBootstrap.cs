@@ -138,6 +138,8 @@ namespace BVE.Unity
             }
 
             statusMessage = "路線を解析しています...";
+            loadedTrackGeometries = null;
+            generatedTrackRenderers.Clear();
             try
             {
                 if (createPreviewCameraIfMissing) EnsurePreviewCamera();
