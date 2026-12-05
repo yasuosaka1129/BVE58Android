@@ -540,6 +540,7 @@ if map_bootstrap.is_file():
         "private bool touchEmergencyBrake;",
         "touchEmergencyBrake ? \"非常ブレーキ ON（解除）\" : \"非常ブレーキ\"",
         "touchEmergencyBrake = !touchEmergencyBrake;",
+        "GUI.enabled = previousGuiEnabled && operationStarted && !operationPaused;",
         "ApplyTouchControls();",
         "touchEmergencyBrake);",
     ):
