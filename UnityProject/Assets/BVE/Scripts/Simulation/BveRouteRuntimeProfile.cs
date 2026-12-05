@@ -388,7 +388,7 @@ namespace BVE.Unity.Simulation
             string trimmed = (value ?? String.Empty).Trim();
             if (trimmed.Length >= 2 &&
                 ((trimmed[0] == '\'' && trimmed[trimmed.Length - 1] == '\'') ||
-                ((trimmed[0] == '\'' && trimmed[trimmed.Length - 1] == '\'') ||
+                 (trimmed[0] == '"' && trimmed[trimmed.Length - 1] == '"')))
                 return trimmed.Substring(1, trimmed.Length - 2).Trim();
             return trimmed;
         }
