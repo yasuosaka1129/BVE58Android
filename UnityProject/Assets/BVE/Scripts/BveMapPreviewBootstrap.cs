@@ -396,54 +396,92 @@ namespace BVE.Unity
             if (GUI.Button(settingsRect, "⚙", controlStyle))
                 settingsVisible = !settingsVisible;
 
-            float gap = 7f * scale;
-            int columns = Screen.width < 650f ? 3 : 6;
-            int rows = 2;
-            buttonWidth = Mathf.Max(54f * scale,
-                (Screen.width - margin * 2f - gap * (columns - 1)) / columns);
-            float gridWidth = buttonWidth * columns + gap * (columns - 1);
-            float left = (Screen.width - gridWidth) * 0.5f;
-            float bottom = Screen.height - buttonHeight * rows - gap - margin;
+            // Hmmsim-inspired touch controls: independent notched vertical handles.
+            // The handles stay at the lower left/right edges to leave the cab view clear.
+            float leverHeight = Mathf.Clamp(Screen.height * 0.34f, 132f, 220f);
+            float leverWidth = Mathf.Clamp(Screen.width * 0.22f, 76f, 112f);
+            float leverBottom = Screen.height - 18f * scale;
+            float leverTop = leverBottom - leverHeight;
+            float leverInset = 18f * scale;
+            float powerX = 18f * scale;
+            float brakeX = Screen.width - leverWidth - 18f * scale;
 
-            DrawControlButton(GetControlRect(0, columns, left, bottom,
-                buttonWidth, buttonHeight, gap), "マスコン −", controlStyle, delegate
-            {
-                touchPowerNotch = Mathf.Max(0, touchPowerNotch - 1);
-                ApplyTouchControls();
-            });
-            DrawControlButton(GetControlRect(1, columns, left, bottom, buttonWidth, buttonHeight, gap), "マスコン ＋", controlStyle, delegate
-            {
-                touchPowerNotch = Mathf.Min(5, touchPowerNotch + 1);
-                touchBrakeNotch = 0;
-                ApplyTouchControls();
-            });
-            DrawControlButton(GetControlRect(2, columns, left, bottom, buttonWidth, buttonHeight, gap), "ブレーキ −", controlStyle, delegate
-            {
-                touchBrakeNotch = Mathf.Max(0, touchBrakeNotch - 1);
-                ApplyTouchControls();
-            });
-            DrawControlButton(GetControlRect(3, columns, left, bottom, buttonWidth, buttonHeight, gap), "ブレーキ ＋", controlStyle, delegate
-            {
-                touchBrakeNotch = Mathf.Min(8, touchBrakeNotch + 1);
-                touchPowerNotch = 0;
-                ApplyTouchControls();
-            });
-            DrawControlButton(GetControlRect(4, columns, left, bottom, buttonWidth, buttonHeight, gap),
+            DrawNotchedLever(new Rect(powerX, leverTop, leverWidth, leverHeight),
+                "マスコン", "P", ref touchPowerNotch, 5, controlStyle);
+            DrawNotchedLever(new Rect(brakeX, leverTop, leverWidth, leverHeight),
+                "ブレーキ", "B", ref touchBrakeNotch, 8, controlStyle);
+
+            float centerWidth = Mathf.Max(80f, brakeX - (powerX + leverWidth) - 12f * scale);
+            float centerX = powerX + leverWidth + 6f * scale;
+            float centerY = leverBottom - 58f * scale;
+            float centerButtonWidth = Mathf.Max(64f, (centerWidth - 12f * scale) * 0.5f);
+            Rect reverserRect = new Rect(centerX, centerY - 58f * scale,
+                centerButtonWidth, 48f * scale);
+            if (GUI.Button(reverserRect,
                 reverserPosition > 0 ? "前進" : (reverserPosition < 0 ? "後進" : "中立"),
-                controlStyle, delegate
-                {
-                    reverserPosition = reverserPosition == 0 ? 1 :
-                        (reverserPosition == 1 ? -1 : 0);
-                });
-            DrawControlButton(GetControlRect(5, columns, left, bottom, buttonWidth, buttonHeight, gap), hornButtonActive ? "警笛中" : "警笛",
-                controlStyle, delegate { hornButtonActive = !hornButtonActive; });
-            if (GUI.Button(new Rect(margin, margin + 66f * scale,
-                buttonWidth, 48f * scale), headlightsEnabled ? "ライト ON" : "ライト OFF",
+                controlStyle))
+            {
+                reverserPosition = reverserPosition == 0 ? 1 :
+                    (reverserPosition == 1 ? -1 : 0);
+            }
+            Rect hornRect = new Rect(centerX, centerY,
+                centerButtonWidth, 48f * scale);
+            hornButtonActive = GUI.RepeatButton(hornRect,
+                hornButtonActive ? "警笛中" : "警笛", controlStyle);
+            Rect lightRect = new Rect(centerX + centerButtonWidth + 6f * scale,
+                centerY, centerButtonWidth, 48f * scale);
+            if (GUI.Button(lightRect, headlightsEnabled ? "ライト ON" : "ライト OFF",
                 controlStyle))
                 headlightsEnabled = !headlightsEnabled;
 
             if (settingsVisible)
                 DrawSettingsWindow(scale);
+        }
+
+        private void DrawNotchedLever(Rect rect, string title, string prefix,
+            ref int notch, int maximumNotch, GUIStyle labelStyle)
+        {
+            GUIStyle heading = new GUIStyle(GUI.skin.label);
+            heading.alignment = TextAnchor.MiddleCenter;
+            heading.fontStyle = FontStyle.Bold;
+            heading.fontSize = Mathf.Clamp(Screen.width / 42, 13, 20);
+            GUI.Label(new Rect(rect.x, rect.y - 28f, rect.width, 25f), title, heading);
+
+            Rect rail = new Rect(rect.x + rect.width * 0.36f, rect.y + 8f,
+                rect.width * 0.28f, rect.height - 44f);
+            GUI.Box(new Rect(rect.x, rect.y, rect.width, rect.height),
+                prefix + notch.ToString() + "  /  " + maximumNotch.ToString());
+
+            // Draw clear notch marks alongside the draggable handle.
+            GUIStyle tickStyle = new GUIStyle(GUI.skin.label);
+            tickStyle.fontSize = Mathf.Clamp(Screen.width / 58, 10, 14);
+            tickStyle.alignment = TextAnchor.MiddleRight;
+            for (int i = 0; i <= maximumNotch; i++)
+            {
+                float normalized = (float)i / maximumNotch;
+                float y = rail.yMax - normalized * rail.height;
+                GUI.Label(new Rect(rect.x + 1f, y - 9f, rect.width * 0.31f, 18f),
+                    prefix + i.ToString(), tickStyle);
+                GUI.Box(new Rect(rail.x - 8f, y - 1f, rail.width + 16f, 2f),
+                    GUIContent.none);
+            }
+
+            float nextValue = GUI.VerticalSlider(rail, notch, maximumNotch, 0f);
+            int selected = Mathf.Clamp(Mathf.RoundToInt(nextValue), 0, maximumNotch);
+            if (selected != notch)
+            {
+                notch = selected;
+                if (prefix == "P" && notch > 0) touchBrakeNotch = 0;
+                if (prefix == "B" && notch > 0) touchPowerNotch = 0;
+                ApplyTouchControls();
+            }
+
+            GUIStyle valueStyle = new GUIStyle(GUI.skin.label);
+            valueStyle.alignment = TextAnchor.MiddleCenter;
+            valueStyle.fontStyle = FontStyle.Bold;
+            valueStyle.fontSize = Mathf.Clamp(Screen.width / 36, 16, 24);
+            GUI.Label(new Rect(rect.x, rect.yMax - 30f, rect.width, 25f),
+                prefix + notch.ToString(), valueStyle);
         }
 
         private static Rect GetControlRect(int index, int columns, float left,
