@@ -396,53 +396,57 @@ namespace BVE.Unity
             if (GUI.Button(settingsRect, "⚙", controlStyle))
                 settingsVisible = !settingsVisible;
 
-            float bottom = Screen.height - buttonHeight - margin;
             float gap = 7f * scale;
-            float groupWidth = buttonWidth * 6f + gap * 5f;
-            float left = Mathf.Max(margin, (Screen.width - groupWidth) * 0.5f);
+            int columns = Screen.width < 650f ? 3 : 6;
+            int rows = 2;
+            buttonWidth = Mathf.Max(54f * scale,
+                (Screen.width - margin * 2f - gap * (columns - 1)) / columns);
+            float gridWidth = buttonWidth * columns + gap * (columns - 1);
+            float left = (Screen.width - gridWidth) * 0.5f;
+            float bottom = Screen.height - buttonHeight * rows - gap - margin;
 
-            DrawControlButton(new Rect(left, bottom, buttonWidth, buttonHeight),
-                "マスコン −", controlStyle, delegate
-                {
-                    touchPowerNotch = Mathf.Max(0, touchPowerNotch - 1);
-                    ApplyTouchControls();
-                });
-            DrawControlButton(new Rect(left + (buttonWidth + gap), bottom, buttonWidth, buttonHeight),
-                "マスコン ＋", controlStyle, delegate
-                {
-                    touchPowerNotch = Mathf.Min(5, touchPowerNotch + 1);
-                    touchBrakeNotch = 0;
-                    ApplyTouchControls();
-                });
-            DrawControlButton(new Rect(left + 2f * (buttonWidth + gap), bottom, buttonWidth, buttonHeight),
-                "ブレーキ −", controlStyle, delegate
-                {
-                    touchBrakeNotch = Mathf.Max(0, touchBrakeNotch - 1);
-                    ApplyTouchControls();
-                });
-            DrawControlButton(new Rect(left + 3f * (buttonWidth + gap), bottom, buttonWidth, buttonHeight),
-                "ブレーキ ＋", controlStyle, delegate
-                {
-                    touchBrakeNotch = Mathf.Min(8, touchBrakeNotch + 1);
-                    touchPowerNotch = 0;
-                    ApplyTouchControls();
-                });
-            DrawControlButton(new Rect(left + 4f * (buttonWidth + gap), bottom, buttonWidth, buttonHeight),
+            Rect ControlRect(int index)
+            {
+                int column = index % columns;
+                int row = index / columns;
+                return new Rect(left + column * (buttonWidth + gap),
+                    bottom + row * (buttonHeight + gap), buttonWidth, buttonHeight);
+            }
+
+            DrawControlButton(ControlRect(0), "マスコン −", controlStyle, delegate
+            {
+                touchPowerNotch = Mathf.Max(0, touchPowerNotch - 1);
+                ApplyTouchControls();
+            });
+            DrawControlButton(ControlRect(1), "マスコン ＋", controlStyle, delegate
+            {
+                touchPowerNotch = Mathf.Min(5, touchPowerNotch + 1);
+                touchBrakeNotch = 0;
+                ApplyTouchControls();
+            });
+            DrawControlButton(ControlRect(2), "ブレーキ −", controlStyle, delegate
+            {
+                touchBrakeNotch = Mathf.Max(0, touchBrakeNotch - 1);
+                ApplyTouchControls();
+            });
+            DrawControlButton(ControlRect(3), "ブレーキ ＋", controlStyle, delegate
+            {
+                touchBrakeNotch = Mathf.Min(8, touchBrakeNotch + 1);
+                touchPowerNotch = 0;
+                ApplyTouchControls();
+            });
+            DrawControlButton(ControlRect(4),
                 reverserPosition > 0 ? "前進" : (reverserPosition < 0 ? "後進" : "中立"),
                 controlStyle, delegate
                 {
                     reverserPosition = reverserPosition == 0 ? 1 :
                         (reverserPosition == 1 ? -1 : 0);
                 });
-            DrawControlButton(new Rect(left + 5f * (buttonWidth + gap), bottom, buttonWidth, buttonHeight),
-                hornButtonActive ? "警笛中" : "警笛", controlStyle, delegate
-                {
-                    hornButtonActive = !hornButtonActive;
-                });
-
-            Rect lightRect = new Rect(margin, bottom - buttonHeight - gap,
-                buttonWidth, buttonHeight);
-            if (GUI.Button(lightRect, headlightsEnabled ? "ライト ON" : "ライト OFF", controlStyle))
+            DrawControlButton(ControlRect(5), hornButtonActive ? "警笛中" : "警笛",
+                controlStyle, delegate { hornButtonActive = !hornButtonActive; });
+            if (GUI.Button(new Rect(margin, margin + 66f * scale,
+                buttonWidth, 48f * scale), headlightsEnabled ? "ライト ON" : "ライト OFF",
+                controlStyle))
                 headlightsEnabled = !headlightsEnabled;
 
             if (settingsVisible)
@@ -519,6 +523,8 @@ namespace BVE.Unity
             GUI.Label(new Rect(x, y, labelWidth, 24f), "ホームドア駅名（カンマ区切り）");
             platformDoorStationNames = GUI.TextField(
                 new Rect(x, y + 25f, labelWidth, 32f), platformDoorStationNames ?? String.Empty);
+            if (routeRuntimeProfile != null)
+                routeRuntimeProfile.SetPlatformDoorStations(platformDoorStationNames);
             if (GUI.Button(new Rect(x, panel.yMax - 48f, labelWidth, 34f), "閉じる"))
                 settingsVisible = false;
         }
