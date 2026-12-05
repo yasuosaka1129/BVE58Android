@@ -616,6 +616,44 @@ namespace BVE.Unity
                     trainId, startSecondsSinceMidnight);
         }
 
+        /// <summary>
+        /// Adds an autonomous traffic train using the first usable clock time
+        /// in the route station list as its timetable origin. The train should
+        /// be spawned at or before that station's stop point.
+        /// </summary>
+        public bool AddTrafficTrainUsingRouteTimetable(string trainId,
+            double frontChainageMeters, double trainLengthMeters,
+            double initialSpeedMetersPerSecond, double maximumSpeedMetersPerSecond,
+            double accelerationMetersPerSecondSquared)
+        {
+            if (routeTrafficRuntime == null || routeRuntimeProfile == null)
+                return false;
+
+            IList<BveStationStopInfo> stations = routeRuntimeProfile.GetStationStops();
+            if (stations == null) return false;
+
+            for (int i = 0; i < stations.Count; i++)
+            {
+                BveStationStopInfo station = stations[i];
+                if (station == null || station.DistanceMeters < frontChainageMeters)
+                    continue;
+
+                int timetableOriginSeconds;
+                if (station.ParsedArrivalTime.Kind == BveStationTimeKind.ClockTime)
+                    timetableOriginSeconds = station.ParsedArrivalTime.SecondsSinceMidnight;
+                else if (station.ParsedDepartureTime.Kind == BveStationTimeKind.ClockTime)
+                    timetableOriginSeconds = station.ParsedDepartureTime.SecondsSinceMidnight;
+                else
+                    continue;
+
+                return AddTrafficTrain(trainId, frontChainageMeters, trainLengthMeters,
+                    initialSpeedMetersPerSecond, maximumSpeedMetersPerSecond,
+                    accelerationMetersPerSecondSquared, timetableOriginSeconds);
+            }
+
+            return false;
+        }
+
         public bool RemoveTrafficTrain(string trainId)
         {
             return routeTrafficRuntime != null && routeTrafficRuntime.RemoveTrain(trainId);
