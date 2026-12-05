@@ -49,6 +49,9 @@ namespace BVE.Unity.Simulation
         private readonly IList<BveStationStopInfo> stationStops;
         private readonly Dictionary<string, TrafficTrain> trains =
             new Dictionary<string, TrafficTrain>(StringComparer.OrdinalIgnoreCase);
+        // Retain a small bounded backlog when a rendered frame exceeds the per-frame
+        // simulation budget, rather than permanently dropping that elapsed time.
+        private double pendingSimulationSeconds;
 
         public int TrafficTrainCount { get { return trains.Count; } }
 
@@ -147,10 +150,15 @@ namespace BVE.Unity.Simulation
                 routeLengthMeters <= 0.0)
                 return;
 
-            // Use bounded fixed substeps instead of truncating every frame to
-            // 50 ms. The previous clamp made traffic trains run in slow motion
-            // whenever a frame took longer than 50 ms.
-            double simulationRemaining = Math.Min(0.25, deltaTime);
+            if (deltaTime <= 0f) return;
+
+            // Use bounded fixed substeps. Retain up to one second of backlog so a
+            // single slow frame does not permanently discard the remaining time.
+            // At most 250 ms is simulated per rendered frame to protect mobile CPUs.
+            pendingSimulationSeconds = Math.Min(1.0,
+                pendingSimulationSeconds + Math.Min(1.0, deltaTime));
+            double simulationRemaining = Math.Min(0.25, pendingSimulationSeconds);
+            pendingSimulationSeconds -= simulationRemaining;
             while (simulationRemaining > 1e-9)
             {
                 double dt = Math.Min(0.05, simulationRemaining);
