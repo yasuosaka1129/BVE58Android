@@ -20,6 +20,8 @@ namespace BVE.Unity.Import
             @"(?im)^\s*(Route|Title|Vehicle)\s*=\s*(.*?)\s*$", RegexOptions.Compiled);
         private static readonly Regex StationLoadCall = new Regex(
             @"(?i)^\s*Station\s*\.\s*Load\s*\(\s*['""]([^'""]+)['""]\s*\)\s*$", RegexOptions.Compiled);
+        private static readonly Regex SignalLoadCall = new Regex(
+            @"(?i)^\s*Signal\s*\.\s*Load\s*\(\s*['""]([^'""]+)['""]\s*\)\s*$", RegexOptions.Compiled);
         private static readonly Regex IncludeCall = new Regex(
             @"(?i)\bInclude\s*(?:\(\s*[""']([^""']+)[""']\s*\)|[""']([^""']+)[""'])",
             RegexOptions.Compiled);
@@ -53,6 +55,8 @@ namespace BVE.Unity.Import
             route.MapFiles.Clear();
             route.Stations.Clear();
             route.StationListFiles.Clear();
+            route.SignalAspects.Clear();
+            route.SignalAspectListFiles.Clear();
             route.Events.Clear();
             route.StructureAssets.Clear();
             route.StructurePlacements.Clear();
@@ -142,6 +146,8 @@ namespace BVE.Unity.Import
             route.MapFiles.Clear();
             route.Stations.Clear();
             route.StationListFiles.Clear();
+            route.SignalAspects.Clear();
+            route.SignalAspectListFiles.Clear();
             route.Events.Clear();
             route.StructureAssets.Clear();
             route.StructurePlacements.Clear();
@@ -306,6 +312,22 @@ namespace BVE.Unity.Import
                 string commandLine = commandText.Trim().TrimEnd(';').Trim();
                 if (commandLine.Length == 0) continue;
 
+                Match signalLoad = SignalLoadCall.Match(commandLine);
+                if (signalLoad.Success)
+                {
+                    string signalFile = ResolveSafe(Path.GetDirectoryName(sourceFile), signalLoad.Groups[1].Value);
+                    if (signalFile == null || !File.Exists(signalFile))
+                        route.Diagnostics.Add(Path.GetFileName(sourceFile) + ":" + lineNumber +
+                            " Signal aspect list not found or invalid path: " + signalLoad.Groups[1].Value);
+                    else
+                        LoadSignalAspectList(signalFile);
+                    route.Events.Add(new BveRouteEvent {
+                        DistanceMeters = distance, Command = "Signal.Load", Arguments = commandLine,
+                        SourceFile = sourceFile, SourceLine = lineNumber, Category = BveCommandCategory.Signal
+                    });
+                    continue;
+                }
+
                 Match stationLoad = StationLoadCall.Match(commandLine);
                 if (stationLoad.Success)
                 {
@@ -441,6 +463,84 @@ namespace BVE.Unity.Import
             }
             if (!headerSeen)
                 route.Diagnostics.Add("Station list is empty: " + fullPath);
+        }
+
+        private void LoadSignalAspectList(string path)
+        {
+            string fullPath = Path.GetFullPath(path);
+            if (route.SignalAspectListFiles.Contains(fullPath, StringComparer.OrdinalIgnoreCase)) return;
+            route.SignalAspectListFiles.Add(fullPath);
+
+            string[] lines;
+            try { lines = File.ReadAllLines(fullPath, DetectEncoding(fullPath)); }
+            catch (Exception ex)
+            {
+                route.Diagnostics.Add("Cannot read signal aspect list " + fullPath + ": " + ex.Message);
+                return;
+            }
+
+            bool headerSeen = false;
+            BveSignalAspectDefinition previousAspect = null;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = StripComments(lines[i]).Trim();
+                if (line.Length == 0) continue;
+                if (!headerSeen)
+                {
+                    headerSeen = true;
+                    if (line.StartsWith("BveTs Signal Aspects List", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                }
+
+                List<string> columns = SplitCsv(line);
+                if (columns.Count < 2)
+                {
+                    route.Diagnostics.Add(Path.GetFileName(fullPath) + ":" + (i + 1) +
+                        " Signal aspect row has fewer than two columns.");
+                    continue;
+                }
+
+                string key = CsvAt(columns, 0);
+                if (key.Length == 0)
+                {
+                    if (previousAspect == null)
+                    {
+                        route.Diagnostics.Add(Path.GetFileName(fullPath) + ":" + (i + 1) +
+                            " Glare row has no preceding signal aspect.");
+                        continue;
+                    }
+                    for (int column = 1; column < columns.Count; column++)
+                    {
+                        string glareKey = columns[column].Trim();
+                        if (glareKey.Length > 0) previousAspect.GlareStructureKeys.Add(glareKey);
+                    }
+                    continue;
+                }
+
+                var aspect = new BveSignalAspectDefinition
+                {
+                    Key = key,
+                    SourceFile = fullPath,
+                    SourceLine = i + 1
+                };
+                for (int column = 1; column < columns.Count; column++)
+                {
+                    string structureKey = columns[column].Trim();
+                    if (structureKey.Length > 0) aspect.StructureKeys.Add(structureKey);
+                }
+                if (aspect.StructureKeys.Count == 0)
+                    route.Diagnostics.Add(Path.GetFileName(fullPath) + ":" + (i + 1) +
+                        " Signal aspect '" + key + "' has no structure keys.");
+
+                if (route.SignalAspects.ContainsKey(key))
+                    route.Diagnostics.Add(Path.GetFileName(fullPath) + ":" + (i + 1) +
+                        " Duplicate signal aspect key '" + key + "'; the later definition replaces the earlier one.");
+                route.SignalAspects[key] = aspect;
+                previousAspect = aspect;
+            }
+
+            if (!headerSeen)
+                route.Diagnostics.Add("Signal aspect list is empty: " + fullPath);
         }
 
         private static List<string> SplitCsv(string line)
