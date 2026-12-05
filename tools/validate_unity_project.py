@@ -86,7 +86,7 @@ else:
         "double k2 = CurvatureAt(cursor + h * 0.5);",
         "double k4 = CurvatureAt(cursor + h);",
         "(k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0",
-        "(grade1 + 2.0 * grade2 + 2.0 * grade3 + grade4) / 6000.0",
+        "(grade1 + 2.0 * grade2 + 2.0 * grade3 + grade4) / 1000.0",
     ):
         if required not in geometry_text:
             errors.append("Track geometry RK4 integration is incomplete: " + required)
