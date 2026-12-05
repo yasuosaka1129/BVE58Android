@@ -184,7 +184,7 @@ namespace BVE.Unity
             for (int i = 0; i < motorSamples.Count; i++)
             {
                 int sampleNotch;
-                if (!Int32.TryParse(motorSamples[i].Key, out sampleNotch)) continue;
+                if (!Int32.TryParse(motorSamples[i].Key, NumberStyles.Integer, CultureInfo.InvariantCulture, out sampleNotch)) continue;
                 if (sampleNotch <= notch && sampleNotch >= bestKey)
                 {
                     best = motorSamples[i];
