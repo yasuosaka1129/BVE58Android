@@ -13,6 +13,7 @@ internal static class Program
             TestIndependentRailGeometry();
             TestRouteTrackStateInterpreter();
             TestSharedTextDecoder();
+            TestSharedAssetReferenceResolver();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -192,6 +193,41 @@ internal static class Program
         }
         Assert(rejectedUnknownEncoding,
             "unknown text encoding was not reported as unsupported");
+    }
+
+
+    private static void TestSharedAssetReferenceResolver()
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Nagoya_Common/Structures/Platform.x",
+            "LocalRoute/Structures/Platform.x",
+            "LocalRoute/Map/Signal.x"
+        };
+
+        BveAssetReferenceResult common = BveAssetReferenceResolver.Resolve(
+            "LocalRoute/Map/main.map",
+            "Nagoya_Common/Structures/Platform.x",
+            paths);
+        Assert(common.Exists &&
+            common.ResolvedPath == "Nagoya_Common/Structures/Platform.x",
+            "root-level Nagoya_Common shared asset was not resolved");
+
+        BveAssetReferenceResult local = BveAssetReferenceResolver.Resolve(
+            "LocalRoute/main.map",
+            "Structures/Platform.x",
+            paths);
+        Assert(local.Exists &&
+            local.ResolvedPath == "LocalRoute/Structures/Platform.x",
+            "map-relative asset was not preferred over root fallback");
+
+        BveAssetReferenceResult unsafeReference = BveAssetReferenceResolver.Resolve(
+            "LocalRoute/main.map",
+            "../../outside/secret.x",
+            paths);
+        Assert(!unsafeReference.Exists &&
+            !string.IsNullOrEmpty(unsafeReference.Diagnostic),
+            "asset reference escaping the Scenarios tree was accepted");
     }
 
     private static void Assert(bool condition, string message)
