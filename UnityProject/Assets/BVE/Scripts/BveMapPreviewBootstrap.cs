@@ -675,14 +675,21 @@ namespace BVE.Unity
                     ? "次駅 " + (hudStation.DisplayName ?? hudStation.StationKey) +
                         "  あと " + stationDistance.ToString("0") + " m"
                     : "停車駅 " + (hudStation.DisplayName ?? hudStation.StationKey);
-                if (!String.IsNullOrEmpty(hudStation.DepartureTime))
-                    stationLine += "  発 " + hudStation.DepartureTime;
-                GUI.Box(new Rect(margin, margin + 182f * scale, 260f * scale, 30f * scale),
+                GUI.Box(new Rect(margin, margin + 182f * scale, 280f * scale, 30f * scale),
                     stationLine, statusStyle);
+                string arrivalText = hudStation.ParsedArrivalTime.ToDisplayString();
+                string departureText = hudStation.ParsedDepartureTime.ToDisplayString();
+                if (hudStation.ParsedArrivalTime.Kind != BveStationTimeKind.Unspecified ||
+                    hudStation.ParsedDepartureTime.Kind != BveStationTimeKind.Unspecified)
+                {
+                    string timetableLine = "着 " + arrivalText + "   発 " + departureText;
+                    GUI.Box(new Rect(margin, margin + 216f * scale, 280f * scale, 28f * scale),
+                        timetableLine, statusStyle);
+                }
             }
             if (stationDwellStarted && stationDwellRemainingSeconds > 0f)
-                GUI.Box(new Rect(margin, margin + 216f * scale, 230f * scale, 28f * scale),
-                    "発車まで " + stationDwellRemainingSeconds.ToString("0.0") + " 秒", statusStyle);
+                GUI.Box(new Rect(margin, margin + 248f * scale, 230f * scale, 28f * scale),
+                    "停車残り " + stationDwellRemainingSeconds.ToString("0.0") + " 秒", statusStyle);
 
             Rect settingsRect = new Rect(Screen.width - 62f * scale - margin,
                 margin, 62f * scale, 58f * scale);
