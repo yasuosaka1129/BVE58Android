@@ -153,6 +153,7 @@ namespace BVE.Unity.Simulation
         // yet applied to the generic normalized pressure-response prototype.
         public string BrakeSystemType = String.Empty;
         public float MaximumBrakePressurePa = 440000f;
+        public float DoorCloseTimeSeconds = 5f;
     }
 
     public sealed class BveTrainDynamics
@@ -163,6 +164,8 @@ namespace BVE.Unity.Simulation
         public int PowerNotch { get; private set; }
         public int BrakeNotch { get; private set; }
         public bool DoorsClosed { get; private set; } = true;
+        public bool DoorsClosing { get; private set; }
+        public float DoorCloseRemainingSeconds { get; private set; }
         public bool EmergencyBrakeApplied { get; private set; }
         public float ServiceBrakePressureRatio { get; private set; }
         public float AutomaticBrakeRatio { get; private set; }
@@ -173,6 +176,7 @@ namespace BVE.Unity.Simulation
         public int ReverserPosition { get; private set; }
         public string BrakeSystemType { get { return vehicle.BrakeSystemType; } }
         public float MaximumBrakePressurePa { get { return vehicle.MaximumBrakePressurePa; } }
+        public float DoorCloseTimeSeconds { get { return vehicle.DoorCloseTimeSeconds; } }
         public float VehicleMassKg { get { return vehicle.MassKg; } }
         public float MaximumServiceBrakeForceN { get { return vehicle.MaximumServiceBrakeForceN; } }
         public int PowerNotches { get { return vehicle.PowerNotches; } }
@@ -198,6 +202,8 @@ namespace BVE.Unity.Simulation
             vehicle.BrakeNotches = Mathf.Clamp(vehicle.BrakeNotches, 1, 32);
             vehicle.MaximumBrakePressurePa = SanitizePositive(
                 vehicle.MaximumBrakePressurePa, 440000f, 2000000f);
+            vehicle.DoorCloseTimeSeconds = SanitizeNonNegative(
+                vehicle.DoorCloseTimeSeconds, 5f, 120f);
             if (vehicle.BrakeSystemType == null)
                 vehicle.BrakeSystemType = String.Empty;
         }
@@ -283,15 +289,32 @@ namespace BVE.Unity.Simulation
 
         public bool SetDoorsClosed(bool closed)
         {
+            if (closed)
+            {
+                if (DoorsClosed || DoorsClosing) return true;
+                // Keep the train secured throughout the configured door-closing
+                // interval. Traction remains inhibited until the timer completes.
+                DoorsClosing = true;
+                DoorCloseRemainingSeconds = vehicle.DoorCloseTimeSeconds;
+                if (DoorCloseRemainingSeconds <= 0f)
+                {
+                    DoorsClosing = false;
+                    DoorsClosed = true;
+                }
+                return true;
+            }
+
             // Door opening is permitted only after the train has stopped and
-            // the simulated brake pressure has actually built up. Checking only
-            // BrakeNotch rejected automatic/emergency braking, while checking the
-            // handle alone could allow doors before the pneumatic response arrived.
+            // the simulated brake pressure has actually built up. Checking actual
+            // pressure also permits automatic and emergency-brake applications.
             const float minimumDoorBrakePressureRatio = 0.625f;
-            if (!closed && (SpeedMps > 0.15f ||
-                ServiceBrakePressureRatio < minimumDoorBrakePressureRatio))
+            if (SpeedMps > 0.15f ||
+                ServiceBrakePressureRatio < minimumDoorBrakePressureRatio)
                 return false;
-            DoorsClosed = closed;
+
+            DoorsClosing = false;
+            DoorCloseRemainingSeconds = 0f;
+            DoorsClosed = false;
             return true;
         }
 
@@ -320,6 +343,16 @@ namespace BVE.Unity.Simulation
 
         private void StepFixed(float dt, float gradePermille, float speedLimitKmh)
         {
+            if (DoorsClosing)
+            {
+                DoorCloseRemainingSeconds = Mathf.Max(0f, DoorCloseRemainingSeconds - dt);
+                if (DoorCloseRemainingSeconds <= 0f)
+                {
+                    DoorsClosing = false;
+                    DoorsClosed = true;
+                }
+            }
+
             if (!IsFinite(gradePermille)) gradePermille = 0f;
             gradePermille = Mathf.Clamp(gradePermille, -100f, 100f);
             CurrentSpeedLimitKmh = !IsFinite(speedLimitKmh)
