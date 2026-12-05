@@ -14,6 +14,7 @@ public sealed class BveAssetReferenceResult
     public string OriginalReference;
     public string ResolvedPath;
     public bool Exists;
+    public BveAssetFormatInfo FormatInfo;
     public string Diagnostic;
 }
 
@@ -59,6 +60,7 @@ public static class BveAssetReferenceResolver
         {
             result.ResolvedPath = resolved;
             result.Exists = true;
+            result.FormatInfo = BveAssetFormatRegistry.GetOrUnknown(resolved);
             return result;
         }
 
@@ -80,6 +82,8 @@ public static class BveAssetReferenceResolver
 
         result.ResolvedPath = localIsSafe ? safeLocal :
             (rootIsSafe ? safeRoot : string.Empty);
+        result.FormatInfo = BveAssetFormatRegistry.GetOrUnknown(
+            result.ResolvedPath.Length > 0 ? result.ResolvedPath : assetReference);
         result.Diagnostic = "素材ファイルが見つかりません: " +
             (result.ResolvedPath.Length > 0 ? result.ResolvedPath : assetReference);
         return result;
