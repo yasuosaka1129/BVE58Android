@@ -68,6 +68,10 @@ namespace BVE.Unity
         private double lastTrackWindowStartMeters = Double.NaN;
         private const double TrackWindowRebuildThresholdMeters = 25.0;
         private bool settingsVisible;
+        private bool controllerSettingsVisible;
+        private Vector2 controllerSettingsScroll;
+        private string controllerPowerAxisPathInput = String.Empty;
+        private string controllerBrakeAxisPathInput = String.Empty;
         private int touchPowerNotch;
         private int touchBrakeNotch;
         private int reverserPosition;
@@ -342,6 +346,9 @@ namespace BVE.Unity
             if (inputRouter == null)
                 inputRouter = gameObject.AddComponent<BveControllerInputRouter>();
             inputRouter.ConfigureNotches(trainDynamics.PowerNotches, trainDynamics.BrakeNotches);
+            inputRouter.SetCustomAxisPaths(
+                PlayerPrefs.GetString(SettingsPrefix + "ControllerPowerAxis", String.Empty),
+                PlayerPrefs.GetString(SettingsPrefix + "ControllerBrakeAxis", String.Empty));
             touchPowerNotch = Mathf.Clamp(touchPowerNotch, 0, trainDynamics.PowerNotches);
             touchBrakeNotch = Mathf.Clamp(touchBrakeNotch, 0, trainDynamics.BrakeNotches);
             if (panelRenderer != null)
@@ -1152,6 +1159,7 @@ namespace BVE.Unity
                 DrawSettingsWindow(scale);
                 if (GUI.changed) SaveUserSettings();
             }
+            if (controllerSettingsVisible) DrawControllerSettingsWindow(scale);
             if (operationResultVisible) DrawOperationResult(scale);
             if (previousResultVisible) DrawPreviousOperationResult(scale);
             if (operationHistoryVisible) DrawOperationHistory(scale);
@@ -1781,6 +1789,15 @@ namespace BVE.Unity
             if (routeRuntimeProfile != null)
                 routeRuntimeProfile.SetPlatformDoorStations(platformDoorStationNames);
             float actionY = panel.yMax - 88f;
+            if (GUI.Button(new Rect(x, actionY - 42f, labelWidth, 34f), "コントローラー設定"))
+            {
+                controllerPowerAxisPathInput = PlayerPrefs.GetString(
+                    SettingsPrefix + "ControllerPowerAxis", String.Empty);
+                controllerBrakeAxisPathInput = PlayerPrefs.GetString(
+                    SettingsPrefix + "ControllerBrakeAxis", String.Empty);
+                controllerSettingsScroll = Vector2.zero;
+                controllerSettingsVisible = true;
+            }
             BveAndroidRouteImportController routeImporter =
                 GetComponent<BveAndroidRouteImportController>();
             if (routeImporter != null && GUI.Button(
@@ -1792,6 +1809,91 @@ namespace BVE.Unity
             if (GUI.Button(new Rect(x + labelWidth * 0.65f, actionY,
                 labelWidth * 0.35f, 34f), "閉じる"))
                 settingsVisible = false;
+        }
+
+        private void DrawControllerSettingsWindow(float scale)
+        {
+            float width = Mathf.Min(Screen.width - 28f, 520f * scale);
+            float height = Mathf.Min(Screen.height - 28f, 520f * scale);
+            Rect panel = new Rect((Screen.width - width) * 0.5f,
+                (Screen.height - height) * 0.5f, width, height);
+            GUI.Box(panel, String.Empty);
+
+            GUIStyle heading = new GUIStyle(GUI.skin.label);
+            heading.fontSize = Mathf.RoundToInt(21f * scale);
+            heading.fontStyle = FontStyle.Bold;
+            GUI.Label(new Rect(panel.x + 16f, panel.y + 10f, width - 78f, 34f),
+                "コントローラー設定", heading);
+            if (GUI.Button(new Rect(panel.xMax - 54f, panel.y + 8f, 38f, 34f), "×"))
+            {
+                controllerSettingsVisible = false;
+                return;
+            }
+
+            float x = panel.x + 16f;
+            float contentWidth = width - 48f;
+            float top = panel.y + 52f;
+            float bottom = panel.yMax - 58f;
+            Rect viewRect = new Rect(x, top, contentWidth, Mathf.Max(40f, bottom - top));
+            Rect contentRect = new Rect(0f, 0f, contentWidth - 16f, 430f);
+            controllerSettingsScroll = GUI.BeginScrollView(
+                viewRect, controllerSettingsScroll, contentRect);
+
+            GUIStyle body = new GUIStyle(GUI.skin.label);
+            body.fontSize = Mathf.RoundToInt(14f * scale);
+            body.wordWrap = true;
+            GUI.Label(new Rect(0f, 0f, contentRect.width, 38f),
+                inputRouter == null ? "入力機器を初期化していません。" :
+                "接続機器: " + inputRouter.ActiveDeviceName +
+                (inputRouter.HasUsableAxes ? "（軸を認識）" : "（操作軸を確認中）"), body);
+
+            GUI.Label(new Rect(0f, 42f, contentRect.width, 24f),
+                "検出した軸と現在値（レバーを動かすと数値が変わります）", body);
+            string diagnostics = inputRouter != null
+                ? inputRouter.GetAxisDiagnostics(16)
+                : "入力機器がありません。";
+            GUI.Box(new Rect(0f, 68f, contentRect.width, 150f), String.Empty);
+            GUI.Label(new Rect(8f, 74f, contentRect.width - 16f, 138f),
+                diagnostics, body);
+
+            GUI.Label(new Rect(0f, 226f, contentRect.width, 24f),
+                "マスコン（力行）軸のパス", body);
+            controllerPowerAxisPathInput = GUI.TextField(
+                new Rect(0f, 250f, contentRect.width, 32f),
+                controllerPowerAxisPathInput ?? String.Empty);
+            GUI.Label(new Rect(0f, 286f, contentRect.width, 24f),
+                "ブレーキ軸のパス", body);
+            controllerBrakeAxisPathInput = GUI.TextField(
+                new Rect(0f, 310f, contentRect.width, 32f),
+                controllerBrakeAxisPathInput ?? String.Empty);
+            GUI.Label(new Rect(0f, 348f, contentRect.width, 54f),
+                "軸のパスは上の一覧から入力します。空欄なら自動判定に戻ります。", body);
+            GUI.EndScrollView();
+
+            if (GUI.Button(new Rect(panel.x + 16f, panel.yMax - 48f,
+                contentWidth * 0.48f, 34f * scale), "設定を適用"))
+            {
+                if (inputRouter != null)
+                    inputRouter.SetCustomAxisPaths(
+                        controllerPowerAxisPathInput, controllerBrakeAxisPathInput);
+                PlayerPrefs.SetString(SettingsPrefix + "ControllerPowerAxis",
+                    controllerPowerAxisPathInput ?? String.Empty);
+                PlayerPrefs.SetString(SettingsPrefix + "ControllerBrakeAxis",
+                    controllerBrakeAxisPathInput ?? String.Empty);
+                PlayerPrefs.Save();
+                statusMessage = "コントローラーの軸設定を保存しました。";
+            }
+            if (GUI.Button(new Rect(panel.x + 16f + contentWidth * 0.52f,
+                panel.yMax - 48f, contentWidth * 0.48f, 34f * scale), "自動判定に戻す"))
+            {
+                controllerPowerAxisPathInput = String.Empty;
+                controllerBrakeAxisPathInput = String.Empty;
+                if (inputRouter != null)
+                    inputRouter.SetCustomAxisPaths(String.Empty, String.Empty);
+                PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerPowerAxis");
+                PlayerPrefs.DeleteKey(SettingsPrefix + "ControllerBrakeAxis");
+                PlayerPrefs.Save();
+            }
         }
 
         private void BuildTrackPreview(BveTrackGeometry geometry, double routeLength)
