@@ -519,7 +519,7 @@ namespace BVE.Unity.Simulation
         public bool TryGetNextSignalPlacement(double trainDistanceMeters,
             out BveRouteSignalPlacementInfo placement)
         {
-            double distance = Math.Max(0.0, trainDistanceMeters);
+            double distance = NormalizeRouteDistance(trainDistanceMeters);
             int low = 0;
             int high = signalPlacements.Length;
             while (low < high)
@@ -576,7 +576,7 @@ namespace BVE.Unity.Simulation
         public bool TryGetCurrentBlockSection(double trainDistanceMeters,
             out BveRouteBlockSectionInfo section)
         {
-            double distance = Math.Max(0.0, trainDistanceMeters);
+            double distance = NormalizeRouteDistance(trainDistanceMeters);
             int low = 0;
             int high = blockSections.Length;
             while (low < high)
@@ -602,7 +602,7 @@ namespace BVE.Unity.Simulation
         public bool TryGetNextBlockSection(double trainDistanceMeters,
             out BveRouteBlockSectionInfo section)
         {
-            double distance = Math.Max(0.0, trainDistanceMeters);
+            double distance = NormalizeRouteDistance(trainDistanceMeters);
             int low = 0;
             int high = blockSections.Length;
             while (low < high)
@@ -628,7 +628,7 @@ namespace BVE.Unity.Simulation
         public bool TryGetPreviousSignalEvent(double trainDistanceMeters,
             out BveRouteSignalEventInfo signalEvent)
         {
-            double distance = Math.Max(0.0, trainDistanceMeters);
+            double distance = NormalizeRouteDistance(trainDistanceMeters);
             int low = 0;
             int high = signalEvents.Length;
             while (low < high)
@@ -654,7 +654,7 @@ namespace BVE.Unity.Simulation
         public bool TryGetNextSignalEvent(double trainDistanceMeters,
             out BveRouteSignalEventInfo signalEvent)
         {
-            double distance = Math.Max(0.0, trainDistanceMeters);
+            double distance = NormalizeRouteDistance(trainDistanceMeters);
             int low = 0;
             int high = signalEvents.Length;
             while (low < high)
@@ -681,7 +681,7 @@ namespace BVE.Unity.Simulation
 
         public bool TryGetNextStationStop(double trainDistanceMeters, out BveStationStopInfo station)
         {
-            double distance = Math.Max(0.0, trainDistanceMeters);
+            double distance = NormalizeRouteDistance(trainDistanceMeters);
             // Return the next not-yet-cleared station, not only a station whose
             // stopping window currently contains the train. This lets the HUD show
             // the approach distance throughout the preceding station interval.
@@ -726,12 +726,12 @@ namespace BVE.Unity.Simulation
 
         public float GetGradePermille(double distanceMeters)
         {
-            return (float)geometry.GradeAt(Math.Max(0.0, distanceMeters));
+            return (float)geometry.GradeAt(NormalizeRouteDistance(distanceMeters));
         }
 
         public float GetSpeedLimitKmh(double distanceMeters, float fallbackKmh)
         {
-            double distance = Math.Max(0.0, distanceMeters);
+            double distance = NormalizeRouteDistance(distanceMeters);
             int low = 0;
             int high = speedLimitDistances.Length;
             // Upper bound: the last limit event at this chainage wins.
@@ -754,7 +754,7 @@ namespace BVE.Unity.Simulation
         public bool TryGetNextLowerSpeedLimit(double trainDistanceMeters,
             float currentLimitKmh, out double limitDistanceMeters, out float nextLimitKmh)
         {
-            double distance = Math.Max(0.0, trainDistanceMeters);
+            double distance = NormalizeRouteDistance(trainDistanceMeters);
             int low = 0;
             int high = speedLimitDistances.Length;
             while (low < high)
@@ -780,6 +780,16 @@ namespace BVE.Unity.Simulation
             limitDistanceMeters = 0.0;
             nextLimitKmh = current;
             return false;
+        }
+
+        private static double NormalizeRouteDistance(double distanceMeters)
+        {
+            // Invalid external positions must not poison binary-search comparisons:
+            // NaN makes every comparison false and can otherwise select the final event.
+            if (Double.IsNaN(distanceMeters) || Double.IsInfinity(distanceMeters) ||
+                distanceMeters < 0.0)
+                return 0.0;
+            return distanceMeters;
         }
 
         private static float MathfSafeFallback(float value)
