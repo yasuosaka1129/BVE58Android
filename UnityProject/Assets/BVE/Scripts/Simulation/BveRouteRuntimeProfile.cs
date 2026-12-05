@@ -173,7 +173,7 @@ namespace BVE.Unity.Simulation
             var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (!String.IsNullOrWhiteSpace(stationNames))
             {
-                string[] tokens = stationNames.Split(new[] { ',', ';', '\\n', '\\r' },
+                string[] tokens = stationNames.Split(new[] { ',', ';', '\n', '\r' },
                     StringSplitOptions.RemoveEmptyEntries);
                 for (int i = 0; i < tokens.Length; i++)
                 {
