@@ -40,6 +40,25 @@ if manifest_file:
     except (json.JSONDecodeError, AttributeError) as exc:
         errors.append(f"Invalid Unity package manifest: {exc}")
 
+# Track preview meshes must be restricted to the configured visible chainage window.
+track_renderer = PROJECT / "Assets/BVE/Scripts/Rendering/BveTrackMeshRenderer.cs"
+if not track_renderer.is_file():
+    errors.append("Procedural track mesh renderer is missing.")
+else:
+    renderer_text = track_renderer.read_text(encoding="utf-8")
+    if "public float chainageStartMeters" not in renderer_text:
+        errors.append("Track mesh renderer has no visible-window chainage origin.")
+    if "geometry.SampleAt(chainageStartMeters +" not in renderer_text:
+        errors.append("Track mesh samples do not preserve absolute route chainage.")
+    if "chainageStartMeters +" not in renderer_text:
+        errors.append("Sleeper mesh does not use the visible-window chainage origin.")
+if map_bootstrap.is_file():
+    bootstrap_text = map_bootstrap.read_text(encoding="utf-8")
+    if "track.chainageStartMeters = (float)windowStart;" not in bootstrap_text:
+        errors.append("Route preview does not set the visible track window start.")
+    if "track.lengthMeters = (float)(windowEnd - windowStart);" not in bootstrap_text:
+        errors.append("Route preview still generates the full route track mesh.")
+
 # Geometry integration must use all four RK stages for heading, position and grade.
 geometry_file = PROJECT / "Assets/BVE/Scripts/Geometry/BveTrackGeometry.cs"
 if not geometry_file.is_file():
