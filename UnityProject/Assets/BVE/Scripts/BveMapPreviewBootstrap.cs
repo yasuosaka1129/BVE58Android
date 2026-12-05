@@ -381,6 +381,49 @@ namespace BVE.Unity
             }
         }
 
+        /// <summary>
+        /// Applies a route-defined signal index supplied by the block-occupancy system.
+        /// occupiedSectionsAhead is the number of occupied sections ahead of this signal;
+        /// this method does not invent or calculate train occupancy itself.
+        /// </summary>
+        public bool SetSignalAspectForOccupiedSections(int placementSourceOrder,
+            int occupiedSectionsAhead)
+        {
+            if (routeRuntimeProfile == null || occupiedSectionsAhead < 0) return false;
+            BveRouteSignalPlacementInfo placement = null;
+            IList<BveRouteSignalPlacementInfo> placements =
+                routeRuntimeProfile.GetSignalPlacements();
+            for (int i = 0; i < placements.Count; i++)
+            {
+                if (placements[i] != null &&
+                    placements[i].SourceOrder == placementSourceOrder)
+                {
+                    placement = placements[i];
+                    break;
+                }
+            }
+            if (placement == null) return false;
+
+            BveRouteBlockSectionInfo section;
+            if (!routeRuntimeProfile.TryGetCurrentBlockSection(
+                placement.DistanceMeters, out section) || section == null)
+                return false;
+
+            int signalIndex = section.GetSignalIndexForPrecedingTrain(occupiedSectionsAhead);
+            BveStructureSceneRenderer renderer = GetComponent<BveStructureSceneRenderer>();
+            return renderer != null &&
+                renderer.UpdateSignalAspect(placementSourceOrder, signalIndex);
+        }
+
+        /// <summary>Applies an explicit route-defined signal index to a placed signal.</summary>
+        public bool SetSignalAspectIndex(int placementSourceOrder, int signalIndex)
+        {
+            if (signalIndex < 0) return false;
+            BveStructureSceneRenderer renderer = GetComponent<BveStructureSceneRenderer>();
+            return renderer != null &&
+                renderer.UpdateSignalAspect(placementSourceOrder, signalIndex);
+        }
+
         private void BuildFallbackPreview()
         {
             var geometry = new BveTrackGeometry(
