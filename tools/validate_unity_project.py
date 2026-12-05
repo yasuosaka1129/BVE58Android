@@ -583,6 +583,8 @@ if router_file.is_file():
     for required in (
         'joystickPowerAlternatePath = "<Joystick>/y"',
         'joystickBrakeAlternatePath = "<Joystick>/rz"',
+        'joystickBrakeSecondAlternatePath = "<Joystick>/z"',
+        'string[] paths = { primaryPath, alternatePath, joystickBrakeSecondAlternatePath };',
         "FindDeviceAxis(device, powerPath, joystickPowerAlternatePath)",
         "FindDeviceAxis(device, brakePath, joystickBrakeAlternatePath)",
         "private InputControl<float> FindDeviceAxis(",
