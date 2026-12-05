@@ -35,9 +35,18 @@ namespace BVE.Unity.Import
         private readonly Dictionary<string, double> variables =
             new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         private readonly BveRouteDocument route = new BveRouteDocument();
+        // When loading an imported ZIP, keep all relative dependencies inside that package.
+        // A null root preserves the legacy editor-preview behavior for manually supplied files.
+        private string allowedRootDirectory = String.Empty;
 
         public BveRouteDocument LoadScenario(string scenarioPath)
         {
+            return LoadScenario(scenarioPath, null);
+        }
+
+        public BveRouteDocument LoadScenario(string scenarioPath, string packageRootDirectory)
+        {
+            allowedRootDirectory = NormalizeRoot(packageRootDirectory);
             activeIncludes.Clear();
             knownMapFiles.Clear();
             variables.Clear();
@@ -120,6 +129,12 @@ namespace BVE.Unity.Import
         /// </summary>
         public BveRouteDocument LoadMapFile(string mapPath)
         {
+            return LoadMapFile(mapPath, null);
+        }
+
+        public BveRouteDocument LoadMapFile(string mapPath, string packageRootDirectory)
+        {
+            allowedRootDirectory = NormalizeRoot(packageRootDirectory);
             activeIncludes.Clear();
             knownMapFiles.Clear();
             variables.Clear();
@@ -541,14 +556,34 @@ namespace BVE.Unity.Import
             return source;
         }
 
-        private static string ResolveSafe(string directory, string relative)
+        private static string NormalizeRoot(string root)
+        {
+            try
+            {
+                return String.IsNullOrWhiteSpace(root) ? String.Empty : Path.GetFullPath(root);
+            }
+            catch { return String.Empty; }
+        }
+
+        private string ResolveSafe(string directory, string relative)
         {
             try
             {
                 string normalized = relative.Replace('\\', Path.DirectorySeparatorChar)
                     .Replace('/', Path.DirectorySeparatorChar);
                 if (Path.IsPathRooted(normalized)) return null;
-                return Path.GetFullPath(Path.Combine(directory, normalized));
+
+                string resolved = Path.GetFullPath(Path.Combine(directory, normalized));
+                if (!String.IsNullOrEmpty(allowedRootDirectory))
+                {
+                    string root = allowedRootDirectory.TrimEnd(
+                        Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    string rootPrefix = root + Path.DirectorySeparatorChar;
+                    bool isRoot = String.Equals(resolved, root, StringComparison.OrdinalIgnoreCase);
+                    bool isInsideRoot = resolved.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase);
+                    if (!isRoot && !isInsideRoot) return null;
+                }
+                return resolved;
             }
             catch { return null; }
         }
