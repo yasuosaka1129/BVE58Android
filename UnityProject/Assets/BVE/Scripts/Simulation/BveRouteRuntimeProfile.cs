@@ -47,6 +47,43 @@ namespace BVE.Unity.Simulation
         public BveStationTime ParsedDepartureTime;
         public double StoppageSeconds;
         public bool HasPlatformDoors;
+
+        /// <summary>
+        /// Converts this station's arrival clock to elapsed seconds from a service
+        /// origin. Clock values that cross midnight are treated as next-day values.
+        /// Pass, terminal, unspecified and invalid entries are never treated as clocks.
+        /// </summary>
+        public bool TryGetArrivalOffsetSeconds(int serviceOriginSecondsSinceMidnight,
+            out int offsetSeconds)
+        {
+            return TryGetClockOffset(ParsedArrivalTime, serviceOriginSecondsSinceMidnight,
+                out offsetSeconds);
+        }
+
+        /// <summary>Departure counterpart of TryGetArrivalOffsetSeconds.</summary>
+        public bool TryGetDepartureOffsetSeconds(int serviceOriginSecondsSinceMidnight,
+            out int offsetSeconds)
+        {
+            return TryGetClockOffset(ParsedDepartureTime, serviceOriginSecondsSinceMidnight,
+                out offsetSeconds);
+        }
+
+        private static bool TryGetClockOffset(BveStationTime stationTime,
+            int serviceOriginSecondsSinceMidnight, out int offsetSeconds)
+        {
+            offsetSeconds = 0;
+            if (stationTime.Kind != BveStationTimeKind.ClockTime ||
+                stationTime.SecondsSinceMidnight < 0 ||
+                stationTime.SecondsSinceMidnight >= 86400 ||
+                serviceOriginSecondsSinceMidnight < 0 ||
+                serviceOriginSecondsSinceMidnight >= 86400)
+                return false;
+
+            offsetSeconds = stationTime.SecondsSinceMidnight -
+                serviceOriginSecondsSinceMidnight;
+            if (offsetSeconds < 0) offsetSeconds += 86400;
+            return true;
+        }
     }
 
     /// <summary>
