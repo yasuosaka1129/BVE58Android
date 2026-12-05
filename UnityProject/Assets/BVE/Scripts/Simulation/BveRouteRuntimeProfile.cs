@@ -430,6 +430,25 @@ namespace BVE.Unity.Simulation
         }
 
         /// <summary>
+        /// Resolves the structure keys for the selected signal index in a placed
+        /// signal's loaded aspect definition. The caller supplies the index chosen
+        /// by the associated block section's occupancy logic.
+        /// </summary>
+        public bool TryGetSignalStructureKeys(BveRouteSignalPlacementInfo placement,
+            int signalIndex, out string structureKey, out string glareStructureKey)
+        {
+            structureKey = String.Empty;
+            glareStructureKey = String.Empty;
+            if (placement == null || placement.AspectDefinition == null || signalIndex < 0)
+                return false;
+
+            structureKey = placement.AspectDefinition.GetStructureKey(signalIndex);
+            if (String.IsNullOrEmpty(structureKey)) return false;
+            glareStructureKey = placement.AspectDefinition.GetGlareStructureKey(signalIndex);
+            return true;
+        }
+
+        /// <summary>
         /// Finds the next placed ground signal at or ahead of the supplied route distance.
         /// This is placement metadata only; it does not calculate the displayed aspect.
         /// </summary>
