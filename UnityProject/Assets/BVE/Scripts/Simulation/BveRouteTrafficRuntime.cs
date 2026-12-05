@@ -14,6 +14,10 @@ namespace BVE.Unity.Simulation
         {
             public double FrontChainageMeters;
             public double LengthMeters;
+            public double SpeedMetersPerSecond;
+            public double MaximumSpeedMetersPerSecond;
+            public double AccelerationMetersPerSecondSquared;
+            public bool HasAutonomousMotion;
         }
 
         private readonly BveRouteRuntimeProfile profile;
@@ -47,9 +51,60 @@ namespace BVE.Unity.Simulation
             trains[trainId.Trim()] = new TrafficTrain
             {
                 FrontChainageMeters = frontChainageMeters,
-                LengthMeters = trainLengthMeters
+                LengthMeters = trainLengthMeters,
+                HasAutonomousMotion = false
             };
             return true;
+        }
+
+        /// <summary>
+        /// Registers a simple forward-running traffic train. This is a motion
+        /// foundation for later timetable/AI integration, not a BVE schedule parser.
+        /// Speeds are metres per second and acceleration is metres per second squared.
+        /// </summary>
+        public bool SetTrainMotion(string trainId, double frontChainageMeters,
+            double trainLengthMeters, double initialSpeedMetersPerSecond,
+            double maximumSpeedMetersPerSecond, double accelerationMetersPerSecondSquared)
+        {
+            if (Double.IsNaN(initialSpeedMetersPerSecond) ||
+                Double.IsInfinity(initialSpeedMetersPerSecond) || initialSpeedMetersPerSecond < 0.0 ||
+                Double.IsNaN(maximumSpeedMetersPerSecond) ||
+                Double.IsInfinity(maximumSpeedMetersPerSecond) || maximumSpeedMetersPerSecond <= 0.0 ||
+                maximumSpeedMetersPerSecond > 100.0 || initialSpeedMetersPerSecond > maximumSpeedMetersPerSecond ||
+                Double.IsNaN(accelerationMetersPerSecondSquared) ||
+                Double.IsInfinity(accelerationMetersPerSecondSquared) ||
+                accelerationMetersPerSecondSquared <= 0.0 || accelerationMetersPerSecondSquared > 5.0 ||
+                !SetTrainPosition(trainId, frontChainageMeters, trainLengthMeters))
+                return false;
+
+            TrafficTrain train = trains[trainId.Trim()];
+            train.SpeedMetersPerSecond = initialSpeedMetersPerSecond;
+            train.MaximumSpeedMetersPerSecond = maximumSpeedMetersPerSecond;
+            train.AccelerationMetersPerSecondSquared = accelerationMetersPerSecondSquared;
+            train.HasAutonomousMotion = true;
+            return true;
+        }
+
+        /// <summary>Advances autonomous traffic trains without depending on frame rate.</summary>
+        public void Step(float deltaTime, double routeLengthMeters)
+        {
+            if (Single.IsNaN(deltaTime) || Single.IsInfinity(deltaTime) ||
+                Double.IsNaN(routeLengthMeters) || Double.IsInfinity(routeLengthMeters) ||
+                routeLengthMeters <= 0.0)
+                return;
+
+            double dt = Math.Max(0.0, Math.Min(0.05, deltaTime));
+            foreach (TrafficTrain train in trains.Values)
+            {
+                if (train == null || !train.HasAutonomousMotion || dt <= 0.0) continue;
+                train.SpeedMetersPerSecond = Math.Min(
+                    train.MaximumSpeedMetersPerSecond,
+                    train.SpeedMetersPerSecond + train.AccelerationMetersPerSecondSquared * dt);
+                train.FrontChainageMeters = Math.Min(routeLengthMeters,
+                    train.FrontChainageMeters + train.SpeedMetersPerSecond * dt);
+                if (train.FrontChainageMeters >= routeLengthMeters)
+                    train.SpeedMetersPerSecond = 0.0;
+            }
         }
 
         public bool RemoveTrain(string trainId)
