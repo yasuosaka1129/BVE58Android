@@ -38,28 +38,29 @@ namespace BVE.Unity.Geometry
         /// Unqualified Curve/Gradient commands belong to Track 0. Track indices are retained
         /// independently so a later switch/branch resolver can position and connect them.
         /// </summary>
-        public static SortedDictionary<int, BveTrackGeometry> BuildAll(
+        public static SortedDictionary<string, BveTrackGeometry> BuildAll(
             BveRouteDocument route, double integrationStep = 0.25)
         {
             if (route == null) throw new ArgumentNullException(nameof(route));
 
-            var indices = new SortedSet<int> { 0 };
+            var keys = new SortedSet<string>(StringComparer.OrdinalIgnoreCase) { "0" };
             foreach (BveRouteEvent item in route.Events)
             {
-                int index;
-                if (TryGetTrackIndex(item.Command, out index))
-                    indices.Add(index);
+                string key;
+                if (TryGetTrackKey(item.Command, out key)) keys.Add(key);
             }
 
-            var result = new SortedDictionary<int, BveTrackGeometry>();
-            foreach (int index in indices)
+            var result = new SortedDictionary<string, BveTrackGeometry>(StringComparer.OrdinalIgnoreCase);
+            foreach (string key in keys)
             {
                 var trackRoute = new BveRouteDocument { Title = route.Title, LengthMeters = route.LengthMeters };
+                var lateral = new List<BveTrackGeometry.ProfileElement>();
+                var vertical = new List<BveTrackGeometry.ProfileElement>();
                 foreach (BveRouteEvent item in route.Events)
                 {
-                    int eventTrack;
-                    bool explicitTrack = TryGetTrackIndex(item.Command, out eventTrack);
-                    if (explicitTrack ? eventTrack != index : index != 0)
+                    string eventKey;
+                    bool explicitTrack = TryGetTrackKey(item.Command, out eventKey);
+                    if (explicitTrack ? !String.Equals(eventKey, key, StringComparison.OrdinalIgnoreCase) : key != "0")
                         continue;
 
                     string normalizedCommand = explicitTrack
@@ -69,34 +70,112 @@ namespace BVE.Unity.Geometry
                         ? TrackPrefix.Replace(item.Arguments ?? String.Empty, String.Empty)
                         : item.Arguments;
 
-                    trackRoute.Events.Add(new BveRouteEvent {
-                        DistanceMeters = item.DistanceMeters,
-                        Command = normalizedCommand,
-                        Arguments = normalizedArguments,
-                        SourceFile = item.SourceFile,
-                        SourceLine = item.SourceLine,
-                        Category = item.Category
-                    });
+                    if (explicitTrack && !BuildTrackPositionEvent(normalizedCommand,
+                        normalizedArguments, item.DistanceMeters, lateral, vertical))
+                    {
+                        // Geometry commands such as Curve/Gradient are retained for the
+                        // alignment builder. Unsupported track-specific commands are preserved
+                        // as events but do not alter the current geometric centerline.
+                    }
+
+                    if (!explicitTrack || IsAlignmentCommand(normalizedCommand))
+                    {
+                        trackRoute.Events.Add(new BveRouteEvent {
+                            DistanceMeters = item.DistanceMeters,
+                            Command = normalizedCommand,
+                            Arguments = normalizedArguments,
+                            SourceFile = item.SourceFile,
+                            SourceLine = item.SourceLine,
+                            Category = item.Category
+                        });
+                    }
                 }
 
-                result.Add(index, Build(trackRoute, integrationStep));
+                result.Add(key, Build(trackRoute, integrationStep, lateral, vertical));
             }
             return result;
         }
 
         private static readonly Regex TrackPrefix = new Regex(
-            @"^Track\[\d+\]\.", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            @"^Track\\s*\\[\\s*(?:'([^']+)'|""([^""]+)""|([A-Za-z0-9_+-]+))\\s*\\]\\s*\\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        private static readonly Regex TrackIndexPattern = new Regex(
-            @"Track\[(\d+)\]\.", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex TrackKeyPattern = new Regex(
+            @"Track\\s*\\[\\s*(?:'([^']+)'|""([^""]+)""|([A-Za-z0-9_+-]+))\\s*\\]\\s*\\.",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        private static bool TryGetTrackIndex(string command, out int index)
+        private static bool TryGetTrackKey(string command, out string key)
         {
-            index = 0;
+            key = null;
             if (String.IsNullOrEmpty(command)) return false;
-            Match match = TrackIndexPattern.Match(command.Trim());
-            return match.Success && Int32.TryParse(match.Groups[1].Value,
-                NumberStyles.None, CultureInfo.InvariantCulture, out index) && index >= 0;
+            Match match = TrackKeyPattern.Match(command.Trim());
+            if (!match.Success) return false;
+            key = match.Groups[1].Success ? match.Groups[1].Value :
+                match.Groups[2].Success ? match.Groups[2].Value : match.Groups[3].Value;
+            return !String.IsNullOrWhiteSpace(key);
+        }
+
+        private static bool IsAlignmentCommand(string command)
+        {
+            string name = (command ?? String.Empty).Trim().ToLowerInvariant();
+            return name.StartsWith("curve.") || name.StartsWith("gradient.");
+        }
+
+        private static bool BuildTrackPositionEvent(string command, string arguments, double distance,
+            List<BveTrackGeometry.ProfileElement> lateral,
+            List<BveTrackGeometry.ProfileElement> vertical)
+        {
+            string name = (command ?? String.Empty).Trim().ToLowerInvariant();
+            if (name != "position" && name != "x.interpolate" && name != "y.interpolate")
+                return false;
+
+            List<double> args = ReadArguments(arguments);
+            if (args.Count == 0) return true;
+            double x = lateral.Count == 0 ? 0.0 : lateral[lateral.Count - 1].EndValue;
+            double y = vertical.Count == 0 ? 0.0 : vertical[vertical.Count - 1].EndValue;
+            if (name == "position")
+            {
+                x = args[0];
+                if (args.Count > 1) y = args[1];
+            }
+            else if (name == "x.interpolate") x = args[0];
+            else y = args[0];
+
+            ReplaceOffsetProfile(lateral, distance, x);
+            ReplaceOffsetProfile(vertical, distance, y);
+            return true;
+        }
+
+        private static void ReplaceOffsetProfile(List<BveTrackGeometry.ProfileElement> profile,
+            double distance, double target)
+        {
+            double startValue = profile.Count == 0 ? 0.0 : profile[profile.Count - 1].EndValue;
+            if (profile.Count > 0 && distance <= profile[profile.Count - 1].Start)
+                profile.RemoveAt(profile.Count - 1);
+            double start = profile.Count == 0 ? 0.0 : profile[profile.Count - 1].End;
+            if (distance > start)
+                profile.Add(new BveTrackGeometry.ProfileElement {
+                    Start = start, End = distance, StartValue = startValue, EndValue = target
+                });
+            else if (profile.Count == 0)
+                profile.Add(new BveTrackGeometry.ProfileElement {
+                    Start = 0, End = Math.Max(0.001, distance), StartValue = target, EndValue = target
+                });
+        }
+
+        private static BveTrackGeometry Build(BveRouteDocument route, double integrationStep,
+            IEnumerable<BveTrackGeometry.ProfileElement> lateral,
+            IEnumerable<BveTrackGeometry.ProfileElement> vertical)
+        {
+            var horizontal = new List<BveTrackGeometry.HorizontalElement>();
+            var grades = new List<BveTrackGeometry.ProfileElement>();
+            var cants = new List<BveTrackGeometry.ProfileElement>();
+            var gauges = new List<BveTrackGeometry.ProfileElement>();
+            BuildGaugeProfiles(route.Events, route.LengthMeters, gauges);
+            BuildCurves(route.Events, route.LengthMeters, horizontal, cants);
+            BuildGradients(route.Events, route.LengthMeters, grades);
+            return new BveTrackGeometry(horizontal, grades, cants, integrationStep,
+                gauges, lateral, vertical);
         }
 
         private static void BuildGaugeProfiles(IEnumerable<BveRouteEvent> events, double routeLength,
