@@ -1,0 +1,49 @@
+name: Unity Android APK build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ feature/controller-input-foundation ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Check Unity license availability
+        id: license
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        run: |
+          if [ -n "$UNITY_LICENSE" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::UNITY_LICENSE secret is not configured. Unity Editor compilation and APK creation were skipped."
+          fi
+
+      - name: Build Android APK with Unity 6
+        if: steps.license.outputs.available == 'true'
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        with:
+          projectPath: UnityProject
+          unityVersion: 6000.0.32f1
+          targetPlatform: Android
+          buildMethod: BVE.Unity.Editor.BveAndroidBuild.PerformBuild
+          customParameters: -nographics
+
+      - name: Upload Android APK
+        if: steps.license.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: BVE58Android-Unity-Android-APK
+          path: UnityProject/Build/Android/BVE58Android.apk
+          if-no-files-found: error
+          retention-days: 14
