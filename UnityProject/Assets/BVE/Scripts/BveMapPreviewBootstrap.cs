@@ -90,6 +90,8 @@ namespace BVE.Unity
         private void Update()
         {
             UpdateHeadlightRig();
+            if (routeTrafficRuntime != null && loadedRouteLengthMeters > 0.0)
+                routeTrafficRuntime.Step(Time.deltaTime, loadedRouteLengthMeters);
             if (!enablePrototypeDynamics || trainDynamics == null)
             {
                 UpdateTrafficSignalAspects();
@@ -398,6 +400,19 @@ namespace BVE.Unity
         {
             return routeTrafficRuntime != null &&
                 routeTrafficRuntime.SetTrainPosition(trainId, frontChainageMeters, trainLengthMeters);
+        }
+
+        /// <summary>
+        /// Adds a simple autonomous forward-running traffic train for signal/occupancy
+        /// testing. This is not yet populated from BVE timetable data.
+        /// </summary>
+        public bool AddTrafficTrain(string trainId, double frontChainageMeters,
+            double trainLengthMeters, double initialSpeedMetersPerSecond,
+            double maximumSpeedMetersPerSecond, double accelerationMetersPerSecondSquared)
+        {
+            return routeTrafficRuntime != null && routeTrafficRuntime.SetTrainMotion(
+                trainId, frontChainageMeters, trainLengthMeters, initialSpeedMetersPerSecond,
+                maximumSpeedMetersPerSecond, accelerationMetersPerSecondSquared);
         }
 
         public bool RemoveTrafficTrain(string trainId)
