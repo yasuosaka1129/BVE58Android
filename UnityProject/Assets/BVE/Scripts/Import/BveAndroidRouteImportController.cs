@@ -17,6 +17,7 @@ namespace BVE.Unity
         private readonly List<string> routeFiles = new List<string>();
         private Vector2 routeScroll;
         private string message = "BVE路線ZIPを選択してください。";
+        private string installDirectory = String.Empty;
         private bool pickerOpen;
         private bool installing;
         private Task<BveRoutePackageInstaller.InstallResult> installTask;
@@ -97,6 +98,7 @@ namespace BVE.Unity
 
             routeFiles.Clear();
             routeFiles.AddRange(installed.RouteFiles);
+            installDirectory = installed.InstallDirectory;
             message = "取り込み完了。読み込む路線を選択してください。";
             Debug.Log("[BVE Import] " + installed.InstallDirectory +
                 " / entry=" + installed.EntryPointPath +
@@ -130,7 +132,10 @@ namespace BVE.Unity
             for (int i = 0; i < routeFiles.Count; i++)
             {
                 string path = routeFiles[i];
-                string label = Path.GetFileName(path);
+                string relativePath = path;
+                if (!String.IsNullOrEmpty(installDirectory) && path.StartsWith(installDirectory, StringComparison.OrdinalIgnoreCase))
+                    relativePath = path.Substring(installDirectory.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                string label = relativePath;
                 if (GUI.Button(new Rect(0f, i * 54f, width - 42f, 48f), label))
                 {
                     BveMapPreviewBootstrap bootstrap = FindObjectOfType<BveMapPreviewBootstrap>();
@@ -141,8 +146,10 @@ namespace BVE.Unity
                     else
                     {
                         message = "路線を読み込んでいます: " + label;
-                        bootstrap.LoadRoutePreviewFromPath(path);
-                        message = "路線の読み込み処理を実行しました: " + label;
+                        bool loaded = bootstrap.TryLoadRoutePreviewFromPath(path);
+                        message = loaded
+                            ? "路線を読み込みました: " + label
+                            : "路線を読み込めませんでした。ファイル形式や参照先を確認してください: " + label;
                     }
                 }
             }
