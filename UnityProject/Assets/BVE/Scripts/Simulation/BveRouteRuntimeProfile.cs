@@ -525,6 +525,12 @@ namespace BVE.Unity.Simulation
         /// Gets the most recent parsed Section.Begin boundary at or before the
         /// supplied route distance. Returns false before the first boundary.
         /// </summary>
+        /// <summary>Returns the ordered Section.Begin boundaries used by traffic occupancy.</summary>
+        public IList<BveRouteBlockSectionInfo> GetBlockSections()
+        {
+            return Array.AsReadOnly(blockSections);
+        }
+
         public bool TryGetCurrentBlockSection(double trainDistanceMeters,
             out BveRouteBlockSectionInfo section)
         {
