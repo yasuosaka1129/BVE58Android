@@ -422,6 +422,13 @@ namespace BVE.Unity
 
             string autoModeLabel = automaticBrakeMode == BveAutomaticBrakeMode.Off ? "OFF" :
                 (automaticBrakeMode == BveAutomaticBrakeMode.AllStations ? "全駅" : "ホームドア駅のみ");
+            Rect speedProtectionButton = new Rect(16f, Screen.height - 120f, 300f, 48f);
+            if (GUI.Button(speedProtectionButton, "速度制限自動ブレーキ: " +
+                (automaticSpeedLimitProtectionEnabled ? "ON" : "OFF") + "  (切替)"))
+            {
+                automaticSpeedLimitProtectionEnabled = !automaticSpeedLimitProtectionEnabled;
+            }
+
             Rect autoBrakeButton = new Rect(16f, Screen.height - 64f, 300f, 48f);
             if (GUI.Button(autoBrakeButton, "停車自動ブレーキ: " + autoModeLabel + "  (切替)"))
             {
