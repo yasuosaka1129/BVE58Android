@@ -209,7 +209,7 @@ public static class BveRouteTimetableParser
             ((argument[0] == '"' && argument[argument.Length - 1] == '"') ||
              (argument[0] == '\'' && argument[argument.Length - 1] == '\'')))
             argument = argument.Substring(1, argument.Length - 2);
-        argument = argument.Replace("\\\""", "\"");
+        argument = argument.Replace("\"\"", "\"");
         return argument.Length > 0;
     }
 
