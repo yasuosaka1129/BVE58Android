@@ -602,13 +602,13 @@ internal static class Program
             "BveTs Scenario\n" +
             "Title = World Launch Test\n" +
             "Route = route.map\n" +
-            "Vehicle = vehicle.train\n");
+            "Vehicle = Vehicle/Vehicle.txt\n");
 
         var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "Sample/scenario.txt",
             "Sample/route.map",
-            "Sample/vehicle.train"
+            "Sample/Vehicle/Vehicle.txt"
         };
         scenario.ResolvedRoutes = BveScenarioReferenceResolver.Resolve(
             scenario.SourceName, scenario.Routes, available);
@@ -635,7 +635,16 @@ internal static class Program
             " MeshMaterialList { 1; 1; 0;; " +
             "Material PlatformMat { 1;1;1;1;; 16; 0;0;0;; 0;0;0;; } }\n" +
             "}\n");
-        tree.Add("Sample/vehicle.train", "placeholder");
+        tree.Add("Sample/Vehicle/Vehicle.txt",
+            "BveTs Vehicle 2.00:utf-8\n" +
+            "PerformanceCurve = Performance/curve.txt\n" +
+            "Parameters = Parameters.txt\n" +
+            "Sound = Sound.cfg\n");
+        tree.Add("Sample/Vehicle/Performance/curve.txt", "performance");
+        tree.Add("Sample/Vehicle/Parameters.txt", "parameters");
+        tree.Add("Sample/Vehicle/Sound.cfg",
+            "[Horn]\nBegin = Sound/horn.wav\n");
+        tree.Add("Sample/Vehicle/Sound/horn.wav", "audio");
 
         var world = new BveWorldRuntime();
         BveScenarioWorldLoadResult opened = BveScenarioWorldLauncher.Open(
@@ -646,8 +655,16 @@ internal static class Program
             string.Join(" | ", opened.Diagnostics));
         Assert(opened.Plan != null &&
             opened.Plan.RoutePath == "Sample/route.map" &&
-            opened.Plan.VehiclePath == "Sample/vehicle.train",
+            opened.Plan.VehiclePath == "Sample/Vehicle/Vehicle.txt",
             "scenario launch plan paths were not preserved");
+        Assert(opened.Vehicle != null &&
+            opened.Vehicle.Get("PerformanceCurve") != null &&
+            opened.Vehicle.Get("PerformanceCurve").Exists,
+            "scenario launch did not load and resolve Vehicle.txt references");
+        Assert(opened.VehicleSound != null &&
+            opened.VehicleSound.Entries.Count == 1 &&
+            opened.VehicleSound.Entries[0].Exists,
+            "scenario launch did not load and resolve the vehicle Sound.cfg");
         Assert(opened.Route != null && opened.Route.Document.Commands.Count == 10,
             "route commands did not reach the world launch result");
         Assert(world.StructureModels != null && world.StructureModels.IsValid &&
