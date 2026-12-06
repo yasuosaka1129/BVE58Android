@@ -132,6 +132,22 @@ internal static class Program
             BveDrivingInputRuntime.BuildPanelTextureKey("panel.png", "0000FF") !=
             BveDrivingInputRuntime.BuildPanelTextureKey("panel.png", "FF00FF"),
             "Panel2 texture key validation or per-color texture caching failed");
+        Assert(BveDrivingInputRuntime.TryGetSignedPanelCurrent(2, 0,
+            true, 420.0, true, 0.0, out double tractionCurrent) &&
+            tractionCurrent == 420.0,
+            "Panel2 ammeter did not select positive traction current");
+        Assert(BveDrivingInputRuntime.TryGetSignedPanelCurrent(0, 3,
+            true, 0.0, true, 180.0, out double brakingCurrent) &&
+            brakingCurrent == -180.0,
+            "Panel2 ammeter did not show braking current as negative");
+        Assert(BveDrivingInputRuntime.TryGetSignedPanelCurrent(0, 0,
+            true, 0.0, true, 0.0, out double coastingCurrent) &&
+            coastingCurrent == 0.0 &&
+            !BveDrivingInputRuntime.TryGetSignedPanelCurrent(2, 0,
+            false, 0.0, true, 50.0, out double missingCurrent) &&
+            !BveDrivingInputRuntime.TryGetSignedPanelCurrent(0, 2,
+            true, 0.0, false, 0.0, out missingCurrent),
+            "Panel2 ammeter did not handle coasting or missing telemetry safely");
         Assert(Math.Abs(BveDrivingInputRuntime.MetersPerSecondToMilesPerHour(10.0) -
             22.369362920544) < 1e-9 &&
             BveDrivingInputRuntime.MetersPerSecondToMilesPerHour(-10.0) > 22.36 &&
