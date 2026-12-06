@@ -14,6 +14,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         new List<BvePassengerMotionRuntime>();
     public BveTrackRailGeometry RailGeometry { get; private set; }
     public BveVehicleMotionConfig MotionConfig { get; private set; }
+    public BveVehicleConsistLayout ConsistLayout { get; private set; }
     public BveVehicleMotionState MotionState { get; private set; }
     public BveVehiclePose CurrentPose { get; private set; }
     public GameObject VehicleObject { get; private set; }
@@ -233,6 +234,14 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         }
 
         BveVehicleMotionConfig config = loadResult.VehicleMotionConfig;
+        BveVehicleConsistLayout consistLayout = null;
+        if (loadResult.VehicleParameters != null &&
+            !BveVehicleConsistLayout.TryCreate(
+                loadResult.VehicleParameters, out consistLayout, out diagnostic))
+        {
+            diagnostic = "編成レイアウトを作成できません: " + diagnostic;
+            return false;
+        }
         if (!ConfigureFromScenarioLoadResult(loadResult, out diagnostic))
             return false;
         if (!Initialize(vehicleObject, railGeometry, routeStartTrackPosition,
@@ -241,6 +250,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             diagnostic = "シナリオの車両設定でランタイムを初期化できませんでした。";
             return false;
         }
+        ConsistLayout = consistLayout;
         return true;
     }
 
@@ -270,6 +280,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         RailGeometry = railGeometry;
         RouteStartTrackPosition = routeStartTrackPosition;
         MotionConfig = motionConfig;
+        ConsistLayout = null;
         MotionState = new BveVehicleMotionState
         {
             SpeedMps = 0.0,
