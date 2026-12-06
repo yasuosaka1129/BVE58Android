@@ -1145,6 +1145,7 @@ internal static class Program
         var performance = new BveVehiclePerformanceLoader.Result();
         performance.Tables.Add("Power.Force", CreateRuntimeTestTable(10000.0, 20000.0));
         performance.Tables.Add("Power.Current", CreateRuntimeTestTable(100.0, 200.0));
+        performance.Tables.Add("Power.MaxForce", CreateRuntimeTestTable(15000.0, 15000.0));
         performance.Tables.Add("Brake.Force", CreateRuntimeTestTable(60000.0, 60000.0));
         performance.Tables.Add("Brake.Current", CreateRuntimeTestTable(0.0, 0.0));
         var powerParameters = new BveVehicleStepParameterTable { CurveCount = 2 };
@@ -1180,8 +1181,9 @@ internal static class Program
         Assert(controller.PowerStepState != null &&
             controller.PowerStepState.CurveIndex == 1 &&
             controller.LastPowerSample != null &&
-            Math.Abs(controller.LastPowerSample.TractiveOrBrakeForceN - 20000.0) < 1e-6,
-            "runtime controller did not advance and sample the selected BVE power curve");
+            Math.Abs(controller.LastPowerSample.TractiveOrBrakeForceN - 20000.0) < 1e-6 &&
+            Math.Abs(controller.LastPowerSample.AppliedForceN - 15000.0) < 1e-6,
+            "runtime controller did not advance, cap, and sample the selected BVE power curve");
 
         double speedBeforeBveBrake = controller.MotionState.SpeedMps;
         controller.SetController(0, 8, 1);
