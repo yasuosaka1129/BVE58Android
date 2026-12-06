@@ -451,18 +451,20 @@ public static class BveVehiclePerformanceLoader
             }
             result.ResolvedReferences[key] = reference.ResolvedPath;
 
-            if (item.Key.Equals("Params", StringComparison.OrdinalIgnoreCase))
+            int separator = key.IndexOf('.');
+            string itemName = separator < 0 ? key : key.Substring(separator + 1);
+            if (itemName.Equals("Params", StringComparison.OrdinalIgnoreCase))
             {
                 BveVehicleStepParameterTable parameters =
                     LoadStepParameters(tree, reference.ResolvedPath, result.Diagnostics);
                 if (parameters != null)
                     result.StepParameters[key] = parameters;
             }
-            else if (item.Key.Equals("Force", StringComparison.OrdinalIgnoreCase) ||
-                item.Key.Equals("MaxForce", StringComparison.OrdinalIgnoreCase) ||
-                item.Key.Equals("Current", StringComparison.OrdinalIgnoreCase) ||
-                item.Key.Equals("MaxCurrent", StringComparison.OrdinalIgnoreCase) ||
-                item.Key.Equals("NoLoadCurrent", StringComparison.OrdinalIgnoreCase))
+            else if (itemName.Equals("Force", StringComparison.OrdinalIgnoreCase) ||
+                itemName.Equals("MaxForce", StringComparison.OrdinalIgnoreCase) ||
+                itemName.Equals("Current", StringComparison.OrdinalIgnoreCase) ||
+                itemName.Equals("MaxCurrent", StringComparison.OrdinalIgnoreCase) ||
+                itemName.Equals("NoLoadCurrent", StringComparison.OrdinalIgnoreCase))
             {
                 BveVehiclePerformanceTable table =
                     LoadTable(tree, reference.ResolvedPath, result.Diagnostics);
@@ -552,20 +554,23 @@ public static class BveVehiclePerformanceLoader
             result.Diagnostics.Add("[" + section +
                 "] Force と Current の特性曲線数が一致しません。");
 
-        foreach (string key in new[] { "MaxForce", "MaxCurrent", "NoLoadCurrent" })
+        if (hasForce)
         {
-            BveVehiclePerformanceTable other;
-            if (hasForce && result.Tables.TryGetValue(section + "." + key, out other) &&
-                other.CurveCount != force.CurveCount)
-                result.Diagnostics.Add("[" + section + "] Force と " + key +
-                    " の特性曲線数が一致しません。");
-        }
+            foreach (string key in new[] { "MaxForce", "Current", "MaxCurrent", "NoLoadCurrent" })
+            {
+                BveVehiclePerformanceTable other;
+                if (result.Tables.TryGetValue(section + "." + key, out other) &&
+                    other.CurveCount != force.CurveCount)
+                    result.Diagnostics.Add("[" + section + "] Force と " + key +
+                        " の特性曲線数が一致しません。");
+            }
 
-        BveVehicleStepParameterTable parameters;
-        if (hasForce && result.StepParameters.TryGetValue(section + ".Params", out parameters) &&
-            parameters.CurveCount != force.CurveCount)
-            result.Diagnostics.Add("[" + section +
-                "] Force と Params の特性曲線数が一致しません。");
+            BveVehicleStepParameterTable parameters;
+            if (result.StepParameters.TryGetValue(section + ".Params", out parameters) &&
+                parameters.CurveCount != force.CurveCount)
+                result.Diagnostics.Add("[" + section +
+                    "] Force と Params の特性曲線数が一致しません。");
+        }
     }
 
     private static bool TryDecodeUtf8(byte[] bytes, out string text,
