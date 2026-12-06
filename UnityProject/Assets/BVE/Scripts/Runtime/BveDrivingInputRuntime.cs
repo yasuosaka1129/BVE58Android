@@ -132,8 +132,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         GUI.Label(new Rect(panelX + 10f, panelY + 60f, panelWidth - 20f, 18f), currentText);
         if (panel2Config != null)
             GUI.Label(new Rect(panelX + 10f, panelY + 78f, panelWidth - 20f, 16f),
-                "設定要素 " + panel2Config.Elements.Count + " 件 / " +
-                panel2Config.Width + "×" + panel2Config.Height);
+                "設定要素 " + panel2Config.Elements.Count + " 件 / X解像度 " +
+                panel2Config.Width);
     }
 
     internal static string FormatInstrumentValue(float value, string unit, float maximum)
