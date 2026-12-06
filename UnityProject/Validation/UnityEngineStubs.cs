@@ -149,6 +149,15 @@ namespace UnityEngine
 
     public struct Quaternion
     {
+        public static Quaternion identity { get { return new Quaternion(); } }
+        public static Quaternion Euler(float x, float y, float z)
+        {
+            return new Quaternion();
+        }
+        public static Quaternion operator *(Quaternion a, Quaternion b)
+        {
+            return new Quaternion();
+        }
         public static Quaternion LookRotation(Vector3 forward, Vector3 upwards)
         {
             return new Quaternion();
