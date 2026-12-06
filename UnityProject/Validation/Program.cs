@@ -1490,6 +1490,27 @@ internal static class Program
             "performance loader did not resolve and load all four supported tables");
         Assert(loaded.Diagnostics.Count == 0,
             "valid performance curve files produced diagnostics");
+        BveVehiclePerformanceSample powerSample;
+        string evaluationDiagnostic;
+        Assert(BveVehiclePerformanceEvaluator.TryEvaluate(
+            loaded, "Power", 50.0, 0, out powerSample, out evaluationDiagnostic),
+            "power performance evaluator failed: " + evaluationDiagnostic);
+        Assert(Math.Abs(powerSample.TractiveOrBrakeForceN - 60000.0) < 1e-6 &&
+            Math.Abs(powerSample.MotorCurrentA - 600.0) < 1e-6,
+            "power evaluator did not interpolate force and current");
+        double stepDelay;
+        Assert(powerSample.TryGetStepParameter("StepDelay_Up", out stepDelay) &&
+            Math.Abs(stepDelay - 0.2) < 1e-6,
+            "power evaluator did not expose the selected curve step parameter");
+
+        BveVehiclePerformanceSample brakeSample;
+        Assert(BveVehiclePerformanceEvaluator.TryEvaluate(
+            loaded, "Brake", 50.0, 0, out brakeSample, out evaluationDiagnostic) &&
+            Math.Abs(brakeSample.TractiveOrBrakeForceN - 50000.0) < 1e-6,
+            "electric brake performance evaluator did not interpolate force");
+        Assert(!BveVehiclePerformanceEvaluator.TryEvaluate(
+            loaded, "Power", 50.0, 5, out powerSample, out evaluationDiagnostic),
+            "performance evaluator accepted an invalid curve index");
 
         tree.Add("Vehicle/performance/outside.txt", "not used");
         tree.Add("Vehicle/performance/invalid.txt",
