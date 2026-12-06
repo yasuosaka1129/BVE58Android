@@ -1225,6 +1225,11 @@ internal static class Program
             "runtime controller did not interpolate empty/full-load Force samples");
         Assert(Math.Abs(controller.LastPowerSample.AppliedCurrentA - 300.0) < 1e-6,
             "runtime controller did not interpolate empty/full-load Current samples");
+        Assert(controller.HasPowerCurrent &&
+            Math.Abs(controller.PowerCurrentA - 300.0) < 1e-6,
+            "runtime controller did not expose applied power current for cab telemetry");
+        Assert(!controller.HasBrakeCurrent,
+            "runtime controller reported brake current before a brake sample existed");
 
         double speedBeforeBveBrake = controller.MotionState.SpeedMps;
         controller.SetController(0, 8, 1);
