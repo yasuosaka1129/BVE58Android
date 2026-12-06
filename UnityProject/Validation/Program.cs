@@ -1358,12 +1358,21 @@ internal static class Program
                 "passenger recovery simulation failed");
         Assert(Math.Abs(passenger.PitchDegrees) < pitchAfterRecoveryStart,
             "passenger body did not recover toward upright after braking");
+        Assert(passenger.Step(0.0, 6.0, 0.1),
+            "passenger curve response step failed");
+        Assert(passenger.RollDegrees > 0.0 &&
+            passenger.RollDegrees <= 38.0 &&
+            Math.Abs(passenger.LateralAccelerationMps2 - 6.0) < 1e-9,
+            "lateral acceleration did not produce a bounded passenger curve lean");
         Assert(!passenger.Step(double.NaN, 0.1) &&
+            !passenger.Step(0.0, double.PositiveInfinity, 0.1) &&
             !passenger.Step(0.0, 0.0),
             "invalid passenger motion inputs were accepted");
 
         passenger.ClearPassengers();
-        Assert(Math.Abs(passenger.PitchDegrees) < 1e-9,
+        Assert(Math.Abs(passenger.PitchDegrees) < 1e-9 &&
+            Math.Abs(passenger.RollDegrees) < 1e-9 &&
+            Math.Abs(passenger.LateralAccelerationMps2) < 1e-9,
             "clearing passenger rigs did not reset the motion state");
     }
 
