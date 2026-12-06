@@ -1297,7 +1297,7 @@ internal static class Program
         var controller = new BveVehicleRuntimeController();
         string diagnostic;
         Assert(controller.InitializeFromScenarioLoadResult(
-            vehicleObject, geometry, 0.0, loadResult, out diagnostic),
+            vehicleObject, geometry, 50.0, loadResult, out diagnostic),
             "controller did not initialize from scenario vehicle data: " + diagnostic);
         Assert(Math.Abs(controller.MotionConfig.MassKg - 92000.0) < 1e-6 &&
             controller.LoadCompensatingEnabled,
@@ -1309,6 +1309,20 @@ internal static class Program
             !controller.ConsistLayout.Cars[0].IsMotorcar &&
             Math.Abs(controller.ConsistLayout.TotalMassKg - 92000.0) < 1e-6,
             "scenario Dynamics consist layout was not connected to the runtime");
+        BveVehiclePose firstCarPose;
+        BveVehiclePose lastCarPose;
+        Assert(controller.TryGetConsistCarPose(
+            0, out firstCarPose, out diagnostic) &&
+            controller.TryGetConsistCarPose(
+            2, out lastCarPose, out diagnostic),
+            "per-car route poses could not be evaluated: " + diagnostic);
+        Assert(Math.Abs(firstCarPose.TrackPosition - 69.5) < 1e-6 &&
+            Math.Abs(lastCarPose.TrackPosition - 30.5) < 1e-6 &&
+            firstCarPose.TrackPosition > lastCarPose.TrackPosition,
+            "per-car positions were not distributed around the consist center");
+        Assert(!controller.TryGetConsistCarPose(
+            3, out firstCarPose, out diagnostic),
+            "out-of-range consist car index was accepted");
         var missingVehicleResult = new BveScenarioWorldLoadResult
         {
             Plan = new BveScenarioLaunchPlan { RoutePath = "route.map" },
