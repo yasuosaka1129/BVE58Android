@@ -132,6 +132,11 @@ internal static class Program
             BveDrivingInputRuntime.BuildPanelTextureKey("panel.png", "0000FF") !=
             BveDrivingInputRuntime.BuildPanelTextureKey("panel.png", "FF00FF"),
             "Panel2 texture key validation or per-color texture caching failed");
+        Assert(Math.Abs(BveDrivingInputRuntime.MetersPerSecondToMilesPerHour(10.0) -
+            22.369362920544) < 1e-9 &&
+            BveDrivingInputRuntime.MetersPerSecondToMilesPerHour(-10.0) > 22.36 &&
+            BveDrivingInputRuntime.MetersPerSecondToMilesPerHour(double.NaN) == 0.0,
+            "Panel2 mph speed conversion did not handle normal, reverse or invalid speed");
         Assert(BveDrivingInputRuntime.TryGetPanelClockSubjectValue(
             "hour", 21.5, out double clockHour) && clockHour == 21.0,
             "Panel2 hour subject did not return the integer hour");
