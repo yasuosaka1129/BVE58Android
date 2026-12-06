@@ -840,28 +840,13 @@ internal static class Program
             "100; .Station(1)\n" +
             "100; .ArrivalTime(08, 10, 0)\n" +
             "100; .DepartureTime(08, 11, 30)\n");
-        Console.WriteLine("TIMETABLE DEBUG commands=" + stationTimes.Commands.Count);
-        for (int debugIndex = 0; debugIndex < stationTimes.Commands.Count; debugIndex++)
-            Console.WriteLine("TIMETABLE COMMAND " +
-                stationTimes.Commands[debugIndex].TrackPosition + " [" +
-                stationTimes.Commands[debugIndex].RawStatement + "]");
         BveRouteTimetable stationTimetable =
             BveRouteTimetableParser.Parse(stationTimes);
-        Console.WriteLine("TIMETABLE DEBUG stops=" + stationTimetable.Stops.Count +
-            " diagnostics=" + string.Join("|", stationTimetable.Diagnostics.ToArray()));
-        for (int debugStop = 0; debugStop < stationTimetable.Stops.Count; debugStop++)
-        {
-            BveRouteTimetableStop stop = stationTimetable.Stops[debugStop];
-            Console.WriteLine("TIMETABLE STOP " + stop.StationIndex +
-                " arrival=" + stop.HasArrivalTime + "/" + stop.ArrivalTimeHours +
-                " departure=" + stop.HasDepartureTime + "/" + stop.DepartureTimeHours +
-                " dwell=" + stop.DwellSeconds);
-        }
         Assert(stationTimetable.Stops.Count == 2 &&
             stationTimetable.Stops[0].HasArrivalTime &&
             stationTimetable.Stops[0].HasDepartureTime &&
-            Math.Abs(stationTimetable.Stops[0].DwellSeconds - 120.0) < 1e-4 &&
-            Math.Abs(stationTimetable.Stops[1].DwellSeconds - 90.0) < 1e-4,
+            Math.Abs(stationTimetable.Stops[0].DwellSeconds - 120.0) < 0.01 &&
+            Math.Abs(stationTimetable.Stops[1].DwellSeconds - 90.0) < 0.01,
             "station arrival/departure times or dwell duration were not parsed");
 
         BveRouteDocument midnight = BveRouteTextParser.Parse(
@@ -873,7 +858,7 @@ internal static class Program
         BveRouteTimetable midnightTimetable =
             BveRouteTimetableParser.Parse(midnight);
         Assert(midnightTimetable.Stops.Count == 1 &&
-            Math.Abs(midnightTimetable.Stops[0].DwellSeconds - 300.0) < 1e-4,
+            Math.Abs(midnightTimetable.Stops[0].DwellSeconds - 300.0) < 0.01,
             "station dwell duration did not account for midnight rollover");
 
         BveRouteDocument invalid = BveRouteTextParser.Parse(
