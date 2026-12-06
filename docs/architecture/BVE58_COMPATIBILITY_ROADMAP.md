@@ -106,3 +106,11 @@ Run a broad, permission-cleared route/vehicle corpus. Compare parser outputs, ev
 - BveWorldRuntime.LoadStructureModels now connects Scenarios model loading to the route geometry and placement catalog.
 - Validation covers selected-rail preservation, interpolated placement coordinates, out-of-range rejection and generated instance mesh/position assignment.
 - Remaining verification: compare axis/sign/model-origin conventions with BVE5.8 reference output; support route-specific rail semantics beyond the currently interpreted geometry subset; add textures and other scenery commands. Unity Editor and Android device rendering remain untested.
+
+
+### Latest Unity C# increment — PNG/JPEG material textures
+
+- Added a bounded texture loader for PNG/JPG/JPEG files referenced by text-.x materials. Encoded image input is capped at 32 MiB and unsupported extensions (including DDS) are rejected with explicit diagnostics.
+- Structure model loading now resolves each material texture relative to the model file and the Scenarios tree, reads the image bytes, decodes them through Unity ImageConversion, and assigns the resulting Texture2D to the corresponding material.
+- Added source validation coverage for PNG/JPEG acceptance, sampling settings, empty data and unsupported DDS rejection. The CI validation stubs exercise integration and input guards; they do not perform real image decoding.
+- Remaining work: DDS decoding, texture lifetime cleanup, non-UTF-8 .x text support, material transparency/specular fidelity, and actual Unity Editor/Android device rendering verification.
