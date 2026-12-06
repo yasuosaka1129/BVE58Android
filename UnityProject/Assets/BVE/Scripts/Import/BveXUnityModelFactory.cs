@@ -19,6 +19,14 @@ public static class BveXUnityModelFactory
 {
     public static BveXUnityModelResult Create(BveXMesh source, string objectName)
     {
+        return Create(source, objectName, null);
+    }
+
+    public static BveXUnityModelResult Create(
+        BveXMesh source,
+        string objectName,
+        IDictionary<BveXMaterial, Texture2D> resolvedTextures)
+    {
         var result = new BveXUnityModelResult();
         BveXUnityMeshResult meshResult = BveXUnityMeshBuilder.Build(
             source, objectName);
@@ -29,7 +37,7 @@ public static class BveXUnityModelFactory
         List<Material> materials;
         List<string> materialDiagnostics;
         if (!BveXUnityMaterialBuilder.TryBuild(
-            source, out materials, out materialDiagnostics))
+            source, resolvedTextures, out materials, out materialDiagnostics))
         {
             result.Diagnostics.AddRange(materialDiagnostics);
             UnityEngine.Object.Destroy(meshResult.Mesh);
