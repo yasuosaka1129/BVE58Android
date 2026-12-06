@@ -45,6 +45,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (panel2Config == null) return;
         needleAngles = new double[panel2Config.Elements.Count];
         needleAngularVelocities = new double[panel2Config.Elements.Count];
+        for (int i = 0; i < panel2Config.Elements.Count; i++)
+            if (panel2Config.Elements[i] != null)
+                needleAngles[i] = panel2Config.Elements[i].InitialAngle;
         if (scenarioTree == null)
         {
             panelTextureDiagnostic = "Panel2.cfg の画像を読む Scenarios ツリーがありません。";
@@ -293,8 +296,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             (element.LastAngle - element.InitialAngle) * ratio;
         if (needleAngles == null || index >= needleAngles.Length) return;
 
-        if (element.NaturalFrequency > 0.0 && element.DampingRatio >= 0.0)
+        if (element.HasNaturalFrequency && element.HasDampingRatio)
         {
+            if (element.NaturalFrequency <= 0.0) return;
             double dt = Math.Max(0.0, Math.Min(0.05, Time.deltaTime));
             double omega = element.NaturalFrequency;
             double acceleration = omega * omega * (targetAngle - needleAngles[index]) -
