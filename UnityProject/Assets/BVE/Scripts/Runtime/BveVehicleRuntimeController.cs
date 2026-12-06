@@ -1,14 +1,17 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
 /// Connects the deterministic motion core to a Unity vehicle transform.
 /// Call Step from the host fixed-step loop after supplying controller notches.
-/// The scenario launcher parses BVE performance tables, but curve selection
-/// and applying sampled forces here are still pending.
+/// The controller samples loaded BVE performance tables and updates step-control
+/// curve state. Feeding sampled forces into the motion model remains pending.
 /// </summary>
 public sealed class BveVehicleRuntimeController : MonoBehaviour
 {
+    private readonly List<BvePassengerMotionRuntime> passengerRuntimes =
+        new List<BvePassengerMotionRuntime>();
     public BveTrackRailGeometry RailGeometry { get; private set; }
     public BveVehicleMotionConfig MotionConfig { get; private set; }
     public BveVehicleMotionState MotionState { get; private set; }
