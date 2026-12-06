@@ -834,10 +834,7 @@ internal static class Program
         BveRouteDocument stationTimes = BveRouteTextParser.Parse(
             "timetable-stations.map",
             "BveTs Map 2.02:utf-8\n" +
-            "0; .Station(0)\n" +
-            "0; .Name(\"Central Station\")\n" +
-            "0; .ArrivalTime(08:00)\n" +
-            "0; .DepartureTime(08:02)\n" +
+            "0; .Station(0).Name(\"Central Station\").ArrivalTime(08:00).DepartureTime(08:02)\n" +
             "100; .Station(1)\n" +
             "100; .ArrivalTime(08, 10, 0)\n" +
             "100; .DepartureTime(08, 11, 30)\n");
