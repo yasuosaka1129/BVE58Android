@@ -23,6 +23,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private double[] needleAngles;
     private double[] needleAngularVelocities;
     private Texture2D[] digitalGaugeTextures;
+    private Color[][] digitalGaugePixelBuffers;
     private double[] digitalGaugeRenderedAngles;
     private string panelTextureDiagnostic = string.Empty;
 
@@ -48,6 +49,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         needleAngles = new double[panel2Config.Elements.Count];
         needleAngularVelocities = new double[panel2Config.Elements.Count];
         digitalGaugeTextures = new Texture2D[panel2Config.Elements.Count];
+        digitalGaugePixelBuffers = new Color[panel2Config.Elements.Count][];
         digitalGaugeRenderedAngles = new double[panel2Config.Elements.Count];
         for (int i = 0; i < digitalGaugeRenderedAngles.Length; i++)
             digitalGaugeRenderedAngles[i] = double.NaN;
@@ -111,6 +113,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                     UnityEngine.Object.Destroy(digitalGaugeTextures[i]);
         }
         digitalGaugeTextures = null;
+        digitalGaugePixelBuffers = null;
         digitalGaugeRenderedAngles = null;
     }
 
@@ -388,8 +391,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         float panelLeft, float panelTop, float scale, double value)
     {
         if (element == null || element.Radius == 0.0 ||
-            digitalGaugeTextures == null || index < 0 ||
-            index >= digitalGaugeTextures.Length)
+            digitalGaugeTextures == null || digitalGaugePixelBuffers == null ||
+            index < 0 || index >= digitalGaugeTextures.Length)
             return;
 
         double steppedValue = QuantizeDigitalGaugeValue(value, element.Step);
@@ -420,7 +423,12 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             Math.Abs(currentAngle - digitalGaugeRenderedAngles[index]) >= 0.2)
         {
             Color litColor = ParsePanelColor(element.Color);
-            var pixels = new Color[textureSize * textureSize];
+            Color[] pixels = digitalGaugePixelBuffers[index];
+            if (pixels == null || pixels.Length != textureSize * textureSize)
+            {
+                pixels = new Color[textureSize * textureSize];
+                digitalGaugePixelBuffers[index] = pixels;
+            }
             for (int y = 0; y < textureSize; y++)
             {
                 double dy = y + 0.5 - textureSize * 0.5;
