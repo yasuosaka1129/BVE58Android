@@ -1131,11 +1131,12 @@ internal static class Program
         BveVehicleFileDocument unsafeFile = BveVehicleFileParser.Parse(
             "Sample/Vehicle/Vehicle.txt",
             "BveTs Vehicle 2.00\n" +
-            "PerformanceCurve = ../../outside.txt\n" +
+            "PerformanceCurve = ../Performance/curve.txt\n" +
             "Parameters = C:/outside.txt\n");
-        Assert(unsafeFile.References.Count == 0 &&
-            unsafeFile.Diagnostics.Count >= 4,
-            "unsafe Vehicle.txt references were accepted");
+        Assert(unsafeFile.References.Count == 1 &&
+            unsafeFile.Get("PerformanceCurve") != null &&
+            unsafeFile.Diagnostics.Count >= 1,
+            "Vehicle.txt did not preserve safe parent-relative paths or reject absolute paths");
     }
 
     private static void TestVehicleFileLoader()
@@ -1173,6 +1174,17 @@ internal static class Program
         Assert(loaded.Diagnostics.Count == 1 &&
             loaded.Diagnostics[0].Contains("Android"),
             "ATS DLL compatibility limitation was not reported clearly");
+
+        tree.Add("Sample/Vehicle/Traversal.txt",
+            "BveTs Vehicle 2.00:utf-8\n" +
+            "PerformanceCurve = ../../../outside.txt\n" +
+            "Parameters = Parameters.txt\n");
+        BveVehicleFileDocument traversal =
+            BveVehicleFileLoader.Load(tree, "Sample/Vehicle/Traversal.txt");
+        Assert(traversal.Get("PerformanceCurve") != null &&
+            !traversal.Get("PerformanceCurve").Exists &&
+            traversal.Get("PerformanceCurve").Diagnostic.Contains("範囲外"),
+            "Vehicle.txt reference escaping the Scenarios root was not rejected");
 
         BveVehicleFileDocument missing =
             BveVehicleFileLoader.Load(tree, "Sample/Vehicle/Missing.txt");
