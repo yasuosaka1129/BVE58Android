@@ -10,6 +10,9 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
     public static BveDayNightLightingRuntime Active { get; private set; }
 
     public float TimeOfDayHours { get; private set; } = 12f;
+    public float ScheduleStartHours { get; private set; } = 12f;
+    public bool ScheduleLinked { get; private set; }
+    private double scheduleElapsedSeconds;
     private Light sunLight;
     private bool panelVisible;
 
@@ -17,7 +20,12 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
     {
         Active = this;
         int savedMinutes = PlayerPrefs.GetInt("BveWorld.TimeOfDayMinutes", 720);
-        TimeOfDayHours = Clamp(savedMinutes / 60f, 0f, 24f);
+        int savedStartMinutes = PlayerPrefs.GetInt("BveWorld.ScheduleStartMinutes", savedMinutes);
+        ScheduleStartHours = Clamp(savedStartMinutes / 60f, 0f, 24f);
+        ScheduleLinked = PlayerPrefs.GetInt("BveWorld.ScheduleLinked", 0) != 0;
+        TimeOfDayHours = ScheduleLinked ? ScheduleStartHours :
+            Clamp(savedMinutes / 60f, 0f, 24f);
+        scheduleElapsedSeconds = 0.0;
         Apply();
     }
 
@@ -30,10 +38,67 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
     public void SetTimeOfDay(float hour)
     {
         TimeOfDayHours = NormalizeHour(hour);
+        if (ScheduleLinked)
+        {
+            ScheduleStartHours = TimeOfDayHours;
+            scheduleElapsedSeconds = 0.0;
+            SaveScheduleStart();
+        }
         PlayerPrefs.SetInt("BveWorld.TimeOfDayMinutes",
             (int)Math.Round(TimeOfDayHours * 60f));
         PlayerPrefs.Save();
         Apply();
+    }
+
+    public void SetTimeMode(bool scheduleLinked)
+    {
+        ScheduleLinked = scheduleLinked;
+        scheduleElapsedSeconds = 0.0;
+        if (ScheduleLinked)
+        {
+            ScheduleStartHours = TimeOfDayHours;
+            SaveScheduleStart();
+        }
+        PlayerPrefs.SetInt("BveWorld.ScheduleLinked", ScheduleLinked ? 1 : 0);
+        PlayerPrefs.Save();
+        Apply();
+    }
+
+    /// <summary>
+    /// Sets the timetable departure/initial clock time and restarts the
+    /// schedule-driven clock. A timetable parser can call this when available.
+    /// </summary>
+    public void SetScheduleStartTime(float hour)
+    {
+        ScheduleStartHours = NormalizeHour(hour);
+        scheduleElapsedSeconds = 0.0;
+        TimeOfDayHours = ScheduleStartHours;
+        SaveScheduleStart();
+        Apply();
+    }
+
+    /// <summary>
+    /// Advances the in-game clock by simulation time, not wall-clock time.
+    /// The driving runtime calls this only after a successful simulation step.
+    /// </summary>
+    public void AdvanceScheduleClock(double simulationDeltaSeconds)
+    {
+        if (!ScheduleLinked || simulationDeltaSeconds <= 0.0 ||
+            double.IsNaN(simulationDeltaSeconds) ||
+            double.IsInfinity(simulationDeltaSeconds))
+            return;
+
+        scheduleElapsedSeconds += simulationDeltaSeconds;
+        double totalHours = ScheduleStartHours + scheduleElapsedSeconds / 3600.0;
+        TimeOfDayHours = (float)(totalHours % 24.0);
+        Apply();
+    }
+
+    private void SaveScheduleStart()
+    {
+        PlayerPrefs.SetInt("BveWorld.ScheduleStartMinutes",
+            (int)Math.Round(ScheduleStartHours * 60f));
+        PlayerPrefs.Save();
     }
 
     public void SetMorning() { SetTimeOfDay(7.5f); }
@@ -131,13 +196,17 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
     {
         if (GUI.Button(new Rect(116f, 12f, 94f, 42f), "時間帯"))
             panelVisible = !panelVisible;
+        if (GUI.Button(new Rect(216f, 12f, 112f, 42f),
+            ScheduleLinked ? "ダイヤ連動" : "手動設定"))
+            SetTimeMode(!ScheduleLinked);
         if (!panelVisible)
             return;
 
         float width = Screen.width - 24f;
         if (width > 330f) width = 330f;
         if (width < 220f) width = 220f;
-        GUI.Box(new Rect(12f, 60f, width, 112f), "時刻・太陽・環境光");
+        GUI.Box(new Rect(12f, 60f, width, 142f),
+            ScheduleLinked ? "ダイヤ連動・太陽・環境光" : "手動時刻・太陽・環境光");
         float buttonWidth = (width - 20f) / 4f;
         float y = 88f;
         if (GUI.Button(new Rect(17f, y, buttonWidth, 30f), "朝"))
@@ -151,11 +220,18 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
 
         GUI.Label(new Rect(20f, 126f, 64f, 24f),
             FormatTime(TimeOfDayHours));
+        float sliderValue = ScheduleLinked ? ScheduleStartHours : TimeOfDayHours;
         float selected = GUI.HorizontalSlider(
             new Rect(86f, 128f, width - 100f, 22f),
-            TimeOfDayHours, 0f, 24f);
-        if (Math.Abs(selected - TimeOfDayHours) >= 1f / 120f)
-            SetTimeOfDay(selected);
+            sliderValue, 0f, 24f);
+        if (Math.Abs(selected - sliderValue) >= 1f / 120f)
+        {
+            if (ScheduleLinked) SetScheduleStartTime(selected);
+            else SetTimeOfDay(selected);
+        }
+        GUI.Label(new Rect(20f, 164f, width - 28f, 24f),
+            ScheduleLinked ? "運転時間に合わせて時刻が進みます（スライダーは発車時刻）" :
+            "手動設定：時刻を固定して太陽の位置を調整します");
     }
 
     public static string FormatTime(float hour)
