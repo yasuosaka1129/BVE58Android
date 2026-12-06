@@ -840,8 +840,15 @@ internal static class Program
             "100; .Station(1)\n" +
             "100; .ArrivalTime(08, 10, 0)\n" +
             "100; .DepartureTime(08, 11, 30)\n");
+        Console.WriteLine("TIMETABLE DEBUG commands=" + stationTimes.Commands.Count);
+        for (int debugIndex = 0; debugIndex < stationTimes.Commands.Count; debugIndex++)
+            Console.WriteLine("TIMETABLE COMMAND " +
+                stationTimes.Commands[debugIndex].TrackPosition + " [" +
+                stationTimes.Commands[debugIndex].RawStatement + "]");
         BveRouteTimetable stationTimetable =
             BveRouteTimetableParser.Parse(stationTimes);
+        Console.WriteLine("TIMETABLE DEBUG stops=" + stationTimetable.Stops.Count +
+            " diagnostics=" + string.Join("|", stationTimetable.Diagnostics.ToArray()));
         Assert(stationTimetable.Stops.Count == 2 &&
             stationTimetable.Stops[0].HasArrivalTime &&
             stationTimetable.Stops[0].HasDepartureTime &&
