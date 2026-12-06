@@ -1304,6 +1304,11 @@ internal static class Program
             "scenario Dynamics mass or LoadCompensating setting was not connected");
         Assert(controller.VehiclePerformance == performance,
             "scenario PerformanceCurve data was not attached to the runtime");
+        Assert(controller.ConsistLayout != null &&
+            controller.ConsistLayout.Cars.Count == 3 &&
+            !controller.ConsistLayout.Cars[0].IsMotorcar &&
+            Math.Abs(controller.ConsistLayout.TotalMassKg - 92000.0) < 1e-6,
+            "scenario Dynamics consist layout was not connected to the runtime");
         var missingVehicleResult = new BveScenarioWorldLoadResult
         {
             Plan = new BveScenarioLaunchPlan { RoutePath = "route.map" },
