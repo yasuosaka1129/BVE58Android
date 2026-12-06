@@ -129,6 +129,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
 {
     private GameObject trackRoot;
     private GameObject playerTrain;
+    private Mesh playerTrainMesh;
+    private Material playerTrainMaterial;
     private List<Mesh> ownedTrackMeshes = new List<Mesh>();
     private List<Material> ownedTrackMaterials = new List<Material>();
     private List<BveTrackRailGeometry> routeGeometries = new List<BveTrackRailGeometry>();
@@ -165,6 +167,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             UnityEngine.Object.Destroy(playerTrain);
             playerTrain = null;
         }
+        ReleasePlayerTrainResources();
         if (SelectionUI != null)
             SelectionUI.ShowSelectionAfterDriving();
     }
@@ -429,13 +432,14 @@ public sealed class BveWorldRuntime : MonoBehaviour
         {
             MeshFilter filter = train.AddComponent<MeshFilter>();
             MeshRenderer renderer = train.AddComponent<MeshRenderer>();
-            filter.sharedMesh = BuildPlaceholderTrainMesh();
+            playerTrainMesh = BuildPlaceholderTrainMesh();
+            filter.sharedMesh = playerTrainMesh;
             Shader shader = Shader.Find("Standard");
             if (shader != null)
             {
-                Material material = new Material(shader);
-                material.color = new Color(0.12f, 0.32f, 0.62f, 1f);
-                renderer.sharedMaterial = material;
+                playerTrainMaterial = new Material(shader);
+                playerTrainMaterial.color = new Color(0.12f, 0.32f, 0.62f, 1f);
+                renderer.sharedMaterial = playerTrainMaterial;
             }
             BveShadowRuntime.ConfigureRenderer(renderer);
 
@@ -451,6 +455,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 train, drivingRail, trainStartTrackPosition, motionConfig))
             {
                 UnityEngine.Object.Destroy(train);
+                ReleasePlayerTrainResources();
                 diagnostic = "仮車両の走行状態を初期化できませんでした。";
                 return false;
             }
@@ -521,9 +526,20 @@ public sealed class BveWorldRuntime : MonoBehaviour
         catch (Exception ex)
         {
             UnityEngine.Object.Destroy(train);
+            ReleasePlayerTrainResources();
             diagnostic = "運転車両の初期化に失敗しました: " + ex.Message;
             return false;
         }
+    }
+
+    private void ReleasePlayerTrainResources()
+    {
+        if (playerTrainMesh != null)
+            UnityEngine.Object.Destroy(playerTrainMesh);
+        if (playerTrainMaterial != null)
+            UnityEngine.Object.Destroy(playerTrainMaterial);
+        playerTrainMesh = null;
+        playerTrainMaterial = null;
     }
 
     private static string GetVehicleManifestPath(string vehiclePath)
@@ -694,6 +710,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             UnityEngine.Object.Destroy(playerTrain);
             playerTrain = null;
         }
+        ReleasePlayerTrainResources();
 
         ReleaseModelResult(StructureModels);
         ReleaseModelResult(FreeObjModels);
