@@ -90,7 +90,39 @@ namespace UnityEngine
     {
         public string name;
         public Color color;
+        public Texture mainTexture;
         public Material(Shader shader) { }
+    }
+
+
+    public enum TextureFormat { RGBA32 }
+    public enum TextureWrapMode { Repeat, Clamp }
+    public enum FilterMode { Point, Bilinear, Trilinear }
+
+    public class Texture : Object
+    {
+        public string name;
+        public TextureWrapMode wrapMode;
+        public FilterMode filterMode;
+    }
+
+    public sealed class Texture2D : Texture
+    {
+        public int width;
+        public int height;
+        public Texture2D(int width, int height, TextureFormat format, bool mipChain)
+        {
+            this.width = width;
+            this.height = height;
+        }
+    }
+
+    public static class ImageConversion
+    {
+        public static bool LoadImage(Texture2D texture, byte[] data, bool markNonReadable)
+        {
+            return texture != null && data != null && data.Length > 0;
+        }
     }
 
     public struct Color
