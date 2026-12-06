@@ -136,6 +136,13 @@ namespace UnityEngine
         public float shadowBias;
         public float shadowNormalBias;
         public float shadowNearPlane;
+        public Color color;
+        public float intensity;
+    }
+
+    public static class RenderSettings
+    {
+        public static Color ambientLight;
     }
     public class Renderer : MonoBehaviour
     {
