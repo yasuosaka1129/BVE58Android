@@ -197,6 +197,47 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             out diagnostic);
     }
 
+    /// <summary>
+    /// Initializes this controller directly from a successfully loaded scenario.
+    /// This connects the parsed Dynamics mass and PerformanceCurve data to the
+    /// actual runtime instead of requiring callers to copy them manually.
+    /// </summary>
+    public bool InitializeFromScenarioLoadResult(
+        GameObject vehicleObject,
+        BveTrackRailGeometry railGeometry,
+        double routeStartTrackPosition,
+        BveScenarioWorldLoadResult loadResult,
+        out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (loadResult == null || !loadResult.Success)
+        {
+            diagnostic = "正常に読み込まれたシナリオ結果が必要です。";
+            return false;
+        }
+        if (loadResult.VehicleMotionConfig == null)
+        {
+            diagnostic = "車両 Parameters の Dynamics から走行設定を作成できません。";
+            return false;
+        }
+        if (loadResult.VehiclePerformance == null)
+        {
+            diagnostic = "選択車両の PerformanceCurve が読み込まれていません。";
+            return false;
+        }
+
+        BveVehicleMotionConfig config = loadResult.VehicleMotionConfig;
+        if (!ConfigureFromScenarioLoadResult(loadResult, out diagnostic))
+            return false;
+        if (!Initialize(vehicleObject, railGeometry, routeStartTrackPosition,
+            config))
+        {
+            diagnostic = "シナリオの車両設定でランタイムを初期化できませんでした。";
+            return false;
+        }
+        return true;
+    }
+
     public bool SetLoadCompensationRatio(double ratio)
     {
         if (!IsFinite(ratio) || ratio < 0.0 || ratio > 1.0)
