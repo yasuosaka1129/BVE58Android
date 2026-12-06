@@ -380,23 +380,28 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             "m  着 " + arrival + "  発 " + departure);
 
         BveDayNightLightingRuntime clock = BveDayNightLightingRuntime.Active;
-        bool hasScheduledTime = nextStop.HasArrivalTime ||
-            nextStop.HasDepartureTime;
-        if (clock != null && hasScheduledTime)
+        if (clock != null)
         {
-            float scheduledHours = nextStop.HasArrivalTime
-                ? nextStop.ArrivalTimeHours : nextStop.DepartureTimeHours;
-            double deviation = BveRouteTimetableParser.GetScheduleDeviationSeconds(
-                clock.TimeOfDayHours, scheduledHours);
-            string status;
-            if (Math.Abs(deviation) < 60.0)
-                status = "時刻差：定時";
-            else
+            string status = "運転時計 " +
+                BveDayNightLightingRuntime.FormatTime(clock.TimeOfDayHours);
+            bool closeToStation = distance <= 100.0;
+            bool hasScheduledTime = nextStop.HasArrivalTime ||
+                nextStop.HasDepartureTime;
+            if (closeToStation && hasScheduledTime)
             {
-                int minutes = (int)Math.Round(Math.Abs(deviation) / 60.0);
-                status = deviation > 0.0
-                    ? "時刻差：遅れ " + minutes + "分"
-                    : "時刻差：早着 " + minutes + "分";
+                float scheduledHours = nextStop.HasArrivalTime
+                    ? nextStop.ArrivalTimeHours : nextStop.DepartureTimeHours;
+                double deviation = BveRouteTimetableParser.GetScheduleDeviationSeconds(
+                    clock.TimeOfDayHours, scheduledHours);
+                if (Math.Abs(deviation) < 60.0)
+                    status = "到着時刻差：定時";
+                else
+                {
+                    int minutes = (int)Math.Round(Math.Abs(deviation) / 60.0);
+                    status = deviation > 0.0
+                        ? "到着時刻差：遅れ " + minutes + "分"
+                        : "到着時刻差：早着 " + minutes + "分";
+                }
             }
             GUI.Label(new Rect(16f, 154f, panelWidth - 16f, 20f), status);
         }
