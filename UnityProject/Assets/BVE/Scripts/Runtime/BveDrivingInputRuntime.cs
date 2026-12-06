@@ -18,6 +18,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private int direction = 1;
     private string lastDiagnostic = string.Empty;
     private bool cabView;
+    private bool simulationPaused;
     private BvePanel2ConfigDocument panel2Config;
     private readonly Dictionary<string, Texture2D> panelTextures =
         new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
@@ -271,6 +272,11 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private void Update()
     {
         if (controller == null || controller.MotionState == null)
+            return;
+
+        // Pause freezes the simulation step and schedule clock without
+        // changing the driver's selected notches or the current train pose.
+        if (simulationPaused)
             return;
 
         HandleSideSlideInput();
@@ -858,6 +864,24 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         float viewportLeft = wideLayout ? GameplayViewportLeft : 0f;
         float viewportWidth = wideLayout ? GameplayViewportWidth : Screen.width;
         GUI.BeginGroup(new Rect(viewportLeft, 0f, viewportWidth, Screen.height));
+
+        if (GUI.Button(new Rect(viewportWidth - 126f, 8f, 118f, 38f),
+            simulationPaused ? "運転再開" : "一時停止"))
+            simulationPaused = !simulationPaused;
+
+        if (simulationPaused)
+        {
+            float panelWidth = Mathf.Min(320f, viewportWidth - 32f);
+            float panelHeight = 112f;
+            float panelX = (viewportWidth - panelWidth) * 0.5f;
+            float panelY = (Screen.height - panelHeight) * 0.5f;
+            GUI.Box(new Rect(panelX, panelY, panelWidth, panelHeight),
+                "シミュレーション一時停止中");
+            GUI.Label(new Rect(panelX + 12f, panelY + 38f,
+                panelWidth - 24f, 28f), "列車位置と運転時刻を保持しています。");
+            GUI.EndGroup();
+            return;
+        }
 
         GUI.Box(new Rect(8f, 8f, 244f, 96f), "BVE 運転プレビュー");
         GUI.Label(new Rect(18f, 32f, 224f, 20f),
