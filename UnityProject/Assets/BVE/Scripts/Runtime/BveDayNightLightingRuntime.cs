@@ -60,6 +60,7 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
             sunLight.color = directColor;
             sunLight.intensity = intensity;
             sunLight.shadowStrength = shadowStrength;
+            sunLight.enabled = elevation > 0.05f;
         }
 
         RenderSettings.ambientLight = ambientColor;
