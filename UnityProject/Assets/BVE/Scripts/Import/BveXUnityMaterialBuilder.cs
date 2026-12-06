@@ -4,8 +4,8 @@ using UnityEngine;
 
 /// <summary>
 /// Converts the supported DirectX .x diffuse material values into Unity
-/// materials. Texture filenames remain metadata until a runtime texture
-/// decoder is connected; this class never pretends to load those pixels.
+/// materials. Texture filenames are retained as metadata; the structure
+/// loader resolves and applies supported PNG/JPEG textures after this stage.
 /// </summary>
 public static class BveXUnityMaterialBuilder
 {
@@ -65,11 +65,6 @@ public static class BveXUnityMaterialBuilder
                 blue < 0f || blue > 1f || alpha < 0f || alpha > 1f)
                 diagnostics.Add("材質 " + i +
                     " の色成分をUnityの0～1範囲に収めました。");
-            if (sourceMaterial != null &&
-                !string.IsNullOrWhiteSpace(sourceMaterial.TextureFilename))
-                diagnostics.Add("材質 '" + material.name +
-                    "' のテクスチャは参照情報のみです。画像デコードと適用は未対応です: " +
-                    sourceMaterial.TextureFilename);
         }
 
         return materials.Count == count;
