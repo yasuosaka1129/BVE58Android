@@ -86,3 +86,6 @@ A source-validation project compiles every C# script against a small set of Unit
 - Rejects non-finite color values, clamps finite out-of-range channels to Unity's 0–1 range with diagnostics, and reports referenced textures as unresolved runtime work rather than implying they were loaded.
 - Added validation coverage for material name/color preservation, explicit texture limitation diagnostics and rejection of NaN values.
 - This is a material-color foundation only. It does not decode or upload DDS/PNG/JPEG pixels, implement full DirectX material lighting/specular behaviour, or place `Structure.Load` objects in the route world.
+
+- Added `BveXUnityModelFactory` to connect a validated .x mesh and its diffuse materials to a Unity `GameObject`, `MeshFilter` and `MeshRenderer`. A validation test confirms the object, mesh and material array are created together.
+- This creates a standalone model object only. It is not yet called by `Structure.Load`, does not resolve route placement/transforms, and does not load referenced image textures.
