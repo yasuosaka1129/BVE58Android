@@ -17,6 +17,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public int PowerNotch { get; private set; }
     public int BrakeNotch { get; private set; }
     public int Direction { get; private set; }
+    public int LastTravelDirection { get; private set; }
 
     public bool Initialize(
         GameObject vehicleObject,
@@ -43,6 +44,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         PowerNotch = 0;
         BrakeNotch = 0;
         Direction = 0;
+        LastTravelDirection = 1;
         CurrentPose = null;
         return ApplyPose();
     }
@@ -53,6 +55,8 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         PowerNotch = powerNotch;
         BrakeNotch = brakeNotch;
         Direction = direction;
+        if (direction == -1 || direction == 1)
+            LastTravelDirection = direction;
     }
 
     /// <summary>Advances motion and updates the visible vehicle transform atomically.</summary>
@@ -75,7 +79,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         BveVehiclePose nextPose;
         if (!BveVehicleTrackPose.TryEvaluate(
             RailGeometry, RouteStartTrackPosition,
-            nextState.TrackDistanceM, Direction == 0 ? 1 : Direction,
+            nextState.TrackDistanceM, LastTravelDirection,
             out nextPose, out diagnostic))
             return false;
 
