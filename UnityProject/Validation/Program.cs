@@ -52,6 +52,7 @@ internal static class Program
             TestScenarioVehicleRuntimeInitialization();
             TestPassengerMotionRuntime();
             TestVehicleControllerPassengerCurveSway();
+            TestDrivingInputNotchClamping();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -60,6 +61,16 @@ internal static class Program
             Console.Error.WriteLine(exception);
             return 1;
         }
+    }
+
+    private static void TestDrivingInputNotchClamping()
+    {
+        Assert(BveDrivingInputRuntime.ClampNotchForValidation(-1, 5) == 0,
+            "driving control allowed a negative power notch");
+        Assert(BveDrivingInputRuntime.ClampNotchForValidation(9, 5) == 5,
+            "driving control exceeded the configured notch maximum");
+        Assert(BveDrivingInputRuntime.ClampNotchForValidation(3, 5) == 3,
+            "driving control changed an in-range notch");
     }
 
     private static void TestCommandChainAndArguments()
