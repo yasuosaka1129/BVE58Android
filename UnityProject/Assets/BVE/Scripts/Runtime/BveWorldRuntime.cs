@@ -419,6 +419,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
         GameObject worldObject = new GameObject("BVE World Runtime");
         activeInstance = worldObject.AddComponent<BveWorldRuntime>();
+        worldObject.AddComponent<BveGraphicsSettingsRuntime>();
         activeInstance.ShowStartupPreview();
     }
 
