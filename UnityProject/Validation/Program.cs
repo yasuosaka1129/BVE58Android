@@ -71,7 +71,7 @@ internal static class Program
         string config =
             "BveTs Instrument Panel 2.01:utf-8\n" +
             "[This]\nResolution = 1024\nCenter = 512, 384\n" +
-            "DaytimeImage = panel.png\n" +
+            "DaytimeImage = panel.png\nTransparentColor = FF00FF\n" +
             "[Needle]\nSubject = kmph\nLocation = 500, 600\n" +
             "DaytimeImage = speed.png\nOrigin = 12, 48\nRadius = 48\n" +
             "InitialAngle = -120\nLastAngle = 120\nMinimum = 0\nMaximum = 160\n" +
@@ -79,11 +79,12 @@ internal static class Program
             "[PilotLamp]\nSubject = true\nLocation = 20, 30\nDaytimeImage = lamp.png\n" +
             "[DigitalGauge]\nSubject = kmph\nLocation = 500, 600\nRadius = 42\n" +
             "InitialAngle = -120\nLastAngle = 120\nMinimum = 0\nMaximum = 160\n" +
-            "Color = 00FF00\nStep = 5\n";
+            "Color = 00FF00\nTransparentColor = 112233\nStep = 5\n";
         BvePanel2ConfigDocument parsed = BvePanel2ConfigParser.Parse("Train/panel2.cfg", config);
         Assert(parsed.IsValid, "valid Panel2.cfg was rejected");
-        Assert(parsed.Width == 1024 && parsed.Height == 0,
-            "Panel2 X resolution was not parsed");
+        Assert(parsed.Width == 1024 && parsed.Height == 0 &&
+            parsed.TransparentColor == "FF00FF",
+            "Panel2 X resolution or global transparent color was not parsed");
         Assert(parsed.Elements.Count == 3, "Panel2 elements were not parsed");
         Assert(parsed.Elements[0].Type == BvePanel2ElementType.Needle &&
             parsed.Elements[0].Subject == "kmph" &&
@@ -99,6 +100,7 @@ internal static class Program
         Assert(parsed.Elements[2].Type == BvePanel2ElementType.DigitalGauge &&
             Math.Abs(parsed.Elements[2].Radius - 42.0) < 1e-9 &&
             parsed.Elements[2].Color == "00FF00" &&
+            parsed.Elements[2].TransparentColor == "112233" &&
             Math.Abs(parsed.Elements[2].Step - 5.0) < 1e-9,
             "Panel2 DigitalGauge parameters were not retained");
 
@@ -112,6 +114,22 @@ internal static class Program
 
     private static void TestCabInstrumentFormatting()
     {
+        Color[] keyedPixels =
+        {
+            new Color(0f, 0f, 1f, 1f),
+            new Color(1f, 0f, 1f, 1f),
+            new Color(0f, 1f, 0f, 0.5f)
+        };
+        int keyedCount = BveDrivingInputRuntime.ApplyTransparentColorKey(
+            keyedPixels, "0000FF");
+        Assert(keyedCount == 1 && keyedPixels[0].a == 0f &&
+            keyedPixels[1].a == 1f && keyedPixels[2].a == 0.5f,
+            "Panel2 transparent color key did not affect only matching RGB pixels");
+        Assert(BveDrivingInputRuntime.ApplyTransparentColorKey(
+            keyedPixels, "bad") == 0 &&
+            BveDrivingInputRuntime.BuildPanelTextureKey("panel.png", "0000FF") !=
+            BveDrivingInputRuntime.BuildPanelTextureKey("panel.png", "FF00FF"),
+            "Panel2 texture key validation or per-color texture caching failed");
         Assert(BveDrivingInputRuntime.TryGetPanelClockSubjectValue(
             "hour", 21.5, out double clockHour) && clockHour == 21.0,
             "Panel2 hour subject did not return the integer hour");
