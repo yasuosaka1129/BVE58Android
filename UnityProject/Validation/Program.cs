@@ -1140,6 +1140,32 @@ internal static class Program
             "runtime controller initialization failed");
         Assert(controller.AudioRuntime != null,
             "runtime controller did not discover attached vehicle audio runtime");
+
+        var performance = new BveVehiclePerformanceLoader.Result();
+        performance.Tables.Add("Power.Force", CreateRuntimeTestTable(10000.0, 20000.0));
+        performance.Tables.Add("Power.Current", CreateRuntimeTestTable(100.0, 200.0));
+        performance.Tables.Add("Brake.Force", CreateRuntimeTestTable(0.0, 0.0));
+        performance.Tables.Add("Brake.Current", CreateRuntimeTestTable(0.0, 0.0));
+        var powerParameters = new BveVehicleStepParameterTable { CurveCount = 2 };
+        powerParameters.Rows.Add("RequiredNotch_Up", new BveVehicleStepParameterRow
+        {
+            Name = "RequiredNotch_Up", Values = new[] { 5.0, 5.0 }
+        });
+        powerParameters.Rows.Add("RequiredNotch_Down", new BveVehicleStepParameterRow
+        {
+            Name = "RequiredNotch_Down", Values = new[] { -1.0, -1.0 }
+        });
+        powerParameters.Rows.Add("StepDelay_Up", new BveVehicleStepParameterRow
+        {
+            Name = "StepDelay_Up", Values = new[] { 0.5, 0.5 }
+        });
+        powerParameters.Rows.Add("StepDelay_Down", new BveVehicleStepParameterRow
+        {
+            Name = "StepDelay_Down", Values = new[] { 0.5, 0.5 }
+        });
+        performance.StepParameters.Add("Power.Params", powerParameters);
+        Assert(controller.ConfigurePerformance(performance, out diagnostic),
+            "runtime controller rejected valid BVE performance tables: " + diagnostic);
         controller.SetHornHeld(true);
         controller.SetController(5, 0, 1);
         string diagnostic;
@@ -1150,12 +1176,34 @@ internal static class Program
             Math.Abs(vehicleObject.transform.position.z -
                 controller.CurrentPose.Position.Z) < 1e-5,
             "runtime controller did not synchronize motion and Unity transform");
+        Assert(controller.PowerStepState != null &&
+            controller.PowerStepState.CurveIndex == 1 &&
+            controller.LastPowerSample != null &&
+            Math.Abs(controller.LastPowerSample.TractiveOrBrakeForceN - 20000.0) < 1e-6,
+            "runtime controller did not advance and sample the selected BVE power curve");
 
         controller.SetController(0, 8, 1);
         Assert(controller.Step(0.5, out diagnostic),
             "runtime controller braking step failed: " + diagnostic);
         Assert(controller.MotionState.SpeedMps >= 0.0,
             "runtime controller produced negative speed");
+    }
+
+    private static BveVehiclePerformanceTable CreateRuntimeTestTable(
+        double firstCurve, double secondCurve)
+    {
+        var table = new BveVehiclePerformanceTable { CurveCount = 2 };
+        table.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0,
+            Values = new[] { firstCurve, secondCurve }
+        });
+        table.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 100.0,
+            Values = new[] { firstCurve, secondCurve }
+        });
+        return table;
     }
 
     private static void TestVehicleTrackPose()
