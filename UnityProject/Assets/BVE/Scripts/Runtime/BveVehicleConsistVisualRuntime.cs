@@ -15,6 +15,8 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
     private GameObject[] frontCouplerObjects;
     private GameObject[] rearCouplerObjects;
     private bool ownsCarObjects;
+    private System.Collections.Generic.List<Mesh> ownedMeshes;
+    private System.Collections.Generic.List<Material> ownedMaterials;
 
     public int ConfiguredCarCount
     {
@@ -103,9 +105,12 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
         }
 
         GameObject[] roots;
+        System.Collections.Generic.List<Mesh> generatedMeshes;
+        System.Collections.Generic.List<Material> generatedMaterials;
         System.Collections.Generic.List<string> buildDiagnostics;
         if (!BveVehicleConsistModelFactory.TryCreateCarRoots(
-            perCarModels, out roots, out buildDiagnostics))
+            perCarModels, out roots, out generatedMeshes,
+            out generatedMaterials, out buildDiagnostics))
         {
             diagnostic = buildDiagnostics == null
                 ? "車両モデルの生成に失敗しました。"
@@ -116,9 +121,13 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
         if (!Configure(vehicleController, roots, out diagnostic))
         {
             BveVehicleConsistModelFactory.DestroyRoots(roots);
+            BveVehicleConsistModelFactory.DestroyResources(
+                generatedMeshes, generatedMaterials);
             return false;
         }
         ownsCarObjects = true;
+        ownedMeshes = generatedMeshes;
+        ownedMaterials = generatedMaterials;
         if (buildDiagnostics != null && buildDiagnostics.Count > 0)
             diagnostic = string.Join(" | ", buildDiagnostics.ToArray());
         return true;
@@ -374,6 +383,11 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
     {
         if (ownsCarObjects && carObjects != null)
             BveVehicleConsistModelFactory.DestroyRoots(carObjects);
+        if (ownsCarObjects)
+            BveVehicleConsistModelFactory.DestroyResources(
+                ownedMeshes, ownedMaterials);
+        ownedMeshes = null;
+        ownedMaterials = null;
         ownsCarObjects = false;
     }
 
