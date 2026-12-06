@@ -38,6 +38,7 @@ internal static class Program
             TestVehiclePerformanceFileParser();
             TestVehiclePerformanceTableParser();
             TestVehicleStepParameterTableParser();
+            TestVehicleStepController();
             TestVehiclePerformanceLoader();
         TestVehicleSoundConfigLoader();
             TestVehicleMotionModel();
@@ -1616,6 +1617,57 @@ internal static class Program
             if (Directory.Exists(cacheDirectory))
                 Directory.Delete(cacheDirectory, true);
         }
+    }
+
+    private static void TestVehicleStepController()
+    {
+        var parameters = new BveVehicleStepParameterTable { CurveCount = 3 };
+        parameters.Rows.Add("RequiredNotch_Up", new BveVehicleStepParameterRow
+        {
+            Name = "RequiredNotch_Up", Values = new[] { 2.0, 3.0, 4.0 }
+        });
+        parameters.Rows.Add("RequiredNotch_Down", new BveVehicleStepParameterRow
+        {
+            Name = "RequiredNotch_Down", Values = new[] { 0.0, 1.0, -1.0 }
+        });
+        parameters.Rows.Add("StepDelay_Up", new BveVehicleStepParameterRow
+        {
+            Name = "StepDelay_Up", Values = new[] { 0.2, 0.2, 0.2 }
+        });
+        parameters.Rows.Add("StepDelay_Down", new BveVehicleStepParameterRow
+        {
+            Name = "StepDelay_Down", Values = new[] { 0.1, 0.1, 0.1 }
+        });
+
+        var state = new BveVehicleStepControlState { CurveIndex = 0 };
+        BveVehicleStepControlState next;
+        string diagnostic;
+        Assert(BveVehicleStepController.TryAdvance(
+            parameters, state, 2, 0.1, out next, out diagnostic) &&
+            next.CurveIndex == 0 && next.PendingDirection == 1 &&
+            Math.Abs(next.PendingTimeSeconds - 0.1) < 1e-9,
+            "curve-up delay did not begin when the required handle notch was reached");
+
+        Assert(BveVehicleStepController.TryAdvance(
+            parameters, next, 2, 0.1, out state, out diagnostic) &&
+            state.CurveIndex == 1 && state.PendingDirection == 0,
+            "curve-up did not advance after StepDelay_Up elapsed");
+
+        Assert(BveVehicleStepController.TryAdvance(
+            parameters, state, 1, 0.1, out next, out diagnostic) &&
+            next.CurveIndex == 0,
+            "curve-down did not return after RequiredNotch_Down and StepDelay_Down");
+
+        state = new BveVehicleStepControlState { CurveIndex = 2 };
+        Assert(BveVehicleStepController.TryAdvance(
+            parameters, state, 0, 0.5, out next, out diagnostic) &&
+            next.CurveIndex == 2,
+            "RequiredNotch_Down=-1 did not preserve the current curve while coasting");
+
+        Assert(!BveVehicleStepController.TryAdvance(
+            parameters, state, 0, 1.5, out next, out diagnostic) &&
+            !string.IsNullOrEmpty(diagnostic),
+            "oversized step-control time interval was accepted");
     }
 
     private static void TestVehicleMotionModel()
