@@ -14,6 +14,21 @@ public sealed class BveScenarioSession
 {
     private IBveScenarioTree scenarioTree;
     private readonly List<BveScenarioInfo> scenarios = new List<BveScenarioInfo>();
+    private readonly List<BveVehicleCatalogEntry> vehicleFiles =
+        new List<BveVehicleCatalogEntry>();
+    private readonly List<string> vehicleCatalogDiagnostics =
+        new List<string>();
+
+    /// <summary>Vehicle.txt files available for manual selection.</summary>
+    public IList<BveVehicleCatalogEntry> VehicleFiles
+    {
+        get { return vehicleFiles.AsReadOnly(); }
+    }
+
+    public IList<string> VehicleCatalogDiagnostics
+    {
+        get { return vehicleCatalogDiagnostics.AsReadOnly(); }
+    }
 
     public IList<BveScenarioInfo> Scenarios
     {
@@ -133,7 +148,55 @@ public sealed class BveScenarioSession
         List<BveScenarioInfo> scanned = BveScenarioCatalog.Scan(scenarioTree);
         scenarios.Clear();
         scenarios.AddRange(scanned);
+        RefreshVehicleCatalog();
         return new List<BveScenarioInfo>(scenarios);
+    }
+
+    /// <summary>
+    /// Rebuilds the manual Vehicle.txt picker from all folders under the
+    /// attached Scenarios root. Call after changing the selected root folder.
+    /// </summary>
+    public IList<BveVehicleCatalogEntry> RefreshVehicleCatalog()
+    {
+        if (scenarioTree == null)
+            throw new InvalidOperationException("Scenarios フォルダーが選択されていません。");
+        vehicleCatalogDiagnostics.Clear();
+        vehicleFiles.Clear();
+        vehicleFiles.AddRange(BveVehicleCatalog.Scan(
+            scenarioTree, vehicleCatalogDiagnostics));
+        return VehicleFiles;
+    }
+
+    /// <summary>
+    /// Opens a route using a manually selected Vehicle.txt. The index refers
+    /// to VehicleFiles, not the scenario's own Vehicle reference list.
+    /// </summary>
+    public BveScenarioWorldLoadResult OpenScenarioWithVehicleFile(
+        int scenarioIndex, int routeIndex, int vehicleFileIndex,
+        BveWorldRuntime world)
+    {
+        var failed = new BveScenarioWorldLoadResult();
+        if (scenarioTree == null)
+        {
+            failed.Diagnostics.Add("Scenarios フォルダーが選択されていません。");
+            return failed;
+        }
+        if (scenarioIndex < 0 || scenarioIndex >= scenarios.Count)
+        {
+            failed.Diagnostics.Add("シナリオの選択番号が不正です。");
+            return failed;
+        }
+        if (vehicleFileIndex < 0 || vehicleFileIndex >= vehicleFiles.Count ||
+            vehicleFiles[vehicleFileIndex] == null)
+        {
+            failed.Diagnostics.Add("使用する Vehicle.txt を選択してください。");
+            return failed;
+        }
+
+        return BveScenarioWorldLauncher.Open(
+            scenarios[scenarioIndex], routeIndex, -1,
+            vehicleFiles[vehicleFileIndex].RelativePath,
+            scenarioTree, world);
     }
 
     public BveScenarioWorldLoadResult OpenScenario(
