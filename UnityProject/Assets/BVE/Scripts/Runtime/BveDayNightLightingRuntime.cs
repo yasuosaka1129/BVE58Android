@@ -13,6 +13,7 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
     public float ScheduleStartHours { get; private set; } = 12f;
     public bool ScheduleLinked { get; private set; }
     private double scheduleElapsedSeconds;
+    private float activeScheduleStartHours = 12f;
     private Light sunLight;
     private bool panelVisible;
 
@@ -32,6 +33,7 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
         TimeOfDayHours = ScheduleLinked ? ScheduleStartHours :
             Clamp(savedMinutes / 60f, 0f, 24f);
         scheduleElapsedSeconds = 0.0;
+        activeScheduleStartHours = ScheduleStartHours;
         Apply();
     }
 
@@ -48,6 +50,7 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
         {
             ScheduleStartHours = TimeOfDayHours;
             scheduleElapsedSeconds = 0.0;
+            activeScheduleStartHours = ScheduleStartHours;
             SaveScheduleStart();
         }
         PlayerPrefs.SetInt("BveWorld.TimeOfDayMinutes",
@@ -60,6 +63,7 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
     {
         ScheduleLinked = scheduleLinked;
         scheduleElapsedSeconds = 0.0;
+        activeScheduleStartHours = TimeOfDayHours;
         if (ScheduleLinked)
         {
             ScheduleStartHours = TimeOfDayHours;
@@ -78,6 +82,7 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
     {
         ScheduleStartHours = NormalizeHour(hour);
         scheduleElapsedSeconds = 0.0;
+        activeScheduleStartHours = ScheduleStartHours;
         TimeOfDayHours = ScheduleStartHours;
         SaveScheduleStart();
         Apply();
@@ -90,10 +95,24 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
     /// </summary>
     public void BeginDrivingSession()
     {
+        BeginDrivingSession(false, 0f);
+    }
+
+    /// <summary>
+    /// Starts a run using the route's first departure time when one was
+    /// successfully parsed. The user's saved manual/default start remains
+    /// unchanged; the route value applies only to this driving session.
+    /// </summary>
+    public void BeginDrivingSession(bool hasRouteDepartureTime,
+        float routeDepartureTimeHours)
+    {
         if (!ScheduleLinked)
             return;
         scheduleElapsedSeconds = 0.0;
-        TimeOfDayHours = ScheduleStartHours;
+        activeScheduleStartHours = hasRouteDepartureTime
+            ? NormalizeHour(routeDepartureTimeHours)
+            : ScheduleStartHours;
+        TimeOfDayHours = activeScheduleStartHours;
         Apply();
     }
 
@@ -109,7 +128,7 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
             return;
 
         scheduleElapsedSeconds += simulationDeltaSeconds;
-        double totalHours = ScheduleStartHours + scheduleElapsedSeconds / 3600.0;
+        double totalHours = activeScheduleStartHours + scheduleElapsedSeconds / 3600.0;
         TimeOfDayHours = (float)(totalHours % 24.0);
         Apply();
     }
