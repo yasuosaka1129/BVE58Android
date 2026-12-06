@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 internal static class Program
 {
@@ -1136,6 +1137,40 @@ internal static class Program
             BveVehicleSoundConfigLoader.Load(tree, "Sample/Vehicle/Missing.cfg");
         Assert(!missing.Success && missing.Diagnostics.Count > 0,
             "missing Sound.cfg did not produce a diagnostic");
+
+        string cacheDirectory = Path.Combine(Path.GetTempPath(),
+            "BveSoundCacheTest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var cacheDiagnostics = new List<string>();
+            BveVehicleSoundAssetCache.CacheEntries(
+                tree, loaded.Entries, cacheDirectory, cacheDiagnostics);
+            for (int i = 0; i < loaded.Entries.Count; i++)
+            {
+                Assert(loaded.Entries[i].Exists &&
+                    Path.IsPathRooted(loaded.Entries[i].ResolvedPath) &&
+                    File.Exists(loaded.Entries[i].ResolvedPath),
+                    "SAF sound entry was not copied to the private cache");
+                Assert(File.ReadAllText(loaded.Entries[i].ResolvedPath) == "test",
+                    "cached sound bytes did not match the source document");
+            }
+
+            var unsupported = new BVE.Unity.Import.BveVehicleSoundEntry
+            {
+                Section = "Horn", Key = "Begin", OriginalPath = "bad.xyz",
+                ResolvedPath = "Sample/Vehicle/Sound/bad.xyz", Exists = true
+            };
+            BveVehicleSoundAssetCache.CacheEntries(
+                tree, new List<BVE.Unity.Import.BveVehicleSoundEntry> { unsupported },
+                cacheDirectory, cacheDiagnostics);
+            Assert(!unsupported.Exists && unsupported.Diagnostic.Contains("未対応"),
+                "unsupported sound extension was not rejected");
+        }
+        finally
+        {
+            if (Directory.Exists(cacheDirectory))
+                Directory.Delete(cacheDirectory, true);
+        }
     }
 
     private static void TestVehicleMotionModel()
