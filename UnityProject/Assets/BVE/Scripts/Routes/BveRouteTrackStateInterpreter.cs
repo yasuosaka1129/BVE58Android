@@ -68,15 +68,14 @@ public static class BveRouteTrackStateInterpreter
                     continue;
                 }
 
-                if (string.Equals(name, "Curve", StringComparison.OrdinalIgnoreCase))
+                if (IsCommand(name, "Curve", "Curve.Begin", "Curve.Change",
+                    "Curve.Interpolate", "Legacy.Curve"))
                 {
                     double radius;
-                    if (command.Arguments == null || command.Arguments.Count < 1 ||
-                        command.Arguments.Count > 2 ||
-                        !TryParseFinite(command.Arguments[0], out radius))
+                    if (!TryReadFirstDouble(command, out radius))
                     {
                         AddDiagnostic(result, command,
-                            "Curve は Curve(radius[, cant]) の数値形式のみ対応します。");
+                            "Curve は半径を含む数値引数が必要です。");
                         continue;
                     }
 
@@ -84,19 +83,41 @@ public static class BveRouteTrackStateInterpreter
                         activeStates, selectedRail, command.TrackPosition);
                     curveState.CurveRadius = radius;
                     AppendState(result, selectedRail, command.TrackPosition, curveState);
-                    if (command.Arguments.Count == 2)
+                    if (command.Arguments.Count > 1)
                         AddDiagnostic(result, command,
-                            "Curve のカント引数はまだ geometry に反映していません。");
+                            "Curve のカント値は読み取りましたが、線路の傾斜描画は未実装です。");
+                    if (string.Equals(name, "Curve.Interpolate",
+                        StringComparison.OrdinalIgnoreCase))
+                        AddDiagnostic(result, command,
+                            "Curve.Interpolate は現段階では開始値を即時適用します。遷移曲線は未実装です。");
                     continue;
                 }
 
-                if (string.Equals(name, "Gradient", StringComparison.OrdinalIgnoreCase))
+                if (IsCommand(name, "Curve.End", "Curve.End()"))
+                {
+                    BveRailState curveState = GetOrCreateActiveState(
+                        activeStates, selectedRail, command.TrackPosition);
+                    curveState.CurveRadius = 0.0;
+                    AppendState(result, selectedRail, command.TrackPosition, curveState);
+                    continue;
+                }
+
+                if (string.Equals(name, "Curve.BeginTransition",
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    AddDiagnostic(result, command,
+                        "Curve.BeginTransition は遷移曲線の開始距離として記録しますが、補間描画は未実装です。");
+                    continue;
+                }
+
+                if (IsCommand(name, "Gradient", "Gradient.Begin",
+                    "Gradient.BeginConst", "Gradient.Interpolate"))
                 {
                     double perMille;
-                    if (!TryReadSingleDouble(command, out perMille))
+                    if (!TryReadFirstDouble(command, out perMille))
                     {
                         AddDiagnostic(result, command,
-                            "Gradient は Gradient(per-mille) の数値形式のみ対応します。");
+                            "Gradient は勾配値の数値引数が必要です。");
                         continue;
                     }
 
@@ -110,6 +131,20 @@ public static class BveRouteTrackStateInterpreter
                     BveRailState gradientState = GetOrCreateActiveState(
                         activeStates, selectedRail, command.TrackPosition);
                     gradientState.Gradient = gradient;
+                    AppendState(result, selectedRail, command.TrackPosition, gradientState);
+                    if (string.Equals(name, "Gradient.Interpolate",
+                        StringComparison.OrdinalIgnoreCase))
+                        AddDiagnostic(result, command,
+                            "Gradient.Interpolate は現段階では開始値を即時適用します。勾配補間は未実装です。");
+                    continue;
+                }
+
+                if (string.Equals(name, "Gradient.End",
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    BveRailState gradientState = GetOrCreateActiveState(
+                        activeStates, selectedRail, command.TrackPosition);
+                    gradientState.Gradient = 0.0;
                     AppendState(result, selectedRail, command.TrackPosition, gradientState);
                     continue;
                 }
@@ -187,6 +222,22 @@ public static class BveRouteTrackStateInterpreter
             command.Arguments.Count == 1 &&
             int.TryParse(command.Arguments[0], NumberStyles.Integer,
                 CultureInfo.InvariantCulture, out value);
+    }
+
+    private static bool IsCommand(string name, params string[] candidates)
+    {
+        for (int i = 0; i < candidates.Length; i++)
+            if (string.Equals(name, candidates[i], StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
+
+    private static bool TryReadFirstDouble(BveRouteCommand command, out double value)
+    {
+        value = 0.0;
+        return command.HasParentheses && command.Arguments != null &&
+            command.Arguments.Count >= 1 && command.Arguments.Count <= 2 &&
+            TryParseFinite(command.Arguments[0], out value);
     }
 
     private static bool TryReadSingleDouble(BveRouteCommand command, out double value)
