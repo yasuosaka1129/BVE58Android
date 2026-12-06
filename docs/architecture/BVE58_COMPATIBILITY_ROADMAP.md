@@ -75,7 +75,7 @@ Run a broad, permission-cleared route/vehicle corpus. Compare parser outputs, ev
 1. Add per-command typed event models with source file, line and route-distance provenance.
 2. Verify Windows-31J/Shift_JIS decoding on Android and Unity Editor, including Japanese fixture files.
 3. Convert parsed .x mesh data into validated Unity Mesh objects with explicit BVE-to-Unity coordinate/winding conversion, then decode/upload DDS and common raster-image formats and bind resolved material textures.
-4. Parse Structure.Load and related scenery commands into typed asset references and connect them to the Scenarios tree.
+4. Extend the current Structure.Load declaration catalog into Scenarios-tree model resolution and route-distance placement; then parse related scenery commands.
 5. Add importers for vehicle panels, animation, configuration and additional audio command families, each gated by the asset format registry and explicit support diagnostics.
 5. Expand the current rail interpreter to preserve per-rail state and implement documented RailStart/Curve/Gradient/Rail semantics with tests.
 6. Create clean-room fixtures for parallel rails, curves, gradients, common-pack references and junctions.
@@ -88,3 +88,11 @@ Run a broad, permission-cleared route/vehicle corpus. Compare parser outputs, ev
 - Added tests for converted material values and invalid floating-point data. Unity Editor/Android runtime rendering still needs actual Unity and device verification.
 
 - Added a Unity object factory that connects parsed .x mesh data and converted diffuse materials to a renderable `GameObject`/`MeshFilter`/`MeshRenderer`. This is a reusable import stage, not yet wired to `Structure.Load` or route-distance placement; texture pixel loading remains unsupported.
+
+
+### Latest Unity C# increment — Structure.Load route integration
+
+- Added extraction of `Structure.Load(index, filename)` declarations from the normalized route command stream, preserving source path, line number and track distance.
+- `BveWorldRuntime.LoadRoute` now stores the declaration catalog and surfaces malformed/duplicate declaration diagnostics.
+- Regression fixtures cover route-to-runtime extraction, quoted filenames containing semicolons, duplicate indexes and invalid paths.
+- This does not yet read `.x` files from Scenarios or place models in the world. The next stage is safe model asset resolution and explicit route-distance/coordinate placement. The existing `.x` parser/factory is not yet invoked by `Structure.Load`.
