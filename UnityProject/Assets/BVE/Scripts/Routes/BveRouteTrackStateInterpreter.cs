@@ -237,12 +237,21 @@ public static class BveRouteTrackStateInterpreter
                     BveRailState gradientState = GetOrCreateActiveState(
                         activeStates, selectedRail, command.TrackPosition);
                     gradientState.Gradient = gradient;
-                    foreach (KeyValuePair<int, BveRailState> pair in activeStates)
-                        if (pair.Key != selectedRail) pair.Value.Gradient = gradient;
                     AppendState(result, selectedRail, command.TrackPosition, gradientState);
-                    foreach (KeyValuePair<int, BveRailState> pair in activeStates)
-                        if (pair.Key != selectedRail)
+                    // BVE5 Gradient.Begin/BeginConst/Interpolate define the
+                    // base pitch for all rails. The legacy Gradient command
+                    // remains scoped to the currently selected Rail(index).
+                    bool appliesToAllRails =
+                        !string.Equals(name, "Gradient", StringComparison.OrdinalIgnoreCase);
+                    if (appliesToAllRails)
+                    {
+                        foreach (KeyValuePair<int, BveRailState> pair in activeStates)
+                        {
+                            if (pair.Key == selectedRail) continue;
+                            pair.Value.Gradient = gradient;
                             AppendState(result, pair.Key, command.TrackPosition, pair.Value);
+                        }
+                    }
                     if (string.Equals(name, "Gradient.Interpolate",
                         StringComparison.OrdinalIgnoreCase))
                         AddDiagnostic(result, command,
@@ -257,6 +266,12 @@ public static class BveRouteTrackStateInterpreter
                         activeStates, selectedRail, command.TrackPosition);
                     gradientState.Gradient = 0.0;
                     AppendState(result, selectedRail, command.TrackPosition, gradientState);
+                    foreach (KeyValuePair<int, BveRailState> pair in activeStates)
+                    {
+                        if (pair.Key == selectedRail) continue;
+                        pair.Value.Gradient = 0.0;
+                        AppendState(result, pair.Key, command.TrackPosition, pair.Value);
+                    }
                     continue;
                 }
 
