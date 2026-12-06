@@ -499,6 +499,7 @@ internal static class Program
             "runtime-test.map",
             "BveTs Map 2.02:utf-8\n" +
             "0; .Structure.Load(7, \"Structures/Platform.x\")\n" +
+            "0; .Structure(7).Put(1.5, 2, 3)\n" +
             "0; .Rail(0).Curve(500)\n" +
             "100; .Curve(0)\n" +
             "200; .Gradient(5)\n");
@@ -512,6 +513,12 @@ internal static class Program
             world.StructureCatalog.Declarations[7].ModelPath == "Structures/Platform.x" &&
             world.StructureCatalog.Declarations[7].TrackPosition == 0.0,
             "route document Structure.Load declarations were not connected to the Unity world runtime");
+        Assert(world.StructurePlacementCatalog != null &&
+            world.StructurePlacementCatalog.Placements.Count == 1 &&
+            world.StructurePlacementCatalog.Placements[0].StructureIndex == 7 &&
+            Math.Abs(world.StructurePlacementCatalog.Placements[0].X - 1.5) < 1e-9 &&
+            world.StructurePlacementCatalog.Placements[0].TrackPosition == 0.0,
+            "route document Structure.Put placements were not connected to the Unity world runtime");
     }
 
 
