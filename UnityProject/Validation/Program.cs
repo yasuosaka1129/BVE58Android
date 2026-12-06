@@ -73,8 +73,9 @@ internal static class Program
             "[This]\nResolution = 1024\nCenter = 512, 384\n" +
             "DaytimeImage = panel.png\n" +
             "[Needle]\nSubject = kmph\nLocation = 500, 600\n" +
-            "DaytimeImage = speed.png\nOrigin = 12, 48\n" +
+            "DaytimeImage = speed.png\nOrigin = 12, 48\nRadius = 48\n" +
             "InitialAngle = -120\nLastAngle = 120\nMinimum = 0\nMaximum = 160\n" +
+            "NaturalFreq = 4\nDampingRatio = 0.7\nStopPin = true\n" +
             "[PilotLamp]\nSubject = true\nLocation = 20, 30\nDaytimeImage = lamp.png\n";
         BvePanel2ConfigDocument parsed = BvePanel2ConfigParser.Parse("Train/panel2.cfg", config);
         Assert(parsed.IsValid, "valid Panel2.cfg was rejected");
@@ -84,7 +85,11 @@ internal static class Program
         Assert(parsed.Elements[0].Type == BvePanel2ElementType.Needle &&
             parsed.Elements[0].Subject == "kmph" &&
             parsed.Elements[0].DaytimeImagePath == "Train/speed.png" &&
-            Math.Abs(parsed.Elements[0].Maximum - 160.0) < 1e-9,
+            Math.Abs(parsed.Elements[0].Maximum - 160.0) < 1e-9 &&
+            Math.Abs(parsed.Elements[0].Radius - 48.0) < 1e-9 &&
+            parsed.Elements[0].HasNaturalFrequency &&
+            parsed.Elements[0].HasDampingRatio &&
+            parsed.Elements[0].StopPin,
             "Panel2 speed needle settings were not retained");
         Assert(parsed.Elements[1].Type == BvePanel2ElementType.PilotLamp,
             "Panel2 pilot lamp section was not parsed");
