@@ -55,6 +55,7 @@ internal static class Program
             TestPassengerMotionRuntime();
             TestVehicleControllerPassengerCurveSway();
             TestDrivingInputNotchClamping();
+            TestDrivingSwipeDirectionMapping();
             TestCabInstrumentFormatting();
             TestPanel2ConfigParser();
             Console.WriteLine("Unity C# source validation passed.");
@@ -172,6 +173,18 @@ internal static class Program
             "cab speedometer bar did not clamp to full scale");
         Assert(BveDrivingInputRuntime.BuildInstrumentBar(float.NaN, 160f) == "[------------]",
             "cab instrument did not handle invalid telemetry");
+    }
+
+    private static void TestDrivingSwipeDirectionMapping()
+    {
+        Assert(BveDrivingInputRuntime.GetPowerNotchDeltaForSwipe(10f) == -1 &&
+            BveDrivingInputRuntime.GetPowerNotchDeltaForSwipe(-10f) == 1 &&
+            BveDrivingInputRuntime.GetPowerNotchDeltaForSwipe(0f) == 0,
+            "power swipe direction must be reversed: up lowers and down raises");
+        Assert(BveDrivingInputRuntime.GetBrakeNotchDeltaForSwipe(10f) == 1 &&
+            BveDrivingInputRuntime.GetBrakeNotchDeltaForSwipe(-10f) == -1 &&
+            BveDrivingInputRuntime.GetBrakeNotchDeltaForSwipe(0f) == 0,
+            "brake swipe direction must increase strength upward and decrease downward");
     }
 
     private static void TestDrivingInputNotchClamping()
