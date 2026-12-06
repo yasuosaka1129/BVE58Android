@@ -22,6 +22,7 @@ internal static class Program
             TestTextXModelParser();
             TestXModelUnityMeshBuilder();
             TestTrackRibbonMeshBuilder();
+            TestBveShadowRuntime();
             TestWorldRuntimeRoutePipeline();
             TestScenarioToWorldLaunch();
             TestScenarioSessionWorkflow();
@@ -578,6 +579,25 @@ internal static class Program
             "invalid gauge was accepted by the track mesh builder");
     }
 
+
+    private static void TestBveShadowRuntime()
+    {
+        var light = new UnityEngine.Light();
+        BveShadowRuntime.ConfigureLight(light);
+        Assert(light.type == UnityEngine.LightType.Directional &&
+            light.shadows == UnityEngine.LightShadows.Soft &&
+            light.shadowStrength > 0f &&
+            UnityEngine.QualitySettings.shadowDistance ==
+                BveShadowRuntime.DefaultShadowDistance,
+            "directional real-time shadow settings were not configured");
+
+        var renderer = new UnityEngine.MeshRenderer();
+        BveShadowRuntime.ConfigureRenderer(renderer);
+        Assert(renderer.shadowCastingMode ==
+            UnityEngine.Rendering.ShadowCastingMode.On &&
+            renderer.receiveShadows,
+            "renderer did not cast and receive shadows");
+    }
 
     private static void TestWorldRuntimeRoutePipeline()
     {
