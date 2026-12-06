@@ -61,10 +61,18 @@ namespace UnityEngine
 
     public static class GUI
     {
+        public static Matrix4x4 matrix;
+        public static Color color = new Color(1f, 1f, 1f, 1f);
         public static bool Button(Rect position, string text) { return false; }
         public static void Box(Rect position, string text) { }
         public static void Label(Rect position, string text) { }
+        public static void DrawTexture(Rect position, Texture texture) { }
+        public static void DrawTextureWithTexCoords(Rect position, Texture texture, Rect texCoords) { }
         public static float HorizontalSlider(Rect position, float value, float leftValue, float rightValue) { return value; }
+    }
+    public static class GUIUtility
+    {
+        public static void RotateAroundPivot(float angle, Vector2 pivot) { }
     }
     public sealed class Transform
     {
@@ -229,6 +237,11 @@ namespace UnityEngine
         public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
         public static Vector3 operator *(Vector3 value, float scale) { return new Vector3(value.x * scale, value.y * scale, value.z * scale); }
         public static Vector3 operator +(Vector3 a, Vector3 b) { return new Vector3(a.x + b.x, a.y + b.y, a.z + b.z); }
+    }
+
+    public struct Matrix4x4
+    {
+        public static Matrix4x4 identity { get { return new Matrix4x4(); } }
     }
 
     public struct Quaternion
