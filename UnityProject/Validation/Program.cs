@@ -34,6 +34,7 @@ internal static class Program
             TestVehicleFileParser();
             TestVehicleFileLoader();
             TestVehicleParametersParser();
+            TestVehicleConsistLayout();
             TestVehicleParametersLoader();
             TestVehiclePerformanceFileParser();
             TestVehiclePerformanceTableParser();
@@ -1607,6 +1608,58 @@ internal static class Program
                 "[Dynamics]\nMotorcarWeight = NaN\nMotorcarCount = 1000\n");
         Assert(invalid.Diagnostics.Count >= 6,
             "invalid vehicle parameter values or conflicting sections were not diagnosed");
+    }
+
+    private static void TestVehicleConsistLayout()
+    {
+        BveVehicleParametersDocument parameters =
+            BveVehicleParametersParser.Parse(
+                "Vehicle/Parameters.txt",
+                "BveTs Vehicle Parameters 2.01:utf-8\n" +
+                "FirstCar = M\n" +
+                "[Cab]\nPowerNotchCount = 5\nBrakeNotchCount = 8\n" +
+                "[Ecb]\n" +
+                "[Dynamics]\n" +
+                "MotorcarWeight = 40000\nTrailerWeight = 35000\n" +
+                "MotorcarCount = 4\nTrailerCount = 2\n" +
+                "MotorcarInertiaFactor = 0.12\nTrailerInertiaFactor = 0.06\n" +
+                "CarLength = 19.5\n");
+        BveVehicleConsistLayout layout;
+        string diagnostic;
+        Assert(BveVehicleConsistLayout.TryCreate(
+            parameters, out layout, out diagnostic),
+            "valid Dynamics parameters could not create a consist layout: " + diagnostic);
+        Assert(layout.Cars.Count == 6 &&
+            layout.Cars[0].IsMotorcar &&
+            layout.Cars.FindAll(car => car.IsMotorcar).Count == 4 &&
+            layout.Cars.FindAll(car => !car.IsMotorcar).Count == 2,
+            "consist layout did not preserve FirstCar and M/T counts");
+        Assert(Math.Abs(layout.TotalMassKg - 230000.0) < 1e-6 &&
+            Math.Abs(layout.EffectiveInertialMassKg -
+                (4.0 * 40000.0 * 1.12 + 2.0 * 35000.0 * 1.06)) < 1e-6,
+            "per-car mass or inertia summary was incorrect");
+        Assert(Math.Abs(layout.Cars[0].CenterOffsetFromConsistCenterM -
+                48.75) < 1e-6 &&
+            Math.Abs(layout.Cars[5].CenterOffsetFromConsistCenterM +
+                48.75) < 1e-6 &&
+            Math.Abs(layout.Cars[0].RearCouplerOffsetM -
+                layout.Cars[1].FrontCouplerOffsetM) < 1e-6,
+            "car centers or adjacent coupler positions were incorrect");
+        Assert(layout.IsCarOrderEstimated &&
+            layout.CarOrderDescription.Contains("仮配置"),
+            "estimated formation order was not disclosed");
+
+        parameters.FirstCar = "T";
+        Assert(BveVehicleConsistLayout.TryCreate(
+            parameters, out layout, out diagnostic) &&
+            !layout.Cars[0].IsMotorcar,
+            "trailer-first consist was not preserved");
+
+        parameters.FirstCar = "M";
+        parameters.MotorcarCount = 0;
+        Assert(!BveVehicleConsistLayout.TryCreate(
+            parameters, out layout, out diagnostic) && layout == null,
+            "inconsistent FirstCar/MotorcarCount was accepted");
     }
 
     private static void TestVehicleParametersLoader()
