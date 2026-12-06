@@ -26,3 +26,5 @@ jobs:
         run: dotnet run --project UnityProject/Validation/BveUnitySourceValidation.csproj --configuration Release
       - name: Compile Android-conditional Unity C# paths with JNI stubs
         run: dotnet run --project UnityProject/Validation/BveAndroidConditionalValidation.csproj --configuration Release
+      - name: Validate Unity Android SAF plugin packaging and manifest
+        run: python3 UnityProject/Validation/validate_android_saf_plugin.py
