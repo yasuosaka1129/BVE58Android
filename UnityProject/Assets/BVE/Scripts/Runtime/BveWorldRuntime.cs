@@ -158,7 +158,10 @@ public sealed class BveWorldRuntime : MonoBehaviour
             if (!BveTrackGeometryBuilder.TryBuildRail(
                 pair.Key, pair.Value, 2.0, out geometry))
             {
-                diagnostics.AddRange(geometry.Diagnostics);
+                if (geometry != null && geometry.Diagnostics != null)
+                    diagnostics.AddRange(geometry.Diagnostics);
+                else
+                    diagnostics.Add("Rail " + pair.Key + " の幾何データを生成できませんでした。");
                 continue;
             }
             geometries.Add(geometry);
@@ -191,33 +194,59 @@ public sealed class BveWorldRuntime : MonoBehaviour
         IList<BveTrackRailGeometry> geometries,
         List<string> diagnostics)
     {
-        if (trackRoot != null)
-            UnityEngine.Object.Destroy(trackRoot);
-
-        trackRoot = new GameObject("BVE Generated Track World");
-        bool anyCreated = false;
-        for (int i = 0; i < geometries.Count; i++)
+        if (geometries == null || geometries.Count == 0)
         {
-            Mesh mesh;
-            string diagnostic;
-            if (!BveTrackRibbonMeshBuilder.TryBuild(
-                geometries[i], 1.067f, 0.07f, out mesh, out diagnostic))
+            diagnostics.Add("置き換え可能な線路ジオメトリがありません。現在のワールドを維持します。");
+            return false;
+        }
+
+        // Build into a temporary root first. Keep the currently displayed world
+        // intact unless at least one replacement rail has been created.
+        GameObject replacementRoot = new GameObject("BVE Generated Track World");
+        bool anyCreated = false;
+        try
+        {
+            for (int i = 0; i < geometries.Count; i++)
             {
-                diagnostics.Add(diagnostic);
-                continue;
+                Mesh mesh;
+                string diagnostic;
+                if (!BveTrackRibbonMeshBuilder.TryBuild(
+                    geometries[i], 1.067f, 0.07f, out mesh, out diagnostic))
+                {
+                    diagnostics.Add(diagnostic);
+                    continue;
+                }
+
+                GameObject railObject = new GameObject("BVE Rail " + geometries[i].RailIndex);
+                railObject.transform.SetParent(replacementRoot.transform, false);
+                MeshFilter filter = railObject.AddComponent<MeshFilter>();
+                filter.sharedMesh = mesh;
+                MeshRenderer renderer = railObject.AddComponent<MeshRenderer>();
+                Shader shader = Shader.Find("Standard");
+                if (shader != null)
+                    renderer.sharedMaterial = new Material(shader);
+                anyCreated = true;
             }
 
-            GameObject railObject = new GameObject("BVE Rail " + geometries[i].RailIndex);
-            railObject.transform.SetParent(trackRoot.transform, false);
-            MeshFilter filter = railObject.AddComponent<MeshFilter>();
-            filter.sharedMesh = mesh;
-            MeshRenderer renderer = railObject.AddComponent<MeshRenderer>();
-            Shader shader = Shader.Find("Standard");
-            if (shader != null)
-                renderer.sharedMaterial = new Material(shader);
-            anyCreated = true;
+            if (!anyCreated)
+            {
+                UnityEngine.Object.Destroy(replacementRoot);
+                diagnostics.Add("新しい線路を1本も描画できなかったため、現在のワールドを維持します。");
+                return false;
+            }
+
+            GameObject previousRoot = trackRoot;
+            trackRoot = replacementRoot;
+            if (previousRoot != null)
+                UnityEngine.Object.Destroy(previousRoot);
+            return true;
         }
-        return anyCreated;
+        catch (Exception ex)
+        {
+            UnityEngine.Object.Destroy(replacementRoot);
+            diagnostics.Add("線路ワールドの生成中に例外が発生しました: " + ex.Message);
+            return false;
+        }
     }
 
     public static void CreateWorldIfNeeded()
