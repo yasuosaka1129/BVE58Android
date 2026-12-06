@@ -768,6 +768,7 @@ internal static class Program
             placements.Placements[0].TrackPosition == 0.0,
             "first Structure.Put coordinates or route distance were not preserved");
         Assert(placements.Placements[1].StructureIndex == 7 &&
+            placements.Placements[1].RailIndex == 1 &&
             placements.Placements[1].TrackPosition == 100.0 &&
             Math.Abs(placements.Placements[1].X + 4.0) < 1e-9,
             "second Structure.Put selection or coordinates were not preserved");
@@ -789,6 +790,7 @@ internal static class Program
         var placement = new BveStructurePlacement
         {
             StructureIndex = 3,
+            RailIndex = 1,
             TrackPosition = 50.0,
             X = 2.0,
             Y = 1.0,
@@ -822,7 +824,7 @@ internal static class Program
             new BveRailState { TrackPosition = 100.0 }
         };
         BveTrackRailGeometry geometry;
-        Assert(BveTrackGeometryBuilder.TryBuildRail(0, states, 10.0, out geometry),
+        Assert(BveTrackGeometryBuilder.TryBuildRail(1, states, 10.0, out geometry),
             "reference rail for Structure scene builder was rejected");
 
         var source = new BveStructureModelLoadResult { IsValid = true };
@@ -847,7 +849,8 @@ internal static class Program
         });
 
         BveStructureModelLoadResult placed =
-            BveStructurePlacementSceneBuilder.Build(source, placements, geometry);
+            BveStructurePlacementSceneBuilder.Build(source, placements,
+                new List<BveTrackRailGeometry> { geometry });
         Assert(placed.IsValid && placed.Root != null &&
             placed.Models.ContainsKey(3) && placed.Models[3].Count == 1,
             "Structure.Put scene builder did not create the placed model instance");
