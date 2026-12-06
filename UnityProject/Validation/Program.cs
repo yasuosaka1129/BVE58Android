@@ -30,6 +30,7 @@ internal static class Program
             TestStructurePlacementTransform();
             TestStructurePlacementSceneBuilder();
             TestVehicleMotionModel();
+            TestVehicleTrackPose();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -988,6 +989,44 @@ internal static class Program
             Math.Abs(instance.transform.position.y - 1.0f) < 1e-6 &&
             Math.Abs(instance.transform.position.z - 53.0f) < 1e-6,
             "placed model did not receive the calculated world position");
+    }
+
+    private static void TestVehicleTrackPose()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 100.0 },
+            new BveRailState { TrackPosition = 200.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, states, 10.0, out geometry),
+            "vehicle pose reference rail was rejected");
+
+        BveVehiclePose pose;
+        string diagnostic;
+        Assert(BveVehicleTrackPose.TryEvaluate(
+            geometry, 100.0, 25.0, 1, out pose, out diagnostic),
+            "forward vehicle pose failed: " + diagnostic);
+        Assert(Math.Abs(pose.TrackPosition - 125.0) < 1e-6 &&
+            Math.Abs(pose.Position.Z - 125.0) < 1e-6 &&
+            pose.Forward.Z > 0.99,
+            "forward vehicle pose did not follow route distance");
+
+        Assert(BveVehicleTrackPose.TryEvaluate(
+            geometry, 100.0, 25.0, -1, out pose, out diagnostic),
+            "reverse vehicle pose failed: " + diagnostic);
+        Assert(pose.Forward.Z < -0.99 &&
+            Math.Abs(pose.Position.Z - 125.0) < 1e-6,
+            "reverse direction did not reverse vehicle orientation");
+
+        Assert(!BveVehicleTrackPose.TryEvaluate(
+            geometry, 100.0, 150.0, 1, out pose, out diagnostic) &&
+            !string.IsNullOrEmpty(diagnostic),
+            "vehicle pose beyond rail extent was accepted");
+        Assert(!BveVehicleTrackPose.TryEvaluate(
+            geometry, 100.0, 0.0, 0, out pose, out diagnostic),
+            "neutral direction was accepted as a vehicle pose direction");
     }
 
     private static void TestVehicleMotionModel()
