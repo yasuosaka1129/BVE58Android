@@ -123,8 +123,12 @@ public static class BveStructurePlacementSceneBuilder
         System.Collections.Generic.IList<BveTrackRailGeometry> railGeometries)
     {
         var result = new BveStructureModelLoadResult();
-        if (source != null && source.Textures != null)
-            result.Textures.AddRange(source.Textures);
+        if (source != null)
+        {
+            if (source.Textures != null) result.Textures.AddRange(source.Textures);
+            if (source.Meshes != null) result.Meshes.AddRange(source.Meshes);
+            if (source.Materials != null) result.Materials.AddRange(source.Materials);
+        }
         if (source == null || !source.IsValid || source.Models == null)
         {
             result.Diagnostics.Add("配置元のStructureモデルがありません。");
