@@ -78,3 +78,11 @@ A source-validation project compiles every C# script against a small set of Unit
 - Added an Editor startup installer that creates a minimal `Assets/BVE/Scenes/BVEWorld.unity` scene if missing and adds it to Unity Build Settings without overwriting an existing scene. The actual scene creation occurs when the project is opened in Unity Editor.
 - Added a Unity Editor menu/command-line build entry point (`BVE/Build Android APK`, `BveAndroidBuild.BuildAndroidFromCommandLine`) that builds enabled Unity scenes to `Builds/BVE58Android-Unity.apk`.
 - The current `.github/workflows/android-apk.yml` still builds the separate Gradle Android app, not this Unity project. The APK from that workflow therefore does not contain this Unity runtime. A licensed Unity Editor Android build pipeline and device validation are still required.
+
+
+## DirectX .x diffuse material conversion
+
+- Added `BveXUnityMaterialBuilder` to convert parsed .x material names and diffuse RGBA values into Unity `Material` instances using the Standard shader (Diffuse fallback).
+- Rejects non-finite color values, clamps finite out-of-range channels to Unity's 0–1 range with diagnostics, and reports referenced textures as unresolved runtime work rather than implying they were loaded.
+- Added validation coverage for material name/color preservation, explicit texture limitation diagnostics and rejection of NaN values.
+- This is a material-color foundation only. It does not decode or upload DDS/PNG/JPEG pixels, implement full DirectX material lighting/specular behaviour, or place `Structure.Load` objects in the route world.
