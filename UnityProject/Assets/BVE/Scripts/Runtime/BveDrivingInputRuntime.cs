@@ -4,6 +4,8 @@ using UnityEngine;
 
 /// <summary>
 /// Temporary touch and keyboard driving controls for the playable route preview.
+/// Wide-screen side strips: left swipe up/down decreases/increases power;
+/// right swipe up/down increases/decreases brake.
 /// W/Up: power up, S/Down: power down, X: brake up, Z: brake down, R: reverse
 /// (only while stopped). The mapping is a prototype, not the complete BVE key map.
 /// </summary>
@@ -58,7 +60,14 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     private void HandleSideSlideInput()
     {
-        if (!UsesLetterboxedWideLayout) return;
+        if (!UsesLetterboxedWideLayout)
+        {
+            leftControlFingerId = -1;
+            rightControlFingerId = -1;
+            leftControlDragRemainder = 0f;
+            rightControlDragRemainder = 0f;
+            return;
+        }
         float leftEdge = GameplayViewportLeft;
         float rightEdge = leftEdge + GameplayViewportWidth;
         float notchDragDistance = Mathf.Max(24f, Screen.height * 0.045f);
@@ -92,12 +101,12 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                     leftControlDragRemainder += touch.deltaPosition.y;
                     while (leftControlDragRemainder >= notchDragDistance)
                     {
-                        ChangePower(1);
+                        ChangePower(-1);
                         leftControlDragRemainder -= notchDragDistance;
                     }
                     while (leftControlDragRemainder <= -notchDragDistance)
                     {
-                        ChangePower(-1);
+                        ChangePower(1);
                         leftControlDragRemainder += notchDragDistance;
                     }
                 }
