@@ -32,6 +32,7 @@ namespace UnityEngine
     public sealed class Transform
     {
         public Vector3 position;
+        public Quaternion rotation;
         public void SetParent(Transform parent, bool worldPositionStays) { }
         public void LookAt(Vector3 target) { }
     }
@@ -42,6 +43,7 @@ namespace UnityEngine
         public string tag;
         public GameObject(string name) { }
         public T AddComponent<T>() where T : new() { return new T(); }
+        public T GetComponent<T>() where T : class { return null; }
     }
 
     public sealed class Camera : MonoBehaviour
@@ -99,6 +101,14 @@ namespace UnityEngine
     {
         public float x, y, z;
         public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
+    }
+
+    public struct Quaternion
+    {
+        public static Quaternion LookRotation(Vector3 forward, Vector3 upwards)
+        {
+            return new Quaternion();
+        }
     }
 
     public sealed class Mesh : Object
