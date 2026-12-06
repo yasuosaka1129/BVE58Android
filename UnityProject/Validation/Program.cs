@@ -40,6 +40,7 @@ internal static class Program
             TestVehicleStepParameterTableParser();
             TestVehicleStepController();
             TestVehiclePerformanceLoader();
+            TestNoLoadCurrentAtZeroForce();
         TestVehicleSoundConfigLoader();
             TestVehicleMotionModel();
             TestVehicleTrackPose();
@@ -1110,6 +1111,26 @@ internal static class Program
             Math.Abs(instance.transform.position.y - 1.0f) < 1e-6 &&
             Math.Abs(instance.transform.position.z - 53.0f) < 1e-6,
             "placed model did not receive the calculated world position");
+    }
+
+    private static void TestNoLoadCurrentAtZeroForce()
+    {
+        var performance = new BveVehiclePerformanceLoader.Result();
+        performance.Tables.Add("Power.Force", CreateRuntimeTestTable(0.0, 0.0));
+        performance.Tables.Add("Power.Current", CreateRuntimeTestTable(80.0, 100.0));
+        performance.Tables.Add("Power.NoLoadCurrent", CreateRuntimeTestTable(12.0, 15.0));
+
+        BveVehiclePerformanceSample sample;
+        string diagnostic;
+        Assert(BveVehiclePerformanceEvaluator.TryEvaluate(
+            performance, "Power", 25.0, 1, 0.75,
+            out sample, out diagnostic),
+            "NoLoadCurrent zero-force evaluation failed: " + diagnostic);
+        Assert(sample.HasNoLoadCurrent &&
+            Math.Abs(sample.NoLoadCurrentA - 15.0) < 1e-9 &&
+            Math.Abs(sample.MotorCurrentA - 100.0) < 1e-9 &&
+            Math.Abs(sample.AppliedCurrentA - 15.0) < 1e-9,
+            "NoLoadCurrent was not selected as applied current at zero force");
     }
 
     private static void TestVehicleRuntimeController()
