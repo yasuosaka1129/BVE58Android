@@ -37,6 +37,7 @@ internal static class Program
             TestVehicleParametersLoader();
             TestVehiclePerformanceFileParser();
             TestVehiclePerformanceTableParser();
+            TestVehicleStepParameterTableParser();
             TestVehiclePerformanceLoader();
         TestVehicleSoundConfigLoader();
             TestVehicleMotionModel();
@@ -648,10 +649,18 @@ internal static class Program
         tree.Add("Sample/Vehicle/Performance/curve.txt",
             "[Power]\n" +
             "Force = power/force.csv\n" +
+            "MaxForce = power/max-force.csv\n" +
             "Current = power/current.csv\n" +
+            "MaxCurrent = power/max-current.csv\n" +
+            "NoLoadCurrent = power/no-load-current.csv\n" +
+            "Params = power/params.csv\n" +
             "[Brake]\n" +
             "Force = brake/force.csv\n" +
-            "Current = brake/current.csv\n");
+            "MaxForce = brake/max-force.csv\n" +
+            "Current = brake/current.csv\n" +
+            "MaxCurrent = brake/max-current.csv\n" +
+            "NoLoadCurrent = brake/no-load-current.csv\n" +
+            "Params = brake/params.csv\n");
         tree.Add("Sample/Vehicle/Performance/power/force.csv",
             "BveTs Vehicle Performance Table 2.01:utf-8\n" +
             "0,100000,80000\n50,75000,60000\n100,50000,40000\n");
@@ -664,6 +673,28 @@ internal static class Program
         tree.Add("Sample/Vehicle/Performance/brake/current.csv",
             "BveTs Vehicle Performance Table 2.01:utf-8\n" +
             "0,800\n50,500\n100,200\n");
+        tree.Add("Sample/Vehicle/Performance/power/max-force.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,110000,90000\n50,80000,65000\n100,55000,45000\n");
+        tree.Add("Sample/Vehicle/Performance/power/max-current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,1100,900\n50,850,700\n100,600,500\n");
+        tree.Add("Sample/Vehicle/Performance/power/no-load-current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,100,100\n50,100,100\n100,100,100\n");
+        tree.Add("Sample/Vehicle/Performance/power/params.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+            "BreakerDelay_On,0.1,0.1\n" +
+            "BreakerDelay_Off,0.1,0.1\n" +
+            "RequiredNotch_Up,1,2\n");
+        tree.Add("Sample/Vehicle/Performance/brake/max-force.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,95000\n50,65000\n100,35000\n");
+        tree.Add("Sample/Vehicle/Performance/brake/max-current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,850\n50,550\n100,250\n");
+        tree.Add("Sample/Vehicle/Performance/brake/no-load-current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,0\n50,0\n100,0\n");
+        tree.Add("Sample/Vehicle/Performance/brake/params.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+            "BreakerDelay_On,0.2\n" +
+            "BreakerDelay_Off,0.2\n" +
+            "CurrentReducingTime,0.5\n");
         tree.Add("Sample/Vehicle/Parameters.txt",
             "BveTs Vehicle Parameters 2.01:utf-8\n" +
             "FirstCar = M\n" +
@@ -704,8 +735,13 @@ internal static class Program
         Assert(opened.VehiclePerformance != null &&
             opened.VehiclePerformance.Tables.ContainsKey("Power.Force") &&
             opened.VehiclePerformance.Tables.ContainsKey("Power.Current") &&
-            opened.VehiclePerformance.Tables.ContainsKey("Brake.Force"),
-            "scenario launch did not load vehicle performance tables");
+            opened.VehiclePerformance.Tables.ContainsKey("Brake.Force") &&
+            opened.VehiclePerformance.Tables.ContainsKey("Power.MaxForce") &&
+            opened.VehiclePerformance.Tables.ContainsKey("Power.MaxCurrent") &&
+            opened.VehiclePerformance.Tables.ContainsKey("Power.NoLoadCurrent") &&
+            opened.VehiclePerformance.StepParameters.ContainsKey("Power.Params") &&
+            opened.VehiclePerformance.StepParameters.ContainsKey("Brake.Params"),
+            "scenario launch did not load vehicle performance and step parameter tables");
         double interpolatedForce;
         string performanceDiagnostic;
         Assert(opened.VehiclePerformance.Tables["Power.Force"].TrySample(
@@ -1399,12 +1435,40 @@ internal static class Program
             "descending speeds or non-finite table values were not rejected");
     }
 
+    private static void TestVehicleStepParameterTableParser()
+    {
+        BveVehicleStepParameterTable parsed =
+            BveVehicleStepParameterTableParser.Parse(
+                "Vehicle/params.csv",
+                "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+                "# step control parameters\n" +
+                "BreakerDelay_On,0.1,0.2\n" +
+                "CurrentReducingTime,0,0.5\n" +
+                "RequiredNotch_Up,1,3\n" +
+                "StepDelay_Down,0.2,0.3\n");
+        Assert(parsed.Rows.Count == 4 && parsed.CurveCount == 2 &&
+            Math.Abs(parsed.Rows["CurrentReducingTime"].Values[1] - 0.5) < 1e-6,
+            "step parameter table values or curve columns were not parsed");
+
+        BveVehicleStepParameterTable invalid =
+            BveVehicleStepParameterTableParser.Parse(
+                "Vehicle/invalid-params.csv",
+                "BveTs Vehicle Performance Table 2.01\n" +
+                "BreakerDelay_On,0.1\n" +
+                "BreakerDelay_On,0.2\n" +
+                "StepDelay_Up,NaN\n" +
+                "FutureParameter,3\n");
+        Assert(invalid.Diagnostics.Count >= 2 &&
+            invalid.Rows.ContainsKey("FutureParameter"),
+            "duplicate, invalid or future step parameters were not handled");
+    }
+
     private static void TestVehiclePerformanceLoader()
     {
         var tree = new InMemoryScenarioTree();
         tree.Add("Vehicle/performance/curve.txt",
-            "[Power]\nForce = power/force.csv\nCurrent = power/current.csv\n" +
-            "[Brake]\nForce = brake/force.csv\nCurrent = brake/current.csv\n");
+            "[Power]\nForce = power/force.csv\nCurrent = power/current.csv\nParams = power/params.csv\n" +
+            "[Brake]\nForce = brake/force.csv\nCurrent = brake/current.csv\nParams = brake/params.csv\n");
         tree.Add("Vehicle/performance/power/force.csv",
             "BveTs Vehicle Performance Table 2.01:utf-8\n0,90000\n100,30000\n");
         tree.Add("Vehicle/performance/power/current.csv",
@@ -1413,9 +1477,14 @@ internal static class Program
             "BveTs Vehicle Performance Table 2.01:utf-8\n0,80000\n100,20000\n");
         tree.Add("Vehicle/performance/brake/current.csv",
             "BveTs Vehicle Performance Table 2.01:utf-8\n0,700\n100,100\n");
+        tree.Add("Vehicle/performance/power/params.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\nBreakerDelay_On,0.1\nStepDelay_Up,0.2\n");
+        tree.Add("Vehicle/performance/brake/params.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\nBreakerDelay_On,0.2\n");
         BveVehiclePerformanceLoader.Result loaded =
             BveVehiclePerformanceLoader.Load(tree, "Vehicle/performance/curve.txt");
-        Assert(loaded.Tables.Count == 4 &&
+        Assert(loaded.Tables.Count == 4 && loaded.StepParameters.Count == 2 &&
+            loaded.StepParameters["Power.Params"].Rows.ContainsKey("StepDelay_Up") &&
             loaded.ResolvedReferences["Power.Force"] ==
                 "Vehicle/performance/power/force.csv",
             "performance loader did not resolve and load all four supported tables");
