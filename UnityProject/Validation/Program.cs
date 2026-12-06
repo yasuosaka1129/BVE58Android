@@ -466,9 +466,8 @@ internal static class Program
             Math.Abs(materials[0].color.r - 1f) < 1e-6 &&
             Math.Abs(materials[0].color.a - 1f) < 1e-6,
             "diffuse material name or RGBA values were not preserved");
-        Assert(materialDiagnostics.Count == 1 &&
-            materialDiagnostics[0].Contains("テクスチャ"),
-            "unloaded texture limitation was not reported");
+        Assert(materialDiagnostics.Count == 0,
+            "material builder reported a texture limitation now handled by the structure loader");
 
         BveXUnityModelResult modelObject = BveXUnityModelFactory.Create(
             parsed.Meshes[0], "Platform Object");
