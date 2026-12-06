@@ -1485,6 +1485,14 @@ internal static class Program
         for (int materialIndex = 0; materialIndex < texturedMaterials.Count; materialIndex++)
             UnityEngine.Object.Destroy(texturedMaterials[materialIndex]);
         BveVehicleConsistModelAssetLoader.DestroyTextures(textureAssets.OwnedTextures);
+        var texturedVisual = new BveVehicleConsistVisualRuntime();
+        Assert(texturedVisual.ConfigureFromScenarioTree(controller, texturedTree,
+            new[] { "Vehicles/car.x", "Vehicles/car.x", "Vehicles/car.x" },
+            out diagnostic) &&
+            texturedVisual.ConfiguredCarCount == 3 &&
+            texturedVisual.RefreshPoses(out diagnostic),
+            "textured vehicle models did not bind to the running consist: " + diagnostic);
+        texturedVisual.Clear();
 
         var missingVehicleResult = new BveScenarioWorldLoadResult
         {
