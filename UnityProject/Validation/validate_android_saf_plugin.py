@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Static packaging checks for the Unity Android SAF bridge."""
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+PLUGIN = ROOT / "UnityProject/Assets/Plugins/Android/BveSafUnityPlayer.androidlib"
+JAVA = PLUGIN / "src/main/java/com/bve58android/unity/BveSafUnityPlayerActivity.java"
+LIB_MANIFEST = PLUGIN / "src/main/AndroidManifest.xml"
+MAIN_MANIFEST = ROOT / "UnityProject/Assets/Plugins/Android/AndroidManifest.xml"
+GRADLE = PLUGIN / "build.gradle"
+UI = ROOT / "UnityProject/Assets/BVE/Scripts/Runtime/BveScenarioSelectionUI.cs"
+LOOSE_JAVA = ROOT / "UnityProject/Assets/Plugins/Android/BveSafUnityPlayerActivity.java"
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+def main():
+    for path in (JAVA, LIB_MANIFEST, MAIN_MANIFEST, GRADLE, UI):
+        require(path.is_file(), f"Missing required Android SAF integration file: {path.relative_to(ROOT)}")
+    require(not LOOSE_JAVA.exists(), "Loose Java source still exists outside the .androidlib module")
+
+    gradle = GRADLE.read_text(encoding="utf-8")
+    require("com.android.library" in gradle, "Android plugin must use com.android.library")
+    require('namespace "com.bve58android.unity"' in gradle, "Android plugin namespace mismatch")
+    require("unity.compileSdkVersion" in gradle, "Android plugin must use Unity compile SDK setting")
+
+    ET.parse(LIB_MANIFEST)
+    root = ET.parse(MAIN_MANIFEST).getroot()
+    android = "{http://schemas.android.com/apk/res/android}"
+    tools = "{http://schemas.android.com/tools}"
+    activities = root.findall("./application/activity")
+    custom = [a for a in activities if a.get(android + "name") ==
+              "com.bve58android.unity.BveSafUnityPlayerActivity"]
+    require(len(custom) == 1, "Custom SAF Unity activity must be declared exactly once")
+    activity = custom[0]
+    require(activity.get(android + "exported") == "true", "Launcher activity must set android:exported=true")
+    require(activity.get(android + "launchMode") == "singleTask", "Unexpected SAF activity launch mode")
+    require(any(f.find("action").get(android + "name") == "android.intent.action.MAIN"
+                for f in activity.findall("intent-filter")), "SAF activity must be the launcher activity")
+    require(any(a.get(android + "name") == "com.unity3d.player.UnityPlayerActivity"
+                and a.get(tools + "node") == "remove" for a in activities),
+            "Default Unity activity removal directive is missing")
+
+    java = JAVA.read_text(encoding="utf-8")
+    for token in ("extends UnityPlayerActivity", "ACTION_OPEN_DOCUMENT_TREE",
+                  "takePersistableUriPermission", "OnSafFolderSelected",
+                  "OnSafFolderPickerCancelled", "OnSafFolderPickerFailed"):
+        require(token in java, f"SAF activity callback implementation missing: {token}")
+    ui = UI.read_text(encoding="utf-8")
+    for token in ("openScenariosFolderPicker", "OnSafFolderSelected",
+                  "OnSafFolderPickerCancelled", "OnSafFolderPickerFailed"):
+        require(token in ui, f"Unity UI bridge method missing: {token}")
+
+    print("Android SAF plugin packaging checks passed.")
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(f"Android SAF plugin validation failed: {exc}", file=sys.stderr)
+        sys.exit(1)
