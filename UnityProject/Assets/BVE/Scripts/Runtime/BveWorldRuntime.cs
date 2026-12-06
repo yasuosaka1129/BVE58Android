@@ -180,6 +180,11 @@ public sealed class BveWorldRuntime : MonoBehaviour
             diagnostics.Add("路線ドキュメントがありません。");
             return false;
         }
+        if (playerTrain != null)
+        {
+            diagnostics.Add("運転中は路線を切り替えられません。先に「路線選択へ」で運転を終了してください。");
+            return false;
+        }
 
         BveStructureLoadCatalog nextStructureCatalog =
             BveStructureLoadParser.ParseDocument(document);
