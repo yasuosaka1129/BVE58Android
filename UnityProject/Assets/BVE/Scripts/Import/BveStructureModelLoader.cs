@@ -23,6 +23,32 @@ public sealed class BveStructureModelLoadResult
 public static class BveStructureModelLoader
 {
     public static BveStructureModelLoadResult Load(
+        BveFreeObjCatalog catalog,
+        IBveScenarioTree scenarioTree)
+    {
+        if (catalog == null)
+        {
+            var missing = new BveStructureModelLoadResult();
+            missing.Diagnostics.Add("FreeObj カタログがありません。");
+            return missing;
+        }
+        var converted = new BveStructureLoadCatalog();
+        foreach (KeyValuePair<int, BveFreeObjDeclaration> pair in catalog.Declarations)
+        {
+            BveFreeObjDeclaration item = pair.Value;
+            if (item == null) continue;
+            converted.Declarations[pair.Key] = new BveStructureLoadDeclaration
+            {
+                Index = item.Index, ModelPath = item.ModelPath,
+                SourcePath = item.SourcePath, LineNumber = item.LineNumber
+            };
+        }
+        BveStructureModelLoadResult result = Load(converted, scenarioTree);
+        if (result != null) result.Diagnostics.InsertRange(0, catalog.Diagnostics);
+        return result;
+    }
+
+    public static BveStructureModelLoadResult Load(
         BveStructureLoadCatalog catalog,
         IBveScenarioTree scenarioTree)
     {
