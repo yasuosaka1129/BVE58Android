@@ -6,6 +6,7 @@ using System.Globalization;
 public sealed class BveRouteTimetableStop
 {
     public int StationIndex { get; set; }
+    public string StationName { get; set; }
     public double TrackPosition { get; set; }
     public bool HasArrivalTime { get; set; }
     public float ArrivalTimeHours { get; set; }
@@ -101,6 +102,11 @@ public static class BveRouteTimetableParser
             if (currentStop == null)
                 continue;
 
+            string stationName;
+            if (TryReadStringArgument(command.RawStatement, "Name",
+                out stationName))
+                currentStop.StationName = stationName;
+
             string timeArguments;
             if (TryReadTimeArguments(command.RawStatement, "ArrivalTime",
                 out timeArguments))
@@ -185,6 +191,26 @@ public static class BveRouteTimetableParser
         if (open < 0 || close < 0) return false;
         return int.TryParse(value.Substring(open + 1, close - open - 1).Trim(),
             NumberStyles.Integer, CultureInfo.InvariantCulture, out stationIndex);
+    }
+
+    private static bool TryReadStringArgument(
+        string raw, string commandName, out string argument)
+    {
+        argument = string.Empty;
+        string value = (raw ?? string.Empty).Trim();
+        int command = value.IndexOf(commandName + "(",
+            StringComparison.OrdinalIgnoreCase);
+        if (command < 0) return false;
+        int open = value.IndexOf('(', command);
+        int close = value.IndexOf(')', open + 1);
+        if (open < 0 || close < 0) return false;
+        argument = value.Substring(open + 1, close - open - 1).Trim();
+        if (argument.Length >= 2 &&
+            ((argument[0] == '"' && argument[argument.Length - 1] == '"') ||
+             (argument[0] == '\'' && argument[argument.Length - 1] == '\'')))
+            argument = argument.Substring(1, argument.Length - 2);
+        argument = argument.Replace("\\\""", "\"");
+        return argument.Length > 0;
     }
 
     private static bool TryReadTimeArguments(
