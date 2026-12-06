@@ -1,0 +1,24 @@
+name: Unity project integrity (Unity only)
+
+on:
+  push:
+    branches: [ feature/controller-input-foundation ]
+  pull_request:
+    branches: [ feature/controller-input-foundation ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-unity-project:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate Unity project structure
+        run: python tools/validate_unity_project.py
