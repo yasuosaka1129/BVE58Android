@@ -22,6 +22,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private readonly List<Texture2D> ownedPanelTextures = new List<Texture2D>();
     private double[] needleAngles;
     private double[] needleAngularVelocities;
+    private Texture2D[] digitalGaugeTextures;
+    private double[] digitalGaugeRenderedAngles;
     private string panelTextureDiagnostic = string.Empty;
 
     public void Initialize(BveVehicleRuntimeController vehicleController,
@@ -45,6 +47,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (panel2Config == null) return;
         needleAngles = new double[panel2Config.Elements.Count];
         needleAngularVelocities = new double[panel2Config.Elements.Count];
+        digitalGaugeTextures = new Texture2D[panel2Config.Elements.Count];
+        digitalGaugeRenderedAngles = new double[panel2Config.Elements.Count];
+        for (int i = 0; i < digitalGaugeRenderedAngles.Length; i++)
+            digitalGaugeRenderedAngles[i] = double.NaN;
         for (int i = 0; i < panel2Config.Elements.Count; i++)
             if (panel2Config.Elements[i] != null)
                 needleAngles[i] = panel2Config.Elements[i].InitialAngle;
@@ -98,6 +104,14 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 UnityEngine.Object.Destroy(ownedPanelTextures[i]);
         ownedPanelTextures.Clear();
         panelTextures.Clear();
+        if (digitalGaugeTextures != null)
+        {
+            for (int i = 0; i < digitalGaugeTextures.Length; i++)
+                if (digitalGaugeTextures[i] != null)
+                    UnityEngine.Object.Destroy(digitalGaugeTextures[i]);
+        }
+        digitalGaugeTextures = null;
+        digitalGaugeRenderedAngles = null;
     }
 
     public void SetCamera(Camera camera)
@@ -305,8 +319,11 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 DrawPanel2DigitalNumber(element, texture, left, top, scale,
                     subjectValue);
             }
-            // DigitalGauge is a generated radial mask and is intentionally
-            // left out until its exact rasterization can be validated.
+            else if (element.Type == BvePanel2ElementType.DigitalGauge)
+            {
+                DrawPanel2DigitalGauge(elementIndex, element, left, top, scale,
+                    subjectValue);
+            }
         }
     }
 
@@ -363,6 +380,108 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             GUI.matrix = previousMatrix;
             GUI.color = previousColor;
         }
+    }
+
+    private void DrawPanel2DigitalGauge(int index, BvePanel2Element element,
+        float panelLeft, float panelTop, float scale, double value)
+    {
+        if (element == null || element.Radius == 0.0 ||
+            digitalGaugeTextures == null || index < 0 ||
+            index >= digitalGaugeTextures.Length)
+            return;
+
+        double steppedValue = QuantizeDigitalGaugeValue(value, element.Step);
+        double ratio = (steppedValue - element.Minimum) /
+            (element.Maximum - element.Minimum);
+        ratio = Math.Max(0.0, Math.Min(1.0, ratio));
+        double currentAngle = element.InitialAngle +
+            (element.LastAngle - element.InitialAngle) * ratio;
+        double lastAngle = element.LastAngle;
+        if (element.Radius < 0.0)
+        {
+            currentAngle += 180.0;
+            lastAngle += 180.0;
+        }
+
+        Texture2D texture = digitalGaugeTextures[index];
+        const int textureSize = 128;
+        if (texture == null)
+        {
+            texture = new Texture2D(textureSize, textureSize,
+                TextureFormat.RGBA32, false);
+            texture.wrapMode = TextureWrapMode.Clamp;
+            texture.filterMode = FilterMode.Bilinear;
+            digitalGaugeTextures[index] = texture;
+        }
+
+        if (double.IsNaN(digitalGaugeRenderedAngles[index]) ||
+            Math.Abs(currentAngle - digitalGaugeRenderedAngles[index]) >= 0.2)
+        {
+            Color litColor = ParsePanelColor(element.Color);
+            var pixels = new Color[textureSize * textureSize];
+            for (int y = 0; y < textureSize; y++)
+            {
+                double dy = y + 0.5 - textureSize * 0.5;
+                for (int x = 0; x < textureSize; x++)
+                {
+                    double dx = x + 0.5 - textureSize * 0.5;
+                    double pixelAngle = Math.Atan2(dx, dy) * 180.0 / Math.PI;
+                    if (pixelAngle < 0.0) pixelAngle += 360.0;
+                    bool visible = IsDigitalGaugeArcPixelVisible(
+                        pixelAngle, currentAngle, lastAngle,
+                        element.InitialAngle < element.LastAngle);
+                    pixels[y * textureSize + x] = visible
+                        ? litColor : new Color(0f, 0f, 0f, 0f);
+                }
+            }
+            texture.SetPixels(pixels);
+            texture.Apply(false, false);
+            digitalGaugeRenderedAngles[index] = currentAngle;
+        }
+
+        float radius = (float)(Math.Abs(element.Radius) * scale);
+        float centerX = panelLeft + (float)element.LocationX * scale;
+        float centerY = panelTop + (float)element.LocationY * scale;
+        GUI.DrawTexture(new Rect(centerX - radius, centerY - radius,
+            radius * 2f, radius * 2f), texture);
+    }
+
+    internal static double QuantizeDigitalGaugeValue(double value, double step)
+    {
+        if (step > 0.0)
+            return Math.Floor(value / step) * step;
+        if (step < 0.0)
+        {
+            double interval = Math.Abs(step);
+            return Math.Ceiling(value / interval) * interval;
+        }
+        return value;
+    }
+
+    internal static bool IsDigitalGaugeArcPixelVisible(double pixelAngle,
+        double currentAngle, double lastAngle, bool clockwise)
+    {
+        double pixel = NormalizePanelAngle(pixelAngle);
+        double current = NormalizePanelAngle(currentAngle);
+        double last = NormalizePanelAngle(lastAngle);
+        if (clockwise)
+        {
+            double span = NormalizePanelAngle(last - current);
+            double offset = NormalizePanelAngle(pixel - current);
+            return offset <= span + 0.000001;
+        }
+        else
+        {
+            double span = NormalizePanelAngle(current - last);
+            double offset = NormalizePanelAngle(current - pixel);
+            return offset <= span + 0.000001;
+        }
+    }
+
+    private static double NormalizePanelAngle(double angle)
+    {
+        angle %= 360.0;
+        return angle < 0.0 ? angle + 360.0 : angle;
     }
 
     private static void DrawPanel2DigitalNumber(BvePanel2Element element,
