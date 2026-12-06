@@ -80,3 +80,9 @@ Run a broad, permission-cleared route/vehicle corpus. Compare parser outputs, ev
 5. Expand the current rail interpreter to preserve per-rail state and implement documented RailStart/Curve/Gradient/Rail semantics with tests.
 6. Create clean-room fixtures for parallel rails, curves, gradients, common-pack references and junctions.
 7. Add a compatibility diagnostic report so every unsupported command is visible rather than silently discarded.
+
+### Latest Unity C# increment — .x diffuse materials
+
+- Added `BveXUnityMaterialBuilder` for supported text-.x material diffuse RGBA values and material names, with finite-value validation and range diagnostics.
+- Texture filenames are deliberately reported as references only; no texture decoding/upload or route scenery placement is claimed.
+- Added tests for converted material values and invalid floating-point data. Unity Editor/Android runtime rendering still needs actual Unity and device verification.
