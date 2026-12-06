@@ -903,6 +903,36 @@ internal static class Program
             Math.Abs(up.Y - 1.0) < 1e-6,
             "Structure.Put orientation frame was not interpolated");
 
+        // Curved and graded rails must retain a stable orthogonal placement frame.
+        var curvedStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, CurveRadius = 180.0, Gradient = 0.04 },
+            new BveRailState { TrackPosition = 120.0, CurveRadius = 180.0, Gradient = 0.04 }
+        };
+        BveTrackRailGeometry curvedGeometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            2, curvedStates, 5.0, out curvedGeometry),
+            "curved/graded reference rail geometry was rejected");
+        placement.RailIndex = 2;
+        placement.TrackPosition = 63.0;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            curvedGeometry, placement, out position, out forward, out up, out diagnostic),
+            "curved/graded Structure.Put pose failed: " + diagnostic);
+        BveRouteVector3 lateral = BveRouteVector3.Cross(up, forward).Normalized;
+        double frameDotForwardUp =
+            forward.X * up.X + forward.Y * up.Y + forward.Z * up.Z;
+        double frameDotForwardLateral =
+            forward.X * lateral.X + forward.Y * lateral.Y + forward.Z * lateral.Z;
+        double frameDotUpLateral =
+            up.X * lateral.X + up.Y * lateral.Y + up.Z * lateral.Z;
+        Assert(Math.Abs(forward.Magnitude - 1.0) < 1e-6 &&
+            Math.Abs(up.Magnitude - 1.0) < 1e-6 &&
+            Math.Abs(lateral.Magnitude - 1.0) < 1e-6 &&
+            Math.Abs(frameDotForwardUp) < 1e-6 &&
+            Math.Abs(frameDotForwardLateral) < 1e-6 &&
+            Math.Abs(frameDotUpLateral) < 1e-6,
+            "curved/graded rail placement frame is not orthonormal");
+
         placement.TrackPosition = 120.0;
         Assert(!BveStructurePlacementTransform.TryEvaluate(
             geometry, placement, out position, out forward, out up, out diagnostic) &&
