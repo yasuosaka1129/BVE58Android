@@ -85,6 +85,68 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     }
 
     /// <summary>
+    /// Evaluates the center pose of one car in the current consist. The consist
+    /// root is treated as the geometric center; car offsets follow the train's
+    /// current travel orientation. Returns false when a car extends beyond the
+    /// available sampled rail.
+    /// </summary>
+    public bool TryGetConsistCarPose(
+        int carIndex,
+        out BveVehiclePose pose,
+        out string diagnostic)
+    {
+        pose = null;
+        diagnostic = string.Empty;
+        if (ConsistLayout == null || CurrentPose == null ||
+            RailGeometry == null || MotionState == null)
+        {
+            diagnostic = "編成または車両位置が初期化されていません。";
+            return false;
+        }
+        if (carIndex < 0 || carIndex >= ConsistLayout.Cars.Count)
+        {
+            diagnostic = "指定された編成車両番号が範囲外です。";
+            return false;
+        }
+
+        double carTrackPosition = CurrentPose.TrackPosition +
+            ConsistLayout.Cars[carIndex].CenterOffsetFromConsistCenterM *
+            LastTravelDirection;
+        if (carTrackPosition < RailGeometry.Samples[0].TrackPosition ||
+            carTrackPosition > RailGeometry.Samples[RailGeometry.Samples.Count - 1].TrackPosition)
+        {
+            diagnostic = "編成車両の位置が読み込み済み線路の範囲外です。";
+            return false;
+        }
+
+        var placement = new BveStructurePlacement
+        {
+            TrackPosition = carTrackPosition,
+            X = 0.0,
+            Y = 0.0,
+            Z = 0.0
+        };
+        BveRouteVector3 position;
+        BveRouteVector3 forward;
+        BveRouteVector3 up;
+        if (!BveStructurePlacementTransform.TryEvaluate(
+            RailGeometry, placement, out position, out forward, out up,
+            out diagnostic))
+            return false;
+        if (LastTravelDirection < 0)
+            forward = forward * -1.0;
+
+        pose = new BveVehiclePose
+        {
+            Position = position,
+            Forward = forward,
+            Up = up,
+            TrackPosition = carTrackPosition
+        };
+        return true;
+    }
+
+    /// <summary>
     /// Attaches already-loaded BVE performance tables. Curve 0 is the safe
     /// initial state; step tables determine later transitions.
     /// </summary>
