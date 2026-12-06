@@ -331,6 +331,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
     /// </summary>
     public bool TryStartDriving(
         BveScenarioWorldLoadResult loadResult,
+        IBveScenarioTree scenarioTree,
         out string diagnostic)
     {
         diagnostic = string.Empty;
@@ -385,6 +386,28 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 return false;
             }
 
+            // A consist.txt beside Vehicle.txt is an optional, explicit
+            // model manifest. Never guess a body model from Vehicle.txt.
+            string manifestDiagnostic = string.Empty;
+            string manifestPath = GetVehicleManifestPath(loadResult.Plan.VehiclePath);
+            if (scenarioTree != null && !string.IsNullOrEmpty(manifestPath))
+            {
+                BveVehicleConsistVisualRuntime consistVisual =
+                    train.AddComponent<BveVehicleConsistVisualRuntime>();
+                if (consistVisual.ConfigureFromScenarioManifest(
+                    controller, scenarioTree, manifestPath, out manifestDiagnostic))
+                {
+                    loadResult.VehicleModelLoaded = true;
+                    renderer.enabled = false;
+                }
+                else if (!string.IsNullOrEmpty(manifestDiagnostic))
+                {
+                    loadResult.Diagnostics.Add(
+                        "実車両モデルは読み込めず、仮車両を表示します: " +
+                        manifestDiagnostic);
+                }
+            }
+
             BveDrivingInputRuntime input =
                 train.AddComponent<BveDrivingInputRuntime>();
             input.Initialize(controller);
@@ -400,6 +423,20 @@ public sealed class BveWorldRuntime : MonoBehaviour
             diagnostic = "運転車両の初期化に失敗しました: " + ex.Message;
             return false;
         }
+    }
+
+    private static string GetVehicleManifestPath(string vehiclePath)
+    {
+        if (string.IsNullOrWhiteSpace(vehiclePath))
+            return string.Empty;
+        string normalized;
+        if (!BveScenarioReferenceResolver.TryNormalizeTreePath(
+            vehiclePath, out normalized))
+            return string.Empty;
+        int slash = normalized.LastIndexOf('/');
+        string directory = slash < 0 ? string.Empty :
+            normalized.Substring(0, slash + 1);
+        return directory + "consist.txt";
     }
 
     private static Mesh BuildPlaceholderTrainMesh()
