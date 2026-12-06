@@ -29,6 +29,7 @@ internal static class Program
             TestStructurePlacementParser();
             TestStructurePlacementTransform();
             TestStructurePlacementSceneBuilder();
+            TestVehicleMotionModel();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -987,6 +988,60 @@ internal static class Program
             Math.Abs(instance.transform.position.y - 1.0f) < 1e-6 &&
             Math.Abs(instance.transform.position.z - 53.0f) < 1e-6,
             "placed model did not receive the calculated world position");
+    }
+
+    private static void TestVehicleMotionModel()
+    {
+        var config = new BveVehicleMotionConfig
+        {
+            MassKg = 30000.0,
+            MaximumTractiveEffortN = 90000.0,
+            MaximumBrakeDecelerationMps2 = 1.0,
+            RollingResistanceN = 0.0,
+            AerodynamicDragNPerMpsSquared = 0.0,
+            PowerNotchCount = 5,
+            BrakeNotchCount = 8
+        };
+        var stopped = new BveVehicleMotionState
+        {
+            SpeedMps = 0.0,
+            TrackDistanceM = 0.0
+        };
+        BveVehicleMotionState moving;
+        string diagnostic;
+        Assert(BveVehicleMotionModel.TryStep(
+            config, stopped, 5, 0, 1, 1.0,
+            out moving, out diagnostic),
+            "vehicle acceleration step failed: " + diagnostic);
+        Assert(moving.SpeedMps > 0.0 && moving.TrackDistanceM > 0.0,
+            "power notch did not accelerate and advance the vehicle");
+
+        BveVehicleMotionState braking;
+        Assert(BveVehicleMotionModel.TryStep(
+            config, moving, 0, 8, 1, 1.0,
+            out braking, out diagnostic),
+            "vehicle braking step failed: " + diagnostic);
+        Assert(braking.SpeedMps < moving.SpeedMps &&
+            braking.SpeedMps >= 0.0 &&
+            braking.TrackDistanceM >= moving.TrackDistanceM,
+            "brake notch did not reduce speed safely");
+
+        BveVehicleMotionState coasting;
+        Assert(BveVehicleMotionModel.TryStep(
+            config, stopped, 0, 0, 0, 0.5,
+            out coasting, out diagnostic) &&
+            coasting.SpeedMps == 0.0 && coasting.TrackDistanceM == 0.0,
+            "neutral stopped vehicle unexpectedly moved");
+
+        Assert(!BveVehicleMotionModel.TryStep(
+            config, stopped, 5, 0, 1, 2.0,
+            out moving, out diagnostic) &&
+            !string.IsNullOrEmpty(diagnostic),
+            "oversized simulation time step was accepted");
+        Assert(!BveVehicleMotionModel.TryStep(
+            config, stopped, 5, 0, 2, 0.1,
+            out moving, out diagnostic),
+            "invalid direction value was accepted");
     }
 
     private static void Assert(bool condition, string message)
