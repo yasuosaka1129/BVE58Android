@@ -835,6 +835,7 @@ internal static class Program
             "timetable-stations.map",
             "BveTs Map 2.02:utf-8\n" +
             "0; .Station(0)\n" +
+            "0; .Name(\"Central Station\")\n" +
             "0; .ArrivalTime(08:00)\n" +
             "0; .DepartureTime(08:02)\n" +
             "100; .Station(1)\n" +
@@ -843,6 +844,7 @@ internal static class Program
         BveRouteTimetable stationTimetable =
             BveRouteTimetableParser.Parse(stationTimes);
         Assert(stationTimetable.Stops.Count == 2 &&
+            stationTimetable.Stops[0].StationName == "Central Station" &&
             stationTimetable.Stops[0].HasArrivalTime &&
             stationTimetable.Stops[0].HasDepartureTime &&
             Math.Abs(stationTimetable.Stops[0].DwellSeconds - 120.0) < 0.01 &&
