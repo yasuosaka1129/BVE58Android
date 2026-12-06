@@ -284,7 +284,6 @@ namespace UnityEngine
         public static float Max(float a, float b) { return Math.Max(a, b); }
         public static int Max(int a, int b) { return Math.Max(a, b); }
         public static float Clamp01(float value) { return Math.Max(0f, Math.Min(1f, value)); }
-        public static float Max(float a, float b) { return a > b ? a : b; }
         public static float Clamp(float value, float min, float max)
         {
             return Math.Max(min, Math.Min(max, value));
