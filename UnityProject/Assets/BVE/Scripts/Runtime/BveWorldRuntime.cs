@@ -133,6 +133,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
     public BveStructureLoadCatalog StructureCatalog { get; private set; }
 
+    public BveFreeObjCatalog FreeObjCatalog { get; private set; }
+
     public BveStructurePlacementCatalog StructurePlacementCatalog { get; private set; }
 
     public BveStructureModelLoadResult StructureModels { get; private set; }
@@ -154,6 +156,23 @@ public sealed class BveWorldRuntime : MonoBehaviour
         StructureCatalog = BveStructureLoadParser.ParseDocument(document);
         if (StructureCatalog != null && StructureCatalog.Diagnostics != null)
             diagnostics.AddRange(StructureCatalog.Diagnostics);
+
+        FreeObjCatalog = BveFreeObjParser.ParseDocument(document);
+        if (FreeObjCatalog != null && FreeObjCatalog.Diagnostics != null)
+            diagnostics.AddRange(FreeObjCatalog.Diagnostics);
+        if (FreeObjCatalog != null)
+        {
+            foreach (BveFreeObjPlacement freeObj in FreeObjCatalog.Placements)
+            {
+                if (freeObj != null &&
+                    !FreeObjCatalog.Declarations.ContainsKey(freeObj.Index))
+                {
+                    diagnostics.Add("[ " + freeObj.SourcePath + ":" +
+                        freeObj.LineNumber + " ] FreeObj(" + freeObj.Index +
+                        ").Put に対応する Structure.FreeObj 宣言がありません。");
+                }
+            }
+        }
 
         StructurePlacementCatalog = BveStructurePlacementParser.ParseDocument(document);
         if (StructurePlacementCatalog != null && StructurePlacementCatalog.Diagnostics != null)
