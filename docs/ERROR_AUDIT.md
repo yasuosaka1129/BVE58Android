@@ -7,7 +7,7 @@ Updated: 2026-12-06
 The repository contains two distinct code paths:
 
 - `app/`: the Android application written in Kotlin and built by the Gradle workflow.
-- `UnityProject/Assets/BVE/Scripts/`: Unity C# source files. The current repository tree does not contain Unity's `Packages/manifest.json`, `ProjectSettings/`, or a Unity build workflow on this branch.
+- `UnityProject/Assets/BVE/Scripts/`: Unity C# source files. The current working branch now contains `UnityProject/Packages/manifest.json`, `UnityProject/ProjectSettings/ProjectVersion.txt`, and `EditorBuildSettings.asset`, plus a Unity C# source-validation workflow. The metadata is present, but the repository still does not run a licensed Unity Editor compile or Unity Android player build in CI.
 
 A successful Gradle build therefore validates the Android/Kotlin application only. It does not compile or validate the Unity C# sources.
 
@@ -62,5 +62,6 @@ The ZIP importer previously deleted the current Scenarios directory before valid
 
 - Android Gradle build and unit tests: passed for commit `f35c0576e74d95ddaa06b4bdd3e4ec8a1d85f78d` (includes the station-stop regression test).
 - Route Include regression tests and subsequent importer changes: validation is running on the latest branch commit; check the branch Actions result before treating these newest changes as verified.
-- Unity C# compile: not run.
-- Android device runtime: not run.
+- Unity C# source validation (including Android-conditional source/JNI stubs and SAF packaging checks): passed on working-branch commit `9fe9b4e9b150e3d6361a86e817dba2d5603aacdc` (GitHub Actions run `47675974495`). This is not a Unity Editor compile.
+- Legacy Gradle Android debug APK and unit tests: passed on the same commit (GitHub Actions run `47675974469`). This APK is the separate legacy Android/Kotlin application, not the Unity runtime.
+- Unity Editor compile, Unity Android player/IL2CPP build, and Android device runtime: not run.
