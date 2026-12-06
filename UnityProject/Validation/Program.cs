@@ -1407,10 +1407,14 @@ internal static class Program
 
         BveXModel parsedCarModel = BveXModelParser.Parse(
             "xof 0303txt 0032\\n" +
-            "Mesh CarBody { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
-            "1; 3; 0,1,2;; }");
+            "Mesh CarBody { 4; 0;0;0;, 1;0;0;, 1;1;0;, 0;1;0;; " +
+            "1; 4; 0,1,2,3;; " +
+            "MeshNormals { 4; 0;0;1;, 0;0;1;, 0;0;1;, 0;0;1;; " +
+            "1; 4; 0,1,2,3;; } " +
+            "MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; } }");
         Assert(parsedCarModel.IsValid,
-            "simple vehicle body .x model did not parse");
+            "simple vehicle body .x model did not parse: " +
+            string.Join(" | ", parsedCarModel.Diagnostics));
         var autoVisual = new BveVehicleConsistVisualRuntime();
         Assert(autoVisual.ConfigureFromModels(controller,
             new[] { parsedCarModel, parsedCarModel, parsedCarModel },
