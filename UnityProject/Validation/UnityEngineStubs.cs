@@ -44,12 +44,19 @@ namespace UnityEngine
     public static class Time
     {
         public static float unscaledDeltaTime = 1f / 60f;
+        public static float deltaTime = 1f / 60f;
     }
 
     public struct Rect
     {
         public Rect(float x, float y, float width, float height) { }
     }
+    public enum KeyCode { W, S, X, Z, R, UpArrow, DownArrow, LeftArrow, RightArrow }
+    public static class Input
+    {
+        public static bool GetKeyDown(KeyCode key) { return false; }
+    }
+
     public static class GUI
     {
         public static bool Button(Rect position, string text) { return false; }
