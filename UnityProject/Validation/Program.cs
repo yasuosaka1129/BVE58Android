@@ -26,6 +26,7 @@ internal static class Program
             TestStructureLoadParser();
             TestStructurePlacementParser();
             TestStructurePlacementTransform();
+            TestStructurePlacementSceneBuilder();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -811,6 +812,53 @@ internal static class Program
             geometry, placement, out position, out forward, out up, out diagnostic) &&
             !string.IsNullOrEmpty(diagnostic),
             "Structure.Put beyond the generated rail extent was accepted");
+    }
+
+    private static void TestStructurePlacementSceneBuilder()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 100.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(0, states, 10.0, out geometry),
+            "reference rail for Structure scene builder was rejected");
+
+        var source = new BveStructureModelLoadResult { IsValid = true };
+        source.Root = new UnityEngine.GameObject("source");
+        var template = new UnityEngine.GameObject("template");
+        UnityEngine.Mesh sourceMesh = new UnityEngine.Mesh();
+        template.AddComponent<UnityEngine.MeshFilter>().sharedMesh = sourceMesh;
+        UnityEngine.Material sourceMaterial =
+            new UnityEngine.Material(UnityEngine.Shader.Find("Standard"));
+        template.AddComponent<UnityEngine.MeshRenderer>().sharedMaterials =
+            new[] { sourceMaterial };
+        source.Models[3] = new List<UnityEngine.GameObject> { template };
+
+        var placements = new BveStructurePlacementCatalog();
+        placements.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 3,
+            TrackPosition = 50.0,
+            X = 2.0,
+            Y = 1.0,
+            Z = 3.0
+        });
+
+        BveStructureModelLoadResult placed =
+            BveStructurePlacementSceneBuilder.Build(source, placements, geometry);
+        Assert(placed.IsValid && placed.Root != null &&
+            placed.Models.ContainsKey(3) && placed.Models[3].Count == 1,
+            "Structure.Put scene builder did not create the placed model instance");
+        UnityEngine.GameObject instance = placed.Models[3][0];
+        UnityEngine.MeshFilter filter = instance.GetComponent<UnityEngine.MeshFilter>();
+        Assert(filter != null && object.ReferenceEquals(filter.sharedMesh, sourceMesh),
+            "placed model did not reuse the parsed source mesh");
+        Assert(Math.Abs(instance.transform.position.x - 2.0f) < 1e-6 &&
+            Math.Abs(instance.transform.position.y - 1.0f) < 1e-6 &&
+            Math.Abs(instance.transform.position.z - 53.0f) < 1e-6,
+            "placed model did not receive the calculated world position");
     }
 
     private static void Assert(bool condition, string message)
