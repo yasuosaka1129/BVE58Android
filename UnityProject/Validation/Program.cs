@@ -25,6 +25,7 @@ internal static class Program
             TestAndroidSafPathValidation();
             TestStructureLoadParser();
             TestStructurePlacementParser();
+            TestStructurePlacementTransform();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -771,6 +772,45 @@ internal static class Program
             "second Structure.Put selection or coordinates were not preserved");
         Assert(placements.Diagnostics.Count == 2,
             "invalid Structure.Put commands were not diagnosed");
+    }
+
+    private static void TestStructurePlacementTransform()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, CurveRadius = 0.0, Gradient = 0.0 },
+            new BveRailState { TrackPosition = 100.0, CurveRadius = 0.0, Gradient = 0.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(0, states, 10.0, out geometry),
+            "reference rail geometry for Structure.Put transform was rejected");
+
+        var placement = new BveStructurePlacement
+        {
+            StructureIndex = 3,
+            TrackPosition = 50.0,
+            X = 2.0,
+            Y = 1.0,
+            Z = 3.0
+        };
+        BveRouteVector3 position, forward, up;
+        string diagnostic;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            geometry, placement, out position, out forward, out up, out diagnostic),
+            "valid Structure.Put placement could not be transformed: " + diagnostic);
+        Assert(Math.Abs(position.X - 2.0) < 1e-6 &&
+            Math.Abs(position.Y - 1.0) < 1e-6 &&
+            Math.Abs(position.Z - 53.0) < 1e-6,
+            "Structure.Put local offsets were not applied in the rail frame");
+        Assert(Math.Abs(forward.Z - 1.0) < 1e-6 &&
+            Math.Abs(up.Y - 1.0) < 1e-6,
+            "Structure.Put orientation frame was not interpolated");
+
+        placement.TrackPosition = 120.0;
+        Assert(!BveStructurePlacementTransform.TryEvaluate(
+            geometry, placement, out position, out forward, out up, out diagnostic) &&
+            !string.IsNullOrEmpty(diagnostic),
+            "Structure.Put beyond the generated rail extent was accepted");
     }
 
     private static void Assert(bool condition, string message)
