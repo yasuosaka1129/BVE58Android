@@ -1183,12 +1183,16 @@ internal static class Program
             "runtime controller did not synchronize motion and Unity transform");
         Assert(controller.PowerStepState != null &&
             controller.PowerStepState.CurveIndex == 1 &&
-            controller.LastPowerSample != null &&
-            Math.Abs(controller.LastPowerSample.TractiveOrBrakeForceN - 20000.0) < 1e-6 &&
-            Math.Abs(controller.LastPowerSample.MaximumForceN - 30000.0) < 1e-6 &&
-            Math.Abs(controller.LastPowerSample.AppliedForceN - 25000.0) < 1e-6 &&
-            Math.Abs(controller.LastPowerSample.AppliedCurrentA - 300.0) < 1e-6,
-            "runtime controller did not interpolate empty/full-load force and current curves the selected BVE power curve");
+            controller.LastPowerSample != null,
+            "runtime controller did not select the expected BVE power curve");
+        Assert(Math.Abs(controller.LastPowerSample.TractiveOrBrakeForceN - 20000.0) < 1e-6,
+            "runtime controller changed the source empty-load Force sample");
+        Assert(Math.Abs(controller.LastPowerSample.MaximumForceN - 30000.0) < 1e-6,
+            "runtime controller did not retain the full-load MaxForce sample");
+        Assert(Math.Abs(controller.LastPowerSample.AppliedForceN - 25000.0) < 1e-6,
+            "runtime controller did not interpolate empty/full-load Force samples");
+        Assert(Math.Abs(controller.LastPowerSample.AppliedCurrentA - 300.0) < 1e-6,
+            "runtime controller did not interpolate empty/full-load Current samples");
 
         double speedBeforeBveBrake = controller.MotionState.SpeedMps;
         controller.SetController(0, 8, 1);
