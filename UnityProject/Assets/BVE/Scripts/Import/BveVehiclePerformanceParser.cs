@@ -416,6 +416,14 @@ public static class BveVehiclePerformanceLoader
         {
             foreach (KeyValuePair<string, string> item in section.Value)
             {
+                bool supported = item.Key.Equals("Force", StringComparison.OrdinalIgnoreCase) ||
+                    item.Key.Equals("MaxForce", StringComparison.OrdinalIgnoreCase) ||
+                    item.Key.Equals("Current", StringComparison.OrdinalIgnoreCase) ||
+                    item.Key.Equals("MaxCurrent", StringComparison.OrdinalIgnoreCase) ||
+                    item.Key.Equals("NoLoadCurrent", StringComparison.OrdinalIgnoreCase) ||
+                    item.Key.Equals("Params", StringComparison.OrdinalIgnoreCase);
+                if (!supported) continue;
+
                 string key = section.Key + "." + item.Key;
                 references.Add(new BveScenarioReference { Path = item.Value, Weight = 1f });
                 referenceKeys.Add(key);
