@@ -1385,6 +1385,14 @@ internal static class Program
             Math.Abs(frontCouplers[0].transform.position.z -
                 (float)expectedCouplerPose.Position.Z) < 1e-4,
             "front coupler did not follow the car end position");
+        Assert(Math.Abs(rearCouplers[0].transform.position.z -
+            frontCouplers[1].transform.position.z) < 1e-4,
+            "adjacent car couplers were not aligned at the shared car boundary");
+        Assert(!consistVisual.ConfigureRunningGear(
+            null, null, new[] { frontCouplers[0] }, null, out diagnostic),
+            "running gear accepted a coupler count mismatch");
+        Assert(consistVisual.RefreshPoses(out diagnostic),
+            "valid running gear bindings were lost after rejecting invalid configuration");
         Assert(!consistVisual.ConfigureRunningGear(
             new[] { new[] { new UnityEngine.GameObject("Invalid Bogie") } },
             new[] { new[] { double.NaN } }, null, null, out diagnostic),
