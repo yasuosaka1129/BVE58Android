@@ -35,6 +35,7 @@ internal static class Program
             TestVehicleFileLoader();
             TestVehicleParametersParser();
             TestVehicleConsistLayout();
+            TestVehicleModelManifest();
             TestVehicleParametersLoader();
             TestVehiclePerformanceFileParser();
             TestVehiclePerformanceTableParser();
@@ -1136,6 +1137,33 @@ internal static class Program
             "NoLoadCurrent was not selected as applied current at zero force");
     }
 
+    private static void TestVehicleModelManifest()
+    {
+        BveVehicleModelManifest manifest = BveVehicleModelManifestParser.Parse(
+            "Scenario/Models/consist.txt",
+            "BveTs VehicleModels 1.0\\n" +
+            "# car order is front to rear\\n" +
+            "Car = \\"front.x\\"\\n" +
+            "Car = ../Shared/middle.x\\n" +
+            "Car = rear.x\\n");
+        Assert(manifest.IsValid && manifest.CarModelPaths.Count == 3 &&
+            manifest.CarModelPaths[0] == "Scenario/Models/front.x" &&
+            manifest.CarModelPaths[1] == "Scenario/Shared/middle.x" &&
+            manifest.CarModelPaths[2] == "Scenario/Models/rear.x",
+            "vehicle model manifest did not resolve paths relative to its own folder");
+
+        BveVehicleModelManifest escaped = BveVehicleModelManifestParser.Parse(
+            "Scenario/consist.txt",
+            "BveTs VehicleModels 1.0\\nCar = ../../outside/car.x\\n");
+        Assert(!escaped.IsValid && escaped.Diagnostics.Count > 0,
+            "vehicle model manifest accepted a path outside Scenarios");
+
+        BveVehicleModelManifest badHeader = BveVehicleModelManifestParser.Parse(
+            "Scenario/consist.txt", "Not a vehicle manifest\\nCar = car.x\\n");
+        Assert(!badHeader.IsValid,
+            "vehicle model manifest accepted an unknown format header");
+    }
+
     private static void TestVehicleRuntimeController()
     {
         var states = new List<BveRailState>
@@ -1493,6 +1521,16 @@ internal static class Program
             texturedVisual.RefreshPoses(out diagnostic),
             "textured vehicle models did not bind to the running consist: " + diagnostic);
         texturedVisual.Clear();
+        texturedTree.Add("Vehicles/consist.txt",
+            "BveTs VehicleModels 1.0\\n" +
+            "Car = car.x\\nCar = car.x\\nCar = car.x\\n");
+        var manifestVisual = new BveVehicleConsistVisualRuntime();
+        Assert(manifestVisual.ConfigureFromScenarioManifest(
+            controller, texturedTree, "Vehicles/consist.txt", out diagnostic) &&
+            manifestVisual.ConfiguredCarCount == 3 &&
+            manifestVisual.RefreshPoses(out diagnostic),
+            "vehicle model manifest did not configure a textured consist: " + diagnostic);
+        manifestVisual.Clear();
 
         var missingVehicleResult = new BveScenarioWorldLoadResult
         {
