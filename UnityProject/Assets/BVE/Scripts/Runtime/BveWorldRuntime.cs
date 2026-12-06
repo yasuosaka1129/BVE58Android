@@ -138,6 +138,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
     private bool hasRouteDepartureTime;
     private float routeDepartureTimeHours;
 
+    public BveRouteTimetable Timetable { get; private set; }
+
     public BveStructureLoadCatalog StructureCatalog { get; private set; }
 
     public BveFreeObjCatalog FreeObjCatalog { get; private set; }
@@ -280,6 +282,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
         StructureCatalog = nextStructureCatalog;
         FreeObjCatalog = nextFreeObjCatalog;
         StructurePlacementCatalog = nextPlacementCatalog;
+        Timetable = nextTimetable;
         hasRouteDepartureTime = nextTimetable.HasFirstDepartureTime;
         routeDepartureTimeHours = nextTimetable.FirstDepartureTimeHours;
         routeGeometries = new List<BveTrackRailGeometry>(geometries);
