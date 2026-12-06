@@ -62,22 +62,30 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             return;
         }
 
-        LoadPanelTexture(scenarioTree, panel2Config.DaytimeBackgroundPath);
-        LoadPanelTexture(scenarioTree, panel2Config.NighttimeBackgroundPath);
+        LoadPanelTexture(scenarioTree, panel2Config.DaytimeBackgroundPath,
+            panel2Config.TransparentColor);
+        LoadPanelTexture(scenarioTree, panel2Config.NighttimeBackgroundPath,
+            panel2Config.TransparentColor);
         for (int i = 0; i < panel2Config.Elements.Count; i++)
         {
             BvePanel2Element element = panel2Config.Elements[i];
             if (element != null)
             {
-                LoadPanelTexture(scenarioTree, element.DaytimeImagePath);
-                LoadPanelTexture(scenarioTree, element.NighttimeImagePath);
+                LoadPanelTexture(scenarioTree, element.DaytimeImagePath,
+                    element.TransparentColor);
+                LoadPanelTexture(scenarioTree, element.NighttimeImagePath,
+                    element.TransparentColor);
             }
         }
     }
 
-    private void LoadPanelTexture(IBveScenarioTree scenarioTree, string path)
+    private void LoadPanelTexture(IBveScenarioTree scenarioTree, string path,
+        string transparentColor)
     {
-        if (string.IsNullOrWhiteSpace(path) || panelTextures.ContainsKey(path))
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+        string textureKey = BuildPanelTextureKey(path, transparentColor);
+        if (panelTextures.ContainsKey(textureKey))
             return;
         try
         {
@@ -86,7 +94,14 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             string diagnostic;
             if (BveXUnityTextureLoader.TryLoad(path, bytes, out texture, out diagnostic))
             {
-                panelTextures.Add(path, texture);
+                Color[] pixels = texture.GetPixels();
+                int converted = ApplyTransparentColorKey(pixels, transparentColor);
+                if (converted > 0)
+                {
+                    texture.SetPixels(pixels);
+                    texture.Apply(false, false);
+                }
+                panelTextures.Add(textureKey, texture);
                 ownedPanelTextures.Add(texture);
             }
             else if (!string.IsNullOrEmpty(diagnostic))
@@ -207,7 +222,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (panel2Config != null && !string.IsNullOrEmpty(backgroundPath))
         {
             Texture2D background;
-            if (panelTextures.TryGetValue(backgroundPath, out background) &&
+            string backgroundKey = BuildPanelTextureKey(backgroundPath,
+                panel2Config.TransparentColor);
+            if (panelTextures.TryGetValue(backgroundKey, out background) &&
                 background != null)
             {
                 DrawLoadedPanel2(background, nightMode);
@@ -306,7 +323,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             if (string.IsNullOrEmpty(imagePath))
                 continue;
             Texture2D texture;
-            if (!panelTextures.TryGetValue(imagePath, out texture) || texture == null)
+            string textureKey = BuildPanelTextureKey(imagePath,
+                element.TransparentColor);
+            if (!panelTextures.TryGetValue(textureKey, out texture) || texture == null)
                 continue;
 
             if (element.Type == BvePanel2ElementType.PilotLamp)
@@ -581,6 +600,44 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             return 0.0;
         double divisor = Math.Pow(10.0, digit);
         return Math.Floor(Math.Abs(baseValue) / divisor) % 10.0;
+    }
+
+    internal static string BuildPanelTextureKey(string path, string transparentColor)
+    {
+        return (path ?? string.Empty) + "|" +
+            (string.IsNullOrEmpty(transparentColor) ? "0000FF" :
+                transparentColor.Trim().ToUpperInvariant());
+    }
+
+    internal static int ApplyTransparentColorKey(Color[] pixels, string hexColor)
+    {
+        if (pixels == null || string.IsNullOrEmpty(hexColor) ||
+            hexColor.Length != 6)
+            return 0;
+        int red, green, blue;
+        try
+        {
+            red = Convert.ToInt32(hexColor.Substring(0, 2), 16);
+            green = Convert.ToInt32(hexColor.Substring(2, 2), 16);
+            blue = Convert.ToInt32(hexColor.Substring(4, 2), 16);
+        }
+        catch { return 0; }
+
+        int converted = 0;
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            Color pixel = pixels[i];
+            int pixelRed = (int)Math.Round(pixel.r * 255.0);
+            int pixelGreen = (int)Math.Round(pixel.g * 255.0);
+            int pixelBlue = (int)Math.Round(pixel.b * 255.0);
+            if (pixelRed == red && pixelGreen == green && pixelBlue == blue)
+            {
+                pixel.a = 0f;
+                pixels[i] = pixel;
+                converted++;
+            }
+        }
+        return converted;
     }
 
     private static Color ParsePanelColor(string hex)
