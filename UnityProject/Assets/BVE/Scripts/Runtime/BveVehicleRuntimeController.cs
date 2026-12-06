@@ -34,6 +34,18 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public int PassengerCount { get; private set; }
     public int PassengerCapacity { get; private set; }
 
+    // Motion telemetry is sampled only after a successful simulation step.
+    public bool HasMotionTelemetry { get; private set; }
+    public double LongitudinalAccelerationMps2 { get; private set; }
+    public bool HasBrakeForceTelemetry
+    {
+        get { return LastBrakeSample != null; }
+    }
+    public double BrakeForceN
+    {
+        get { return LastBrakeSample == null ? 0.0 : LastBrakeSample.AppliedForceN; }
+    }
+
     // Read-only electrical telemetry for cab instruments and diagnostic UI.
     // Power and electric-brake currents remain separate because their sign
     // convention depends on the vehicle's electrical system.
@@ -388,6 +400,12 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         BrakeNotch = 0;
         Direction = 0;
         LastTravelDirection = 1;
+        HasMotionTelemetry = false;
+        LongitudinalAccelerationMps2 = 0.0;
+        LastPowerSample = null;
+        LastBrakeSample = null;
+        PowerStepState = null;
+        BrakeStepState = null;
         CurrentPose = null;
         return ApplyPose();
     }
@@ -488,6 +506,8 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         // Commit simulation state only after the new track pose is valid.
         double longitudinalAcceleration =
             (nextState.SpeedMps - MotionState.SpeedMps) / deltaTimeSeconds;
+        LongitudinalAccelerationMps2 = longitudinalAcceleration;
+        HasMotionTelemetry = true;
         MotionState = nextState;
         CurrentPose = nextPose;
         double lateralAcceleration = EstimateLateralAcceleration(
