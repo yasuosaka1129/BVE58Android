@@ -152,6 +152,13 @@ public sealed class BveWorldRuntime : MonoBehaviour
     /// <summary>Stops the current preview train and returns to the scenario picker.</summary>
     public void ReturnToSelection()
     {
+        // The driving camera is parented to the preview train while driving.
+        // Detach it first so ending a run does not destroy the scene's MainCamera.
+        Camera drivingCamera = Camera.main;
+        if (drivingCamera != null && playerTrain != null &&
+            drivingCamera.transform.parent == playerTrain.transform)
+            drivingCamera.transform.SetParent(null, true);
+
         if (playerTrain != null)
         {
             UnityEngine.Object.Destroy(playerTrain);
