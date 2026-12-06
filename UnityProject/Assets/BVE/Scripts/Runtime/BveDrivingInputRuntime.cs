@@ -14,10 +14,13 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private int direction = 1;
     private string lastDiagnostic = string.Empty;
     private bool cabView;
+    private BvePanel2ConfigDocument panel2Config;
 
-    public void Initialize(BveVehicleRuntimeController vehicleController)
+    public void Initialize(BveVehicleRuntimeController vehicleController,
+        BvePanel2ConfigDocument panelConfig = null)
     {
         controller = vehicleController;
+        panel2Config = panelConfig != null && panelConfig.IsValid ? panelConfig : null;
         if (controller != null)
             controller.SetController(powerNotch, brakeNotch, direction);
     }
@@ -111,7 +114,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         double speedMps = controller.MotionState.SpeedMps;
         if (speedMps < 0.0) speedMps = -speedMps;
         float speedKmh = (float)(speedMps * 3.6);
-        GUI.Box(new Rect(panelX, panelY, panelWidth, 80f), "運転台計器（連動表示）");
+        string panelTitle = panel2Config == null
+            ? "運転台計器（基本表示）"
+            : "運転台計器（Panel2.cfg 読込済み）";
+        GUI.Box(new Rect(panelX, panelY, panelWidth, 96f), panelTitle);
         GUI.Label(new Rect(panelX + 10f, panelY + 22f, panelWidth - 20f, 20f),
             "速度計  " + FormatInstrumentValue(speedKmh, "km/h", 160f));
         GUI.Label(new Rect(panelX + 10f, panelY + 42f, panelWidth - 20f, 18f),
@@ -124,6 +130,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         else
             currentText += "   制動 --";
         GUI.Label(new Rect(panelX + 10f, panelY + 60f, panelWidth - 20f, 18f), currentText);
+        if (panel2Config != null)
+            GUI.Label(new Rect(panelX + 10f, panelY + 78f, panelWidth - 20f, 16f),
+                "設定要素 " + panel2Config.Elements.Count + " 件 / " +
+                panel2Config.Width + "×" + panel2Config.Height);
     }
 
     internal static string FormatInstrumentValue(float value, string unit, float maximum)
