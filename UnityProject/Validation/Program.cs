@@ -849,6 +849,14 @@ internal static class Program
             BveRouteTimetableParser.Parse(stationTimes);
         Console.WriteLine("TIMETABLE DEBUG stops=" + stationTimetable.Stops.Count +
             " diagnostics=" + string.Join("|", stationTimetable.Diagnostics.ToArray()));
+        for (int debugStop = 0; debugStop < stationTimetable.Stops.Count; debugStop++)
+        {
+            BveRouteTimetableStop stop = stationTimetable.Stops[debugStop];
+            Console.WriteLine("TIMETABLE STOP " + stop.StationIndex +
+                " arrival=" + stop.HasArrivalTime + "/" + stop.ArrivalTimeHours +
+                " departure=" + stop.HasDepartureTime + "/" + stop.DepartureTimeHours +
+                " dwell=" + stop.DwellSeconds);
+        }
         Assert(stationTimetable.Stops.Count == 2 &&
             stationTimetable.Stops[0].HasArrivalTime &&
             stationTimetable.Stops[0].HasDepartureTime &&
