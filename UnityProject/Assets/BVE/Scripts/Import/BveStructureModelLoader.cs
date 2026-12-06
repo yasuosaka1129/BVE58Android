@@ -14,6 +14,7 @@ public sealed class BveStructureModelLoadResult
     public readonly Dictionary<int, List<GameObject>> Models =
         new Dictionary<int, List<GameObject>>();
     public readonly List<string> Diagnostics = new List<string>();
+    public readonly List<Texture2D> Textures = new List<Texture2D>();
     public bool IsValid;
 }
 
@@ -36,6 +37,7 @@ public static class BveStructureModelLoader
         }
 
         var availablePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var loadedTextures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
         try
         {
             foreach (string path in scenarioTree.EnumerateFilesRecursively())
@@ -130,22 +132,26 @@ public static class BveStructureModelLoader
 
                             try
                             {
-                                byte[] textureBytes =
-                                    scenarioTree.ReadAllBytes(textureReference.ResolvedPath);
                                 Texture2D texture;
-                                string textureDiagnostic;
-                                if (BveXUnityTextureLoader.TryLoad(
-                                    textureReference.ResolvedPath,
-                                    textureBytes,
-                                    out texture,
-                                    out textureDiagnostic))
+                                if (!loadedTextures.TryGetValue(
+                                    textureReference.ResolvedPath, out texture))
                                 {
-                                    model.Materials[materialIndex].mainTexture = texture;
+                                    byte[] textureBytes =
+                                        scenarioTree.ReadAllBytes(textureReference.ResolvedPath);
+                                    string textureDiagnostic;
+                                    if (!BveXUnityTextureLoader.TryLoad(
+                                        textureReference.ResolvedPath,
+                                        textureBytes,
+                                        out texture,
+                                        out textureDiagnostic))
+                                    {
+                                        result.Diagnostics.Add(textureDiagnostic);
+                                        continue;
+                                    }
+                                    loadedTextures.Add(textureReference.ResolvedPath, texture);
+                                    result.Textures.Add(texture);
                                 }
-                                else
-                                {
-                                    result.Diagnostics.Add(textureDiagnostic);
-                                }
+                                model.Materials[materialIndex].mainTexture = texture;
                             }
                             catch (Exception textureException)
                             {
@@ -177,6 +183,7 @@ public static class BveStructureModelLoader
             if (!result.IsValid)
             {
                 UnityEngine.Object.Destroy(root);
+                DestroyTextures(result.Textures);
                 result.Root = null;
             }
             return result;
@@ -184,9 +191,20 @@ public static class BveStructureModelLoader
         catch (Exception ex)
         {
             if (root != null) UnityEngine.Object.Destroy(root);
+            DestroyTextures(result.Textures);
             result.Diagnostics.Add("Structureモデルの生成に失敗しました: " + ex.Message);
             return result;
         }
+    }
+
+    
+    public static void DestroyTextures(IList<Texture2D> textures)
+    {
+        if (textures == null) return;
+        for (int i = 0; i < textures.Count; i++)
+            if (textures[i] != null)
+                UnityEngine.Object.Destroy(textures[i]);
+        textures.Clear();
     }
 
 }
