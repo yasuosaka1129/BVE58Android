@@ -62,9 +62,9 @@ internal static class Program
     {
         BveRouteDocument document = BveRouteTextParser.Parse(
             "freeobj.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Structure.FreeObj(2, \\"objects/tree.x\\")\\n" +
-            "25; .Rail(1).FreeObj(2).Put(3, 4, 5)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Structure.FreeObj(2, \"objects/tree.x\")\n" +
+            "25; .Rail(1).FreeObj(2).Put(3, 4, 5)\n");
         BveFreeObjCatalog catalog = BveFreeObjParser.ParseDocument(document);
         Assert(catalog.Declarations.Count == 1 &&
             catalog.Declarations[2].ModelPath == "objects/tree.x",
@@ -80,9 +80,9 @@ internal static class Program
 
         BveRouteDocument invalid = BveRouteTextParser.Parse(
             "freeobj-invalid.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Structure.FreeObj(-1, \\"../escape.x\\")\\n" +
-            "5; .FreeObj(2).Put(0, NaN, 0)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Structure.FreeObj(-1, \"../escape.x\")\n" +
+            "5; .FreeObj(2).Put(0, NaN, 0)\n");
         BveFreeObjCatalog invalidCatalog = BveFreeObjParser.ParseDocument(invalid);
         Assert(invalidCatalog.Declarations.Count == 0 &&
             invalidCatalog.Placements.Count == 0 &&
