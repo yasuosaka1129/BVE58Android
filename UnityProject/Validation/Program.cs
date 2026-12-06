@@ -21,6 +21,7 @@ internal static class Program
             TestTrackRibbonMeshBuilder();
             TestWorldRuntimeRoutePipeline();
             TestScenarioToWorldLaunch();
+            TestScenarioSessionWorkflow();
             TestAndroidSafPathValidation();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
@@ -542,6 +543,54 @@ internal static class Program
         }
     }
 
+
+
+    private static void TestScenarioSessionWorkflow()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Sample/scenario.txt",
+            "BveTs Scenario\n" +
+            "Title = Session Workflow Test\n" +
+            "Route = route.map\n" +
+            "Vehicle = vehicle.train\n");
+        tree.Add("Sample/route.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Rail(0).Curve(0)\n" +
+            "100; .Curve(0)\n");
+        tree.Add("Sample/vehicle.train", "placeholder");
+
+        var session = new BveScenarioSession();
+        bool rejectedMissingTree = false;
+        try { session.RefreshCatalog(); }
+        catch (InvalidOperationException) { rejectedMissingTree = true; }
+        Assert(rejectedMissingTree, "scenario session accepted refresh without a tree");
+
+        session.AttachTree(tree);
+        List<BveScenarioInfo> catalog = session.RefreshCatalog();
+        Assert(catalog.Count == 1 &&
+            catalog[0].Title == "Session Workflow Test",
+            "scenario session did not populate the catalog");
+        Assert(catalog[0].ResolvedRoutes.Count == 1 &&
+            catalog[0].ResolvedRoutes[0].Exists,
+            "scenario session did not resolve route path");
+        Assert(catalog[0].ResolvedVehicles.Count == 1 &&
+            catalog[0].ResolvedVehicles[0].Exists,
+            "scenario session did not resolve vehicle path");
+
+        var world = new BveWorldRuntime();
+        BveScenarioWorldLoadResult launch = session.OpenScenario(0, 0, 0, world);
+        Assert(launch.Success,
+            "catalog -> selected scenario -> Unity world failed: " +
+            string.Join(" | ", launch.Diagnostics));
+
+        BveScenarioWorldLoadResult badIndex = session.OpenScenario(4, 0, 0, world);
+        Assert(!badIndex.Success && badIndex.Diagnostics.Count > 0,
+            "scenario session accepted an invalid selected index");
+
+        session.DetachTree();
+        Assert(!session.IsAttached && session.Scenarios.Count == 0,
+            "scenario session did not clear detached catalog");
+    }
 
     private static void TestAndroidSafPathValidation()
     {
