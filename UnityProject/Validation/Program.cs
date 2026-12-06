@@ -23,6 +23,7 @@ internal static class Program
             TestScenarioToWorldLaunch();
             TestScenarioSessionWorkflow();
             TestAndroidSafPathValidation();
+            TestStructureLoadParser();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -638,6 +639,82 @@ internal static class Program
         Assert(!BveAndroidSafScenarioTree.TryNormalizeRelativePath(
             "/outside.map", out normalized),
             "SAF absolute path was accepted");
+    }
+
+
+    private static void TestStructureLoadParser()
+    {
+        var inputs = new List<BveStructureLoadInput>
+        {
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(12, \"Nagoya_Common\\\\Structures\\\\Platform.x\")",
+                SourcePath = "route/main.map",
+                LineNumber = 42,
+                TrackPosition = 1250.5
+            },
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(12, \"duplicate.x\")",
+                SourcePath = "route/main.map",
+                LineNumber = 43,
+                TrackPosition = 1260.0
+            },
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(13, \"../outside.x\")",
+                SourcePath = "route/main.map",
+                LineNumber = 44,
+                TrackPosition = 1270.0
+            },
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(-1, \"bad.x\")",
+                SourcePath = "route/main.map",
+                LineNumber = 45,
+                TrackPosition = 1280.0
+            },
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(14, \"bad.x\" ) trailing",
+                SourcePath = "route/main.map",
+                LineNumber = 46,
+                TrackPosition = 1290.0
+            }
+        };
+
+        BveStructureLoadCatalog catalog = BveStructureLoadParser.Build(inputs);
+        Assert(catalog.Declarations.Count == 1 &&
+            catalog.Declarations.ContainsKey(12),
+            "Structure.Load catalog retained invalid or duplicate declarations");
+        BveStructureLoadDeclaration declaration = catalog.Declarations[12];
+        Assert(declaration.ModelPath == "Nagoya_Common/Structures/Platform.x" &&
+            declaration.SourcePath == "route/main.map" &&
+            declaration.LineNumber == 42 &&
+            Math.Abs(declaration.TrackPosition - 1250.5) < 1e-9,
+            "Structure.Load path normalization or source provenance failed");
+        Assert(catalog.Diagnostics.Count == 4,
+            "Structure.Load duplicate and malformed declarations were not diagnosed");
+
+        BveStructureLoadDeclaration quoted;
+        string diagnostic;
+        Assert(BveStructureLoadParser.TryParse(
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(15, \"Models/Platform, Upper.x\")",
+                TrackPosition = 10
+            }, out quoted, out diagnostic) &&
+            quoted.ModelPath == "Models/Platform, Upper.x",
+            "quoted comma in Structure.Load filename was split incorrectly");
+
+        Assert(!BveStructureLoadParser.TryParse(
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(16, \"bad.x\")",
+                TrackPosition = double.NaN
+            }, out quoted, out diagnostic) &&
+            !string.IsNullOrEmpty(diagnostic),
+            "non-finite Structure.Load track position was accepted");
     }
 
     private static void Assert(bool condition, string message)
