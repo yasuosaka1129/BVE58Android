@@ -105,7 +105,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             (direction > 0 ? "前進" : "後進") + (cabView ? "  |  運転台視点 (V)" : "  |  追従視点 (V)"));
 
         // Responsive touch targets for portrait and landscape screens.
-        float buttonWidth = Mathf.Max(58f, (Screen.width - 48f) / 5f);
+        float buttonWidth = Mathf.Max(44f, (Screen.width - 48f) / 5f);
         float buttonY = Screen.height - 78f;
         float buttonHeight = 64f;
         if (GUI.Button(new Rect(8f, buttonY, buttonWidth, buttonHeight), "P +")) ChangePower(1);
