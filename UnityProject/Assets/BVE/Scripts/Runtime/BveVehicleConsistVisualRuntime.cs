@@ -248,11 +248,6 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
             Math.Abs(value) <= 10000.0;
     }
 
-    private static bool ValidateArrayLength<T>(T[] values, int count)
-    {
-        return values == null || values.Length == count;
-    }
-
     private static T[] CloneArray<T>(T[] values)
     {
         return values == null ? null : (T[])values.Clone();
