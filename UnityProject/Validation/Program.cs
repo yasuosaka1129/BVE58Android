@@ -1316,8 +1316,8 @@ internal static class Program
             controller.TryGetConsistCarPose(
             2, out lastCarPose, out diagnostic),
             "per-car route poses could not be evaluated: " + diagnostic);
-        Assert(Math.Abs(firstCarPose.TrackPosition - 69.5) < 1e-6 &&
-            Math.Abs(lastCarPose.TrackPosition - 30.5) < 1e-6 &&
+        Assert(Math.Abs(firstCarPose.TrackPosition - 70.0) < 1e-6 &&
+            Math.Abs(lastCarPose.TrackPosition - 30.0) < 1e-6 &&
             firstCarPose.TrackPosition > lastCarPose.TrackPosition,
             "per-car positions were not distributed around the consist center");
         Assert(!controller.TryGetConsistCarPose(
