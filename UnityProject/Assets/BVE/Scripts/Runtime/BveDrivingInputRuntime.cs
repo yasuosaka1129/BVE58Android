@@ -526,11 +526,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         else if (key == "hour" || key == "min" || key == "sec")
         {
             BveDayNightLightingRuntime clock = BveDayNightLightingRuntime.Active;
-            if (clock == null) return false;
-            double totalSeconds = Math.Max(0.0, clock.TimeOfDayHours) * 3600.0;
-            if (key == "hour") baseValue = Math.Floor(totalSeconds / 3600.0);
-            else if (key == "min") baseValue = Math.Floor(totalSeconds / 60.0) % 60.0;
-            else baseValue = Math.Floor(totalSeconds) % 60.0;
+            if (clock == null ||
+                !TryGetPanelClockSubjectValue(key, clock.TimeOfDayHours, out baseValue))
+                return false;
         }
         else if (key == "am" || key == "amabs")
         {
@@ -550,6 +548,22 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
         else value = baseValue;
         return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    internal static bool TryGetPanelClockSubjectValue(string subject,
+        double timeOfDayHours, out double value)
+    {
+        value = 0.0;
+        if (double.IsNaN(timeOfDayHours) || double.IsInfinity(timeOfDayHours))
+            return false;
+        string key = (subject ?? string.Empty).Trim().ToLowerInvariant();
+        if (key != "hour" && key != "min" && key != "sec")
+            return false;
+        double totalSeconds = (timeOfDayHours % 24.0 + 24.0) % 24.0 * 3600.0;
+        if (key == "hour") value = Math.Floor(totalSeconds / 3600.0);
+        else if (key == "min") value = Math.Floor(totalSeconds / 60.0) % 60.0;
+        else value = Math.Floor(totalSeconds) % 60.0;
+        return true;
     }
 
     internal static double ExtractPanelSubjectDigit(double baseValue, int digit)
