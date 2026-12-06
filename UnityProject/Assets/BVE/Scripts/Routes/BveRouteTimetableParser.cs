@@ -32,17 +32,33 @@ public static class BveRouteTimetableParser
             return result;
         }
 
+        int currentStationIndex = -1;
+        int currentStationLine = -1;
         for (int i = 0; i < document.Commands.Count; i++)
         {
             BveRouteCommand command = document.Commands[i];
             if (command == null || string.IsNullOrEmpty(command.RawStatement))
                 continue;
 
+            int declaredStationIndex;
+            if (TryReadStationIndex(command.RawStatement, out declaredStationIndex))
+            {
+                currentStationIndex = declaredStationIndex;
+                currentStationLine = command.LineNumber;
+                continue;
+            }
+
             int stationIndex;
             string timeArguments;
             if (!TryReadDepartureCommand(command.RawStatement,
                 out stationIndex, out timeArguments))
-                continue;
+            {
+                if (!TryReadDepartureArguments(command.RawStatement, out timeArguments) ||
+                    currentStationLine != command.LineNumber ||
+                    currentStationIndex < 0)
+                    continue;
+                stationIndex = currentStationIndex;
+            }
 
             float departureHours;
             if (!TryParseTime(timeArguments, out departureHours))
@@ -65,6 +81,33 @@ public static class BveRouteTimetableParser
         if (!result.HasFirstDepartureTime)
             result.Diagnostics.Add("路線内に対応形式の Station(...).DepartureTime(...) がありません。手動設定時刻を使用します。");
         return result;
+    }
+
+    private static bool TryReadStationIndex(string raw, out int stationIndex)
+    {
+        stationIndex = -1;
+        string value = (raw ?? string.Empty).Trim();
+        int station = value.IndexOf("Station(", StringComparison.OrdinalIgnoreCase);
+        if (station < 0) return false;
+        int open = value.IndexOf('(', station);
+        int close = value.IndexOf(')', open + 1);
+        if (open < 0 || close < 0) return false;
+        return int.TryParse(value.Substring(open + 1, close - open - 1).Trim(),
+            NumberStyles.Integer, CultureInfo.InvariantCulture, out stationIndex);
+    }
+
+    private static bool TryReadDepartureArguments(string raw, out string timeArguments)
+    {
+        timeArguments = string.Empty;
+        string value = (raw ?? string.Empty).Trim();
+        int departure = value.IndexOf("DepartureTime(",
+            StringComparison.OrdinalIgnoreCase);
+        if (departure < 0) return false;
+        int open = value.IndexOf('(', departure);
+        int close = value.IndexOf(')', open + 1);
+        if (open < 0 || close < 0) return false;
+        timeArguments = value.Substring(open + 1, close - open - 1).Trim();
+        return timeArguments.Length > 0;
     }
 
     private static bool TryReadDepartureCommand(string raw,
