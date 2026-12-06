@@ -12,6 +12,7 @@ public sealed class BveScenarioWorldLoadResult
     public BveScenarioLaunchPlan Plan;
     public BveRouteLoadResult Route;
     public BveVehicleFileDocument Vehicle;
+    public BvePanel2ConfigDocument Panel2Config;
     public BveVehicleSoundConfigLoader.Result VehicleSound;
     public BveVehicleParametersDocument VehicleParameters;
     public BveVehicleMotionConfig VehicleMotionConfig;
@@ -114,6 +115,21 @@ public static class BveScenarioWorldLauncher
                         result.Diagnostics.Add(motionDiagnostic);
                     else if (!string.IsNullOrEmpty(motionDiagnostic))
                         result.Diagnostics.Add(motionDiagnostic);
+                }
+            }
+
+            BveVehicleFileReference panelReference =
+                result.Vehicle == null ? null : result.Vehicle.Get("Panel");
+            if (panelReference != null && panelReference.Exists)
+            {
+                result.Panel2Config = BvePanel2ConfigLoader.Load(
+                    scenarioTree, panelReference.ResolvedPath);
+                if (result.Panel2Config != null)
+                {
+                    result.Diagnostics.AddRange(result.Panel2Config.Diagnostics);
+                    if (result.Panel2Config.IsValid)
+                        result.Diagnostics.Add("Panel2.cfg を読み込みました。計器要素: " +
+                            result.Panel2Config.Elements.Count);
                 }
             }
 
