@@ -1091,8 +1091,8 @@ internal static class Program
             parsed.Entries[0].Key == "Begin" &&
             parsed.Entries[0].OriginalPath == "sound/horn_begin.wav",
             "horn sound entry was not preserved");
-        Assert(parsed.Entries[3].Section == "Run" &&
-            parsed.Entries[3].OriginalPath == "run.wav",
+        Assert(parsed.Entries[4].Section == "Run" &&
+            parsed.Entries[4].OriginalPath == "run.wav",
             "running sound entry was not preserved");
 
         BveVehicleSoundConfigParser.Result invalid =
