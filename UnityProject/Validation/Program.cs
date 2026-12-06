@@ -1008,6 +1008,7 @@ internal static class Program
             "runtime controller reference rail was rejected");
 
         var vehicleObject = new UnityEngine.GameObject("Validation Vehicle");
+        vehicleObject.AddComponent<BVE.Unity.BveVehicleAudioRuntime>();
         var controller = new BveVehicleRuntimeController();
         var config = new BveVehicleMotionConfig
         {
@@ -1021,6 +1022,9 @@ internal static class Program
         };
         Assert(controller.Initialize(vehicleObject, geometry, 100.0, config),
             "runtime controller initialization failed");
+        Assert(controller.AudioRuntime != null,
+            "runtime controller did not discover attached vehicle audio runtime");
+        controller.SetHornHeld(true);
         controller.SetController(5, 0, 1);
         string diagnostic;
         Assert(controller.Step(1.0, out diagnostic),
