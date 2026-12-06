@@ -128,6 +128,7 @@ public static class BveTrackRibbonMeshBuilder
 public sealed class BveWorldRuntime : MonoBehaviour
 {
     private GameObject trackRoot;
+    private List<BveTrackRailGeometry> routeGeometries = new List<BveTrackRailGeometry>();
     private static BveWorldRuntime activeInstance;
 
     public BveStructureLoadCatalog StructureCatalog { get; private set; }
@@ -204,7 +205,10 @@ public sealed class BveWorldRuntime : MonoBehaviour
             return false;
         }
 
-        return ReplaceTrackGeometry(geometries, diagnostics);
+        bool trackBuilt = ReplaceTrackGeometry(geometries, diagnostics);
+        if (trackBuilt)
+            routeGeometries = new List<BveTrackRailGeometry>(geometries);
+        return trackBuilt;
     }
 
     /// <summary>
@@ -229,9 +233,35 @@ public sealed class BveWorldRuntime : MonoBehaviour
         if (loaded == null || !loaded.IsValid || loaded.Root == null)
             return false;
 
+        BveTrackRailGeometry referenceRail = null;
+        for (int i = 0; i < routeGeometries.Count; i++)
+        {
+            if (routeGeometries[i] != null && routeGeometries[i].RailIndex == 0)
+            {
+                referenceRail = routeGeometries[i];
+                break;
+            }
+        }
+        if (referenceRail == null && routeGeometries.Count > 0)
+        {
+            diagnostics.Add("Rail 0 がないため、最初に生成された Rail を配置基準として使用します。");
+            referenceRail = routeGeometries[0];
+        }
+
+        BveStructureModelLoadResult placed = BveStructurePlacementSceneBuilder.Build(
+            loaded, StructurePlacementCatalog, referenceRail);
+        if (placed != null && placed.Diagnostics != null)
+            diagnostics.AddRange(placed.Diagnostics);
+        if (placed == null || !placed.IsValid || placed.Root == null)
+        {
+            UnityEngine.Object.Destroy(loaded.Root);
+            return false;
+        }
+
         GameObject previous = StructureModels == null ? null : StructureModels.Root;
-        loaded.Root.transform.SetParent(transform, false);
-        StructureModels = loaded;
+        placed.Root.transform.SetParent(transform, false);
+        StructureModels = placed;
+        UnityEngine.Object.Destroy(loaded.Root);
         if (previous != null)
             UnityEngine.Object.Destroy(previous);
         return true;
