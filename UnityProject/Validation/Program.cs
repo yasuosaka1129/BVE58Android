@@ -29,6 +29,7 @@ internal static class Program
             TestWorldRuntimeRoutePipeline();
             TestScenarioToWorldLaunch();
             TestScenarioSessionWorkflow();
+            TestManualVehicleCatalogSelection();
             TestAndroidSafPathValidation();
             TestStructureLoadParser();
             TestStructurePlacementParser();
@@ -1143,6 +1144,56 @@ internal static class Program
         session.DetachTree();
         Assert(!session.IsAttached && session.Scenarios.Count == 0,
             "scenario session did not clear detached catalog");
+    }
+
+    private static void TestManualVehicleCatalogSelection()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("NoVehicle/Scenario.txt",
+            "BveTs Scenario\n" +
+            "Title = Route Without Vehicle\n" +
+            "Route = Route.map\n");
+        tree.Add("NoVehicle/Route.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Rail(0).Curve(0)\n" +
+            "100; .Curve(0)\n");
+        tree.Add("Vehicles/TestTrain/Vehicle.txt",
+            "BveTs Vehicle 2.00:utf-8\n");
+
+        var session = new BveScenarioSession();
+        session.AttachTree(tree);
+        List<BveScenarioInfo> scenarios = session.RefreshCatalog();
+        Assert(scenarios.Count == 1 &&
+            scenarios[0].ResolvedVehicles.Count == 0,
+            "route without a Scenario Vehicle entry was not cataloged");
+        Assert(session.VehicleFiles.Count == 1 &&
+            session.VehicleFiles[0].RelativePath ==
+                "Vehicles/TestTrain/Vehicle.txt" &&
+            session.VehicleFiles[0].DisplayName.Contains("Vehicles/TestTrain") &&
+            session.VehicleFiles[0].ReadinessLabel == "基本設定のみ・簡易走行",
+            "manual Vehicle.txt catalog did not provide a readable choice");
+
+        var world = new BveWorldRuntime();
+        BveScenarioWorldLoadResult launch =
+            session.OpenScenarioWithVehicleFile(0, 0, 0, world);
+        Assert(launch.Success && launch.Plan != null &&
+            launch.Plan.VehiclePath == "Vehicles/TestTrain/Vehicle.txt" &&
+            launch.Vehicle != null &&
+            launch.Vehicle.SourcePath == "Vehicles/TestTrain/Vehicle.txt" &&
+            launch.VehicleRuntimeStarted,
+            "manual Vehicle.txt selection did not reach the route driving runtime: " +
+            string.Join(" | ", launch.Diagnostics));
+
+        BveScenarioWorldLoadResult invalid =
+            BveScenarioWorldLauncher.Open(
+                scenarios[0], 0, -1, "not-a-vehicle.txt", tree, world);
+        Assert(!invalid.Success &&
+            string.Join(" | ", invalid.Diagnostics).Contains("有効な車両ファイル"),
+            "manual selection accepted a file that is not a Vehicle.txt");
+
+        session.DetachTree();
+        Assert(session.VehicleFiles.Count == 0,
+            "vehicle picker retained stale files after detaching the Scenarios tree");
     }
 
     private static void TestAndroidSafPathValidation()
