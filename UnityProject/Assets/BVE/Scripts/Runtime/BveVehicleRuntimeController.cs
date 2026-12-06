@@ -131,6 +131,36 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Configures the controller from the selected scenario's loaded vehicle
+    /// data, including the Vehicle Parameters load-compensation switch.
+    /// Passenger occupancy remains a separate runtime input.
+    /// </summary>
+    public bool ConfigureFromScenarioLoadResult(
+        BveScenarioWorldLoadResult loadResult,
+        out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (loadResult == null || !loadResult.Success)
+        {
+            diagnostic = "正常に読み込まれたシナリオ結果が必要です。";
+            return false;
+        }
+        if (loadResult.VehiclePerformance == null)
+        {
+            diagnostic = "選択車両の PerformanceCurve が読み込まれていません。";
+            return false;
+        }
+
+        bool loadCompensatingEnabled =
+            loadResult.VehicleParameters != null &&
+            loadResult.VehicleParameters.LoadCompensating;
+        return ConfigurePerformance(
+            loadResult.VehiclePerformance,
+            loadCompensatingEnabled,
+            out diagnostic);
+    }
+
     public bool SetLoadCompensationRatio(double ratio)
     {
         if (!IsFinite(ratio) || ratio < 0.0 || ratio > 1.0)
