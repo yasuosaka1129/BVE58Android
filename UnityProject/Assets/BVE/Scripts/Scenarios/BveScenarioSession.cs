@@ -18,11 +18,19 @@ public sealed class BveScenarioSession
         new List<BveVehicleCatalogEntry>();
     private readonly List<string> vehicleCatalogDiagnostics =
         new List<string>();
+    private readonly BveVehiclePickerModel vehiclePicker =
+        new BveVehiclePickerModel();
 
     /// <summary>Vehicle.txt files available for manual selection.</summary>
     public IList<BveVehicleCatalogEntry> VehicleFiles
     {
         get { return vehicleFiles.AsReadOnly(); }
+    }
+
+    /// <summary>Selection and filtering state ready for a Unity vehicle picker UI.</summary>
+    public BveVehiclePickerModel VehiclePicker
+    {
+        get { return vehiclePicker; }
     }
 
     public IList<string> VehicleCatalogDiagnostics
@@ -47,6 +55,7 @@ public sealed class BveScenarioSession
         scenarios.Clear();
         vehicleFiles.Clear();
         vehicleCatalogDiagnostics.Clear();
+        vehiclePicker.SetEntries(null);
     }
 
 
@@ -142,6 +151,7 @@ public sealed class BveScenarioSession
         scenarios.Clear();
         vehicleFiles.Clear();
         vehicleCatalogDiagnostics.Clear();
+        vehiclePicker.SetEntries(null);
     }
 
     public List<BveScenarioInfo> RefreshCatalog()
@@ -168,6 +178,7 @@ public sealed class BveScenarioSession
         vehicleFiles.Clear();
         vehicleFiles.AddRange(BveVehicleCatalog.Scan(
             scenarioTree, vehicleCatalogDiagnostics));
+        vehiclePicker.SetEntries(vehicleFiles);
         return VehicleFiles;
     }
 
