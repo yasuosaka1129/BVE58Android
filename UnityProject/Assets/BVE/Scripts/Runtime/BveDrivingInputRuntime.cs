@@ -106,12 +106,18 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     {
         if (controller == null || controller.MotionState == null)
             return;
-        GUI.Box(new Rect(8f, 8f, 220f, 72f), "BVE 運転プレビュー");
-        GUI.Label(new Rect(18f, 32f, 200f, 20f),
+        GUI.Box(new Rect(8f, 8f, 244f, 96f), "BVE 運転プレビュー");
+        GUI.Label(new Rect(18f, 32f, 224f, 20f),
             "速度 " + (controller.MotionState.SpeedMps * 3.6).ToString("0.0") +
             " km/h  P" + powerNotch + " B" + brakeNotch);
-        GUI.Label(new Rect(18f, 54f, 205f, 20f),
+        GUI.Label(new Rect(18f, 54f, 224f, 20f),
             (direction > 0 ? "前進" : "後進") + (cabView ? "  |  運転台視点 (V)" : "  |  追従視点 (V)"));
+        string powerCurrent = controller.HasPowerCurrent ?
+            controller.PowerCurrentA.ToString("0") + "A" : "--";
+        string brakeCurrent = controller.HasBrakeCurrent ?
+            controller.BrakeCurrentA.ToString("0") + "A" : "--";
+        GUI.Label(new Rect(18f, 76f, 224f, 20f),
+            "電流  力行 " + powerCurrent + "  制動 " + brakeCurrent);
 
         // Responsive touch targets for portrait and landscape screens.
         float buttonWidth = Mathf.Max(44f, (Screen.width - 48f) / 5f);
