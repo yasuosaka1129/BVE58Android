@@ -140,15 +140,16 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             (session.IsAttached ? "接続済み" : "未接続"));
         y += 30f;
 
+        if (GUI.Button(new Rect(left + 12f, y, width - 24f, 36f),
+            "Scenarios フォルダーを選択・変更"))
+            OpenScenariosFolderPicker();
+        y += 42f;
+
         if (!session.IsAttached)
         {
             GUI.Label(new Rect(left + 12f, y, width - 24f, 54f),
                 "Scenarios フォルダーを選択すると、路線とVehicle.txtを読み込みます。");
             y += 58f;
-            if (GUI.Button(new Rect(left + 12f, y, width - 24f, 42f),
-                "Scenarios フォルダーを選択"))
-                OpenScenariosFolderPicker();
-            y += 48f;
         }
         else
         {
@@ -231,8 +232,12 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         GUI.Label(new Rect(margin + 10f, margin + 27f, contentWidth - 190f, 20f),
             "Scenarios: " + (session.IsAttached ? "接続済み" : "未接続") +
             "   " + statusMessage);
+        if (GUI.Button(
+            new Rect(Screen.width - margin - 154f, margin + 24f, 144f, 28f),
+            "フォルダー選択・変更"))
+            OpenScenariosFolderPicker();
         if (session.IsAttached && GUI.Button(
-            new Rect(Screen.width - margin - 150f, margin + 24f, 140f, 28f),
+            new Rect(Screen.width - margin - 310f, margin + 24f, 146f, 28f),
             "一覧を再読み込み"))
             RefreshCatalog();
 
@@ -240,9 +245,6 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             GUI.Label(new Rect(margin + 12f, top + 10f, contentWidth - 24f, 60f),
                 "Scenarios フォルダーを選択すると、路線とVehicle.txtを読み込みます。");
-            if (GUI.Button(new Rect(margin + 12f, top + 76f, 240f, 42f),
-                "Scenarios フォルダーを選択"))
-                OpenScenariosFolderPicker();
             return;
         }
 
