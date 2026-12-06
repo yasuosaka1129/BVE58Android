@@ -140,17 +140,4 @@ public static class BveStructureModelLoader
         }
     }
 
-    private static string DetectTextEncoding(string header)
-    {
-        string firstLine = header ?? string.Empty;
-        int lineEnd = firstLine.IndexOfAny(new[] { '\\r', '\\n' });
-        if (lineEnd >= 0) firstLine = firstLine.Substring(0, lineEnd);
-        int marker = firstLine.IndexOf("txt", StringComparison.OrdinalIgnoreCase);
-        if (marker >= 0 && marker + 3 < firstLine.Length)
-        {
-            string candidate = firstLine.Substring(marker + 3).Trim();
-            if (candidate.Length > 0) return candidate;
-        }
-        return "utf-8";
-    }
 }
