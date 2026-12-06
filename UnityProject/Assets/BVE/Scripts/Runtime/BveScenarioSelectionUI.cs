@@ -143,6 +143,11 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                     selectedVehiclePath = filteredSelection.RelativePath;
                     selectedVehicleIndex = FindVehicleFileIndex(selectedVehiclePath);
                 }
+                else
+                {
+                    selectedVehiclePath = string.Empty;
+                    selectedVehicleIndex = -1;
+                }
                 y += 34f;
                 DrawVehicleRows(left + 12f, ref y, width - 24f, rowHeight);
             }
