@@ -74,8 +74,22 @@ public static class BveScenarioWorldLauncher
         }
 
         // Route loading and scenery loading share the same attached Scenarios
-        // tree. Load FreeObj only after route geometry is available, because
-        // placement needs the interpreted rail alignments.
+        // tree. Both model families are loaded only after route geometry is
+        // available, because placement needs the interpreted rail alignments.
+        if (world.StructureCatalog != null &&
+            world.StructureCatalog.Declarations != null &&
+            world.StructureCatalog.Declarations.Count > 0)
+        {
+            List<string> structureDiagnostics;
+            bool structuresLoaded = world.LoadStructureModels(
+                scenarioTree, out structureDiagnostics);
+            if (structureDiagnostics != null)
+                result.Diagnostics.AddRange(structureDiagnostics);
+            if (!structuresLoaded)
+                result.Diagnostics.Add(
+                    "Structure.Load の一部または全部を3D配置できませんでした。路線表示は継続します。");
+        }
+
         if (world.FreeObjCatalog != null &&
             world.FreeObjCatalog.Declarations != null &&
             world.FreeObjCatalog.Declarations.Count > 0)
