@@ -95,12 +95,30 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         out BveVehiclePose pose,
         out string diagnostic)
     {
+        return TryGetConsistCarFeaturePose(
+            carIndex, 0.0, 0.0, 0.0, out pose, out diagnostic);
+    }
+
+    /// <summary>
+    /// Evaluates a feature point on one consist car. Longitudinal offset is
+    /// measured from the car center (+ toward the train front); lateral and
+    /// vertical offsets are measured in metres in the rail frame.
+    /// </summary>
+    public bool TryGetConsistCarFeaturePose(
+        int carIndex,
+        double longitudinalOffsetFromCarCenterM,
+        double lateralOffsetM,
+        double verticalOffsetM,
+        out BveVehiclePose pose,
+        out string diagnostic)
+    {
         pose = null;
         diagnostic = string.Empty;
         if (ConsistLayout == null || CurrentPose == null ||
-            RailGeometry == null || MotionState == null)
+            RailGeometry == null || RailGeometry.Samples == null ||
+            RailGeometry.Samples.Count < 2 || MotionState == null)
         {
-            diagnostic = "編成または車両位置が初期化されていません。";
+            diagnostic = "編成または線路位置が初期化されていません。";
             return false;
         }
         if (carIndex < 0 || carIndex >= ConsistLayout.Cars.Count)
@@ -108,22 +126,34 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             diagnostic = "指定された編成車両番号が範囲外です。";
             return false;
         }
+        if (!IsFinitePoseOffset(longitudinalOffsetFromCarCenterM) ||
+            !IsFinitePoseOffset(lateralOffsetM) ||
+            !IsFinitePoseOffset(verticalOffsetM))
+        {
+            diagnostic = "車両部品の配置オフセットが不正です。";
+            return false;
+        }
+        if (LastTravelDirection != 1 && LastTravelDirection != -1)
+        {
+            diagnostic = "列車の進行方向が確定していません。";
+            return false;
+        }
 
         double carTrackPosition = CurrentPose.TrackPosition +
-            ConsistLayout.Cars[carIndex].CenterOffsetFromConsistCenterM *
-            LastTravelDirection;
+            (ConsistLayout.Cars[carIndex].CenterOffsetFromConsistCenterM +
+            longitudinalOffsetFromCarCenterM) * LastTravelDirection;
         if (carTrackPosition < RailGeometry.Samples[0].TrackPosition ||
             carTrackPosition > RailGeometry.Samples[RailGeometry.Samples.Count - 1].TrackPosition)
         {
-            diagnostic = "編成車両の位置が読み込み済み線路の範囲外です。";
+            diagnostic = "車両部品の位置が読み込み済み線路の範囲外です。";
             return false;
         }
 
         var placement = new BveStructurePlacement
         {
             TrackPosition = carTrackPosition,
-            X = 0.0,
-            Y = 0.0,
+            X = lateralOffsetM,
+            Y = verticalOffsetM,
             Z = 0.0
         };
         BveRouteVector3 position;
@@ -144,6 +174,12 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             TrackPosition = carTrackPosition
         };
         return true;
+    }
+
+    private static bool IsFinitePoseOffset(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value) &&
+            Math.Abs(value) <= 10000.0;
     }
 
     /// <summary>
