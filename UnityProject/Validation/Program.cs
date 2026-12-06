@@ -1141,11 +1141,11 @@ internal static class Program
     {
         BveVehicleModelManifest manifest = BveVehicleModelManifestParser.Parse(
             "Scenario/Models/consist.txt",
-            "BveTs VehicleModels 1.0\\n" +
-            "# car order is front to rear\\n" +
-            "Car = \\"front.x\\"\\n" +
-            "Car = ../Shared/middle.x\\n" +
-            "Car = rear.x\\n");
+            "BveTs VehicleModels 1.0\n" +
+            "# car order is front to rear\n" +
+            "Car = \"front.x\"\n" +
+            "Car = ../Shared/middle.x\n" +
+            "Car = rear.x\n");
         Assert(manifest.IsValid && manifest.CarModelPaths.Count == 3 &&
             manifest.CarModelPaths[0] == "Scenario/Models/front.x" &&
             manifest.CarModelPaths[1] == "Scenario/Shared/middle.x" &&
@@ -1154,12 +1154,12 @@ internal static class Program
 
         BveVehicleModelManifest escaped = BveVehicleModelManifestParser.Parse(
             "Scenario/consist.txt",
-            "BveTs VehicleModels 1.0\\nCar = ../../outside/car.x\\n");
+            "BveTs VehicleModels 1.0\nCar = ../../outside/car.x\n");
         Assert(!escaped.IsValid && escaped.Diagnostics.Count > 0,
             "vehicle model manifest accepted a path outside Scenarios");
 
         BveVehicleModelManifest badHeader = BveVehicleModelManifestParser.Parse(
-            "Scenario/consist.txt", "Not a vehicle manifest\\nCar = car.x\\n");
+            "Scenario/consist.txt", "Not a vehicle manifest\nCar = car.x\n");
         Assert(!badHeader.IsValid,
             "vehicle model manifest accepted an unknown format header");
     }
@@ -1522,8 +1522,8 @@ internal static class Program
             "textured vehicle models did not bind to the running consist: " + diagnostic);
         texturedVisual.Clear();
         texturedTree.Add("Vehicles/consist.txt",
-            "BveTs VehicleModels 1.0\\n" +
-            "Car = car.x\\nCar = car.x\\nCar = car.x\\n");
+            "BveTs VehicleModels 1.0\n" +
+            "Car = car.x\nCar = car.x\nCar = car.x\n");
         var manifestVisual = new BveVehicleConsistVisualRuntime();
         Assert(manifestVisual.ConfigureFromScenarioManifest(
             controller, texturedTree, "Vehicles/consist.txt", out diagnostic) &&
