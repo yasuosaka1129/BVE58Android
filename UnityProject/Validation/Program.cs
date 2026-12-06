@@ -35,6 +35,9 @@ internal static class Program
             TestVehicleFileLoader();
             TestVehicleParametersParser();
             TestVehicleParametersLoader();
+            TestVehiclePerformanceFileParser();
+            TestVehiclePerformanceTableParser();
+            TestVehiclePerformanceLoader();
         TestVehicleSoundConfigLoader();
             TestVehicleMotionModel();
             TestVehicleTrackPose();
@@ -642,7 +645,25 @@ internal static class Program
             "PerformanceCurve = Performance/curve.txt\n" +
             "Parameters = Parameters.txt\n" +
             "Sound = Sound.cfg\n");
-        tree.Add("Sample/Vehicle/Performance/curve.txt", "performance");
+        tree.Add("Sample/Vehicle/Performance/curve.txt",
+            "[Power]\n" +
+            "Force = power/force.csv\n" +
+            "Current = power/current.csv\n" +
+            "[Brake]\n" +
+            "Force = brake/force.csv\n" +
+            "Current = brake/current.csv\n");
+        tree.Add("Sample/Vehicle/Performance/power/force.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+            "0,100000,80000\n50,75000,60000\n100,50000,40000\n");
+        tree.Add("Sample/Vehicle/Performance/power/current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+            "0,1000,800\n50,750,600\n100,500,400\n");
+        tree.Add("Sample/Vehicle/Performance/brake/force.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+            "0,90000\n50,60000\n100,30000\n");
+        tree.Add("Sample/Vehicle/Performance/brake/current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+            "0,800\n50,500\n100,200\n");
         tree.Add("Sample/Vehicle/Parameters.txt",
             "BveTs Vehicle Parameters 2.01:utf-8\n" +
             "FirstCar = M\n" +
@@ -680,6 +701,17 @@ internal static class Program
             opened.Vehicle.Get("PerformanceCurve") != null &&
             opened.Vehicle.Get("PerformanceCurve").Exists,
             "scenario launch did not load and resolve Vehicle.txt references");
+        Assert(opened.VehiclePerformance != null &&
+            opened.VehiclePerformance.Tables.ContainsKey("Power.Force") &&
+            opened.VehiclePerformance.Tables.ContainsKey("Power.Current") &&
+            opened.VehiclePerformance.Tables.ContainsKey("Brake.Force"),
+            "scenario launch did not load vehicle performance tables");
+        double interpolatedForce;
+        string performanceDiagnostic;
+        Assert(opened.VehiclePerformance.Tables["Power.Force"].TrySample(
+            25.0, 0, out interpolatedForce, out performanceDiagnostic) &&
+            Math.Abs(interpolatedForce - 87500.0) < 1e-6,
+            "scenario-loaded tractive force table did not interpolate correctly");
         Assert(opened.VehicleSound != null &&
             opened.VehicleSound.Entries.Count == 1 &&
             opened.VehicleSound.Entries[0].Exists,
@@ -1303,6 +1335,102 @@ internal static class Program
             BveVehicleParametersLoader.Load(tree, "Sample/Vehicle/InvalidHeader.txt");
         Assert(invalid.Diagnostics.Count > 0 && invalid.Header == null,
             "unsupported Parameters header was accepted");
+    }
+
+    private static void TestVehiclePerformanceFileParser()
+    {
+        BveVehiclePerformanceFile parsed =
+            BveVehiclePerformanceFileParser.Parse(
+                "Vehicle/Performance/curve.txt",
+                "# BVE vehicle performance file\n" +
+                "[Power]\nForce = power/force.csv\n" +
+                "Current = power/current.csv\n" +
+                "MaxForce = power/max-force.csv\n" +
+                "[Brake]\nForce = brake/force.csv\n" +
+                "Current = brake/current.csv\n" +
+                "Params = brake/params.csv\n");
+        Assert(parsed.GetPath("Power", "Force") == "power/force.csv" &&
+            parsed.GetPath("Power", "MaxForce") == "power/max-force.csv" &&
+            parsed.GetPath("Brake", "Params") == "brake/params.csv",
+            "performance file section references were not parsed");
+        Assert(parsed.Diagnostics.Count == 0,
+            "valid performance file produced diagnostics");
+
+        BveVehiclePerformanceFile invalid =
+            BveVehiclePerformanceFileParser.Parse(
+                "Vehicle/Performance/invalid.txt",
+                "[Power]\nForce = force.csv\nForce = duplicate.csv\n" +
+                "[Unknown]\nFuture = keep.txt\n[Brake]\nCurrent = current.csv\n");
+        Assert(invalid.Diagnostics.Count >= 3 &&
+            invalid.GetPath("Unknown", "Future") == "keep.txt",
+            "duplicate or unknown performance entries were not handled safely");
+    }
+
+    private static void TestVehiclePerformanceTableParser()
+    {
+        BveVehiclePerformanceTable table =
+            BveVehiclePerformanceTableParser.Parse(
+                "Vehicle/force.csv",
+                "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+                "# speed, curve 1, curve 2\n" +
+                "0,100000,80000\n" +
+                "50,75000,60000\n" +
+                "100,50000,40000\n");
+        Assert(table.Rows.Count == 3 && table.CurveCount == 2,
+            "performance table rows or curve columns were not parsed");
+        double value;
+        string diagnostic;
+        Assert(table.TrySample(25.0, 0, out value, out diagnostic) &&
+            Math.Abs(value - 87500.0) < 1e-6,
+            "performance table linear interpolation failed");
+        Assert(table.TrySample(50.0, 1, out value, out diagnostic) &&
+            Math.Abs(value - 60000.0) < 1e-6,
+            "performance table curve selection failed");
+        Assert(table.TrySample(150.0, 0, out value, out diagnostic) &&
+            Math.Abs(value - 50000.0) < 1e-6,
+            "performance table upper boundary clamp failed");
+
+        BveVehiclePerformanceTable invalid =
+            BveVehiclePerformanceTableParser.Parse(
+                "Vehicle/invalid.csv",
+                "BveTs Vehicle Performance Table 2.01\n" +
+                "0,100\n50,90\n40,80\n100,NaN\n");
+        Assert(invalid.Diagnostics.Count >= 2,
+            "descending speeds or non-finite table values were not rejected");
+    }
+
+    private static void TestVehiclePerformanceLoader()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Vehicle/performance/curve.txt",
+            "[Power]\nForce = power/force.csv\nCurrent = power/current.csv\n" +
+            "[Brake]\nForce = brake/force.csv\nCurrent = brake/current.csv\n");
+        tree.Add("Vehicle/performance/power/force.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,90000\n100,30000\n");
+        tree.Add("Vehicle/performance/power/current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,900\n100,300\n");
+        tree.Add("Vehicle/performance/brake/force.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,80000\n100,20000\n");
+        tree.Add("Vehicle/performance/brake/current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,700\n100,100\n");
+        BveVehiclePerformanceLoader.Result loaded =
+            BveVehiclePerformanceLoader.Load(tree, "Vehicle/performance/curve.txt");
+        Assert(loaded.Tables.Count == 4 &&
+            loaded.ResolvedReferences["Power.Force"] ==
+                "Vehicle/performance/power/force.csv",
+            "performance loader did not resolve and load all four supported tables");
+        Assert(loaded.Diagnostics.Count == 0,
+            "valid performance curve files produced diagnostics");
+
+        tree.Add("Vehicle/performance/outside.txt", "not used");
+        tree.Add("Vehicle/performance/invalid.txt",
+            "[Power]\nForce = ../../../outside.csv\nCurrent = power/current.csv\n" +
+            "[Brake]\nForce = brake/force.csv\nCurrent = brake/current.csv\n");
+        BveVehiclePerformanceLoader.Result invalid =
+            BveVehiclePerformanceLoader.Load(tree, "Vehicle/performance/invalid.txt");
+        Assert(invalid.Diagnostics.Count > 0 &&
+            !invalid.ResolvedReferences.ContainsKey("Power.Force"),
+            "performance loader accepted a reference outside the Scenarios root");
     }
 
     private static void TestVehicleSoundConfigParser()
