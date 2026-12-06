@@ -863,8 +863,12 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         GUI.Label(new Rect(3f, 12f, area.width - 6f, 28f), title);
         GUI.Label(new Rect(3f, 42f, area.width - 6f, 30f),
             currentNotch.ToString() + " / " + maximumNotch.ToString());
-        GUI.Label(new Rect(3f, 78f, area.width - 6f, 24f), "▲ 強");
-        GUI.Label(new Rect(3f, area.height - 38f, area.width - 6f, 24f), "弱 ▼");
+        // The power lever is intentionally reversed: up reduces power and down increases it.
+        // Brake direction follows the conventional strength mapping.
+        GUI.Label(new Rect(2f, 78f, area.width - 4f, 24f),
+            powerControl ? "上: P-" : "上: B+");
+        GUI.Label(new Rect(2f, area.height - 38f, area.width - 4f, 24f),
+            powerControl ? "下: P+" : "下: B-");
 
         float trackTop = 116f;
         float trackBottom = Mathf.Max(trackTop + 40f, area.height - 72f);
