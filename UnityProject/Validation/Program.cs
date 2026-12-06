@@ -1405,13 +1405,14 @@ internal static class Program
             !consistVisual.RefreshPoses(out diagnostic),
             "cleared consist visual runtime retained stale model bindings");
 
-        BveXModel parsedCarModel = BveXModelParser.Parse(
-            "xof 0303txt 0032\n" +
+        string carModelText =
+            "xof 0303txt 0032\\n" +
             "Mesh CarBody { 4; 0;0;0;, 1;0;0;, 1;1;0;, 0;1;0;; " +
             "1; 4; 0,1,2,3;; " +
             "MeshNormals { 4; 0;0;1;, 0;0;1;, 0;0;1;, 0;0;1;; " +
             "1; 4; 0,1,2,3;; } " +
-            "MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; } }");
+            "MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; } }";
+        BveXModel parsedCarModel = BveXModelParser.Parse(carModelText);
         Assert(parsedCarModel.IsValid,
             "simple vehicle body .x model did not parse: " +
             string.Join(" | ", parsedCarModel.Diagnostics));
@@ -1433,6 +1434,22 @@ internal static class Program
             out partialRoots, out modelDiagnostics) &&
             partialRoots == null && modelDiagnostics.Count > 0,
             "invalid per-car model array left a partial consist hierarchy");
+
+        var modelTree = new InMemoryScenarioTree();
+        modelTree.Add("Vehicles/car.x", carModelText);
+        var treeVisual = new BveVehicleConsistVisualRuntime();
+        Assert(treeVisual.ConfigureFromScenarioTree(controller, modelTree,
+            new[] { "Vehicles/car.x", "Vehicles/car.x", "Vehicles/car.x" },
+            out diagnostic),
+            "vehicle models were not loaded from Scenarios tree: " + diagnostic);
+        Assert(treeVisual.ConfiguredCarCount == 3 &&
+            treeVisual.RefreshPoses(out diagnostic),
+            "Scenarios-loaded car models did not follow the consist");
+        treeVisual.Clear();
+        Assert(!treeVisual.ConfigureFromScenarioTree(controller, modelTree,
+            new[] { "Vehicles/car.x", "Vehicles/missing.x", "Vehicles/car.x" },
+            out diagnostic) && treeVisual.ConfiguredCarCount == 0,
+            "missing Scenarios model did not reject the consist atomically");
 
         var missingVehicleResult = new BveScenarioWorldLoadResult
         {
