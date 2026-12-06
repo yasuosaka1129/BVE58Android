@@ -181,7 +181,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             int scenarioRows = Math.Max(1, scenarioList.VisibleScenarios.Count);
             int routeRows = selected == null || selected.ResolvedRoutes == null
                 ? 1 : Math.Max(1, selected.ResolvedRoutes.Count);
-            int vehicleRows = Math.Max(1, session.VehiclePicker.VisibleEntries.Count);
+            int vehicleRows = Math.Max(1, session.VehicleFiles.Count);
             float contentHeight = 24f + scenarioRows * rowHeight +
                 (selected == null ? 0f : 24f + routeRows * rowHeight +
                     58f + vehicleRows * rowHeight + 24f);
