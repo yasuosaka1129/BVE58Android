@@ -13,6 +13,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private int brakeNotch;
     private int direction = 1;
     private string lastDiagnostic = string.Empty;
+    private bool cabView;
 
     public void Initialize(BveVehicleRuntimeController vehicleController)
     {
@@ -24,6 +25,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     public void SetCamera(Camera camera)
     {
         followCamera = camera;
+        if (followCamera != null)
+            followCamera.transform.SetParent(transform, false);
         UpdateCamera();
     }
 
@@ -42,6 +45,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             ChangeBrake(-1);
         if (Input.GetKeyDown(KeyCode.R) && controller.MotionState.SpeedMps < 0.05)
             direction = -direction;
+        if (Input.GetKeyDown(KeyCode.V))
+            cabView = !cabView;
 
         controller.SetController(powerNotch, brakeNotch, direction);
         string diagnostic;
@@ -76,11 +81,16 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (followCamera == null || controller == null ||
             controller.CurrentPose == null)
             return;
-        Vector3 position = transform.position;
-        followCamera.transform.position = new Vector3(
-            position.x, position.y + 9f, position.z - 18f);
-        followCamera.transform.LookAt(new Vector3(
-            position.x, position.y + 1.5f, position.z + 12f));
+        if (cabView)
+        {
+            followCamera.transform.localPosition = new Vector3(0f, 2.15f, 2.8f);
+            followCamera.transform.LookAt(transform.position + transform.forward * 35f + new Vector3(0f, 2.0f, 0f));
+        }
+        else
+        {
+            followCamera.transform.localPosition = new Vector3(0f, 8f, -17f);
+            followCamera.transform.LookAt(transform.position + transform.forward * 10f + new Vector3(0f, 1.5f, 0f));
+        }
     }
 
     private void OnGUI()
@@ -92,22 +102,17 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             "速度 " + (controller.MotionState.SpeedMps * 3.6).ToString("0.0") +
             " km/h  P" + powerNotch + " B" + brakeNotch);
         GUI.Label(new Rect(18f, 54f, 205f, 20f),
-            direction > 0 ? "前進  |  W / ↑ 加速" : "後進  |  Rで方向変更");
+            (direction > 0 ? "前進" : "後進") + (cabView ? "  |  運転台視点 (V)" : "  |  追従視点 (V)"));
 
-        // Large touch targets, arranged along the lower edge.
-        if (GUI.Button(new Rect(8f, 250f, 82f, 62f), "P +"))
-            ChangePower(1);
-        if (GUI.Button(new Rect(96f, 250f, 82f, 62f), "P -"))
-            ChangePower(-1);
-        if (GUI.Button(new Rect(184f, 250f, 82f, 62f), "B +"))
-            ChangeBrake(1);
-        if (GUI.Button(new Rect(272f, 250f, 82f, 62f), "B -"))
-            ChangeBrake(-1);
-        if (GUI.Button(new Rect(360f, 250f, 100f, 62f), "方向切替"))
-        {
-            if (controller.MotionState.SpeedMps < 0.05)
-                direction = -direction;
-        }
+        // Responsive touch targets for portrait and landscape screens.
+        float buttonWidth = Mathf.Max(58f, (Screen.width - 48f) / 5f);
+        float buttonY = Screen.height - 78f;
+        float buttonHeight = 64f;
+        if (GUI.Button(new Rect(8f, buttonY, buttonWidth, buttonHeight), "P +")) ChangePower(1);
+        if (GUI.Button(new Rect(16f + buttonWidth, buttonY, buttonWidth, buttonHeight), "P -")) ChangePower(-1);
+        if (GUI.Button(new Rect(24f + buttonWidth * 2f, buttonY, buttonWidth, buttonHeight), "B +")) ChangeBrake(1);
+        if (GUI.Button(new Rect(32f + buttonWidth * 3f, buttonY, buttonWidth, buttonHeight), "B -")) ChangeBrake(-1);
+        if (GUI.Button(new Rect(40f + buttonWidth * 4f, buttonY, buttonWidth, buttonHeight), cabView ? "車外視点" : "運転台")) cabView = !cabView;
         if (!string.IsNullOrEmpty(lastDiagnostic))
             GUI.Label(new Rect(8f, 88f, 360f, 36f), lastDiagnostic);
     }
