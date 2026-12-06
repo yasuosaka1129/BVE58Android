@@ -1428,11 +1428,15 @@ internal static class Program
         Assert(autoVisual.ConfiguredCarCount == 0,
             "generated model roots were not released by Clear");
         UnityEngine.GameObject[] partialRoots;
+        List<UnityEngine.Mesh> partialMeshes;
+        List<UnityEngine.Material> partialMaterials;
         List<string> modelDiagnostics;
         Assert(!BveVehicleConsistModelFactory.TryCreateCarRoots(
             new[] { parsedCarModel, (BveXModel)null, parsedCarModel },
-            out partialRoots, out modelDiagnostics) &&
-            partialRoots == null && modelDiagnostics.Count > 0,
+            out partialRoots, out partialMeshes, out partialMaterials,
+            out modelDiagnostics) &&
+            partialRoots == null && partialMeshes.Count == 0 &&
+            partialMaterials.Count == 0 && modelDiagnostics.Count > 0,
             "invalid per-car model array left a partial consist hierarchy");
 
         var modelTree = new InMemoryScenarioTree();
