@@ -63,6 +63,7 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
                 diagnostic = "編成の " + (i + 1) + " 両目の3Dモデルがありません。";
                 return false;
             }
+            BveShadowRuntime.ConfigureHierarchy(visibleCarObjects[i]);
         }
 
         DestroyOwnedCarObjects();
@@ -483,6 +484,11 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
         ownedMaterials = null;
         ownedTextures = null;
         ownsCarObjects = false;
+    }
+
+    private void OnDestroy()
+    {
+        Clear();
     }
 
     public void Clear()
