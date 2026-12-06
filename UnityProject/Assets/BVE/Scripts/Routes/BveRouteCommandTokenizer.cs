@@ -95,7 +95,7 @@ public static class BveRouteCommandTokenizer
                     current.Append(c);
                 }
             }
-            else if (c == ',' && quote == '\0')
+            else if ((c == ',' || c == ';') && quote == '\0')
             {
                 result.Values.Add(current.ToString().Trim());
                 current.Length = 0;
