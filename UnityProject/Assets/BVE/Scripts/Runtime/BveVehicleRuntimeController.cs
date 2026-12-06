@@ -220,6 +220,12 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             diagnostic = "車両 Parameters の Dynamics から走行設定を作成できません。";
             return false;
         }
+        if (loadResult.Plan == null || !loadResult.Plan.HasVehicle ||
+            loadResult.Vehicle == null)
+        {
+            diagnostic = "シナリオに有効な車両ファイルが選択されていません。";
+            return false;
+        }
         if (loadResult.VehiclePerformance == null)
         {
             diagnostic = "選択車両の PerformanceCurve が読み込まれていません。";
