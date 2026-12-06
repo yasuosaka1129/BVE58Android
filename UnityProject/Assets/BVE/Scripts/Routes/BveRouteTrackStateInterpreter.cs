@@ -38,6 +38,8 @@ public static class BveRouteTrackStateInterpreter
 
         int selectedRail = 0;
         var activeStates = new Dictionary<int, BveRailState>();
+        var namedTrackIndexes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        int nextNamedTrackIndex = 1;
         bool railWasExplicitlySelected = false;
 
         for (int p = 0; p < timeline.Positions.Count; p++)
@@ -51,6 +53,105 @@ public static class BveRouteTrackStateInterpreter
                 if (command == null) continue;
 
                 string name = command.CommandName ?? string.Empty;
+
+                string trackKey;
+                string trackCommand;
+                if (TryParseNamedTrackCommand(name, out trackKey, out trackCommand))
+                {
+                    int namedRailIndex;
+                    if (!namedTrackIndexes.TryGetValue(trackKey, out namedRailIndex))
+                    {
+                        namedRailIndex = nextNamedTrackIndex++;
+                        namedTrackIndexes.Add(trackKey, namedRailIndex);
+                    }
+
+                    BveRailState namedState = GetOrCreateActiveState(
+                        activeStates, namedRailIndex, command.TrackPosition);
+                    BveRailState playerState = GetOrCreateActiveState(
+                        activeStates, 0, command.TrackPosition);
+                    namedState.CurveRadius = playerState.CurveRadius;
+                    namedState.Gradient = playerState.Gradient;
+
+                    if (string.Equals(trackCommand, "Position",
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!command.HasParentheses || command.Arguments == null ||
+                            command.Arguments.Count < 1 || command.Arguments.Count > 4)
+                        {
+                            AddDiagnostic(result, command,
+                                "Track[key].Position は X, Y, Radius, Pitch の1～4引数が必要です。");
+                            continue;
+                        }
+
+                        double x, y, relativeRadius = 0.0, relativePitch = 0.0;
+                        if (!TryReadArgument(command, 0, out x) ||
+                            (command.Arguments.Count > 1 &&
+                                !TryReadArgument(command, 1, out y)))
+                        {
+                            AddDiagnostic(result, command,
+                                "Track[key].Position の X/Y が不正です。");
+                            continue;
+                        }
+                        if (command.Arguments.Count <= 1) y = namedState.VerticalOffset;
+                        if (command.Arguments.Count > 2 &&
+                            !TryReadArgument(command, 2, out relativeRadius))
+                        {
+                            AddDiagnostic(result, command,
+                                "Track[key].Position の Radius が不正です。");
+                            continue;
+                        }
+                        if (command.Arguments.Count > 3 &&
+                            !TryReadArgument(command, 3, out relativePitch))
+                        {
+                            AddDiagnostic(result, command,
+                                "Track[key].Position の Pitch が不正です。");
+                            continue;
+                        }
+
+                        namedState.LateralOffset = x;
+                        namedState.VerticalOffset = y;
+                        if (Math.Abs(relativeRadius) > 1e-9 ||
+                            Math.Abs(relativePitch) > 1e-9)
+                            AddDiagnostic(result, command,
+                                "Track[key].Position の相対曲率/ピッチは未対応です。X/Y位置を適用しました。");
+                        AppendState(result, namedRailIndex, command.TrackPosition, namedState);
+                    }
+                    else if (string.Equals(trackCommand, "X.Interpolate",
+                        StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(trackCommand, "Y.Interpolate",
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!command.HasParentheses || command.Arguments == null ||
+                            command.Arguments.Count < 1 || command.Arguments.Count > 2)
+                        {
+                            AddDiagnostic(result, command,
+                                "Track[key].X/Y.Interpolate は1～2個の数値引数が必要です。");
+                            continue;
+                        }
+                        double offset;
+                        if (!TryReadArgument(command, 0, out offset))
+                        {
+                            AddDiagnostic(result, command,
+                                "Track[key].X/Y.Interpolate の位置が不正です。");
+                            continue;
+                        }
+                        if (trackCommand.StartsWith("X.", StringComparison.OrdinalIgnoreCase))
+                            namedState.LateralOffset = offset;
+                        else
+                            namedState.VerticalOffset = offset;
+                        if (command.Arguments.Count > 1)
+                            AddDiagnostic(result, command,
+                                "Track[key] の相対曲率補間は未対応です。位置のみ適用しました。");
+                        AppendState(result, namedRailIndex, command.TrackPosition, namedState);
+                    }
+                    else
+                    {
+                        AddDiagnostic(result, command,
+                            "Track[key]." + trackCommand + " はまだ未対応です。");
+                    }
+                    continue;
+                }
+
                 if (string.Equals(name, "Rail", StringComparison.OrdinalIgnoreCase))
                 {
                     int rail;
@@ -82,6 +183,11 @@ public static class BveRouteTrackStateInterpreter
                     BveRailState curveState = GetOrCreateActiveState(
                         activeStates, selectedRail, command.TrackPosition);
                     curveState.CurveRadius = radius;
+                    if (selectedRail == 0)
+                    {
+                        foreach (KeyValuePair<int, BveRailState> pair in activeStates)
+                            if (pair.Key != 0) pair.Value.CurveRadius = radius;
+                    }
                     AppendState(result, selectedRail, command.TrackPosition, curveState);
                     if (command.Arguments.Count > 1)
                         AddDiagnostic(result, command,
@@ -131,7 +237,12 @@ public static class BveRouteTrackStateInterpreter
                     BveRailState gradientState = GetOrCreateActiveState(
                         activeStates, selectedRail, command.TrackPosition);
                     gradientState.Gradient = gradient;
+                    foreach (KeyValuePair<int, BveRailState> pair in activeStates)
+                        if (pair.Key != selectedRail) pair.Value.Gradient = gradient;
                     AppendState(result, selectedRail, command.TrackPosition, gradientState);
+                    foreach (KeyValuePair<int, BveRailState> pair in activeStates)
+                        if (pair.Key != selectedRail)
+                            AppendState(result, pair.Key, command.TrackPosition, pair.Value);
                     if (string.Equals(name, "Gradient.Interpolate",
                         StringComparison.OrdinalIgnoreCase))
                         AddDiagnostic(result, command,
@@ -213,6 +324,38 @@ public static class BveRouteTrackStateInterpreter
             states.Add(snapshot);
         else
             result.Diagnostics.Add("距離順でない geometry state をスキップしました。");
+    }
+
+    private static bool TryParseNamedTrackCommand(
+        string name, out string key, out string command)
+    {
+        key = null;
+        command = null;
+        if (string.IsNullOrEmpty(name) ||
+            !name.StartsWith("Track[", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        int close = name.IndexOf(']');
+        if (close <= 6 || close + 2 > name.Length ||
+            name[close + 1] != '.')
+            return false;
+
+        key = name.Substring(6, close - 6).Trim();
+        if (key.Length >= 2 &&
+            ((key[0] == '\'' && key[key.Length - 1] == '\'') ||
+             (key[0] == '"' && key[key.Length - 1] == '"')))
+            key = key.Substring(1, key.Length - 2);
+        command = name.Substring(close + 2).Trim();
+        return key.Length > 0 && command.Length > 0;
+    }
+
+    private static bool TryReadArgument(
+        BveRouteCommand command, int index, out double value)
+    {
+        value = 0.0;
+        return command != null && command.Arguments != null &&
+            index >= 0 && index < command.Arguments.Count &&
+            TryParseFinite(command.Arguments[index], out value);
     }
 
     private static bool TryReadSingleInt(BveRouteCommand command, out int value)
