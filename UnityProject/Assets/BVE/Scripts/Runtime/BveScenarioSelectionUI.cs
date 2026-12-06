@@ -29,6 +29,13 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     public bool IsDriving { get { return driving; } }
     public string StatusMessage { get { return statusMessage; } }
 
+    /// <summary>Reopens the picker after the preview train has been stopped.</summary>
+    public void ShowSelectionAfterDriving()
+    {
+        driving = false;
+        statusMessage = "運転を終了しました。次の路線・車両を選択できます。";
+    }
+
     public void AttachScenarioTree(IBveScenarioTree tree)
     {
         try
