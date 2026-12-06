@@ -94,6 +94,33 @@ namespace BVE.Unity
             }
         }
 
+        /// <summary>
+        /// Loads Sound.cfg through the selected Scenarios tree, caches its audio
+        /// documents under an app-private directory, then configures playback.
+        /// Pass Application.persistentDataPath as cacheDirectory on Android.
+        /// </summary>
+        public bool ConfigureFromScenarioTree(
+            IBveScenarioTree scenarioTree,
+            string soundConfigPath,
+            string cacheDirectory,
+            IList<string> diagnostics)
+        {
+            BveVehicleSoundConfigLoader.Result loaded =
+                BveVehicleSoundConfigLoader.Load(scenarioTree, soundConfigPath);
+            if (diagnostics != null)
+                for (int i = 0; i < loaded.Diagnostics.Count; i++)
+                    diagnostics.Add(loaded.Diagnostics[i]);
+
+            BveVehicleSoundAssetCache.CacheEntries(
+                scenarioTree, loaded.Entries, cacheDirectory, diagnostics);
+            Configure(loaded.Entries);
+
+            for (int i = 0; i < loaded.Entries.Count; i++)
+                if (loaded.Entries[i] != null && loaded.Entries[i].Exists)
+                    return true;
+            return false;
+        }
+
         public void SetHornHeld(bool held)
         {
             if (hornHeld == held) return;
