@@ -155,8 +155,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
         // The driving camera is parented to the preview train while driving.
         // Detach it first so ending a run does not destroy the scene's MainCamera.
         Camera drivingCamera = Camera.main;
-        if (drivingCamera != null && playerTrain != null &&
-            drivingCamera.transform.parent == playerTrain.transform)
+        if (drivingCamera != null && playerTrain != null)
             drivingCamera.transform.SetParent(null, true);
 
         if (playerTrain != null)
