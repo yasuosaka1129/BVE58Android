@@ -43,6 +43,36 @@ public sealed class BveRouteTimetable
         Stops = new List<BveRouteTimetableStop>();
         Diagnostics = new List<string>();
     }
+
+    /// <summary>Returns the closest scheduled stop in the direction of travel.</summary>
+    public BveRouteTimetableStop FindNextStop(
+        double trackPosition, int travelDirection)
+    {
+        BveRouteTimetableStop selected = null;
+        for (int i = 0; i < Stops.Count; i++)
+        {
+            BveRouteTimetableStop candidate = Stops[i];
+            if (candidate == null ||
+                (!candidate.HasArrivalTime && !candidate.HasDepartureTime))
+                continue;
+
+            if (travelDirection >= 0)
+            {
+                if (candidate.TrackPosition < trackPosition) continue;
+                if (selected == null ||
+                    candidate.TrackPosition < selected.TrackPosition)
+                    selected = candidate;
+            }
+            else
+            {
+                if (candidate.TrackPosition > trackPosition) continue;
+                if (selected == null ||
+                    candidate.TrackPosition > selected.TrackPosition)
+                    selected = candidate;
+            }
+        }
+        return selected;
+    }
 }
 
 public static class BveRouteTimetableParser
