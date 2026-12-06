@@ -129,6 +129,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
 {
     private GameObject trackRoot;
     private GameObject playerTrain;
+    private List<Mesh> ownedTrackMeshes = new List<Mesh>();
+    private List<Material> ownedTrackMaterials = new List<Material>();
     private List<BveTrackRailGeometry> routeGeometries = new List<BveTrackRailGeometry>();
     private static BveWorldRuntime activeInstance;
 
@@ -595,9 +597,12 @@ public sealed class BveWorldRuntime : MonoBehaviour
             return false;
         }
 
-        // Build into a temporary root first. Keep the currently displayed world
-        // intact unless at least one replacement rail has been created.
+        // Meshes and materials are Unity assets and are not released merely
+        // because their GameObjects are destroyed. Track each generated asset
+        // so repeated route changes do not accumulate native GPU resources.
         GameObject replacementRoot = new GameObject("BVE Generated Track World");
+        var replacementMeshes = new List<Mesh>();
+        var replacementMaterials = new List<Material>();
         bool anyCreated = false;
         try
         {
@@ -611,6 +616,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
                     diagnostics.Add(diagnostic);
                     continue;
                 }
+                replacementMeshes.Add(mesh);
 
                 GameObject railObject = new GameObject("BVE Rail " + geometries[i].RailIndex);
                 railObject.transform.SetParent(replacementRoot.transform, false);
@@ -620,32 +626,85 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 BveShadowRuntime.ConfigureRenderer(renderer);
                 Shader shader = Shader.Find("Standard");
                 if (shader != null)
-                    renderer.sharedMaterial = new Material(shader);
+                {
+                    Material material = new Material(shader);
+                    replacementMaterials.Add(material);
+                    renderer.sharedMaterial = material;
+                }
                 anyCreated = true;
             }
 
             if (!anyCreated)
             {
                 UnityEngine.Object.Destroy(replacementRoot);
+                DestroyOwnedTrackResources(replacementMeshes, replacementMaterials);
                 diagnostics.Add("新しい線路を1本も描画できなかったため、現在のワールドを維持します。");
                 return false;
             }
 
-            // Keep generated route geometry under the runtime root so it is
-            // released with the world instead of becoming an orphaned scene object.
             replacementRoot.transform.SetParent(transform, false);
             GameObject previousRoot = trackRoot;
+            List<Mesh> previousMeshes = ownedTrackMeshes;
+            List<Material> previousMaterials = ownedTrackMaterials;
             trackRoot = replacementRoot;
+            ownedTrackMeshes = replacementMeshes;
+            ownedTrackMaterials = replacementMaterials;
+
             if (previousRoot != null)
                 UnityEngine.Object.Destroy(previousRoot);
+            DestroyOwnedTrackResources(previousMeshes, previousMaterials);
             return true;
         }
         catch (Exception ex)
         {
             UnityEngine.Object.Destroy(replacementRoot);
+            DestroyOwnedTrackResources(replacementMeshes, replacementMaterials);
             diagnostics.Add("線路ワールドの生成中に例外が発生しました: " + ex.Message);
             return false;
         }
+    }
+
+    private static void DestroyOwnedTrackResources(
+        IList<Mesh> meshes, IList<Material> materials)
+    {
+        if (meshes != null)
+        {
+            for (int i = 0; i < meshes.Count; i++)
+                if (meshes[i] != null)
+                    UnityEngine.Object.Destroy(meshes[i]);
+            meshes.Clear();
+        }
+        if (materials != null)
+        {
+            for (int i = 0; i < materials.Count; i++)
+                if (materials[i] != null)
+                    UnityEngine.Object.Destroy(materials[i]);
+            materials.Clear();
+        }
+    }
+
+    private void OnDestroy()
+    {
+        Camera drivingCamera = Camera.main;
+        if (drivingCamera != null && playerTrain != null)
+            drivingCamera.transform.SetParent(null, true);
+
+        if (playerTrain != null)
+        {
+            UnityEngine.Object.Destroy(playerTrain);
+            playerTrain = null;
+        }
+
+        ReleaseModelResult(StructureModels);
+        ReleaseModelResult(FreeObjModels);
+        StructureModels = null;
+        FreeObjModels = null;
+        DestroyOwnedTrackResources(ownedTrackMeshes, ownedTrackMaterials);
+        ownedTrackMeshes.Clear();
+        ownedTrackMaterials.Clear();
+
+        if (activeInstance == this)
+            activeInstance = null;
     }
 
     public static void CreateWorldIfNeeded()
