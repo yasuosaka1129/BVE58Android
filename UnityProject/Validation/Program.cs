@@ -612,6 +612,8 @@ internal static class Program
             "BveTs Map 2.02:utf-8\n" +
             "0; .Structure.Load(7, \"Structures/Platform.x\")\n" +
             "0; .Structure(7).Put(0, 0, 0)\n" +
+            "0; .Structure.FreeObj(3, \"Structures/Platform.x\")\n" +
+            "25; .Rail(0).FreeObj(3).Put(2, 0, 10)\n" +
             "0; .Rail(0).Curve(0)\n" +
             "100; .Curve(0)\n");
         tree.Add("Sample/Structures/Platform.x",
@@ -638,7 +640,7 @@ internal static class Program
             opened.Plan.RoutePath == "Sample/route.map" &&
             opened.Plan.VehiclePath == "Sample/vehicle.train",
             "scenario launch plan paths were not preserved");
-        Assert(opened.Route != null && opened.Route.Document.Commands.Count == 5,
+        Assert(opened.Route != null && opened.Route.Document.Commands.Count == 7,
             "route commands did not reach the world launch result");
         Assert(world.StructureModels != null && world.StructureModels.IsValid &&
             world.StructureModels.Root != null &&
@@ -648,6 +650,14 @@ internal static class Program
         UnityEngine.GameObject placedStructure = world.StructureModels.Models[7][0];
         Assert(Math.Abs(placedStructure.transform.position.z) < 1e-6,
             "scenario-launched Structure.Put model was not placed at its declared track position");
+        Assert(world.FreeObjModels != null && world.FreeObjModels.IsValid &&
+            world.FreeObjModels.Root != null &&
+            world.FreeObjModels.Models.ContainsKey(3) &&
+            world.FreeObjModels.Models[3].Count == 1,
+            "scenario launch did not automatically load and place Structure.FreeObj scenery");
+        UnityEngine.GameObject placedFreeObj = world.FreeObjModels.Models[3][0];
+        Assert(Math.Abs(placedFreeObj.transform.position.z - 35.0) < 1e-4,
+            "scenario-launched FreeObj was not positioned using track distance and longitudinal offset");
     }
 
     private sealed class InMemoryScenarioTree : IBveScenarioTree
