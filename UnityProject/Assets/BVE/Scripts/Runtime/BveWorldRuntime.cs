@@ -240,15 +240,19 @@ public sealed class BveWorldRuntime : MonoBehaviour
         if (placed == null || !placed.IsValid || placed.Root == null)
         {
             UnityEngine.Object.Destroy(loaded.Root);
+            BveStructureModelLoader.DestroyTextures(loaded.Textures);
             return false;
         }
 
-        GameObject previous = StructureModels == null ? null : StructureModels.Root;
+        BveStructureModelLoadResult previousModels = StructureModels;
+        GameObject previous = previousModels == null ? null : previousModels.Root;
         placed.Root.transform.SetParent(transform, false);
         StructureModels = placed;
         UnityEngine.Object.Destroy(loaded.Root);
         if (previous != null)
             UnityEngine.Object.Destroy(previous);
+        if (previousModels != null)
+            BveStructureModelLoader.DestroyTextures(previousModels.Textures);
         return true;
     }
 
