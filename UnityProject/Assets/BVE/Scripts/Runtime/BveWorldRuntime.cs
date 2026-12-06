@@ -324,6 +324,117 @@ public sealed class BveWorldRuntime : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Creates a clearly marked placeholder train and connects the selected
+    /// scenario's motion/performance data to the live controller. This is a
+    /// playable driving scaffold; it is not a substitute for the BVE vehicle model.
+    /// </summary>
+    public bool TryStartDriving(
+        BveScenarioWorldLoadResult loadResult,
+        out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (loadResult == null || !loadResult.Success ||
+            loadResult.VehicleMotionConfig == null ||
+            loadResult.VehiclePerformance == null)
+        {
+            diagnostic = "走行開始には、路線・車両 Parameters・PerformanceCurve の読み込みが必要です。";
+            return false;
+        }
+
+        BveTrackRailGeometry drivingRail = null;
+        for (int i = 0; i < routeGeometries.Count; i++)
+        {
+            if (routeGeometries[i] != null && routeGeometries[i].RailIndex == 0)
+            {
+                drivingRail = routeGeometries[i];
+                break;
+            }
+        }
+        if (drivingRail == null && routeGeometries.Count > 0)
+            drivingRail = routeGeometries[0];
+        if (drivingRail == null || drivingRail.Samples == null ||
+            drivingRail.Samples.Count < 2)
+        {
+            diagnostic = "運転に使用できる線路データがありません。";
+            return false;
+        }
+
+        GameObject train = new GameObject("BVE Player Train Preview");
+        try
+        {
+            MeshFilter filter = train.AddComponent<MeshFilter>();
+            MeshRenderer renderer = train.AddComponent<MeshRenderer>();
+            filter.sharedMesh = BuildPlaceholderTrainMesh();
+            Shader shader = Shader.Find("Standard");
+            if (shader != null)
+            {
+                Material material = new Material(shader);
+                material.color = new Color(0.12f, 0.32f, 0.62f, 1f);
+                renderer.sharedMaterial = material;
+            }
+            BveShadowRuntime.ConfigureRenderer(renderer);
+
+            BveVehicleRuntimeController controller =
+                train.AddComponent<BveVehicleRuntimeController>();
+            if (!controller.InitializeFromScenarioLoadResult(
+                train, drivingRail, drivingRail.Samples[0].TrackPosition,
+                loadResult, out diagnostic))
+            {
+                UnityEngine.Object.Destroy(train);
+                return false;
+            }
+
+            BveDrivingInputRuntime input =
+                train.AddComponent<BveDrivingInputRuntime>();
+            input.Initialize(controller);
+            Camera camera = Camera.main;
+            if (camera != null)
+                input.SetCamera(camera);
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            UnityEngine.Object.Destroy(train);
+            diagnostic = "運転車両の初期化に失敗しました: " + ex.Message;
+            return false;
+        }
+    }
+
+    private static Mesh BuildPlaceholderTrainMesh()
+    {
+        // A simple, unmistakably generic preview body until a real BVE vehicle
+        // model and its consist manifest can be loaded.
+        var vertices = new List<Vector3>
+        {
+            new Vector3(-1.25f, 0.0f, -5.0f),
+            new Vector3( 1.25f, 0.0f, -5.0f),
+            new Vector3( 1.25f, 0.0f,  5.0f),
+            new Vector3(-1.25f, 0.0f,  5.0f),
+            new Vector3(-1.25f, 3.2f, -5.0f),
+            new Vector3( 1.25f, 3.2f, -5.0f),
+            new Vector3( 1.25f, 3.2f,  5.0f),
+            new Vector3(-1.25f, 3.2f,  5.0f)
+        };
+        var triangles = new List<int>
+        {
+            0, 2, 1, 0, 3, 2,
+            4, 5, 6, 4, 6, 7,
+            0, 1, 5, 0, 5, 4,
+            1, 2, 6, 1, 6, 5,
+            2, 3, 7, 2, 7, 6,
+            3, 0, 4, 3, 4, 7
+        };
+        var mesh = new Mesh();
+        mesh.name = "Generic Train Placeholder";
+        mesh.SetVertices(vertices);
+        mesh.SetTriangles(triangles, 0, true);
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        return mesh;
+    }
+
     public bool ShowStartupPreview()
     {
         var states = new List<BveRailState>
