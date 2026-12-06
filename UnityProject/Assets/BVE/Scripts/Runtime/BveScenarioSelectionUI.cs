@@ -55,6 +55,42 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         }
     }
 
+    /// <summary>Receives the result from the Android SAF picker activity.</summary>
+    public void OnSafFolderSelected(string treeUri)
+    {
+        AttachPersistedTreeUri(treeUri);
+    }
+
+    public void OnSafFolderPickerCancelled(string unused)
+    {
+        statusMessage = "フォルダー選択はキャンセルされました。";
+    }
+
+    public void OnSafFolderPickerFailed(string message)
+    {
+        statusMessage = string.IsNullOrWhiteSpace(message)
+            ? "フォルダーの読み取り権限を保存できませんでした。" : message;
+    }
+
+    private void OpenScenariosFolderPicker()
+    {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        try
+        {
+            using (var picker = new AndroidJavaClass(
+                "com.bve58android.unity.BveSafUnityPlayerActivity"))
+                picker.CallStatic("openScenariosFolderPicker");
+            statusMessage = "Scenarios フォルダーを選択してください。";
+        }
+        catch (Exception ex)
+        {
+            statusMessage = "フォルダー選択画面を開けません: " + ex.Message;
+        }
+#else
+        statusMessage = "Android実機でフォルダー選択を利用できます。";
+#endif
+    }
+
     public void RefreshCatalog()
     {
         try
@@ -103,8 +139,12 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         if (!session.IsAttached)
         {
             GUI.Label(new Rect(left + 12f, y, width - 24f, 54f),
-                "フォルダー接続機能はAndroidのSAF選択画面との接続が必要です。");
+                "Scenarios フォルダーを選択すると、路線とVehicle.txtを読み込みます。");
             y += 58f;
+            if (GUI.Button(new Rect(left + 12f, y, width - 24f, 42f),
+                "Scenarios フォルダーを選択"))
+                OpenScenariosFolderPicker();
+            y += 48f;
         }
         else
         {
@@ -195,7 +235,10 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         if (!session.IsAttached)
         {
             GUI.Label(new Rect(margin + 12f, top + 10f, contentWidth - 24f, 60f),
-                "Scenarios フォルダーが未接続です。Android SAF のフォルダー選択処理を接続すると、ここに路線と車両が表示されます。");
+                "Scenarios フォルダーを選択すると、路線とVehicle.txtを読み込みます。");
+            if (GUI.Button(new Rect(margin + 12f, top + 76f, 240f, 42f),
+                "Scenarios フォルダーを選択"))
+                OpenScenariosFolderPicker();
             return;
         }
 
