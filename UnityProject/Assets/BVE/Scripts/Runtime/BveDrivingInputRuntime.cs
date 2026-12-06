@@ -348,6 +348,35 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
     }
 
+    private void DrawTimetableNextStop(float viewportWidth)
+    {
+        BveWorldRuntime world = BveWorldRuntime.Active;
+        if (world == null || world.Timetable == null ||
+            controller == null || controller.CurrentPose == null)
+            return;
+
+        BveRouteTimetableStop nextStop = world.Timetable.FindNextStop(
+            controller.CurrentPose.TrackPosition,
+            controller.LastTravelDirection);
+        if (nextStop == null)
+            return;
+
+        float panelWidth = (float)Math.Max(80.0,
+            Math.Min(320.0, (double)viewportWidth - 16.0));
+        GUI.Box(new Rect(8f, 110f, panelWidth, 48f), "次駅・時刻表");
+        double distance = Math.Abs(
+            nextStop.TrackPosition - controller.CurrentPose.TrackPosition);
+        string arrival = nextStop.HasArrivalTime
+            ? BveDayNightLightingRuntime.FormatTime(nextStop.ArrivalTimeHours)
+            : "--:--";
+        string departure = nextStop.HasDepartureTime
+            ? BveDayNightLightingRuntime.FormatTime(nextStop.DepartureTimeHours)
+            : "--:--";
+        GUI.Label(new Rect(16f, 132f, panelWidth - 16f, 22f),
+            "駅 " + nextStop.StationIndex + "  " +
+            distance.ToString("0") + "m  着 " + arrival + "  発 " + departure);
+    }
+
     private void DrawCabInstrumentPanel()
     {
         bool nightMode = IsPanelNightTime();
@@ -903,6 +932,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             controller.BrakeCurrentA.ToString("0") + "A" : "--";
         GUI.Label(new Rect(18f, 76f, headerWidth - 20f, 20f),
             "電流  力行 " + powerCurrent + "  制動 " + brakeCurrent);
+
+        DrawTimetableNextStop(viewportWidth);
 
         if (cabView)
             DrawCabInstrumentPanel();
