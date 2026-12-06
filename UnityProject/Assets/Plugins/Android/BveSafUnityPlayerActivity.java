@@ -15,9 +15,9 @@ public final class BveSafUnityPlayerActivity extends UnityPlayerActivity {
     private static final int REQUEST_SCENARIOS_TREE = 5841;
     private static final String UNITY_GAME_OBJECT = "BVE World Runtime";
 
-    public static void openScenariosFolderPicker() {
+    public static boolean openScenariosFolderPicker() {
         final android.app.Activity activity = UnityPlayer.currentActivity;
-        if (activity == null) return;
+        if (activity == null) return false;
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -28,6 +28,7 @@ public final class BveSafUnityPlayerActivity extends UnityPlayerActivity {
                 activity.startActivityForResult(intent, REQUEST_SCENARIOS_TREE);
             }
         });
+        return true;
     }
 
     @Override
