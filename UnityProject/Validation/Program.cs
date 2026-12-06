@@ -869,6 +869,20 @@ internal static class Program
             "0; .Station(0).DepartureTime(25:70:90)\n");
         Assert(!BveRouteTimetableParser.Parse(invalid).HasFirstDepartureTime,
             "invalid route departure time was accepted");
+
+        double afterMidnightLate =
+            BveRouteTimetableParser.GetScheduleDeviationSeconds(
+                5f / 60f, 23f + 58f / 60f);
+        Assert(Math.Abs(afterMidnightLate - 420.0) < 0.01,
+            "schedule deviation did not report a seven-minute delay across midnight");
+        double beforeMidnightEarly =
+            BveRouteTimetableParser.GetScheduleDeviationSeconds(
+                23f + 55f / 60f, 5f / 60f);
+        Assert(Math.Abs(beforeMidnightEarly + 600.0) < 0.01,
+            "schedule deviation did not report an early arrival across midnight");
+        Assert(Math.Abs(BveRouteTimetableParser.GetScheduleDeviationSeconds(
+            8.0f, 8.0f)) < 0.01,
+            "matching actual and scheduled times did not report zero deviation");
     }
 
     private static void TestBveDayNightLightingRuntime()
