@@ -853,6 +853,13 @@ internal static class Program
         runtime.AdvanceScheduleClock(6.0 * 3600.0);
         Assert(Math.Abs(runtime.TimeOfDayHours - 0.0f) < 1e-5,
             "schedule-linked clock did not wrap to the next day");
+
+        runtime.SetScheduleStartTime(17.5f);
+        runtime.AdvanceScheduleClock(1800.0);
+        runtime.BeginDrivingSession();
+        Assert(Math.Abs(runtime.TimeOfDayHours - 17.5f) < 1e-5,
+            "a new driving session did not reset the schedule clock to departure time");
+
         runtime.SetTimeMode(false);
         float manualTime = runtime.TimeOfDayHours;
         runtime.AdvanceScheduleClock(3600.0);
