@@ -117,14 +117,14 @@ internal static class Program
             Math.Abs(BveDrivingInputRuntime.QuantizeDigitalGaugeValue(17.0, 0.0) - 17.0) < 1e-9,
             "DigitalGauge positive, negative or smooth step quantization failed");
         Assert(BveDrivingInputRuntime.IsDigitalGaugeArcPixelVisible(
-            180.0, 240.0, 120.0, true) &&
+            300.0, 240.0, 120.0, true) &&
             !BveDrivingInputRuntime.IsDigitalGaugeArcPixelVisible(
-            90.0, 240.0, 120.0, true),
+            180.0, 240.0, 120.0, true),
             "DigitalGauge clockwise arc mask was incorrect");
         Assert(BveDrivingInputRuntime.IsDigitalGaugeArcPixelVisible(
-            180.0, 120.0, 240.0, false) &&
+            0.0, 120.0, 240.0, false) &&
             !BveDrivingInputRuntime.IsDigitalGaugeArcPixelVisible(
-            270.0, 120.0, 240.0, false),
+            180.0, 120.0, 240.0, false),
             "DigitalGauge counter-clockwise arc mask was incorrect");
         Assert(BveDrivingInputRuntime.FormatInstrumentValue(72f, "km/h", 160f) == "72 / 160 km/h",
             "cab speedometer value formatting failed");
