@@ -125,6 +125,53 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
     }
 
     /// <summary>
+    /// Loads explicitly selected per-car text-.x files from the attached
+    /// Scenarios tree, builds their Unity hierarchies and binds them to the train.
+    /// This is an explicit model-path import, not automatic Vehicle.txt discovery.
+    /// </summary>
+    public bool ConfigureFromScenarioTree(
+        BveVehicleRuntimeController vehicleController,
+        IBveScenarioTree scenarioTree,
+        string[] scenarioRelativeModelPaths,
+        out string diagnostic)
+    {
+        BveXModel[] models;
+        System.Collections.Generic.List<string> loadDiagnostics;
+        if (!BveVehicleConsistModelLoader.TryLoadTextModels(
+            scenarioTree, scenarioRelativeModelPaths,
+            out models, out loadDiagnostics))
+        {
+            diagnostic = loadDiagnostics == null
+                ? "車両モデルの読み込みに失敗しました。"
+                : string.Join(" | ", loadDiagnostics.ToArray());
+            return false;
+        }
+
+        if (!ConfigureFromModels(vehicleController, models, out diagnostic))
+            return false;
+
+        bool hasTextures = false;
+        for (int car = 0; car < models.Length; car++)
+        {
+            for (int mesh = 0; mesh < models[car].Meshes.Count; mesh++)
+            {
+                BveXMesh sourceMesh = models[car].Meshes[mesh];
+                if (sourceMesh.Materials == null) continue;
+                for (int material = 0; material < sourceMesh.Materials.Count; material++)
+                {
+                    BveXMaterial sourceMaterial = sourceMesh.Materials[material];
+                    if (sourceMaterial != null &&
+                        !string.IsNullOrWhiteSpace(sourceMaterial.TextureFilename))
+                        hasTextures = true;
+                }
+            }
+        }
+        if (hasTextures)
+            diagnostic = "車体モデルを配置しました。材質色は反映しますが、車両モデルの画像テクスチャ接続は次工程です。";
+        return true;
+    }
+
+    /// <summary>
     /// Optionally binds separately animated bogies and couplers.
     /// Bogie offsets are supplied by the vehicle model in metres from each
     /// car center (+ toward its front); no generic bogie spacing is assumed.
