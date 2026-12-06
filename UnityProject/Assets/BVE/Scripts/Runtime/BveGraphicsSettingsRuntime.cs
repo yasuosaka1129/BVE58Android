@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 /// <summary>
@@ -16,6 +17,7 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
 
     public const float MinimumDrawDistance = 120f;
     public const float MaximumDrawDistance = 1500f;
+    private bool settingsVisible;
 
     private void Awake()
     {
@@ -51,6 +53,34 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
     {
         EffectsQualityLevel = ClampLevel(value);
         Apply();
+    }
+
+    private void OnGUI()
+    {
+        if (GUI.Button(new Rect(12f, 12f, 96f, 42f), "画質設定"))
+            settingsVisible = !settingsVisible;
+
+        if (!settingsVisible)
+            return;
+
+        GUI.Box(new Rect(12f, 60f, 310f, 278f), "グラフィック設定（各1～10）");
+        DrawSlider(94f, "描画距離", DrawDistanceLevel, SetDrawDistanceLevel);
+        DrawSlider(140f, "影の品質", ShadowQualityLevel, SetShadowQualityLevel);
+        DrawSlider(186f, "モデル品質", ModelQualityLevel, SetModelQualityLevel);
+        DrawSlider(232f, "テクスチャ品質", TextureQualityLevel, SetTextureQualityLevel);
+        DrawSlider(278f, "描画効果", EffectsQualityLevel, SetEffectsQualityLevel);
+    }
+
+    private static void DrawSlider(
+        float y, string label, int value, Action<int> setter)
+    {
+        GUI.Label(new Rect(22f, y, 112f, 28f), label);
+        float selected = GUI.HorizontalSlider(
+            new Rect(132f, y + 4f, 132f, 24f), value, 1f, 10f);
+        int next = (int)Math.Round(selected);
+        GUI.Label(new Rect(268f, y, 44f, 28f), next.ToString());
+        if (next != value)
+            setter(next);
     }
 
     public void Apply()
