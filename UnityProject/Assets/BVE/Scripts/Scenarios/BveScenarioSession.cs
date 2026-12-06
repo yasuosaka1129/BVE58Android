@@ -45,6 +45,8 @@ public sealed class BveScenarioSession
         if (tree == null) throw new ArgumentNullException(nameof(tree));
         scenarioTree = tree;
         scenarios.Clear();
+        vehicleFiles.Clear();
+        vehicleCatalogDiagnostics.Clear();
     }
 
 
@@ -138,6 +140,8 @@ public sealed class BveScenarioSession
     {
         scenarioTree = null;
         scenarios.Clear();
+        vehicleFiles.Clear();
+        vehicleCatalogDiagnostics.Clear();
     }
 
     public List<BveScenarioInfo> RefreshCatalog()
