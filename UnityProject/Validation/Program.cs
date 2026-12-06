@@ -1173,6 +1173,9 @@ internal static class Program
             session.VehicleFiles[0].DisplayName.Contains("Vehicles/TestTrain") &&
             session.VehicleFiles[0].ReadinessLabel == "基本設定のみ・簡易走行",
             "manual Vehicle.txt catalog did not provide a readable choice");
+        Assert(session.VehiclePicker.HasEntries &&
+            session.VehiclePicker.SelectedEntry == session.VehicleFiles[0],
+            "scenario session did not synchronize its Vehicle picker model");
 
         var world = new BveWorldRuntime();
         BveScenarioWorldLoadResult launch =
@@ -1193,7 +1196,9 @@ internal static class Program
             "manual selection accepted a file that is not a Vehicle.txt");
 
         session.DetachTree();
-        Assert(session.VehicleFiles.Count == 0,
+        Assert(session.VehicleFiles.Count == 0 &&
+            !session.VehiclePicker.HasEntries &&
+            session.VehiclePicker.SelectedEntry == null,
             "vehicle picker retained stale files after detaching the Scenarios tree");
     }
 
