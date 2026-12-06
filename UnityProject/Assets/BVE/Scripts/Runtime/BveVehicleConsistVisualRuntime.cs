@@ -17,6 +17,7 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
     private bool ownsCarObjects;
     private System.Collections.Generic.List<Mesh> ownedMeshes;
     private System.Collections.Generic.List<Material> ownedMaterials;
+    private System.Collections.Generic.List<Texture2D> ownedTextures;
 
     public int ConfiguredCarCount
     {
@@ -144,39 +145,61 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
         string[] scenarioRelativeModelPaths,
         out string diagnostic)
     {
-        BveXModel[] models;
+        BveVehicleConsistModelAssetSet assets;
         System.Collections.Generic.List<string> loadDiagnostics;
-        if (!BveVehicleConsistModelLoader.TryLoadTextModels(
+        if (!BveVehicleConsistModelAssetLoader.TryLoad(
             scenarioTree, scenarioRelativeModelPaths,
-            out models, out loadDiagnostics))
+            out assets, out loadDiagnostics))
         {
             diagnostic = loadDiagnostics == null
-                ? "車両モデルの読み込みに失敗しました。"
+                ? "車両モデル・テクスチャの読み込みに失敗しました。"
                 : string.Join(" | ", loadDiagnostics.ToArray());
             return false;
         }
 
-        if (!ConfigureFromModels(vehicleController, models, out diagnostic))
-            return false;
-
-        bool hasTextures = false;
-        for (int car = 0; car < models.Length; car++)
+        if (vehicleController == null || vehicleController.ConsistLayout == null ||
+            assets.Models.Length != vehicleController.ConsistLayout.Cars.Count)
         {
-            for (int mesh = 0; mesh < models[car].Meshes.Count; mesh++)
-            {
-                BveXMesh sourceMesh = models[car].Meshes[mesh];
-                if (sourceMesh.Materials == null) continue;
-                for (int material = 0; material < sourceMesh.Materials.Count; material++)
-                {
-                    BveXMaterial sourceMaterial = sourceMesh.Materials[material];
-                    if (sourceMaterial != null &&
-                        !string.IsNullOrWhiteSpace(sourceMaterial.TextureFilename))
-                        hasTextures = true;
-                }
-            }
+            BveVehicleConsistModelAssetLoader.DestroyTextures(assets.OwnedTextures);
+            diagnostic = "車両モデル数と編成両数が一致しません。";
+            return false;
         }
-        if (hasTextures)
-            diagnostic = "車体モデルを配置しました。材質色は反映しますが、車両モデルの画像テクスチャ接続は次工程です。";
+
+        GameObject[] roots;
+        System.Collections.Generic.List<Mesh> generatedMeshes;
+        System.Collections.Generic.List<Material> generatedMaterials;
+        System.Collections.Generic.List<string> buildDiagnostics;
+        if (!BveVehicleConsistModelFactory.TryCreateCarRoots(
+            assets.Models, assets.Textures, out roots,
+            out generatedMeshes, out generatedMaterials, out buildDiagnostics))
+        {
+            BveVehicleConsistModelAssetLoader.DestroyTextures(assets.OwnedTextures);
+            diagnostic = buildDiagnostics == null
+                ? "車両モデルのUnity変換に失敗しました。"
+                : string.Join(" | ", buildDiagnostics.ToArray());
+            return false;
+        }
+
+        if (!Configure(vehicleController, roots, out diagnostic))
+        {
+            BveVehicleConsistModelFactory.DestroyRoots(roots);
+            BveVehicleConsistModelFactory.DestroyResources(
+                generatedMeshes, generatedMaterials);
+            BveVehicleConsistModelAssetLoader.DestroyTextures(assets.OwnedTextures);
+            return false;
+        }
+
+        ownsCarObjects = true;
+        ownedMeshes = generatedMeshes;
+        ownedMaterials = generatedMaterials;
+        ownedTextures = assets.OwnedTextures;
+        if (loadDiagnostics != null && loadDiagnostics.Count > 0)
+            diagnostic = string.Join(" | ", loadDiagnostics.ToArray());
+        if (buildDiagnostics != null && buildDiagnostics.Count > 0)
+            diagnostic = diagnostic.Length == 0
+                ? string.Join(" | ", buildDiagnostics.ToArray())
+                : diagnostic + " | " +
+                    string.Join(" | ", buildDiagnostics.ToArray());
         return true;
     }
 
@@ -386,8 +409,11 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
         if (ownsCarObjects)
             BveVehicleConsistModelFactory.DestroyResources(
                 ownedMeshes, ownedMaterials);
+        if (ownsCarObjects)
+            BveVehicleConsistModelAssetLoader.DestroyTextures(ownedTextures);
         ownedMeshes = null;
         ownedMaterials = null;
+        ownedTextures = null;
         ownsCarObjects = false;
     }
 
