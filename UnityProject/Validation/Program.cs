@@ -1145,7 +1145,7 @@ internal static class Program
         var performance = new BveVehiclePerformanceLoader.Result();
         performance.Tables.Add("Power.Force", CreateRuntimeTestTable(10000.0, 20000.0));
         performance.Tables.Add("Power.Current", CreateRuntimeTestTable(100.0, 200.0));
-        performance.Tables.Add("Brake.Force", CreateRuntimeTestTable(0.0, 0.0));
+        performance.Tables.Add("Brake.Force", CreateRuntimeTestTable(60000.0, 60000.0));
         performance.Tables.Add("Brake.Current", CreateRuntimeTestTable(0.0, 0.0));
         var powerParameters = new BveVehicleStepParameterTable { CurveCount = 2 };
         powerParameters.Rows.Add("RequiredNotch_Up", new BveVehicleStepParameterRow
@@ -1183,11 +1183,15 @@ internal static class Program
             Math.Abs(controller.LastPowerSample.TractiveOrBrakeForceN - 20000.0) < 1e-6,
             "runtime controller did not advance and sample the selected BVE power curve");
 
+        double speedBeforeBveBrake = controller.MotionState.SpeedMps;
         controller.SetController(0, 8, 1);
         Assert(controller.Step(0.5, out diagnostic),
             "runtime controller braking step failed: " + diagnostic);
-        Assert(controller.MotionState.SpeedMps >= 0.0,
-            "runtime controller produced negative speed");
+        Assert(controller.MotionState.SpeedMps >= 0.0 &&
+            controller.MotionState.SpeedMps < speedBeforeBveBrake &&
+            controller.LastBrakeSample != null &&
+            Math.Abs(controller.LastBrakeSample.TractiveOrBrakeForceN - 60000.0) < 1e-6,
+            "runtime controller did not apply the selected BVE Brake.Force value");
     }
 
     private static BveVehiclePerformanceTable CreateRuntimeTestTable(
@@ -1784,6 +1788,13 @@ internal static class Program
             "BVE force-driven acceleration step failed: " + diagnostic);
         Assert(Math.Abs(forceDriven.SpeedMps - 0.5) < 1e-9,
             "BVE tractive force was not converted to acceleration using vehicle mass");
+        BveVehicleMotionState forceBraked;
+        Assert(BveVehicleMotionModel.TryStepWithForces(
+            config, forceDriven, 15000.0, 15000.0, 1, 0.5,
+            out forceBraked, out diagnostic),
+            "BVE force-driven braking step failed: " + diagnostic);
+        Assert(Math.Abs(forceBraked.SpeedMps - 0.5) < 1e-9,
+            "BVE brake force was not converted to deceleration using vehicle mass");
         Assert(!BveVehicleMotionModel.TryStepWithForces(
             config, stopped, -1.0, 0.0, 1, 0.1,
             out forceDriven, out diagnostic),
