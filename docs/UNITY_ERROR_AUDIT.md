@@ -87,5 +87,8 @@ A source-validation project compiles every C# script against a small set of Unit
 - Added validation coverage for material name/color preservation, explicit texture limitation diagnostics and rejection of NaN values.
 - This is a material-color foundation only. It does not decode or upload DDS/PNG/JPEG pixels, implement full DirectX material lighting/specular behaviour, or place `Structure.Load` objects in the route world.
 
+- Added `BveStructureLoadParser.ParseDocument` to extract `Structure.Load` declarations from the normalized route command stream while retaining source file, line and track distance.
+- `BveWorldRuntime.LoadRoute` now populates a `StructureCatalog` from each loaded route and reports declaration diagnostics. This is declaration indexing only: it does not yet resolve/read the model file, instantiate scenery objects, or apply route-distance placement.
+- Added route-to-world regression coverage proving a `Structure.Load` statement reaches the runtime catalog, plus fixtures for quoted paths, semicolons in filenames, duplicate indexes and invalid references.
 - Added `BveXUnityModelFactory` to connect a validated .x mesh and its diffuse materials to a Unity `GameObject`, `MeshFilter` and `MeshRenderer`. A validation test confirms the object, mesh and material array are created together.
 - This creates a standalone model object only. It is not yet called by `Structure.Load`, does not resolve route placement/transforms, and does not load referenced image textures.
