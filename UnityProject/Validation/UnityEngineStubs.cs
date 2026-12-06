@@ -138,6 +138,7 @@ namespace UnityEngine
         public float shadowNearPlane;
         public Color color;
         public float intensity;
+        public bool enabled = true;
     }
 
     public static class RenderSettings
