@@ -23,6 +23,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private Vector2 scenarioScrollPosition;
     private Vector2 routeScrollPosition;
     private Vector2 vehicleScrollPosition;
+    private Vector2 portraitContentScrollPosition;
 
     public BveScenarioSession Session { get { return session; } }
     public bool IsDriving { get { return driving; } }
@@ -173,21 +174,37 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             }
             y += 38f;
 
-            GUI.Label(new Rect(left + 12f, y, width - 24f, 24f), "路線（シナリオ）");
-            y += 24f;
-            DrawScenarioRows(left + 12f, ref y, width - 24f, rowHeight);
-
+            float buttonY = Screen.height - margin - 48f;
+            float contentTop = y;
+            float viewportHeight = Math.Max(80f, buttonY - contentTop - 8f);
             BveScenarioInfo selected = scenarioList.SelectedScenario;
+            int scenarioRows = Math.Max(1, scenarioList.VisibleScenarios.Count);
+            int routeRows = selected == null || selected.ResolvedRoutes == null
+                ? 1 : Math.Max(1, selected.ResolvedRoutes.Count);
+            int vehicleRows = Math.Max(1, session.VehiclePicker.VisibleEntries.Count);
+            float contentHeight = 24f + scenarioRows * rowHeight +
+                (selected == null ? 0f : 24f + routeRows * rowHeight +
+                    58f + vehicleRows * rowHeight + 24f);
+            portraitContentScrollPosition = GUI.BeginScrollView(
+                new Rect(left + 8f, contentTop, width - 16f, viewportHeight),
+                portraitContentScrollPosition,
+                new Rect(0f, 0f, width - 36f,
+                    Math.Max(viewportHeight, contentHeight)));
+            float contentY = 0f;
+            GUI.Label(new Rect(4f, contentY, width - 40f, 24f), "路線（シナリオ）");
+            contentY += 24f;
+            DrawScenarioRows(4f, ref contentY, width - 40f, rowHeight);
+
             if (selected != null)
             {
-                GUI.Label(new Rect(left + 12f, y, width - 24f, 24f), "Route ファイル");
-                y += 24f;
-                DrawRouteRows(selected, left + 12f, ref y, width - 24f, rowHeight);
+                GUI.Label(new Rect(4f, contentY, width - 40f, 24f), "Route ファイル");
+                contentY += 24f;
+                DrawRouteRows(selected, 4f, ref contentY, width - 40f, rowHeight);
 
-                GUI.Label(new Rect(left + 12f, y, width - 24f, 24f), "Vehicle.txt（車両）");
-                y += 24f;
+                GUI.Label(new Rect(4f, contentY, width - 40f, 24f), "Vehicle.txt（車両）");
+                contentY += 24f;
                 vehicleSearchText = GUI.TextField(
-                    new Rect(left + 12f, y, width - 24f, 30f), vehicleSearchText);
+                    new Rect(4f, contentY, width - 40f, 30f), vehicleSearchText);
                 session.VehiclePicker.SetFilter(vehicleSearchText);
                 BveVehicleCatalogEntry filteredSelection = session.VehiclePicker.SelectedEntry;
                 if (filteredSelection != null)
@@ -200,11 +217,10 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                     selectedVehiclePath = string.Empty;
                     selectedVehicleIndex = -1;
                 }
-                y += 34f;
-                DrawVehicleRows(left + 12f, ref y, width - 24f, rowHeight);
+                contentY += 34f;
+                DrawVehicleRows(4f, ref contentY, width - 40f, rowHeight);
             }
-
-            float buttonY = Screen.height - margin - 48f;
+            GUI.EndScrollView();
             if (GUI.Button(new Rect(left + 12f, buttonY, width - 24f, 38f),
                 "選択した路線・車両で運転開始"))
                 StartSelectedRoute();
@@ -355,8 +371,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private void DrawScenarioRows(float x, ref float y, float width, float rowHeight)
     {
         IList<BveScenarioInfo> entries = scenarioList.VisibleScenarios;
-        int visible = Math.Min(entries.Count, 4);
-        for (int i = 0; i < visible && y < Screen.height - 190f; i++)
+        int visible = entries.Count;
+        for (int i = 0; i < visible; i++)
         {
             BveScenarioInfo info = entries[i];
             string title = string.IsNullOrWhiteSpace(info.Title)
@@ -381,8 +397,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         BveScenarioInfo scenario, float x, ref float y, float width, float rowHeight)
     {
         IList<BveResolvedReference> routes = scenario.ResolvedRoutes;
-        int visible = Math.Min(routes == null ? 0 : routes.Count, 2);
-        for (int i = 0; i < visible && y < Screen.height - 150f; i++)
+        int visible = routes == null ? 0 : routes.Count;
+        for (int i = 0; i < visible; i++)
         {
             BveResolvedReference route = routes[i];
             string label = route == null ? "不明なRoute" :
@@ -402,8 +418,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private void DrawVehicleRows(float x, ref float y, float width, float rowHeight)
     {
         IList<BveVehicleCatalogEntry> entries = session.VehiclePicker.VisibleEntries;
-        int visible = Math.Min(entries.Count, 3);
-        for (int i = 0; i < visible && y < Screen.height - 110f; i++)
+        int visible = entries.Count;
+        for (int i = 0; i < visible; i++)
         {
             BveVehicleCatalogEntry entry = entries[i];
             string label = entry.DisplayName + "  [" + entry.ReadinessLabel + "]";
