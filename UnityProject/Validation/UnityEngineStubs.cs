@@ -39,11 +39,23 @@ namespace UnityEngine
 
     public sealed class GameObject : Object
     {
+        private readonly Dictionary<Type, object> components =
+            new Dictionary<Type, object>();
         public Transform transform { get; } = new Transform();
         public string tag;
         public GameObject(string name) { }
-        public T AddComponent<T>() where T : new() { return new T(); }
-        public T GetComponent<T>() where T : class { return null; }
+        public T AddComponent<T>() where T : new()
+        {
+            T component = new T();
+            components[typeof(T)] = component;
+            return component;
+        }
+        public T GetComponent<T>() where T : class
+        {
+            object component;
+            return components.TryGetValue(typeof(T), out component)
+                ? component as T : null;
+        }
     }
 
     public sealed class Camera : MonoBehaviour
