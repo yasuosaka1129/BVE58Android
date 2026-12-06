@@ -7,7 +7,7 @@
         <activity
             android:name="com.bve58android.unity.BveSafUnityPlayerActivity"
             android:theme="@style/UnityThemeSelector"
-            android:screenOrientation="landscape"
+            android:screenOrientation="fullSensor"
             android:launchMode="singleTask"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density"
             android:hardwareAccelerated="true"
