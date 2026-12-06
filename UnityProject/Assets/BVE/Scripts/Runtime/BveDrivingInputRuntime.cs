@@ -523,6 +523,15 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         {
             baseValue = Math.Abs(controller.MotionState.SpeedMps) * 3.6;
         }
+        else if (key == "hour" || key == "min" || key == "sec")
+        {
+            BveDayNightLightingRuntime clock = BveDayNightLightingRuntime.Active;
+            if (clock == null) return false;
+            double totalSeconds = Math.Max(0.0, clock.TimeOfDayHours) * 3600.0;
+            if (key == "hour") baseValue = Math.Floor(totalSeconds / 3600.0);
+            else if (key == "min") baseValue = Math.Floor(totalSeconds / 60.0) % 60.0;
+            else baseValue = Math.Floor(totalSeconds) % 60.0;
+        }
         else if (key == "am" || key == "amabs")
         {
             if (!controller.HasPowerCurrent && !controller.HasBrakeCurrent)
@@ -537,14 +546,19 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
         if (digit >= 0)
         {
-            double divisor = Math.Pow(10.0, digit);
-            if (Math.Abs(baseValue) < divisor * 10.0)
-                value = 10.0;
-            else
-                value = Math.Floor(Math.Abs(baseValue) / divisor) % 10.0;
+            value = ExtractPanelSubjectDigit(baseValue, digit);
         }
         else value = baseValue;
         return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    internal static double ExtractPanelSubjectDigit(double baseValue, int digit)
+    {
+        if (digit < 0 || digit > 9 || double.IsNaN(baseValue) ||
+            double.IsInfinity(baseValue))
+            return 0.0;
+        double divisor = Math.Pow(10.0, digit);
+        return Math.Floor(Math.Abs(baseValue) / divisor) % 10.0;
     }
 
     private static Color ParsePanelColor(string hex)
