@@ -70,7 +70,13 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
         bogieOffsetsM = null;
         frontCouplerObjects = null;
         rearCouplerObjects = null;
-        return RefreshPoses(out diagnostic);
+        if (RefreshPoses(out diagnostic))
+            return true;
+
+        controller = null;
+        carObjects = null;
+        ownsCarObjects = false;
+        return false;
     }
 
     /// <summary>
