@@ -288,15 +288,22 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             BvePanel2Element element = panel2Config.Elements[elementIndex];
             if (element == null)
                 continue;
+            double subjectValue;
+            if (!TryGetPanelSubjectValue(element.Subject, out subjectValue))
+                continue;
+            if (element.Type == BvePanel2ElementType.DigitalGauge)
+            {
+                DrawPanel2DigitalGauge(elementIndex, element, left, top, scale,
+                    subjectValue);
+                continue;
+            }
+
             string imagePath = SelectPanelImage(element.DaytimeImagePath,
                 element.NighttimeImagePath, nightMode);
             if (string.IsNullOrEmpty(imagePath))
                 continue;
             Texture2D texture;
             if (!panelTextures.TryGetValue(imagePath, out texture) || texture == null)
-                continue;
-            double subjectValue;
-            if (!TryGetPanelSubjectValue(element.Subject, out subjectValue))
                 continue;
 
             if (element.Type == BvePanel2ElementType.PilotLamp)
@@ -317,11 +324,6 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             else if (element.Type == BvePanel2ElementType.DigitalNumber)
             {
                 DrawPanel2DigitalNumber(element, texture, left, top, scale,
-                    subjectValue);
-            }
-            else if (element.Type == BvePanel2ElementType.DigitalGauge)
-            {
-                DrawPanel2DigitalGauge(elementIndex, element, left, top, scale,
                     subjectValue);
             }
         }
