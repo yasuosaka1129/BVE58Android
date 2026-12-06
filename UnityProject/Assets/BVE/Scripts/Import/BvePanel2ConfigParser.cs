@@ -29,6 +29,16 @@ public sealed class BvePanel2Element
     public double Maximum = 1000.0;
     public double InitialAngle;
     public double LastAngle = 360.0;
+    public double Radius;
+    public double Interval;
+    public double Step;
+    public double NaturalFrequency;
+    public double DampingRatio;
+    public double TiltX;
+    public double TiltY;
+    public bool StopPin;
+    public string Color = "FFFFFF";
+    public string TransparentColor = "0000FF";
     public int Layer;
 }
 
@@ -39,6 +49,14 @@ public sealed class BvePanel2ConfigDocument
     public int Height;
     public double CenterX;
     public double CenterY;
+    public double Left;
+    public double Right;
+    public double Top;
+    public double Bottom;
+    public double PanelOriginX;
+    public double PanelOriginY;
+    public double Perspective = 1.0;
+    public string TransparentColor = "0000FF";
     public string DaytimeBackgroundPath = string.Empty;
     public string NighttimeBackgroundPath = string.Empty;
     public readonly List<BvePanel2Element> Elements = new List<BvePanel2Element>();
@@ -50,7 +68,8 @@ public static class BvePanel2ConfigParser
 {
     private const int MaximumTextLength = 1024 * 1024;
     private const int MaximumElements = 512;
-    private const string Header = "BveTs Panel 2.0";
+    private const string Header = "BveTs Instrument Panel 2.01";
+    private const string LegacyHeader = "BveTs Panel 2.0";
 
     public static BvePanel2ConfigDocument Parse(string sourcePath, string text)
     {
@@ -82,7 +101,8 @@ public static class BvePanel2ConfigParser
             {
                 int colon = line.IndexOf(':');
                 string format = colon < 0 ? line : line.Substring(0, colon).Trim();
-                if (!string.Equals(format, Header, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(format, Header, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(format, LegacyHeader, StringComparison.OrdinalIgnoreCase))
                 {
                     result.Diagnostics.Add("Panel2.cfg の形式ヘッダーが正しくありません。");
                     return result;
@@ -133,8 +153,8 @@ public static class BvePanel2ConfigParser
 
         if (!headerSeen)
             result.Diagnostics.Add("Panel2.cfg のヘッダーがありません。");
-        if (result.Width < 0 || result.Height < 0)
-            result.Diagnostics.Add("Panel2.cfg の解像度が不正です。");
+        if (result.Width <= 0 || result.Width > 8192)
+            result.Diagnostics.Add("Panel2.cfg の Resolution が不正です。");
 
         for (int i = 0; i < result.Elements.Count; i++)
         {
@@ -144,11 +164,19 @@ public static class BvePanel2ConfigParser
             if (element.Type == BvePanel2ElementType.Needle &&
                 string.IsNullOrEmpty(element.DaytimeImagePath))
                 result.Diagnostics.Add("Needle に DaytimeImage が指定されていません。");
-            if (element.Type == BvePanel2ElementType.PilotLamp &&
+            if ((element.Type == BvePanel2ElementType.PilotLamp ||
+                 element.Type == BvePanel2ElementType.Needle ||
+                 element.Type == BvePanel2ElementType.DigitalNumber) &&
                 string.IsNullOrEmpty(element.DaytimeImagePath))
-                result.Diagnostics.Add("PilotLamp に DaytimeImage が指定されていません。");
-            if (element.Maximum <= element.Minimum)
+                result.Diagnostics.Add(element.Type + " に DaytimeImage が指定されていません。");
+            if ((element.Type == BvePanel2ElementType.Needle ||
+                 element.Type == BvePanel2ElementType.DigitalGauge) &&
+                element.Maximum <= element.Minimum)
                 result.Diagnostics.Add("計器の Maximum は Minimum より大きくする必要があります。");
+            if (element.Type == BvePanel2ElementType.DigitalGauge && element.Radius <= 0)
+                result.Diagnostics.Add("DigitalGauge の Radius は正の値が必要です。");
+            if (element.Type == BvePanel2ElementType.DigitalNumber && element.Interval <= 0)
+                result.Diagnostics.Add("DigitalNumber の Interval は正の値が必要です。");
         }
 
         result.IsValid = headerSeen && result.Diagnostics.Count == 0;
@@ -160,15 +188,32 @@ public static class BvePanel2ConfigParser
     {
         if (string.Equals(key, "Resolution", StringComparison.OrdinalIgnoreCase))
         {
-            double x, y;
-            if (TryPair(value, out x, out y) && IsInteger(x) && IsInteger(y) &&
-                x > 0 && y > 0 && x <= 8192 && y <= 8192)
-            {
-                result.Width = (int)x;
-                result.Height = (int)y;
-            }
+            double resolution;
+            if (TryNumber(value, out resolution) && IsInteger(resolution) &&
+                resolution > 0 && resolution <= 8192)
+                result.Width = (int)resolution;
             else result.Diagnostics.Add(line + "行目: Resolution が不正です。");
         }
+        else if (string.Equals(key, "Left", StringComparison.OrdinalIgnoreCase))
+            SetPanelNumber(result, value, line, "Left");
+        else if (string.Equals(key, "Right", StringComparison.OrdinalIgnoreCase))
+            SetPanelNumber(result, value, line, "Right");
+        else if (string.Equals(key, "Top", StringComparison.OrdinalIgnoreCase))
+            SetPanelNumber(result, value, line, "Top");
+        else if (string.Equals(key, "Bottom", StringComparison.OrdinalIgnoreCase))
+            SetPanelNumber(result, value, line, "Bottom");
+        else if (string.Equals(key, "Origin", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!TryPair(value, out result.PanelOriginX, out result.PanelOriginY))
+                result.Diagnostics.Add(line + "行目: Origin が不正です。");
+        }
+        else if (string.Equals(key, "Perspective", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!TryNumber(value, out result.Perspective) || result.Perspective <= 0)
+                result.Diagnostics.Add(line + "行目: Perspective が不正です。");
+        }
+        else if (string.Equals(key, "TransparentColor", StringComparison.OrdinalIgnoreCase))
+            result.TransparentColor = NormalizeColor(value);
         else if (string.Equals(key, "Center", StringComparison.OrdinalIgnoreCase))
         {
             if (!TryPair(value, out result.CenterX, out result.CenterY))
@@ -220,6 +265,46 @@ public static class BvePanel2ConfigParser
             if (TryNumber(value, out number)) element.LastAngle = number;
             else result.Diagnostics.Add(line + "行目: LastAngle が不正です。");
         }
+        else if (string.Equals(key, "Radius", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TryNumber(value, out number)) element.Radius = number;
+            else result.Diagnostics.Add(line + "行目: Radius が不正です。");
+        }
+        else if (string.Equals(key, "Interval", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TryNumber(value, out number)) element.Interval = number;
+            else result.Diagnostics.Add(line + "行目: Interval が不正です。");
+        }
+        else if (string.Equals(key, "Step", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TryNumber(value, out number)) element.Step = number;
+            else result.Diagnostics.Add(line + "行目: Step が不正です。");
+        }
+        else if (string.Equals(key, "NaturalFreq", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TryNumber(value, out number)) element.NaturalFrequency = number;
+            else result.Diagnostics.Add(line + "行目: NaturalFreq が不正です。");
+        }
+        else if (string.Equals(key, "DampingRatio", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TryNumber(value, out number)) element.DampingRatio = number;
+            else result.Diagnostics.Add(line + "行目: DampingRatio が不正です。");
+        }
+        else if (string.Equals(key, "Tilt", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!TryPair(value, out element.TiltX, out element.TiltY))
+                result.Diagnostics.Add(line + "行目: Tilt が不正です。");
+        }
+        else if (string.Equals(key, "StopPin", StringComparison.OrdinalIgnoreCase))
+        {
+            bool stopPin;
+            if (bool.TryParse(value, out stopPin)) element.StopPin = stopPin;
+            else result.Diagnostics.Add(line + "行目: StopPin が不正です。");
+        }
+        else if (string.Equals(key, "Color", StringComparison.OrdinalIgnoreCase))
+            element.Color = NormalizeColor(value);
+        else if (string.Equals(key, "TransparentColor", StringComparison.OrdinalIgnoreCase))
+            element.TransparentColor = NormalizeColor(value);
         else if (string.Equals(key, "Layer", StringComparison.OrdinalIgnoreCase))
         {
             if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out element.Layer))
@@ -229,6 +314,30 @@ public static class BvePanel2ConfigParser
             }
             else result.Diagnostics.Add(line + "行目: Layer が不正です。");
         }
+    }
+
+    private static void SetPanelNumber(BvePanel2ConfigDocument result,
+        string value, int line, string key)
+    {
+        double number;
+        if (!TryNumber(value, out number))
+        {
+            result.Diagnostics.Add(line + "行目: " + key + " が不正です。");
+            return;
+        }
+        if (key == "Left") result.Left = number;
+        else if (key == "Right") result.Right = number;
+        else if (key == "Top") result.Top = number;
+        else if (key == "Bottom") result.Bottom = number;
+    }
+
+    private static string NormalizeColor(string value)
+    {
+        string color = (value ?? string.Empty).Trim().TrimStart('#');
+        if (color.Length != 6) return string.Empty;
+        for (int i = 0; i < color.Length; i++)
+            if (!Uri.IsHexDigit(color[i])) return string.Empty;
+        return color.ToUpperInvariant();
     }
 
     private static string ResolveImage(BvePanel2ConfigDocument result,
@@ -268,7 +377,9 @@ public static class BvePanel2ConfigParser
     {
         if (line == null) return string.Empty;
         int semicolon = line.IndexOf(';');
-        return semicolon < 0 ? line : line.Substring(0, semicolon);
+        int hash = line.IndexOf('#');
+        int comment = semicolon < 0 ? hash : (hash < 0 ? semicolon : Math.Min(semicolon, hash));
+        return comment < 0 ? line : line.Substring(0, comment);
     }
 
     private static string GetDirectory(string path)
