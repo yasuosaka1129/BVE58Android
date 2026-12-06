@@ -422,7 +422,13 @@ public static class BveRouteTrackStateInterpreter
         BveRouteCommand command,
         string message)
     {
-        result.Diagnostics.Add("行 " +
+        string sourcePath = string.IsNullOrWhiteSpace(command.SourcePath)
+            ? result.SourcePath
+            : command.SourcePath;
+        string location = string.IsNullOrWhiteSpace(sourcePath)
+            ? string.Empty
+            : sourcePath + ":";
+        result.Diagnostics.Add(location + "行 " +
             command.LineNumber.ToString(CultureInfo.InvariantCulture) + ": " + message);
     }
 }
