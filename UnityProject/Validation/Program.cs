@@ -1145,7 +1145,8 @@ internal static class Program
         var performance = new BveVehiclePerformanceLoader.Result();
         performance.Tables.Add("Power.Force", CreateRuntimeTestTable(10000.0, 20000.0));
         performance.Tables.Add("Power.Current", CreateRuntimeTestTable(100.0, 200.0));
-        performance.Tables.Add("Power.MaxForce", CreateRuntimeTestTable(15000.0, 15000.0));
+        performance.Tables.Add("Power.MaxForce", CreateRuntimeTestTable(30000.0, 30000.0));
+        performance.Tables.Add("Power.MaxCurrent", CreateRuntimeTestTable(200.0, 400.0));
         performance.Tables.Add("Brake.Force", CreateRuntimeTestTable(60000.0, 60000.0));
         performance.Tables.Add("Brake.Current", CreateRuntimeTestTable(0.0, 0.0));
         var powerParameters = new BveVehicleStepParameterTable { CurveCount = 2 };
@@ -1167,8 +1168,10 @@ internal static class Program
         });
         performance.StepParameters.Add("Power.Params", powerParameters);
         string diagnostic;
-        Assert(controller.ConfigurePerformance(performance, out diagnostic),
+        Assert(controller.ConfigurePerformance(performance, true, out diagnostic),
             "runtime controller rejected valid BVE performance tables: " + diagnostic);
+        Assert(controller.SetLoadCompensationRatio(0.5),
+            "runtime controller rejected a valid half-load ratio");
         controller.SetHornHeld(true);
         controller.SetController(5, 0, 1);
         Assert(controller.Step(1.0, out diagnostic),
@@ -1182,8 +1185,10 @@ internal static class Program
             controller.PowerStepState.CurveIndex == 1 &&
             controller.LastPowerSample != null &&
             Math.Abs(controller.LastPowerSample.TractiveOrBrakeForceN - 20000.0) < 1e-6 &&
-            Math.Abs(controller.LastPowerSample.MaximumForceN - 15000.0) < 1e-6,
-            "runtime controller did not advance and retain the empty/full-load curves the selected BVE power curve");
+            Math.Abs(controller.LastPowerSample.MaximumForceN - 30000.0) < 1e-6 &&
+            Math.Abs(controller.LastPowerSample.AppliedForceN - 25000.0) < 1e-6 &&
+            Math.Abs(controller.LastPowerSample.AppliedCurrentA - 150.0) < 1e-6,
+            "runtime controller did not interpolate empty/full-load force and current curves the selected BVE power curve");
 
         double speedBeforeBveBrake = controller.MotionState.SpeedMps;
         controller.SetController(0, 8, 1);
