@@ -1170,8 +1170,19 @@ internal static class Program
         string diagnostic;
         Assert(controller.ConfigurePerformance(performance, true, out diagnostic),
             "runtime controller rejected valid BVE performance tables: " + diagnostic);
-        Assert(controller.SetLoadCompensationRatio(0.5),
-            "runtime controller rejected a valid half-load ratio");
+        Assert(controller.SetPassengerLoad(50, 100) &&
+            controller.PassengerCount == 50 &&
+            controller.PassengerCapacity == 100 &&
+            Math.Abs(controller.LoadCompensationRatio - 0.5) < 1e-9,
+            "runtime controller did not derive the half-load ratio from passenger count");
+        Assert(controller.SetPassengerLoad(120, 100) &&
+            Math.Abs(controller.LoadCompensationRatio - 1.0) < 1e-9,
+            "runtime controller did not cap an over-capacity load ratio");
+        Assert(!controller.SetPassengerLoad(-1, 100) &&
+            !controller.SetPassengerLoad(10, 0),
+            "runtime controller accepted an invalid passenger load");
+        Assert(controller.SetPassengerLoad(50, 100),
+            "runtime controller could not restore a valid half-load ratio");
         controller.SetHornHeld(true);
         controller.SetController(5, 0, 1);
         Assert(controller.Step(1.0, out diagnostic),
