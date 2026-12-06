@@ -381,9 +381,12 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             (nextState.SpeedMps - MotionState.SpeedMps) / deltaTimeSeconds;
         MotionState = nextState;
         CurrentPose = nextPose;
+        double lateralAcceleration = EstimateLateralAcceleration(
+            nextPose.TrackPosition, nextState.SpeedMps, LastTravelDirection);
         for (int i = 0; i < passengerRuntimes.Count; i++)
             if (passengerRuntimes[i] != null)
-                passengerRuntimes[i].Step(longitudinalAcceleration, deltaTimeSeconds);
+                passengerRuntimes[i].Step(
+                    longitudinalAcceleration, lateralAcceleration, deltaTimeSeconds);
         if (VehiclePerformance != null)
         {
             PowerStepState = nextPowerStep;
@@ -405,6 +408,50 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     {
         if (AudioRuntime != null)
             AudioRuntime.SetHornHeld(held);
+    }
+
+    private double EstimateLateralAcceleration(
+        double trackPosition, double speedMps, int travelDirection)
+    {
+        if (RailGeometry == null || RailGeometry.Samples == null ||
+            RailGeometry.Samples.Count < 3 || speedMps <= 0.0)
+            return 0.0;
+
+        int low = 0;
+        int high = RailGeometry.Samples.Count - 1;
+        while (low < high)
+        {
+            int middle = low + (high - low) / 2;
+            if (RailGeometry.Samples[middle].TrackPosition < trackPosition)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+
+        int center = low;
+        if (center > 0 &&
+            Math.Abs(RailGeometry.Samples[center - 1].TrackPosition - trackPosition) <
+            Math.Abs(RailGeometry.Samples[center].TrackPosition - trackPosition))
+            center--;
+        int previous = Math.Max(0, center - 1);
+        int next = Math.Min(RailGeometry.Samples.Count - 1, center + 1);
+        if (previous == next) return 0.0;
+
+        BveRailSample a = RailGeometry.Samples[previous];
+        BveRailSample b = RailGeometry.Samples[next];
+        double distance = b.TrackPosition - a.TrackPosition;
+        if (distance <= 1e-6) return 0.0;
+
+        BveRouteVector3 cross = BveRouteVector3.Cross(a.Tangent, b.Tangent);
+        double dot = a.Tangent.X * b.Tangent.X +
+            a.Tangent.Y * b.Tangent.Y + a.Tangent.Z * b.Tangent.Z;
+        double signedAngle = Math.Atan2(cross.Y, dot);
+        double curvature = signedAngle / distance;
+        double directionSign = travelDirection < 0 ? -1.0 : 1.0;
+        double lateral = speedMps * speedMps * curvature * directionSign;
+        if (double.IsNaN(lateral) || double.IsInfinity(lateral))
+            return 0.0;
+        return Math.Max(-12.0, Math.Min(12.0, lateral));
     }
 
     private bool ApplyPose()
