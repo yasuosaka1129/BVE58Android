@@ -125,7 +125,7 @@ public static class BveVehicleFileParser
             }
 
             if (value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"')
-                value = value.Substring(1, value.Length - 2).Replace("""", """);
+                value = value.Substring(1, value.Length - 2).Replace("\\"\\"", "\\"");
             value = value.Replace('\\', '/');
             if (value.Length == 0 || value.Length > MaximumPathLength ||
                 value.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0)
