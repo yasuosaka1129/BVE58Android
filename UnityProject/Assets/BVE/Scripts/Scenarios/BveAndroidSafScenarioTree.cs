@@ -17,6 +17,8 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
     private readonly Dictionary<string, string> documentUris =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     private bool enumerated;
+    private readonly HashSet<string> visitedDirectoryIds =
+        new HashSet<string>(StringComparer.Ordinal);
 
     public BveAndroidSafScenarioTree(string persistedTreeUri)
     {
@@ -149,6 +151,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
             documents = new AndroidJavaClass("android.provider.DocumentsContract");
             string rootDocumentId = documents.CallStatic<string>(
                 "getTreeDocumentId", treeUri);
+            visitedDirectoryIds.Clear();
             EnumerateDirectory(treeUri, documents, rootDocumentId, string.Empty, 0);
         }
         catch (Exception ex)
@@ -157,6 +160,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
             // when a provider returns malformed metadata or safety limits are
             // exceeded. Never leave a partially populated cache marked valid.
             documentUris.Clear();
+            visitedDirectoryIds.Clear();
             enumerated = false;
             if (ex is IOException)
                 throw;
@@ -182,8 +186,11 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
     {
         if (depth > 64)
             throw new IOException("Scenarios のフォルダー階層が深すぎます。");
-        if (documentUris.Count > 200000)
+        if (documentUris.Count >= 200000)
             throw new IOException("Scenarios 内のファイル数が上限を超えています。");
+        // Some document providers can expose aliases or cyclic directory
+        // references. Visit each document directory at most once.
+        if (!visitedDirectoryIds.Add(parentDocumentId)) return;
 
         AndroidJavaObject activity = null;
         AndroidJavaObject resolver = null;
@@ -214,6 +221,8 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
 
             while (cursor.Call<bool>("moveToNext"))
             {
+                if (documentUris.Count >= 200000)
+                    throw new IOException("Scenarios 内のファイル数が20万件を超えました。");
                 string documentId = cursor.Call<string>("getString", idColumn);
                 string displayName = cursor.Call<string>("getString", nameColumn);
                 string mimeType = cursor.Call<string>("getString", typeColumn);
