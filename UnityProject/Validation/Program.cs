@@ -1326,6 +1326,26 @@ internal static class Program
         Assert(!controller.TryGetConsistCarPose(
             3, out firstCarPose, out diagnostic),
             "out-of-range consist car index was accepted");
+
+        var consistVisual = new BveVehicleConsistVisualRuntime();
+        var carModels = new[]
+        {
+            new UnityEngine.GameObject("Car 1"),
+            new UnityEngine.GameObject("Car 2"),
+            new UnityEngine.GameObject("Car 3")
+        };
+        Assert(consistVisual.Configure(controller, carModels, out diagnostic),
+            "consist visual runtime could not bind one model per car: " + diagnostic);
+        Assert(consistVisual.ConfiguredCarCount == 3 &&
+            consistVisual.RefreshPoses(out diagnostic),
+            "consist visual runtime could not refresh all car poses: " + diagnostic);
+        Assert(!consistVisual.Configure(controller,
+            new[] { carModels[0], carModels[1] }, out diagnostic),
+            "consist visual runtime accepted a model count mismatch");
+        consistVisual.Clear();
+        Assert(consistVisual.ConfiguredCarCount == 0 &&
+            !consistVisual.RefreshPoses(out diagnostic),
+            "cleared consist visual runtime retained stale model bindings");
         var missingVehicleResult = new BveScenarioWorldLoadResult
         {
             Plan = new BveScenarioLaunchPlan { RoutePath = "route.map" },
