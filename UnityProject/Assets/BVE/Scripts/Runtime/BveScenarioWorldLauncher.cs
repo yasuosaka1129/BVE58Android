@@ -15,6 +15,7 @@ public sealed class BveScenarioWorldLoadResult
     public BveVehicleSoundConfigLoader.Result VehicleSound;
     public BveVehicleParametersDocument VehicleParameters;
     public BveVehicleMotionConfig VehicleMotionConfig;
+    public BveVehiclePerformanceLoader.Result VehiclePerformance;
     public bool WorldRendered;
     public List<string> Diagnostics = new List<string>();
 
@@ -85,6 +86,16 @@ public static class BveScenarioWorldLauncher
                 scenarioTree, result.Plan.VehiclePath);
             if (result.Vehicle != null)
                 result.Diagnostics.AddRange(result.Vehicle.Diagnostics);
+
+            BveVehicleFileReference performanceReference =
+                result.Vehicle == null ? null : result.Vehicle.Get("PerformanceCurve");
+            if (performanceReference != null && performanceReference.Exists)
+            {
+                result.VehiclePerformance = BveVehiclePerformanceLoader.Load(
+                    scenarioTree, performanceReference.ResolvedPath);
+                if (result.VehiclePerformance != null)
+                    result.Diagnostics.AddRange(result.VehiclePerformance.Diagnostics);
+            }
 
             BveVehicleFileReference parametersReference =
                 result.Vehicle == null ? null : result.Vehicle.Get("Parameters");
