@@ -68,7 +68,27 @@ public static class BveScenarioWorldLauncher
             result.Diagnostics.AddRange(renderDiagnostics);
 
         if (!result.WorldRendered)
+        {
             result.Diagnostics.Add("現在対応しているコマンドから3D線路を生成できませんでした。");
+            return result;
+        }
+
+        // Route loading and scenery loading share the same attached Scenarios
+        // tree. Load FreeObj only after route geometry is available, because
+        // placement needs the interpreted rail alignments.
+        if (world.FreeObjCatalog != null &&
+            world.FreeObjCatalog.Declarations != null &&
+            world.FreeObjCatalog.Declarations.Count > 0)
+        {
+            List<string> freeObjDiagnostics;
+            bool freeObjLoaded = world.LoadFreeObjModels(
+                scenarioTree, out freeObjDiagnostics);
+            if (freeObjDiagnostics != null)
+                result.Diagnostics.AddRange(freeObjDiagnostics);
+            if (!freeObjLoaded)
+                result.Diagnostics.Add(
+                    "FreeObj の一部または全部を3D配置できませんでした。路線表示は継続します。");
+        }
 
         return result;
     }
