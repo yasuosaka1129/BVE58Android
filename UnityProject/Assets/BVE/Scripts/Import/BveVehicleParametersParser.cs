@@ -237,9 +237,14 @@ public static class BveVehicleParametersParser
         }
 
         string loadCompensating = Get(result, string.Empty, "LoadCompensating");
-        if (loadCompensating != null && !TryBoolean(loadCompensating,
-            out result.LoadCompensating))
-            result.Diagnostics.Add("LoadCompensating は true または false を指定してください。");
+        if (loadCompensating != null)
+        {
+            bool parsedLoadCompensating;
+            if (TryBoolean(loadCompensating, out parsedLoadCompensating))
+                result.LoadCompensating = parsedLoadCompensating;
+            else
+                result.Diagnostics.Add("LoadCompensating は true または false を指定してください。");
+        }
 
         bool hasCab = result.Sections.ContainsKey("Cab");
         bool hasOneLever = result.Sections.ContainsKey("OneLeverCab");
