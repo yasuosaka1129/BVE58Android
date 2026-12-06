@@ -1164,11 +1164,11 @@ internal static class Program
             Name = "StepDelay_Down", Values = new[] { 0.5, 0.5 }
         });
         performance.StepParameters.Add("Power.Params", powerParameters);
+        string diagnostic;
         Assert(controller.ConfigurePerformance(performance, out diagnostic),
             "runtime controller rejected valid BVE performance tables: " + diagnostic);
         controller.SetHornHeld(true);
         controller.SetController(5, 0, 1);
-        string diagnostic;
         Assert(controller.Step(1.0, out diagnostic),
             "runtime controller simulation step failed: " + diagnostic);
         Assert(controller.MotionState.SpeedMps > 0.0 &&
