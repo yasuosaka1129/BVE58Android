@@ -76,12 +76,15 @@ internal static class Program
             "DaytimeImage = speed.png\nOrigin = 12, 48\nRadius = 48\n" +
             "InitialAngle = -120\nLastAngle = 120\nMinimum = 0\nMaximum = 160\n" +
             "NaturalFreq = 4\nDampingRatio = 0.7\nStopPin = true\n" +
-            "[PilotLamp]\nSubject = true\nLocation = 20, 30\nDaytimeImage = lamp.png\n";
+            "[PilotLamp]\nSubject = true\nLocation = 20, 30\nDaytimeImage = lamp.png\n" +
+            "[DigitalGauge]\nSubject = kmph\nLocation = 500, 600\nRadius = 42\n" +
+            "InitialAngle = -120\nLastAngle = 120\nMinimum = 0\nMaximum = 160\n" +
+            "Color = 00FF00\nStep = 5\n";
         BvePanel2ConfigDocument parsed = BvePanel2ConfigParser.Parse("Train/panel2.cfg", config);
         Assert(parsed.IsValid, "valid Panel2.cfg was rejected");
         Assert(parsed.Width == 1024 && parsed.Height == 0,
             "Panel2 X resolution was not parsed");
-        Assert(parsed.Elements.Count == 2, "Panel2 elements were not parsed");
+        Assert(parsed.Elements.Count == 3, "Panel2 elements were not parsed");
         Assert(parsed.Elements[0].Type == BvePanel2ElementType.Needle &&
             parsed.Elements[0].Subject == "kmph" &&
             parsed.Elements[0].DaytimeImagePath == "Train/speed.png" &&
@@ -93,6 +96,11 @@ internal static class Program
             "Panel2 speed needle settings were not retained");
         Assert(parsed.Elements[1].Type == BvePanel2ElementType.PilotLamp,
             "Panel2 pilot lamp section was not parsed");
+        Assert(parsed.Elements[2].Type == BvePanel2ElementType.DigitalGauge &&
+            Math.Abs(parsed.Elements[2].Radius - 42.0) < 1e-9 &&
+            parsed.Elements[2].Color == "00FF00" &&
+            Math.Abs(parsed.Elements[2].Step - 5.0) < 1e-9,
+            "Panel2 DigitalGauge parameters were not retained");
 
         BvePanel2ConfigDocument invalid = BvePanel2ConfigParser.Parse(
             "Train/panel2.cfg",
@@ -104,6 +112,20 @@ internal static class Program
 
     private static void TestCabInstrumentFormatting()
     {
+        Assert(Math.Abs(BveDrivingInputRuntime.QuantizeDigitalGaugeValue(17.0, 5.0) - 15.0) < 1e-9 &&
+            Math.Abs(BveDrivingInputRuntime.QuantizeDigitalGaugeValue(17.0, -5.0) - 20.0) < 1e-9 &&
+            Math.Abs(BveDrivingInputRuntime.QuantizeDigitalGaugeValue(17.0, 0.0) - 17.0) < 1e-9,
+            "DigitalGauge positive, negative or smooth step quantization failed");
+        Assert(BveDrivingInputRuntime.IsDigitalGaugeArcPixelVisible(
+            180.0, 240.0, 120.0, true) &&
+            !BveDrivingInputRuntime.IsDigitalGaugeArcPixelVisible(
+            90.0, 240.0, 120.0, true),
+            "DigitalGauge clockwise arc mask was incorrect");
+        Assert(BveDrivingInputRuntime.IsDigitalGaugeArcPixelVisible(
+            180.0, 120.0, 240.0, false) &&
+            !BveDrivingInputRuntime.IsDigitalGaugeArcPixelVisible(
+            270.0, 120.0, 240.0, false),
+            "DigitalGauge counter-clockwise arc mask was incorrect");
         Assert(BveDrivingInputRuntime.FormatInstrumentValue(72f, "km/h", 160f) == "72 / 160 km/h",
             "cab speedometer value formatting failed");
         Assert(BveDrivingInputRuntime.BuildInstrumentBar(80f, 160f) == "[######------]",
