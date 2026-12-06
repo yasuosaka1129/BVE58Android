@@ -47,7 +47,7 @@ The long-term product goal is the highest practical compatibility with BVE Train
 - Shared asset references can now resolve relative to a map or from the Scenarios root, which supports sibling packs such as Nagoya_Common.
 - A format registry classifies common model, texture, image, audio, material, vehicle, route, configuration, animation and archive extensions. It reports support level separately from file recognition. Model formats are recognized only; DDS is metadata-only; audio has a limited Horn/Motor/Run playback path for WAV/OGG/MP3/AIFF; other image/material/config formats are not yet connected to runtime importers.
 - DDS legacy headers (DXT1/3/5 and DX10 marker) can be inspected, but no DDS pixel decoder or Unity texture upload exists yet.
-- A clean-room text-mode .x parser reads mesh vertices/faces, normals, UVs, basic material values and texture filenames. A follow-on importer resolves each material texture reference relative to the model and then the Scenarios root. Parsed mesh data can now be converted to Unity Mesh objects, but coordinate conversion, texture pixel decoding/upload and scenery placement are not complete. Binary/compressed .x, skinning and animation remain unsupported.
+- A clean-room text-mode .x parser reads mesh vertices/faces, normals, UVs, basic material values and texture filenames. Model references can be resolved and text-.x meshes converted to Unity Mesh/GameObject objects. Structure.Put placements now interpolate position and orientation on the selected rail's sampled geometry and create shared-mesh instances. The current X/Y/Z mapping is a provisional lateral/vertical/longitudinal interpretation; BVE coordinate/winding and model-origin conventions still need reference-route verification. Texture pixel decoding/upload is not implemented. Binary/compressed .x, skinning and animation remain unsupported.
 - The parser does not yet implement the complete BVE5.8 command set.
 
 ## Delivery phases
@@ -75,7 +75,7 @@ Run a broad, permission-cleared route/vehicle corpus. Compare parser outputs, ev
 1. Add per-command typed event models with source file, line and route-distance provenance.
 2. Verify Windows-31J/Shift_JIS decoding on Android and Unity Editor, including Japanese fixture files.
 3. Convert parsed .x mesh data into validated Unity Mesh objects with explicit BVE-to-Unity coordinate/winding conversion, then decode/upload DDS and common raster-image formats and bind resolved material textures.
-4. Extend the current Structure.Load declaration catalog into Scenarios-tree model resolution and route-distance placement; then parse related scenery commands.
+4. Verify Structure.Put axis, rail-selection and model-origin semantics against known BVE5.8 routes; then add Structure.FreeObj/related scenery commands and route-relative texture binding.
 5. Add importers for vehicle panels, animation, configuration and additional audio command families, each gated by the asset format registry and explicit support diagnostics.
 5. Expand the current rail interpreter to preserve per-rail state and implement documented RailStart/Curve/Gradient/Rail semantics with tests.
 6. Create clean-room fixtures for parallel rails, curves, gradients, common-pack references and junctions.
@@ -96,3 +96,13 @@ Run a broad, permission-cleared route/vehicle corpus. Compare parser outputs, ev
 - `BveWorldRuntime.LoadRoute` now stores the declaration catalog and surfaces malformed/duplicate declaration diagnostics.
 - Regression fixtures cover route-to-runtime extraction, quoted filenames containing semicolons, duplicate indexes and invalid paths.
 - This does not yet read `.x` files from Scenarios or place models in the world. The next stage is safe model asset resolution and explicit route-distance/coordinate placement. The existing `.x` parser/factory is not yet invoked by `Structure.Load`.
+
+
+### Latest Unity C# increment — Structure.Put rail-frame placement
+
+- Added active Rail(index) tracking to the Structure placement parser so each Structure.Put records the selected rail.
+- Added interpolation of sampled rail position, tangent, normal and lateral frame at the command's route distance. X/Y/Z offsets are currently applied as lateral/vertical/longitudinal offsets.
+- Added a scene builder that creates one Unity GameObject per parsed model mesh and placement, shares the imported mesh/material assets, and aligns each instance with the local rail tangent/up frame.
+- BveWorldRuntime.LoadStructureModels now connects Scenarios model loading to the route geometry and placement catalog.
+- Validation covers selected-rail preservation, interpolated placement coordinates, out-of-range rejection and generated instance mesh/position assignment.
+- Remaining verification: compare axis/sign/model-origin conventions with BVE5.8 reference output; support route-specific rail semantics beyond the currently interpreted geometry subset; add textures and other scenery commands. Unity Editor and Android device rendering remain untested.
