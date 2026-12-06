@@ -423,7 +423,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
             BveDrivingInputRuntime input =
                 train.AddComponent<BveDrivingInputRuntime>();
-            input.Initialize(controller, loadResult.Panel2Config);
+            input.Initialize(controller, loadResult.Panel2Config, scenarioTree);
             Camera camera = Camera.main;
             if (camera != null)
                 input.SetCamera(camera);
