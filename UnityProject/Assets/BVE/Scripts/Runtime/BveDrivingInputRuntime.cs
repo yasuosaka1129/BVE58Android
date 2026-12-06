@@ -871,7 +871,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
         if (simulationPaused)
         {
-            float panelWidth = Mathf.Min(320f, viewportWidth - 32f);
+            float panelWidth = (float)Math.Min(320.0, Math.Max(120.0, (double)viewportWidth - 32.0));
             float panelHeight = 112f;
             float panelX = (viewportWidth - panelWidth) * 0.5f;
             float panelY = (Screen.height - panelHeight) * 0.5f;
