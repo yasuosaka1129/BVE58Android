@@ -31,6 +31,7 @@ internal static class Program
             TestStructurePlacementSceneBuilder();
             TestVehicleMotionModel();
             TestVehicleTrackPose();
+            TestVehicleRuntimeController();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -989,6 +990,49 @@ internal static class Program
             Math.Abs(instance.transform.position.y - 1.0f) < 1e-6 &&
             Math.Abs(instance.transform.position.z - 53.0f) < 1e-6,
             "placed model did not receive the calculated world position");
+    }
+
+    private static void TestVehicleRuntimeController()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 100.0 },
+            new BveRailState { TrackPosition = 200.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, states, 10.0, out geometry),
+            "runtime controller reference rail was rejected");
+
+        var vehicleObject = new UnityEngine.GameObject("Validation Vehicle");
+        var controller = new BveVehicleRuntimeController();
+        var config = new BveVehicleMotionConfig
+        {
+            MassKg = 30000.0,
+            MaximumTractiveEffortN = 90000.0,
+            MaximumBrakeDecelerationMps2 = 1.0,
+            RollingResistanceN = 0.0,
+            AerodynamicDragNPerMpsSquared = 0.0,
+            PowerNotchCount = 5,
+            BrakeNotchCount = 8
+        };
+        Assert(controller.Initialize(vehicleObject, geometry, 100.0, config),
+            "runtime controller initialization failed");
+        controller.SetController(5, 0, 1);
+        string diagnostic;
+        Assert(controller.Step(1.0, out diagnostic),
+            "runtime controller simulation step failed: " + diagnostic);
+        Assert(controller.MotionState.SpeedMps > 0.0 &&
+            controller.CurrentPose.TrackPosition > 100.0 &&
+            Math.Abs(vehicleObject.transform.position.z -
+                controller.CurrentPose.Position.Z) < 1e-5,
+            "runtime controller did not synchronize motion and Unity transform");
+
+        controller.SetController(0, 8, 1);
+        Assert(controller.Step(0.5, out diagnostic),
+            "runtime controller braking step failed: " + diagnostic);
+        Assert(controller.MotionState.SpeedMps >= 0.0,
+            "runtime controller produced negative speed");
     }
 
     private static void TestVehicleTrackPose()
