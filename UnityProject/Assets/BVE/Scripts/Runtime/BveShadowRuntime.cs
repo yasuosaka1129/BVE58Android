@@ -16,6 +16,7 @@ public static class BveShadowRuntime
             return;
 
         light.type = LightType.Directional;
+        light.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
         light.shadows = LightShadows.Soft;
         light.shadowStrength = 0.85f;
         light.shadowBias = 0.05f;
