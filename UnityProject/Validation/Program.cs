@@ -875,15 +875,16 @@ internal static class Program
             Math.Abs(runtime.TimeOfDayHours - 18.0f) < 1e-5,
             "schedule-linked clock did not advance from its departure time");
 
+        runtime.AdvanceScheduleClock(6.0 * 3600.0);
+        Assert(Math.Abs(runtime.TimeOfDayHours - 0.0f) < 1e-5,
+            "schedule-linked clock did not wrap to the next day");
+
         runtime.BeginDrivingSession(true, 8.5f);
         Assert(Math.Abs(runtime.TimeOfDayHours - 8.5f) < 1e-5,
             "route departure time was not applied to a new driving session");
         runtime.AdvanceScheduleClock(1800.0);
         Assert(Math.Abs(runtime.TimeOfDayHours - 9.0f) < 1e-5,
             "schedule clock did not advance from the route departure time");
-        runtime.AdvanceScheduleClock(6.0 * 3600.0);
-        Assert(Math.Abs(runtime.TimeOfDayHours - 0.0f) < 1e-5,
-            "schedule-linked clock did not wrap to the next day");
 
         runtime.SetScheduleStartTime(17.5f);
         runtime.AdvanceScheduleClock(1800.0);
