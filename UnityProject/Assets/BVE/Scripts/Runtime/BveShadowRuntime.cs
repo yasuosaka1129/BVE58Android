@@ -8,6 +8,7 @@ using UnityEngine.Rendering;
 public static class BveShadowRuntime
 {
     public const float DefaultShadowDistance = 120f;
+    public static QualityPreset CurrentPreset { get; private set; } = QualityPreset.Medium;
 
     public enum QualityPreset
     {
@@ -40,6 +41,7 @@ public static class BveShadowRuntime
 
     public static void ConfigureQuality(QualityPreset preset)
     {
+        CurrentPreset = preset;
         switch (preset)
         {
             case QualityPreset.Low:
