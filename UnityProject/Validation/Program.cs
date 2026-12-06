@@ -1406,7 +1406,7 @@ internal static class Program
             "cleared consist visual runtime retained stale model bindings");
 
         BveXModel parsedCarModel = BveXModelParser.Parse(
-            "xof 0303txt 0032\\n" +
+            "xof 0303txt 0032\n" +
             "Mesh CarBody { 4; 0;0;0;, 1;0;0;, 1;1;0;, 0;1;0;; " +
             "1; 4; 0,1,2,3;; " +
             "MeshNormals { 4; 0;0;1;, 0;0;1;, 0;0;1;, 0;0;1;; " +
