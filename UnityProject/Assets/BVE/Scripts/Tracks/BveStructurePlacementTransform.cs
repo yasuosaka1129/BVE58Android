@@ -72,14 +72,45 @@ public static class BveStructurePlacementTransform
             (placement.TrackPosition - a.TrackPosition) / (b.TrackPosition - a.TrackPosition);
         BveRouteVector3 center = Lerp(a.Position, b.Position, t);
         BveRouteVector3 tangent = Lerp(a.Tangent, b.Tangent, t).Normalized;
-        BveRouteVector3 normal = Lerp(a.Normal, b.Normal, t).Normalized;
-        BveRouteVector3 binormal = Lerp(a.Binormal, b.Binormal, t).Normalized;
+        BveRouteVector3 interpolatedNormal = Lerp(a.Normal, b.Normal, t);
 
         if (!IsFiniteVector(center) || !IsFiniteVector(tangent) ||
-            !IsFiniteVector(normal) || !IsFiniteVector(binormal) ||
-            tangent.Magnitude < 0.5 || normal.Magnitude < 0.5 || binormal.Magnitude < 0.5)
+            !IsFiniteVector(interpolatedNormal) || tangent.Magnitude < 0.5)
         {
             diagnostic = "Rail sample の姿勢が不正なため配置できません。";
+            return false;
+        }
+
+        // Linear interpolation of three independent frame axes can introduce
+        // shear and non-perpendicular axes on curves/gradients. Rebuild a
+        // right-handed orthonormal frame from tangent and interpolated normal.
+        BveRouteVector3 normal = (
+            interpolatedNormal - tangent * Dot(interpolatedNormal, tangent)).Normalized;
+        if (normal.Magnitude < 0.5)
+        {
+            // A near-parallel interpolated normal is numerically unstable.
+            // Fall back to the nearer endpoint's normal before rejecting.
+            BveRailSample fallback = t < 0.5 ? a : b;
+            BveRouteVector3 fallbackNormal = fallback.Normal;
+            normal = (fallbackNormal -
+                tangent * Dot(fallbackNormal, tangent)).Normalized;
+        }
+        if (normal.Magnitude < 0.5)
+        {
+            diagnostic = "Rail sample の法線が接線と平行で姿勢を復元できません。";
+            return false;
+        }
+
+        BveRouteVector3 binormal =
+            BveRouteVector3.Cross(normal, tangent).Normalized;
+        normal = BveRouteVector3.Cross(tangent, binormal).Normalized;
+        if (!IsFiniteVector(normal) || !IsFiniteVector(binormal) ||
+            normal.Magnitude < 0.5 || binormal.Magnitude < 0.5 ||
+            Math.Abs(Dot(tangent, normal)) > 1e-5 ||
+            Math.Abs(Dot(tangent, binormal)) > 1e-5 ||
+            Math.Abs(Dot(normal, binormal)) > 1e-5)
+        {
+            diagnostic = "Rail sample の姿勢を直交フレームに補正できません。";
             return false;
         }
 
@@ -98,6 +129,11 @@ public static class BveStructurePlacementTransform
     private static BveRouteVector3 Lerp(BveRouteVector3 a, BveRouteVector3 b, double t)
     {
         return a * (1.0 - t) + b * t;
+    }
+
+    private static double Dot(BveRouteVector3 a, BveRouteVector3 b)
+    {
+        return a.X * b.X + a.Y * b.Y + a.Z * b.Z;
     }
 
     private static bool IsFiniteVector(BveRouteVector3 value)
