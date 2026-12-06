@@ -54,6 +54,7 @@ internal static class Program
             TestPassengerMotionRuntime();
             TestVehicleControllerPassengerCurveSway();
             TestDrivingInputNotchClamping();
+            TestCabInstrumentFormatting();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -62,6 +63,18 @@ internal static class Program
             Console.Error.WriteLine(exception);
             return 1;
         }
+    }
+
+    private static void TestCabInstrumentFormatting()
+    {
+        Assert(BveDrivingInputRuntime.FormatInstrumentValue(72f, "km/h", 160f) == "72 / 160 km/h",
+            "cab speedometer value formatting failed");
+        Assert(BveDrivingInputRuntime.BuildInstrumentBar(80f, 160f) == "[######------]",
+            "cab speedometer bar did not reflect half scale");
+        Assert(BveDrivingInputRuntime.BuildInstrumentBar(500f, 160f) == "[############]",
+            "cab speedometer bar did not clamp to full scale");
+        Assert(BveDrivingInputRuntime.BuildInstrumentBar(float.NaN, 160f) == "[------------]",
+            "cab instrument did not handle invalid telemetry");
     }
 
     private static void TestDrivingInputNotchClamping()
