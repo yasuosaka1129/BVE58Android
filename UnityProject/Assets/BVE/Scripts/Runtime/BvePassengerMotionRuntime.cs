@@ -20,11 +20,16 @@ public sealed class BvePassengerMotionRuntime : MonoBehaviour
     private readonly List<PassengerRig> rigs = new List<PassengerRig>();
     private double pitchDegrees;
     private double pitchVelocity;
+    private double rollDegrees;
+    private double rollVelocity;
     private double acceleration;
+    private double lateralAcceleration;
     private const double MaximumLeanDegrees = 38.0;
 
     public double PitchDegrees { get { return pitchDegrees; } }
+    public double RollDegrees { get { return rollDegrees; } }
     public double LongitudinalAccelerationMps2 { get { return acceleration; } }
+    public double LateralAccelerationMps2 { get { return lateralAcceleration; } }
 
     public bool RegisterPassenger(Transform torso, Transform head)
     {
@@ -53,19 +58,34 @@ public sealed class BvePassengerMotionRuntime : MonoBehaviour
         rigs.Clear();
         pitchDegrees = 0.0;
         pitchVelocity = 0.0;
+        rollDegrees = 0.0;
+        rollVelocity = 0.0;
         acceleration = 0.0;
+        lateralAcceleration = 0.0;
     }
 
     /// <summary>Feeds one vehicle-motion sample; delta time is capped for stability.</summary>
     public bool Step(double longitudinalAccelerationMps2, double deltaTimeSeconds)
     {
+        return Step(longitudinalAccelerationMps2, 0.0, deltaTimeSeconds);
+    }
+
+    /// <summary>Feeds longitudinal and lateral acceleration for pitch and curve lean.</summary>
+    public bool Step(
+        double longitudinalAccelerationMps2,
+        double lateralAccelerationMps2,
+        double deltaTimeSeconds)
+    {
         if (double.IsNaN(longitudinalAccelerationMps2) ||
+            double.IsNaN(lateralAccelerationMps2) ||
+            double.IsInfinity(lateralAccelerationMps2) ||
             double.IsInfinity(longitudinalAccelerationMps2) ||
             double.IsNaN(deltaTimeSeconds) || double.IsInfinity(deltaTimeSeconds) ||
             deltaTimeSeconds <= 0.0 || deltaTimeSeconds > 0.25)
             return false;
 
         acceleration = Math.Max(-12.0, Math.Min(8.0, longitudinalAccelerationMps2));
+        lateralAcceleration = Math.Max(-12.0, Math.Min(12.0, lateralAccelerationMps2));
         // Positive acceleration makes passengers lean backward; braking makes
         // them lean forward. A nonlinear response gives stronger braking a
         // more visible, but bounded, body reaction.
@@ -73,6 +93,10 @@ public sealed class BvePassengerMotionRuntime : MonoBehaviour
             (180.0 / Math.PI) * 0.82;
         target = Math.Max(-MaximumLeanDegrees,
             Math.Min(MaximumLeanDegrees, target));
+        double rollTarget = Math.Atan(lateralAcceleration / 9.80665) *
+            (180.0 / Math.PI) * 0.82;
+        rollTarget = Math.Max(-MaximumLeanDegrees,
+            Math.Min(MaximumLeanDegrees, rollTarget));
 
         double remaining = deltaTimeSeconds;
         while (remaining > 1e-9)
@@ -84,6 +108,12 @@ public sealed class BvePassengerMotionRuntime : MonoBehaviour
             pitchDegrees += pitchVelocity * dt;
             pitchDegrees = Math.Max(-MaximumLeanDegrees,
                 Math.Min(MaximumLeanDegrees, pitchDegrees));
+            double rollSpring = 16.0 * (rollTarget - rollDegrees);
+            double rollDamping = 6.5 * rollVelocity;
+            rollVelocity += (rollSpring - rollDamping) * dt;
+            rollDegrees += rollVelocity * dt;
+            rollDegrees = Math.Max(-MaximumLeanDegrees,
+                Math.Min(MaximumLeanDegrees, rollDegrees));
             remaining -= dt;
         }
 
@@ -93,8 +123,10 @@ public sealed class BvePassengerMotionRuntime : MonoBehaviour
 
     private void ApplyRigPose()
     {
-        Quaternion torsoOffset = Quaternion.Euler((float)pitchDegrees, 0f, 0f);
-        Quaternion headOffset = Quaternion.Euler((float)(-pitchDegrees * 0.18), 0f, 0f);
+        Quaternion torsoOffset = Quaternion.Euler(
+            (float)pitchDegrees, 0f, (float)rollDegrees);
+        Quaternion headOffset = Quaternion.Euler(
+            (float)(-pitchDegrees * 0.18), 0f, (float)(-rollDegrees * 0.18));
         for (int i = 0; i < rigs.Count; i++)
         {
             PassengerRig rig = rigs[i];
