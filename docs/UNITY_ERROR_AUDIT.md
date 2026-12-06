@@ -102,3 +102,11 @@ A source-validation project compiles every C# script against a small set of Unit
 - Connected BveWorldRuntime.LoadStructureModels to the generated route geometry and Structure placement catalog.
 - Added validation for selected rail tracking, placement interpolation, range checks, and generated GameObject mesh/position assignment.
 - Compatibility caveat: this is a partial implementation. Axis signs, model origin, exact BVE placement semantics, curve/cant fidelity, texture decoding, binary .x support and full route command semantics still need verification. The CI checks source against stubs; it is not a Unity Editor build or Android device render test.
+
+
+## PNG/JPEG texture import increment
+
+- Added BveXUnityTextureLoader for PNG/JPG/JPEG texture bytes with a 32 MiB encoded-file limit, explicit extension checks, and diagnostics on decode failure.
+- Structure model loading now resolves each .x material texture path against the model directory/Scenarios tree, reads its bytes, decodes it with Unity ImageConversion and assigns the resulting Texture2D to the matching material.
+- Validation covers PNG/JPEG paths, sampling settings, empty input and unsupported DDS rejection. The validation stub does not implement real pixel decoding; Unity Editor and Android runtime decoding remain to be verified.
+- DDS decoding, texture resource lifetime cleanup, UTF-8/legacy .x encoding strategy and full DirectX material fidelity remain open.
