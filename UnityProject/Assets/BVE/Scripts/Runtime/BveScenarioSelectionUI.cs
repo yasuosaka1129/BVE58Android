@@ -79,6 +79,11 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private void OnGUI()
     {
         if (driving) return;
+        if (Screen.width > Screen.height)
+        {
+            DrawLandscapePicker();
+            return;
+        }
 
         float margin = Mathf.Max(12f, Screen.width * 0.025f);
         float width = (float)Math.Min(Screen.width - margin * 2f, 760f);
@@ -159,6 +164,124 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
         GUI.Label(new Rect(left + 12f, Screen.height - margin - 78f,
             width - 24f, 28f), statusMessage);
+    }
+
+    private void DrawLandscapePicker()
+    {
+        float margin = 12f;
+        float gap = 10f;
+        float contentWidth = Screen.width - margin * 2f;
+        float top = 48f;
+        float bottom = Screen.height - 76f;
+        float listHeight = Math.Max(40f, bottom - top);
+        float scenarioWidth = contentWidth * 0.36f;
+        float routeWidth = contentWidth * 0.27f;
+        float vehicleWidth = contentWidth - scenarioWidth - routeWidth - gap * 2f;
+        float scenarioX = margin;
+        float routeX = scenarioX + scenarioWidth + gap;
+        float vehicleX = routeX + routeWidth + gap;
+        float rowHeight = Math.Max(28f, Math.Min(38f, Screen.height * 0.095f));
+
+        GUI.Box(new Rect(margin, margin, contentWidth, Screen.height - margin * 2f),
+            "BVE 5.8 Android  |  路線・車両選択");
+        GUI.Label(new Rect(margin + 10f, margin + 27f, contentWidth - 190f, 20f),
+            "Scenarios: " + (session.IsAttached ? "接続済み" : "未接続") +
+            "   " + statusMessage);
+        if (session.IsAttached && GUI.Button(
+            new Rect(Screen.width - margin - 150f, margin + 24f, 140f, 28f),
+            "一覧を再読み込み"))
+            RefreshCatalog();
+
+        if (!session.IsAttached)
+        {
+            GUI.Label(new Rect(margin + 12f, top + 10f, contentWidth - 24f, 60f),
+                "Scenarios フォルダーが未接続です。Android SAF のフォルダー選択処理を接続すると、ここに路線と車両が表示されます。");
+            return;
+        }
+
+        GUI.Label(new Rect(scenarioX + 4f, top, scenarioWidth - 8f, 22f), "シナリオ");
+        searchText = GUI.TextField(
+            new Rect(scenarioX + 4f, top + 22f, scenarioWidth - 8f, 28f), searchText);
+        scenarioList.SetFilter(searchText);
+        selectedScenarioIndex = scenarioList.SelectedIndex;
+        float y = top + 54f;
+        IList<BveScenarioInfo> scenarios = scenarioList.VisibleScenarios;
+        int scenarioCount = Math.Min(scenarios.Count, 5);
+        for (int i = 0; i < scenarioCount && y + rowHeight < bottom; i++)
+        {
+            BveScenarioInfo info = scenarios[i];
+            string title = string.IsNullOrWhiteSpace(info.Title) ? info.SourceName : info.Title;
+            if (GUI.Button(new Rect(scenarioX + 4f, y, scenarioWidth - 8f, rowHeight - 2f),
+                (i == scenarioList.SelectedIndex ? "▶ " : "") + title))
+            {
+                scenarioList.Select(i);
+                selectedScenarioIndex = i;
+                selectedRouteIndex = 0;
+            }
+            y += rowHeight;
+        }
+
+        BveScenarioInfo selected = scenarioList.SelectedScenario;
+        GUI.Label(new Rect(routeX + 4f, top, routeWidth - 8f, 22f), "Route");
+        y = top + 26f;
+        if (selected != null && selected.ResolvedRoutes != null)
+        {
+            int count = Math.Min(selected.ResolvedRoutes.Count, 6);
+            for (int i = 0; i < count && y + rowHeight < bottom; i++)
+            {
+                BveResolvedReference route = selected.ResolvedRoutes[i];
+                string label = route == null ? "不明" :
+                    route.ResolvedPath + (route.Exists ? "" : "（未検出）");
+                if (GUI.Button(new Rect(routeX + 4f, y, routeWidth - 8f, rowHeight - 2f),
+                    (i == selectedRouteIndex ? "▶ " : "") + label))
+                    selectedRouteIndex = i;
+                y += rowHeight;
+            }
+        }
+
+        GUI.Label(new Rect(vehicleX + 4f, top, vehicleWidth - 8f, 22f), "車両 Vehicle.txt");
+        vehicleSearchText = GUI.TextField(
+            new Rect(vehicleX + 4f, top + 22f, vehicleWidth - 8f, 28f),
+            vehicleSearchText);
+        session.VehiclePicker.SetFilter(vehicleSearchText);
+        BveVehicleCatalogEntry activeVehicle = session.VehiclePicker.SelectedEntry;
+        if (activeVehicle != null)
+        {
+            selectedVehiclePath = activeVehicle.RelativePath;
+            selectedVehicleIndex = FindVehicleFileIndex(selectedVehiclePath);
+        }
+        else
+        {
+            selectedVehiclePath = string.Empty;
+            selectedVehicleIndex = -1;
+        }
+
+        y = top + 54f;
+        IList<BveVehicleCatalogEntry> vehicles = session.VehiclePicker.VisibleEntries;
+        int vehicleCount = Math.Min(vehicles.Count, 6);
+        for (int i = 0; i < vehicleCount && y + rowHeight < bottom; i++)
+        {
+            BveVehicleCatalogEntry entry = vehicles[i];
+            string label = entry.DisplayName + " [" + entry.ReadinessLabel + "]";
+            if (GUI.Button(new Rect(vehicleX + 4f, y, vehicleWidth - 8f, rowHeight - 2f),
+                (entry.RelativePath == selectedVehiclePath ? "▶ " : "") + label))
+            {
+                session.VehiclePicker.Select(i);
+                selectedVehiclePath = entry.RelativePath;
+                selectedVehicleIndex = FindVehicleFileIndex(selectedVehiclePath);
+            }
+            y += rowHeight;
+        }
+
+        if (vehicles.Count == 0)
+            GUI.Label(new Rect(vehicleX + 4f, y, vehicleWidth - 8f, 40f),
+                session.VehicleFiles.Count == 0
+                    ? "車両なし：簡易車両で走行"
+                    : "検索結果なし");
+
+        if (GUI.Button(new Rect(Screen.width - margin - 250f,
+            Screen.height - margin - 42f, 238f, 34f), "選択した路線で運転開始"))
+            StartSelectedRoute();
     }
 
     private void DrawScenarioRows(float x, ref float y, float width, float rowHeight)
