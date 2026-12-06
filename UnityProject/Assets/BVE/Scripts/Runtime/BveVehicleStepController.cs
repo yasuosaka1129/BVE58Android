@@ -43,20 +43,17 @@ public static class BveVehicleStepController
 
         int direction = 0;
         string delayName = null;
-        string thresholdName = null;
         if (state.CurveIndex < parameters.CurveCount - 1 &&
             MeetsThreshold(parameters, "RequiredNotch_Up",
                 state.CurveIndex, requestedHandleNotch))
         {
             direction = 1;
-            thresholdName = "RequiredNotch_Up";
             delayName = "StepDelay_Up";
         }
         else if (state.CurveIndex > 0 &&
             MeetsDownThreshold(parameters, state.CurveIndex, requestedHandleNotch))
         {
             direction = -1;
-            thresholdName = "RequiredNotch_Down";
             delayName = "StepDelay_Down";
         }
 
