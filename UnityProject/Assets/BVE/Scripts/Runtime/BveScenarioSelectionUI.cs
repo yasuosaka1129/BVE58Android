@@ -78,7 +78,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         if (driving) return;
 
         float margin = Mathf.Max(12f, Screen.width * 0.025f);
-        float width = Mathf.Min(Screen.width - margin * 2f, 760f);
+        float width = (float)Math.Min(Screen.width - margin * 2f, 760f);
         float left = (Screen.width - width) * 0.5f;
         float y = margin;
         float rowHeight = Mathf.Max(34f, Screen.height * 0.065f);
