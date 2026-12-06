@@ -195,6 +195,8 @@ public static class BveRouteTextParser
         var result = new List<string>();
         var current = new StringBuilder();
         char quote = '\0';
+        int parenthesisDepth = 0;
+        int bracketDepth = 0;
 
         for (int i = 0; i < line.Length; i++)
         {
@@ -210,8 +212,22 @@ public static class BveRouteTextParser
                 if (quote == '\0') quote = c;
                 else if (quote == c) quote = '\0';
                 current.Append(c);
+                continue;
             }
-            else if (c == ';' && quote == '\0')
+
+            if (quote == '\0')
+            {
+                if (c == '(') parenthesisDepth++;
+                else if (c == ')' && parenthesisDepth > 0) parenthesisDepth--;
+                else if (c == '[') bracketDepth++;
+                else if (c == ']' && bracketDepth > 0) bracketDepth--;
+            }
+
+            // In BVE5, semicolons inside command parentheses separate
+            // arguments (e.g. Legacy.Curve(500; 0.1)); only top-level
+            // semicolons terminate a statement.
+            if (c == ';' && quote == '\0' &&
+                parenthesisDepth == 0 && bracketDepth == 0)
             {
                 result.Add(current.ToString());
                 current.Length = 0;
