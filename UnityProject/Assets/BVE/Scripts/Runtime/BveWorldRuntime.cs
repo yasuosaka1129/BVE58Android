@@ -530,6 +530,11 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 train.AddComponent<BveDrivingInputRuntime>();
             input.Initialize(controller, loadResult.Panel2Config, scenarioTree);
             playerTrain = train;
+            BveDayNightLightingRuntime drivingClock =
+                BveDayNightLightingRuntime.Active;
+            if (drivingClock != null)
+                drivingClock.BeginDrivingSession();
+
             Camera camera = Camera.main;
             if (camera != null)
                 input.SetCamera(camera);
