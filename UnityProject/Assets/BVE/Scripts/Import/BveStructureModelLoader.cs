@@ -82,8 +82,11 @@ public static class BveStructureModelLoader
 
                     string header = Encoding.ASCII.GetString(bytes, 0,
                         Math.Min(bytes.Length, 128));
-                    string encoding = DetectTextEncoding(header);
-                    string modelText = BveTextEncodingDecoder.Decode(bytes, encoding);
+                    // Text .x headers declare token width, not a character encoding.
+                    // Keep the default decoder explicit; legacy non-ASCII model text
+                    // will be surfaced as a parsing limitation rather than misreading
+                    // the token-width marker as a charset name.
+                    string modelText = BveTextEncodingDecoder.Decode(bytes, "utf-8");
                     BveXModel parsed = BveXModelParser.Parse(modelText);
                     if (parsed == null || !parsed.IsValid)
                     {
