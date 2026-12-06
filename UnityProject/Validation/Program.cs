@@ -1057,12 +1057,13 @@ internal static class Program
             pose.Forward.Z > 0.99,
             "forward vehicle pose did not follow route distance");
 
+        // Begin at 150m so reverse travel remains inside the sampled 100-200m rail.
         Assert(BveVehicleTrackPose.TryEvaluate(
-            geometry, 100.0, 25.0, -1, out pose, out diagnostic),
+            geometry, 150.0, 25.0, -1, out pose, out diagnostic),
             "reverse vehicle pose failed: " + diagnostic);
         Assert(pose.Forward.Z < -0.99 &&
-            Math.Abs(pose.TrackPosition - 75.0) < 1e-6 &&
-            Math.Abs(pose.Position.Z - 75.0) < 1e-6,
+            Math.Abs(pose.TrackPosition - 125.0) < 1e-6 &&
+            Math.Abs(pose.Position.Z - 125.0) < 1e-6,
             "reverse direction did not decrease route position and reverse orientation");
 
         Assert(!BveVehicleTrackPose.TryEvaluate(
