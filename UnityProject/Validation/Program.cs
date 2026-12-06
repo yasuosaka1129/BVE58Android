@@ -26,6 +26,7 @@ internal static class Program
             TestTrackRibbonMeshBuilder();
             TestBveShadowRuntime();
             TestBveDayNightLightingRuntime();
+            TestBveRouteTimetableParser();
             TestWorldRuntimeRoutePipeline();
             TestScenarioToWorldLaunch();
             TestScenarioSessionWorkflow();
@@ -815,6 +816,29 @@ internal static class Program
             "renderer did not cast and receive shadows");
     }
 
+    private static void TestBveRouteTimetableParser()
+    {
+        BveRouteDocument route = BveRouteTextParser.Parse(
+            "timetable-test.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Station(0).DepartureTime(08:15:30)\n" +
+            "100; .Station(1).DepartureTime(08, 20, 0)\n" +
+            "200; .Station(2).DepartureTime(08:30)\n");
+        BveRouteTimetable timetable = BveRouteTimetableParser.Parse(route);
+        Assert(timetable.HasFirstDepartureTime &&
+            timetable.FirstDepartureStationIndex == 0 &&
+            Math.Abs(timetable.FirstDepartureTimeHours -
+                (8f + 15f / 60f + 30f / 3600f)) < 1e-5,
+            "route timetable parser did not select the earliest departure time");
+
+        BveRouteDocument invalid = BveRouteTextParser.Parse(
+            "timetable-invalid.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Station(0).DepartureTime(25:70:90)\n");
+        Assert(!BveRouteTimetableParser.Parse(invalid).HasFirstDepartureTime,
+            "invalid route departure time was accepted");
+    }
+
     private static void TestBveDayNightLightingRuntime()
     {
         var runtime = new BveDayNightLightingRuntime();
@@ -850,6 +874,13 @@ internal static class Program
         Assert(runtime.ScheduleLinked &&
             Math.Abs(runtime.TimeOfDayHours - 18.0f) < 1e-5,
             "schedule-linked clock did not advance from its departure time");
+
+        runtime.BeginDrivingSession(true, 8.5f);
+        Assert(Math.Abs(runtime.TimeOfDayHours - 8.5f) < 1e-5,
+            "route departure time was not applied to a new driving session");
+        runtime.AdvanceScheduleClock(1800.0);
+        Assert(Math.Abs(runtime.TimeOfDayHours - 9.0f) < 1e-5,
+            "schedule clock did not advance from the route departure time");
         runtime.AdvanceScheduleClock(6.0 * 3600.0);
         Assert(Math.Abs(runtime.TimeOfDayHours - 0.0f) < 1e-5,
             "schedule-linked clock did not wrap to the next day");
