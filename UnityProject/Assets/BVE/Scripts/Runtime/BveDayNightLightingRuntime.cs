@@ -84,6 +84,20 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
     }
 
     /// <summary>
+    /// Starts a fresh driving session. In schedule-linked mode, each new run
+    /// begins at the configured departure time instead of inheriting the
+    /// elapsed time from a previous route. Manual time remains untouched.
+    /// </summary>
+    public void BeginDrivingSession()
+    {
+        if (!ScheduleLinked)
+            return;
+        scheduleElapsedSeconds = 0.0;
+        TimeOfDayHours = ScheduleStartHours;
+        Apply();
+    }
+
+    /// <summary>
     /// Advances the in-game clock by simulation time, not wall-clock time.
     /// The driving runtime calls this only after a successful simulation step.
     /// </summary>
