@@ -211,7 +211,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 placementIndex++)
             {
                 BveStructurePlacement placement =
-                    StructurePlacementCatalog.Placements[placementIndex];
+                    nextPlacementCatalog.Placements[placementIndex];
                 if (!nextStructureCatalog.Declarations.ContainsKey(placement.StructureIndex))
                 {
                     diagnostics.Add("[" + placement.SourcePath + ":" +
