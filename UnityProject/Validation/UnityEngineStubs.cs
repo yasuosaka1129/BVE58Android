@@ -205,6 +205,8 @@ namespace UnityEngine
             this.width = width;
             this.height = height;
         }
+        public void SetPixels(Color[] colors) { }
+        public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
     }
 
     public static class ImageConversion
