@@ -15,6 +15,7 @@ internal static class Program
             TestSharedTextDecoder();
             TestSharedAssetReferenceResolver();
             TestDdsTextureHeader();
+            TestXUnityTextureLoader();
             TestAssetFormatRegistry();
             TestTextXModelParser();
             TestXModelUnityMeshBuilder();
@@ -287,6 +288,37 @@ internal static class Program
         bytes[offset + 3] = (byte)((value >> 24) & 0xff);
     }
 
+
+    private static void TestXUnityTextureLoader()
+    {
+        UnityEngine.Texture2D texture;
+        string diagnostic;
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/platform.PNG", new byte[] { 1, 2, 3 },
+            out texture, out diagnostic),
+            "PNG texture was not accepted by the texture loader");
+        Assert(texture != null &&
+            texture.wrapMode == UnityEngine.TextureWrapMode.Repeat &&
+            texture.filterMode == UnityEngine.FilterMode.Bilinear,
+            "loaded texture did not receive expected sampling settings");
+
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/platform.jpeg", new byte[] { 4, 5, 6 },
+            out texture, out diagnostic),
+            "JPEG texture was not accepted by the texture loader");
+
+        Assert(!BveXUnityTextureLoader.TryLoad(
+            "Textures/platform.dds", new byte[] { 1, 2, 3 },
+            out texture, out diagnostic) &&
+            texture == null && !string.IsNullOrEmpty(diagnostic),
+            "unsupported DDS texture was silently accepted");
+
+        Assert(!BveXUnityTextureLoader.TryLoad(
+            "Textures/empty.png", new byte[0],
+            out texture, out diagnostic) &&
+            texture == null && !string.IsNullOrEmpty(diagnostic),
+            "empty image data was silently accepted");
+    }
 
     private static void TestAssetFormatRegistry()
     {
