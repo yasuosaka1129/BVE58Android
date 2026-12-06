@@ -467,9 +467,17 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
             if (loadResult.VehiclePerformance != null)
             {
+                // Initialize first so the controller's fresh-run reset does
+                // not clear the performance step state configured below.
+                // Preserve the Vehicle Parameters load-compensation switch.
+                bool loadCompensatingEnabled =
+                    loadResult.VehicleParameters != null &&
+                    loadResult.VehicleParameters.LoadCompensating;
                 string performanceDiagnostic;
                 if (!controller.ConfigurePerformance(
-                    loadResult.VehiclePerformance, out performanceDiagnostic))
+                    loadResult.VehiclePerformance,
+                    loadCompensatingEnabled,
+                    out performanceDiagnostic))
                 {
                     loadResult.Diagnostics.Add(
                         "車両性能データを適用できないため、簡易走行モデルを使用します: " +
