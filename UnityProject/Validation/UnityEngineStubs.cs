@@ -94,7 +94,7 @@ namespace UnityEngine
     }
     public class Renderer : MonoBehaviour
     {
-        public ShadowCastingMode shadowCastingMode;
+        public UnityEngine.Rendering.ShadowCastingMode shadowCastingMode;
         public bool receiveShadows;
     }
 
