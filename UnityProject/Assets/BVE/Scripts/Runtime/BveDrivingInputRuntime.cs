@@ -102,6 +102,44 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
     }
 
+    private void DrawCabInstrumentPanel()
+    {
+        float panelWidth = Mathf.Min(340f, Screen.width - 16f);
+        float panelX = (Screen.width - panelWidth) * 0.5f;
+        float panelY = Screen.height - 166f;
+        float speedKmh = (float)(Math.Abs(controller.MotionState.SpeedMps) * 3.6);
+        GUI.Box(new Rect(panelX, panelY, panelWidth, 80f), "運転台計器（連動表示）");
+        GUI.Label(new Rect(panelX + 10f, panelY + 22f, panelWidth - 20f, 20f),
+            "速度計  " + FormatInstrumentValue(speedKmh, "km/h", 160f));
+        GUI.Label(new Rect(panelX + 10f, panelY + 42f, panelWidth - 20f, 18f),
+            "速度  " + BuildInstrumentBar(speedKmh, 160f) +
+            "  " + speedKmh.ToString("0.0") + " km/h");
+        string currentText = controller.HasPowerCurrent ?
+            "力行 " + controller.PowerCurrentA.ToString("0") + " A" : "力行 --";
+        if (controller.HasBrakeCurrent)
+            currentText += "   制動 " + controller.BrakeCurrentA.ToString("0") + " A";
+        else
+            currentText += "   制動 --";
+        GUI.Label(new Rect(panelX + 10f, panelY + 60f, panelWidth - 20f, 18f), currentText);
+    }
+
+    internal static string FormatInstrumentValue(float value, string unit, float maximum)
+    {
+        if (float.IsNaN(value) || float.IsInfinity(value) || value < 0f)
+            value = 0f;
+        if (maximum <= 0f) maximum = 1f;
+        return value.ToString("0") + " / " + maximum.ToString("0") + " " + unit;
+    }
+
+    internal static string BuildInstrumentBar(float value, float maximum)
+    {
+        if (float.IsNaN(value) || float.IsInfinity(value) || value < 0f)
+            value = 0f;
+        if (maximum <= 0f) maximum = 1f;
+        int filled = (int)(Mathf.Clamp(value / maximum, 0f, 1f) * 12f);
+        return "[" + new string('#', filled) + new string('-', 12 - filled) + "]";
+    }
+
     private void OnGUI()
     {
         if (controller == null || controller.MotionState == null)
@@ -118,6 +156,11 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             controller.BrakeCurrentA.ToString("0") + "A" : "--";
         GUI.Label(new Rect(18f, 76f, 224f, 20f),
             "電流  力行 " + powerCurrent + "  制動 " + brakeCurrent);
+
+        if (cabView)
+        {
+            DrawCabInstrumentPanel();
+        }
 
         // Responsive touch targets for portrait and landscape screens.
         float buttonWidth = Mathf.Max(44f, (Screen.width - 48f) / 5f);
