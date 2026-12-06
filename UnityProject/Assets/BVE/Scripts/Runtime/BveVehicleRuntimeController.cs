@@ -201,9 +201,9 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         if (VehiclePerformance != null)
         {
             double tractiveForceN = nextPowerSample == null
-                ? 0.0 : nextPowerSample.AppliedForceN;
+                ? 0.0 : nextPowerSample.TractiveOrBrakeForceN;
             double brakingForceN = nextBrakeSample == null
-                ? 0.0 : nextBrakeSample.AppliedForceN;
+                ? 0.0 : nextBrakeSample.TractiveOrBrakeForceN;
             if (!BveVehicleMotionModel.TryStepWithForces(
                 MotionConfig, MotionState, tractiveForceN, brakingForceN,
                 Direction, deltaTimeSeconds, out nextState, out diagnostic))
