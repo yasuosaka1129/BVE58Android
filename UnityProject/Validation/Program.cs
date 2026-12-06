@@ -47,6 +47,7 @@ internal static class Program
             TestVehicleRuntimeController();
             TestScenarioVehicleRuntimeInitialization();
             TestPassengerMotionRuntime();
+            TestVehicleControllerPassengerCurveSway();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -1374,6 +1375,47 @@ internal static class Program
             Math.Abs(passenger.RollDegrees) < 1e-9 &&
             Math.Abs(passenger.LateralAccelerationMps2) < 1e-9,
             "clearing passenger rigs did not reset the motion state");
+    }
+
+    private static void TestVehicleControllerPassengerCurveSway()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, CurveRadius = 100.0 },
+            new BveRailState { TrackPosition = 100.0, CurveRadius = 100.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, states, 5.0, out geometry),
+            "curved rail for passenger sway was rejected");
+
+        var vehicle = new UnityEngine.GameObject("Curve Sway Vehicle");
+        var controller = new BveVehicleRuntimeController();
+        var config = new BveVehicleMotionConfig
+        {
+            MassKg = 30000.0,
+            MaximumTractiveEffortN = 90000.0,
+            MaximumBrakeDecelerationMps2 = 1.0,
+            RollingResistanceN = 0.0,
+            AerodynamicDragNPerMpsSquared = 0.0,
+            PowerNotchCount = 5,
+            BrakeNotchCount = 8
+        };
+        Assert(controller.Initialize(vehicle, geometry, 10.0, config),
+            "vehicle controller failed to initialize on curved rail");
+        controller.MotionState.SpeedMps = 10.0;
+        var passenger = new BvePassengerMotionRuntime();
+        Assert(passenger.RegisterPassenger(
+            new UnityEngine.Transform(), new UnityEngine.Transform()) &&
+            controller.RegisterPassengerRuntime(passenger),
+            "passenger rig could not be connected to curved-rail controller");
+        controller.SetController(0, 0, 1);
+        string diagnostic;
+        Assert(controller.Step(0.1, out diagnostic),
+            "vehicle step on curved rail failed: " + diagnostic);
+        Assert(passenger.LateralAccelerationMps2 > 0.0 &&
+            passenger.RollDegrees > 0.0,
+            "rail curvature was not propagated into passenger lateral sway");
     }
 
     private static void TestVehicleTrackPose()
