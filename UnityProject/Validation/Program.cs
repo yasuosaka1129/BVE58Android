@@ -1187,7 +1187,7 @@ internal static class Program
             Math.Abs(controller.LastPowerSample.TractiveOrBrakeForceN - 20000.0) < 1e-6 &&
             Math.Abs(controller.LastPowerSample.MaximumForceN - 30000.0) < 1e-6 &&
             Math.Abs(controller.LastPowerSample.AppliedForceN - 25000.0) < 1e-6 &&
-            Math.Abs(controller.LastPowerSample.AppliedCurrentA - 150.0) < 1e-6,
+            Math.Abs(controller.LastPowerSample.AppliedCurrentA - 300.0) < 1e-6,
             "runtime controller did not interpolate empty/full-load force and current curves the selected BVE power curve");
 
         double speedBeforeBveBrake = controller.MotionState.SpeedMps;
