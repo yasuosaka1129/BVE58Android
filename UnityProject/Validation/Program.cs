@@ -1455,6 +1455,37 @@ internal static class Program
             out diagnostic) && treeVisual.ConfiguredCarCount == 0,
             "missing Scenarios model did not reject the consist atomically");
 
+        string texturedModelText = carModelText.Substring(
+            0, carModelText.Length - 1) +
+            " MeshMaterialList { 1; 1; 0; " +
+            "Material Body { 0.8; 0.8; 0.8; 1; 16; 0;0;0; 0;0;0;; " +
+            "TextureFilename { \"body.png\"; } } } }";
+        var texturedTree = new InMemoryScenarioTree();
+        texturedTree.Add("Vehicles/car.x", texturedModelText);
+        texturedTree.Add("Vehicles/body.png", "test-image-bytes");
+        BveVehicleConsistModelAssetSet textureAssets;
+        List<string> textureDiagnostics;
+        Assert(BveVehicleConsistModelAssetLoader.TryLoad(
+            texturedTree,
+            new[] { "Vehicles/car.x", "Vehicles/car.x", "Vehicles/car.x" },
+            out textureAssets, out textureDiagnostics),
+            "vehicle model asset loader rejected a valid texture fixture: " +
+            string.Join(" | ", textureDiagnostics.ToArray()));
+        Assert(textureAssets.Textures.Count == 3 &&
+            textureAssets.OwnedTextures.Count == 1,
+            "vehicle texture cache did not share the resolved image across repeated cars");
+        List<UnityEngine.Material> texturedMaterials;
+        List<string> materialDiagnostics;
+        Assert(BveXUnityMaterialBuilder.TryBuild(
+            textureAssets.Models[0].Meshes[0], textureAssets.Textures,
+            out texturedMaterials, out materialDiagnostics) &&
+            texturedMaterials.Count == 1 &&
+            texturedMaterials[0].mainTexture != null,
+            "resolved vehicle texture was not assigned to the Unity material");
+        for (int materialIndex = 0; materialIndex < texturedMaterials.Count; materialIndex++)
+            UnityEngine.Object.Destroy(texturedMaterials[materialIndex]);
+        BveVehicleConsistModelAssetLoader.DestroyTextures(textureAssets.OwnedTextures);
+
         var missingVehicleResult = new BveScenarioWorldLoadResult
         {
             Plan = new BveScenarioLaunchPlan { RoutePath = "route.map" },
