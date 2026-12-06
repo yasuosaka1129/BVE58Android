@@ -68,6 +68,108 @@ public static class BveStructureLoadParser
         return catalog;
     }
 
+    /// <summary>
+    /// Extracts Structure.Load declarations from ordinary BVE map text.
+    /// This is a focused declaration pass; the main route parser remains the
+    /// authority for the complete BVE command grammar.
+    /// </summary>
+    public static BveStructureLoadCatalog ParseRouteText(
+        string sourcePath,
+        string routeText)
+    {
+        var inputs = new List<BveStructureLoadInput>();
+        var extractionDiagnostics = new List<string>();
+        if (string.IsNullOrEmpty(routeText))
+        {
+            var empty = new BveStructureLoadCatalog();
+            empty.Diagnostics.Add("路線テキストが空のため Structure.Load を検索できません。");
+            return empty;
+        }
+
+        string[] lines = routeText.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        double currentTrackPosition = 0.0;
+        for (int lineIndex = 0; lineIndex < lines.Length; lineIndex++)
+        {
+            string line = lines[lineIndex].Trim();
+            if (line.Length == 0 || line.StartsWith("//", StringComparison.Ordinal) ||
+                line.StartsWith("#", StringComparison.Ordinal) ||
+                line.StartsWith(";", StringComparison.Ordinal))
+                continue;
+
+            List<string> segments = SplitOutsideQuotes(line, ';');
+            int commandStart = 0;
+            double parsedPosition;
+            if (segments.Count > 1 &&
+                double.TryParse(segments[0].Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out parsedPosition))
+            {
+                if (double.IsNaN(parsedPosition) || double.IsInfinity(parsedPosition) ||
+                    parsedPosition < 0.0)
+                {
+                    extractionDiagnostics.Add("[" + sourcePath + ":" +
+                        (lineIndex + 1) + "] 路線距離が不正です。");
+                    continue;
+                }
+                currentTrackPosition = parsedPosition;
+                commandStart = 1;
+            }
+
+            for (int segmentIndex = commandStart; segmentIndex < segments.Count; segmentIndex++)
+            {
+                string command = segments[segmentIndex].Trim();
+                string probe = command.StartsWith(".", StringComparison.Ordinal)
+                    ? command.Substring(1).TrimStart() : command;
+                if (!probe.StartsWith("Structure.Load", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                inputs.Add(new BveStructureLoadInput
+                {
+                    CommandText = command,
+                    SourcePath = sourcePath ?? string.Empty,
+                    LineNumber = lineIndex + 1,
+                    TrackPosition = currentTrackPosition
+                });
+            }
+        }
+
+        BveStructureLoadCatalog catalog = Build(inputs);
+        catalog.Diagnostics.InsertRange(0, extractionDiagnostics);
+        return catalog;
+    }
+
+    private static List<string> SplitOutsideQuotes(string text, char separator)
+    {
+        var parts = new List<string>();
+        var current = new System.Text.StringBuilder();
+        bool quoted = false;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '"')
+            {
+                if (quoted && i + 1 < text.Length && text[i + 1] == '"')
+                {
+                    current.Append(c);
+                    current.Append(c);
+                    i++;
+                    continue;
+                }
+                quoted = !quoted;
+            }
+            if (c == separator && !quoted)
+            {
+                parts.Add(current.ToString());
+                current.Length = 0;
+            }
+            else
+            {
+                current.Append(c);
+            }
+        }
+        parts.Add(current.ToString());
+        return parts;
+    }
+
     public static bool TryParse(
         BveStructureLoadInput input,
         out BveStructureLoadDeclaration declaration,
