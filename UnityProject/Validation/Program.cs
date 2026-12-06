@@ -45,6 +45,7 @@ internal static class Program
             TestVehicleMotionModel();
             TestVehicleTrackPose();
             TestVehicleRuntimeController();
+            TestScenarioVehicleRuntimeInitialization();
             TestPassengerMotionRuntime();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
@@ -1240,6 +1241,66 @@ internal static class Program
             controller.LastBrakeSample != null &&
             Math.Abs(controller.LastBrakeSample.TractiveOrBrakeForceN - 60000.0) < 1e-6,
             "runtime controller did not apply the selected BVE Brake.Force value");
+    }
+
+    private static void TestScenarioVehicleRuntimeInitialization()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 100.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(0, states, 10.0, out geometry),
+            "scenario runtime reference rail was rejected");
+
+        var performance = new BveVehiclePerformanceLoader.Result();
+        performance.Tables.Add("Power.Force", CreateRuntimeTestTable(10000.0, 20000.0));
+        performance.Tables.Add("Power.Current", CreateRuntimeTestTable(100.0, 200.0));
+        performance.Tables.Add("Brake.Force", CreateRuntimeTestTable(30000.0, 30000.0));
+        performance.Tables.Add("Brake.Current", CreateRuntimeTestTable(0.0, 0.0));
+
+        var parameters = new BveVehicleParametersDocument
+        {
+            LoadCompensating = true,
+            MotorcarWeightKg = 32000.0,
+            TrailerWeightKg = 28000.0,
+            MotorcarCount = 2,
+            TrailerCount = 1,
+            PowerNotchCount = 5,
+            BrakeNotchCount = 8
+        };
+        var loadResult = new BveScenarioWorldLoadResult
+        {
+            Plan = new BveScenarioLaunchPlan { RoutePath = "route.map" },
+            Route = new BveRouteLoadResult
+            {
+                Document = BveRouteTextParser.Parse(
+                    "route.map", "BveTs Map 2.02:utf-8\\n0; .Rail(0)\\n100; .Rail(0)\\n")
+            },
+            WorldRendered = true,
+            VehicleParameters = parameters,
+            VehicleMotionConfig = new BveVehicleMotionConfig
+            {
+                MassKg = parameters.TotalMassKg,
+                PowerNotchCount = 5,
+                BrakeNotchCount = 8,
+                MaximumTractiveEffortN = 90000.0,
+                MaximumBrakeDecelerationMps2 = 1.0
+            },
+            VehiclePerformance = performance
+        };
+        var vehicleObject = new UnityEngine.GameObject("Scenario Vehicle");
+        var controller = new BveVehicleRuntimeController();
+        string diagnostic;
+        Assert(controller.InitializeFromScenarioLoadResult(
+            vehicleObject, geometry, 0.0, loadResult, out diagnostic),
+            "controller did not initialize from scenario vehicle data: " + diagnostic);
+        Assert(Math.Abs(controller.MotionConfig.MassKg - 92000.0) < 1e-6 &&
+            controller.LoadCompensatingEnabled,
+            "scenario Dynamics mass or LoadCompensating setting was not connected");
+        Assert(controller.VehiclePerformance == performance,
+            "scenario PerformanceCurve data was not attached to the runtime");
     }
 
     private static BveVehiclePerformanceTable CreateRuntimeTestTable(
