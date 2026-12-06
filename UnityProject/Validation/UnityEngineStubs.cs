@@ -33,6 +33,7 @@ namespace UnityEngine
     {
         public Vector3 position;
         public Quaternion rotation;
+        public Quaternion localRotation;
         public void SetParent(Transform parent, bool worldPositionStays) { }
         public void LookAt(Vector3 target) { }
     }
