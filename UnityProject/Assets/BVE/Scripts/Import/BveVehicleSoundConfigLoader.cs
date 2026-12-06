@@ -1,0 +1,133 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using BVE.Unity.Import;
+
+/// <summary>
+/// Reads Sound.cfg from the selected Scenarios tree and resolves its entries
+/// relative to that config file. This is a read-only import stage; it does not
+/// copy files to disk or claim that SAF paths are directly playable by Unity.
+/// </summary>
+public static class BveVehicleSoundConfigLoader
+{
+    private const int MaximumConfigBytes = 4 * 1024 * 1024;
+
+    public sealed class Result
+    {
+        public readonly List<BveVehicleSoundEntry> Entries =
+            new List<BveVehicleSoundEntry>();
+        public readonly List<string> Diagnostics = new List<string>();
+        public bool Success { get { return Entries.Count > 0; } }
+    }
+
+    public static Result Load(IBveScenarioTree tree, string soundConfigPath)
+    {
+        var result = new Result();
+        if (tree == null)
+        {
+            result.Diagnostics.Add("Scenarios ツリーが指定されていません。");
+            return result;
+        }
+
+        string normalizedConfigPath;
+        if (!BveScenarioReferenceResolver.TryNormalizeTreePath(
+            soundConfigPath, out normalizedConfigPath))
+        {
+            result.Diagnostics.Add("Sound.cfg の相対パスが不正です。");
+            return result;
+        }
+
+        byte[] bytes;
+        try
+        {
+            bytes = tree.ReadAllBytes(normalizedConfigPath);
+        }
+        catch (Exception ex)
+        {
+            result.Diagnostics.Add("Sound.cfg を読み込めません: " + ex.Message);
+            return result;
+        }
+
+        if (bytes == null || bytes.Length == 0 ||
+            bytes.Length > MaximumConfigBytes)
+        {
+            result.Diagnostics.Add("Sound.cfg が空、またはサイズ上限を超えています。");
+            return result;
+        }
+
+        string text;
+        try
+        {
+            // Sound.cfg の文字コード指定仕様をまだ網羅していないため、
+            // 現段階では UTF-8 として読み込み、変換失敗は診断に残す。
+            text = new UTF8Encoding(false, true).GetString(bytes);
+            if (text.Length > 0 && text[0] == '\uFEFF')
+                text = text.Substring(1);
+        }
+        catch (Exception ex)
+        {
+            result.Diagnostics.Add("Sound.cfg を UTF-8 として読み込めません: " + ex.Message);
+            return result;
+        }
+
+        BveVehicleSoundConfigParser.Result parsed =
+            BveVehicleSoundConfigParser.Parse(text, normalizedConfigPath);
+        result.Diagnostics.AddRange(parsed.Diagnostics);
+
+        var references = new List<BveScenarioReference>();
+        for (int i = 0; i < parsed.Entries.Count; i++)
+        {
+            BveVehicleSoundEntry entry = parsed.Entries[i];
+            references.Add(new BveScenarioReference
+            {
+                Path = entry.OriginalPath,
+                Weight = 1f
+            });
+        }
+
+        var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (string path in tree.EnumerateFilesRecursively())
+            {
+                string normalized;
+                if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
+                    available.Add(normalized);
+            }
+        }
+        catch (Exception ex)
+        {
+            result.Diagnostics.Add("Scenarios 内のファイル一覧を取得できません: " + ex.Message);
+            return result;
+        }
+
+        List<BveResolvedReference> resolved =
+            BveScenarioReferenceResolver.Resolve(
+                normalizedConfigPath, references, available);
+
+        for (int i = 0; i < parsed.Entries.Count; i++)
+        {
+            BveVehicleSoundEntry entry = parsed.Entries[i];
+            if (i >= resolved.Count || resolved[i] == null)
+            {
+                entry.Diagnostic = "音声ファイルの参照を解決できません。";
+                result.Diagnostics.Add(entry.Diagnostic + " " + entry.OriginalPath);
+                result.Entries.Add(entry);
+                continue;
+            }
+
+            BveResolvedReference reference = resolved[i];
+            entry.ResolvedPath = reference.ResolvedPath ?? string.Empty;
+            entry.Exists = reference.Exists;
+            entry.Diagnostic = reference.Diagnostic ?? string.Empty;
+            if (!entry.Exists)
+                result.Diagnostics.Add(entry.Diagnostic);
+
+            // The path is a Scenarios-relative document path, not a local
+            // filesystem path. A later cache/stream adapter must supply audio.
+            result.Entries.Add(entry);
+        }
+
+        return result;
+    }
+}
