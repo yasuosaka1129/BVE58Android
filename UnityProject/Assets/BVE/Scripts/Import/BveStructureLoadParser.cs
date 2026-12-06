@@ -68,6 +68,42 @@ public static class BveStructureLoadParser
         return catalog;
     }
 
+    public static BveStructureLoadCatalog ParseDocument(BveRouteDocument document)
+    {
+        if (document == null)
+        {
+            var missing = new BveStructureLoadCatalog();
+            missing.Diagnostics.Add("路線ドキュメントがありません。");
+            return missing;
+        }
+
+        var inputs = new List<BveStructureLoadInput>();
+        if (document.Commands != null)
+        {
+            for (int i = 0; i < document.Commands.Count; i++)
+            {
+                BveRouteCommand command = document.Commands[i];
+                if (command == null || string.IsNullOrWhiteSpace(command.RawStatement))
+                    continue;
+
+                string raw = command.RawStatement.Trim();
+                string probe = raw.StartsWith(".", StringComparison.Ordinal)
+                    ? raw.Substring(1).TrimStart() : raw;
+                if (!probe.StartsWith("Structure.Load", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                inputs.Add(new BveStructureLoadInput
+                {
+                    CommandText = raw,
+                    SourcePath = document.SourcePath,
+                    LineNumber = command.LineNumber,
+                    TrackPosition = command.TrackPosition
+                });
+            }
+        }
+        return Build(inputs);
+    }
+
     /// <summary>
     /// Extracts Structure.Load declarations from ordinary BVE map text.
     /// This is a focused declaration pass; the main route parser remains the
