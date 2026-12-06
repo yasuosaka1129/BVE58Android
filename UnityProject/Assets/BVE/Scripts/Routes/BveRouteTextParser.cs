@@ -194,23 +194,24 @@ public static class BveRouteTextParser
     {
         var result = new List<string>();
         var current = new StringBuilder();
-        bool inQuotes = false;
+        char quote = '\0';
 
         for (int i = 0; i < line.Length; i++)
         {
             char c = line[i];
-            if (c == '"')
+            if (c == '"' || c == '\'')
             {
-                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
+                if (quote == c && i + 1 < line.Length && line[i + 1] == c)
                 {
                     current.Append(c);
                     current.Append(line[++i]);
                     continue;
                 }
-                inQuotes = !inQuotes;
+                if (quote == '\0') quote = c;
+                else if (quote == c) quote = '\0';
                 current.Append(c);
             }
-            else if (c == ';' && !inQuotes)
+            else if (c == ';' && quote == '\0')
             {
                 result.Add(current.ToString());
                 current.Length = 0;
@@ -234,23 +235,25 @@ public static class BveRouteTextParser
     private static string StripInlineComment(string line)
     {
         if (string.IsNullOrEmpty(line)) return string.Empty;
-        bool inQuotes = false;
+        char quote = '\0';
 
         for (int i = 0; i + 1 < line.Length; i++)
         {
-            if (line[i] == '"')
+            char c = line[i];
+            if (c == '"' || c == '\'')
             {
-                // A doubled quote inside a quoted string is data, not a quote boundary.
-                if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
+                // Doubled matching quotes represent a literal quote character.
+                if (quote == c && i + 1 < line.Length && line[i + 1] == c)
                 {
                     i++;
                     continue;
                 }
-                inQuotes = !inQuotes;
+                if (quote == '\0') quote = c;
+                else if (quote == c) quote = '\0';
                 continue;
             }
 
-            if (!inQuotes && line[i] == '/' && line[i + 1] == '/')
+            if (quote == '\0' && c == '/' && line[i + 1] == '/')
                 return line.Substring(0, i);
         }
         return line;
