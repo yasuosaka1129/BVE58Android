@@ -83,7 +83,7 @@ public static class BveRouteTrackStateInterpreter
                             continue;
                         }
 
-                        double x, y, relativeRadius = 0.0, relativePitch = 0.0;
+                        double x, y = namedState.VerticalOffset, relativeRadius = 0.0, relativePitch = 0.0;
                         if (!TryReadArgument(command, 0, out x) ||
                             (command.Arguments.Count > 1 &&
                                 !TryReadArgument(command, 1, out y)))
