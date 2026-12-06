@@ -12,9 +12,13 @@ public static class BveVehicleConsistModelFactory
     public static bool TryCreateCarRoots(
         BveXModel[] perCarModels,
         out GameObject[] carRoots,
+        out List<Mesh> ownedMeshes,
+        out List<Material> ownedMaterials,
         out List<string> diagnostics)
     {
         carRoots = null;
+        ownedMeshes = new List<Mesh>();
+        ownedMaterials = new List<Material>();
         diagnostics = new List<string>();
         if (perCarModels == null || perCarModels.Length == 0 ||
             perCarModels.Length > 200)
@@ -33,6 +37,7 @@ public static class BveVehicleConsistModelFactory
                 diagnostics.Add((carIndex + 1) +
                     "両目の .x モデルが未解析、または有効なMeshを含みません。");
                 DestroyRoots(createdRoots);
+                DestroyResources(ownedMeshes, ownedMaterials);
                 return false;
             }
 
@@ -51,12 +56,21 @@ public static class BveVehicleConsistModelFactory
                     {
                         if (meshResult.GameObject != null)
                             UnityEngine.Object.Destroy(meshResult.GameObject);
+                        if (meshResult.Mesh != null)
+                            ownedMeshes.Add(meshResult.Mesh);
+                        if (meshResult.Materials != null)
+                            ownedMaterials.AddRange(meshResult.Materials);
                         UnityEngine.Object.Destroy(root);
                         DestroyRoots(createdRoots);
+                        DestroyResources(ownedMeshes, ownedMaterials);
                         diagnostics.Add((carIndex + 1) +
                             "両目のMesh " + (meshIndex + 1) + " をUnityモデルに変換できません。");
                         return false;
                     }
+
+                    if (meshResult.Mesh != null) ownedMeshes.Add(meshResult.Mesh);
+                    if (meshResult.Materials != null)
+                        ownedMaterials.AddRange(meshResult.Materials);
                     meshResult.GameObject.transform.SetParent(root.transform, false);
                 }
                 createdRoots.Add(root);
@@ -65,6 +79,7 @@ public static class BveVehicleConsistModelFactory
             {
                 if (root != null) UnityEngine.Object.Destroy(root);
                 DestroyRoots(createdRoots);
+                DestroyResources(ownedMeshes, ownedMaterials);
                 diagnostics.Add((carIndex + 1) +
                     "両目の車両モデル階層を作成できません: " + ex.Message);
                 return false;
@@ -81,6 +96,25 @@ public static class BveVehicleConsistModelFactory
         for (int i = 0; i < roots.Length; i++)
             if (roots[i] != null)
                 UnityEngine.Object.Destroy(roots[i]);
+    }
+
+    public static void DestroyResources(
+        IList<Mesh> meshes, IList<Material> materials)
+    {
+        if (materials != null)
+        {
+            for (int i = 0; i < materials.Count; i++)
+                if (materials[i] != null)
+                    UnityEngine.Object.Destroy(materials[i]);
+            materials.Clear();
+        }
+        if (meshes != null)
+        {
+            for (int i = 0; i < meshes.Count; i++)
+                if (meshes[i] != null)
+                    UnityEngine.Object.Destroy(meshes[i]);
+            meshes.Clear();
+        }
     }
 
     private static void DestroyRoots(List<GameObject> roots)
