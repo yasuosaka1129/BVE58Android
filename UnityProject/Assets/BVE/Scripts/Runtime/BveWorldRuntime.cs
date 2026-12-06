@@ -132,6 +132,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
     public BveStructureLoadCatalog StructureCatalog { get; private set; }
 
+    public BveStructurePlacementCatalog StructurePlacementCatalog { get; private set; }
+
     public static BveWorldRuntime Active
     {
         get { return activeInstance; }
@@ -149,6 +151,27 @@ public sealed class BveWorldRuntime : MonoBehaviour
         StructureCatalog = BveStructureLoadParser.ParseDocument(document);
         if (StructureCatalog != null && StructureCatalog.Diagnostics != null)
             diagnostics.AddRange(StructureCatalog.Diagnostics);
+
+        StructurePlacementCatalog = BveStructurePlacementParser.ParseDocument(document);
+        if (StructurePlacementCatalog != null && StructurePlacementCatalog.Diagnostics != null)
+            diagnostics.AddRange(StructurePlacementCatalog.Diagnostics);
+
+        if (StructureCatalog != null && StructurePlacementCatalog != null)
+        {
+            for (int placementIndex = 0;
+                placementIndex < StructurePlacementCatalog.Placements.Count;
+                placementIndex++)
+            {
+                BveStructurePlacement placement =
+                    StructurePlacementCatalog.Placements[placementIndex];
+                if (!StructureCatalog.Declarations.ContainsKey(placement.StructureIndex))
+                {
+                    diagnostics.Add("[" + placement.SourcePath + ":" +
+                        placement.LineNumber + "] Structure(" +
+                        placement.StructureIndex + ").Put に対応する Structure.Load がありません。");
+                }
+            }
+        }
 
         BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
         BveRouteTrackStateResult interpreted =
