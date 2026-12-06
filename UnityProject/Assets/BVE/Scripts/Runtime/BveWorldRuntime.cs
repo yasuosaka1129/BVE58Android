@@ -135,6 +135,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
     private List<Material> ownedTrackMaterials = new List<Material>();
     private List<BveTrackRailGeometry> routeGeometries = new List<BveTrackRailGeometry>();
     private static BveWorldRuntime activeInstance;
+    private bool hasRouteDepartureTime;
+    private float routeDepartureTimeHours;
 
     public BveStructureLoadCatalog StructureCatalog { get; private set; }
 
@@ -260,6 +262,10 @@ public sealed class BveWorldRuntime : MonoBehaviour
             return false;
         }
 
+        BveRouteTimetable nextTimetable = BveRouteTimetableParser.Parse(document);
+        if (nextTimetable.Diagnostics != null)
+            diagnostics.AddRange(nextTimetable.Diagnostics);
+
         bool trackBuilt = ReplaceTrackGeometry(geometries, diagnostics);
         if (!trackBuilt)
             return false;
@@ -274,6 +280,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
         StructureCatalog = nextStructureCatalog;
         FreeObjCatalog = nextFreeObjCatalog;
         StructurePlacementCatalog = nextPlacementCatalog;
+        hasRouteDepartureTime = nextTimetable.HasFirstDepartureTime;
+        routeDepartureTimeHours = nextTimetable.FirstDepartureTimeHours;
         routeGeometries = new List<BveTrackRailGeometry>(geometries);
         return true;
     }
@@ -533,7 +541,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
             BveDayNightLightingRuntime drivingClock =
                 BveDayNightLightingRuntime.Active;
             if (drivingClock != null)
-                drivingClock.BeginDrivingSession();
+                drivingClock.BeginDrivingSession(
+                    hasRouteDepartureTime, routeDepartureTimeHours);
 
             Camera camera = Camera.main;
             if (camera != null)
