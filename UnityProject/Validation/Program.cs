@@ -1309,13 +1309,16 @@ internal static class Program
             !controller.ConsistLayout.Cars[0].IsMotorcar &&
             Math.Abs(controller.ConsistLayout.TotalMassKg - 92000.0) < 1e-6,
             "scenario Dynamics consist layout was not connected to the runtime");
-        BveVehiclePose firstCarPose;
-        BveVehiclePose lastCarPose;
-        Assert(controller.TryGetConsistCarPose(
-            0, out firstCarPose, out diagnostic) &&
-            controller.TryGetConsistCarPose(
-            2, out lastCarPose, out diagnostic),
-            "per-car route poses could not be evaluated: " + diagnostic);
+        BveVehiclePose firstCarPose = null;
+        BveVehiclePose lastCarPose = null;
+        bool firstCarPoseValid = controller.TryGetConsistCarPose(
+            0, out firstCarPose, out diagnostic);
+        Assert(firstCarPoseValid,
+            "first car route pose could not be evaluated: " + diagnostic);
+        bool lastCarPoseValid = controller.TryGetConsistCarPose(
+            2, out lastCarPose, out diagnostic);
+        Assert(lastCarPoseValid,
+            "last car route pose could not be evaluated: " + diagnostic);
         Assert(Math.Abs(firstCarPose.TrackPosition - 70.0) < 1e-6 &&
             Math.Abs(lastCarPose.TrackPosition - 30.0) < 1e-6 &&
             firstCarPose.TrackPosition > lastCarPose.TrackPosition,
