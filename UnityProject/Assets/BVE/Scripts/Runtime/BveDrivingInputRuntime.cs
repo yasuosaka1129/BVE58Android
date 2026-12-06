@@ -688,6 +688,11 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         {
             baseValue = Math.Abs(controller.MotionState.SpeedMps) * 3.6;
         }
+        else if (key == "mph")
+        {
+            baseValue = MetersPerSecondToMilesPerHour(
+                Math.Abs(controller.MotionState.SpeedMps));
+        }
         else if (key == "hour" || key == "min" || key == "sec")
         {
             BveDayNightLightingRuntime clock = BveDayNightLightingRuntime.Active;
@@ -790,6 +795,13 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             return new Color(red / 255f, green / 255f, blue / 255f, 1f);
         }
         catch { return new Color(1f, 1f, 1f, 1f); }
+    }
+
+    internal static double MetersPerSecondToMilesPerHour(double speedMps)
+    {
+        if (double.IsNaN(speedMps) || double.IsInfinity(speedMps))
+            return 0.0;
+        return Math.Abs(speedMps) * 2.2369362920544;
     }
 
     internal static string FormatInstrumentValue(float value, string unit, float maximum)
