@@ -4,7 +4,8 @@ using UnityEngine;
 /// <summary>
 /// Connects the deterministic motion core to a Unity vehicle transform.
 /// Call Step from the host fixed-step loop after supplying controller notches.
-/// This prototype does not yet parse BVE Vehicle.txt performance tables.
+/// The scenario launcher parses BVE performance tables, but curve selection
+/// and applying sampled forces here are still pending.
 /// </summary>
 public sealed class BveVehicleRuntimeController : MonoBehaviour
 {
