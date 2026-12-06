@@ -1,0 +1,217 @@
+using System;
+using UnityEngine;
+
+/// <summary>
+/// Converts BVE Structure.Put local offsets into a world pose on a sampled rail.
+/// X is lateral, Y is vertical, and Z is longitudinal in the sampled rail frame.
+/// </summary>
+public static class BveStructurePlacementTransform
+{
+    public static bool TryEvaluate(
+        BveTrackRailGeometry geometry,
+        BveStructurePlacement placement,
+        out BveRouteVector3 position,
+        out BveRouteVector3 forward,
+        out BveRouteVector3 up,
+        out string diagnostic)
+    {
+        position = new BveRouteVector3();
+        forward = new BveRouteVector3();
+        up = new BveRouteVector3();
+        diagnostic = string.Empty;
+
+        if (geometry == null || geometry.Samples == null || geometry.Samples.Count == 0)
+        {
+            diagnostic = "配置先の Rail geometry がありません。";
+            return false;
+        }
+        if (placement == null || !IsFinite(placement.TrackPosition) ||
+            !IsFinite(placement.X) || !IsFinite(placement.Y) || !IsFinite(placement.Z))
+        {
+            diagnostic = "Structure.Put の配置値が不正です。";
+            return false;
+        }
+
+        BveRailSample a = null;
+        BveRailSample b = null;
+        if (placement.TrackPosition < geometry.Samples[0].TrackPosition - 1e-6 ||
+            placement.TrackPosition > geometry.Samples[geometry.Samples.Count - 1].TrackPosition + 1e-6)
+        {
+            diagnostic = "Structure.Put の距離が Rail geometry の範囲外です。";
+            return false;
+        }
+
+        for (int i = 0; i < geometry.Samples.Count; i++)
+        {
+            BveRailSample sample = geometry.Samples[i];
+            if (sample == null) continue;
+            if (Math.Abs(sample.TrackPosition - placement.TrackPosition) <= 1e-6)
+            {
+                a = sample;
+                b = sample;
+                break;
+            }
+            if (i + 1 < geometry.Samples.Count &&
+                geometry.Samples[i + 1] != null &&
+                sample.TrackPosition < placement.TrackPosition &&
+                geometry.Samples[i + 1].TrackPosition > placement.TrackPosition)
+            {
+                a = sample;
+                b = geometry.Samples[i + 1];
+                break;
+            }
+        }
+
+        if (a == null || b == null)
+        {
+            diagnostic = "Structure.Put の距離に対応する Rail sample を取得できません。";
+            return false;
+        }
+
+        double t = ReferenceEquals(a, b) ? 0.0 :
+            (placement.TrackPosition - a.TrackPosition) / (b.TrackPosition - a.TrackPosition);
+        BveRouteVector3 center = Lerp(a.Position, b.Position, t);
+        BveRouteVector3 tangent = Lerp(a.Tangent, b.Tangent, t).Normalized;
+        BveRouteVector3 normal = Lerp(a.Normal, b.Normal, t).Normalized;
+        BveRouteVector3 binormal = Lerp(a.Binormal, b.Binormal, t).Normalized;
+
+        if (!IsFiniteVector(center) || !IsFiniteVector(tangent) ||
+            !IsFiniteVector(normal) || !IsFiniteVector(binormal) ||
+            tangent.Magnitude < 0.5 || normal.Magnitude < 0.5 || binormal.Magnitude < 0.5)
+        {
+            diagnostic = "Rail sample の姿勢が不正なため配置できません。";
+            return false;
+        }
+
+        position = center + binormal * placement.X +
+            normal * placement.Y + tangent * placement.Z;
+        forward = tangent;
+        up = normal;
+        if (!IsFiniteVector(position))
+        {
+            diagnostic = "Structure.Put のワールド座標が有限範囲外です。";
+            return false;
+        }
+        return true;
+    }
+
+    private static BveRouteVector3 Lerp(BveRouteVector3 a, BveRouteVector3 b, double t)
+    {
+        return a * (1.0 - t) + b * t;
+    }
+
+    private static bool IsFiniteVector(BveRouteVector3 value)
+    {
+        return IsFinite(value.X) && IsFinite(value.Y) && IsFinite(value.Z);
+    }
+
+    private static bool IsFinite(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+}
+
+/// <summary>
+/// Creates one visible model instance for each Structure.Put placement.
+/// Models are copied by sharing parsed Unity meshes/materials, not re-parsed.
+/// </summary>
+public static class BveStructurePlacementSceneBuilder
+{
+    public static BveStructureModelLoadResult Build(
+        BveStructureModelLoadResult source,
+        BveStructurePlacementCatalog placements,
+        BveTrackRailGeometry referenceRail)
+    {
+        var result = new BveStructureModelLoadResult();
+        if (source == null || !source.IsValid || source.Models == null)
+        {
+            result.Diagnostics.Add("配置元のStructureモデルがありません。");
+            return result;
+        }
+        if (placements == null || placements.Placements == null)
+        {
+            result.Diagnostics.Add("Structure.Put カタログがありません。");
+            return result;
+        }
+        if (referenceRail == null)
+        {
+            result.Diagnostics.Add("配置基準となる Rail 0 がありません。");
+            return result;
+        }
+
+        GameObject root = null;
+        try
+        {
+            root = new GameObject("BVE Placed Structure World");
+            for (int i = 0; i < placements.Placements.Count; i++)
+            {
+                BveStructurePlacement placement = placements.Placements[i];
+                System.Collections.Generic.List<GameObject> templates;
+                if (!source.Models.TryGetValue(placement.StructureIndex, out templates) ||
+                    templates == null || templates.Count == 0)
+                {
+                    result.Diagnostics.Add("Structure.Put: Structure.Load(" +
+                        placement.StructureIndex + ") のモデルがありません。");
+                    continue;
+                }
+
+                BveRouteVector3 position, forward, up;
+                string diagnostic;
+                if (!BveStructurePlacementTransform.TryEvaluate(
+                    referenceRail, placement, out position, out forward, out up, out diagnostic))
+                {
+                    result.Diagnostics.Add("Structure.Put(" + placement.StructureIndex +
+                        ") @ " + placement.TrackPosition + "m: " + diagnostic);
+                    continue;
+                }
+
+                for (int meshIndex = 0; meshIndex < templates.Count; meshIndex++)
+                {
+                    GameObject template = templates[meshIndex];
+                    if (template == null) continue;
+                    MeshFilter sourceFilter = template.GetComponent<MeshFilter>();
+                    MeshRenderer sourceRenderer = template.GetComponent<MeshRenderer>();
+                    if (sourceFilter == null || sourceFilter.sharedMesh == null)
+                    {
+                        result.Diagnostics.Add("Structure.Load(" + placement.StructureIndex +
+                            ") のMeshFilterがありません。");
+                        continue;
+                    }
+
+                    GameObject instance = new GameObject(
+                        "Structure " + placement.StructureIndex + " @ " +
+                        placement.TrackPosition + "m Mesh " + meshIndex);
+                    instance.transform.SetParent(root.transform, false);
+                    instance.transform.position = new Vector3(
+                        (float)position.X, (float)position.Y, (float)position.Z);
+                    instance.transform.rotation = Quaternion.LookRotation(
+                        new Vector3((float)forward.X, (float)forward.Y, (float)forward.Z),
+                        new Vector3((float)up.X, (float)up.Y, (float)up.Z));
+                    instance.AddComponent<MeshFilter>().sharedMesh = sourceFilter.sharedMesh;
+                    MeshRenderer renderer = instance.AddComponent<MeshRenderer>();
+                    if (sourceRenderer != null)
+                        renderer.sharedMaterials = sourceRenderer.sharedMaterials;
+                    if (!result.Models.ContainsKey(placement.StructureIndex))
+                        result.Models[placement.StructureIndex] =
+                            new System.Collections.Generic.List<GameObject>();
+                    result.Models[placement.StructureIndex].Add(instance);
+                }
+            }
+
+            result.Root = root;
+            result.IsValid = result.Models.Count > 0;
+            if (!result.IsValid)
+            {
+                UnityEngine.Object.Destroy(root);
+                result.Root = null;
+            }
+            return result;
+        }
+        catch (Exception ex)
+        {
+            if (root != null) UnityEngine.Object.Destroy(root);
+            result.Diagnostics.Add("Structure.Put の3D配置中に例外が発生しました: " + ex.Message);
+            return result;
+        }
+    }
+}
