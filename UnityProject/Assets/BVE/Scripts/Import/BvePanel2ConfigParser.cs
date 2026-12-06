@@ -34,6 +34,8 @@ public sealed class BvePanel2Element
     public double Step;
     public double NaturalFrequency;
     public double DampingRatio;
+    public bool HasNaturalFrequency;
+    public bool HasDampingRatio;
     public double TiltX;
     public double TiltY;
     public bool StopPin;
@@ -170,10 +172,14 @@ public static class BvePanel2ConfigParser
                  element.Type == BvePanel2ElementType.DigitalGauge) &&
                 element.Maximum <= element.Minimum)
                 result.Diagnostics.Add("計器の Maximum は Minimum より大きくする必要があります。");
-            if (element.Type == BvePanel2ElementType.DigitalGauge && element.Radius <= 0)
-                result.Diagnostics.Add("DigitalGauge の Radius は正の値が必要です。");
+            if (element.Type == BvePanel2ElementType.DigitalGauge && Math.Abs(element.Radius) <= 0)
+                result.Diagnostics.Add("DigitalGauge の Radius は 0 以外の値が必要です。");
             if (element.Type == BvePanel2ElementType.DigitalNumber && element.Interval <= 0)
                 result.Diagnostics.Add("DigitalNumber の Interval は正の値が必要です。");
+            if (element.HasNaturalFrequency && element.NaturalFrequency < 0)
+                result.Diagnostics.Add("NaturalFreq は 0 以上である必要があります。");
+            if (element.HasDampingRatio && element.DampingRatio < 0)
+                result.Diagnostics.Add("DampingRatio は 0 以上である必要があります。");
         }
 
         result.IsValid = headerSeen && result.Diagnostics.Count == 0;
@@ -283,12 +289,12 @@ public static class BvePanel2ConfigParser
         }
         else if (string.Equals(key, "NaturalFreq", StringComparison.OrdinalIgnoreCase))
         {
-            if (TryNumber(value, out number)) element.NaturalFrequency = number;
+            if (TryNumber(value, out number)) { element.NaturalFrequency = number; element.HasNaturalFrequency = true; }
             else result.Diagnostics.Add(line + "行目: NaturalFreq が不正です。");
         }
         else if (string.Equals(key, "DampingRatio", StringComparison.OrdinalIgnoreCase))
         {
-            if (TryNumber(value, out number)) element.DampingRatio = number;
+            if (TryNumber(value, out number)) { element.DampingRatio = number; element.HasDampingRatio = true; }
             else result.Diagnostics.Add(line + "行目: DampingRatio が不正です。");
         }
         else if (string.Equals(key, "Tilt", StringComparison.OrdinalIgnoreCase))
