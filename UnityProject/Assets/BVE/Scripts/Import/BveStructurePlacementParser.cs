@@ -9,6 +9,7 @@ using System.Globalization;
 public sealed class BveStructurePlacement
 {
     public int StructureIndex;
+    public int RailIndex;
     public double X;
     public double Y;
     public double Z;
@@ -39,10 +40,26 @@ public static class BveStructurePlacementParser
         }
 
         int? selectedStructure = null;
+        int selectedRail = 0;
         for (int i = 0; i < document.Commands.Count; i++)
         {
             BveRouteCommand command = document.Commands[i];
             if (command == null) continue;
+
+            if (string.Equals(command.CommandName, "Rail",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                int rail;
+                if (command.Arguments == null || command.Arguments.Count != 1 ||
+                    !int.TryParse(command.Arguments[0], NumberStyles.Integer,
+                        CultureInfo.InvariantCulture, out rail) || rail < 0)
+                {
+                    result.Diagnostics.Add(Source(command) + " Rail の番号が不正です。");
+                    continue;
+                }
+                selectedRail = rail;
+                continue;
+            }
 
             if (string.Equals(command.CommandName, "Structure",
                 StringComparison.OrdinalIgnoreCase))
@@ -100,6 +117,7 @@ public static class BveStructurePlacementParser
             result.Placements.Add(new BveStructurePlacement
             {
                 StructureIndex = selectedStructure.Value,
+                RailIndex = selectedRail,
                 X = x,
                 Y = y,
                 Z = z,
