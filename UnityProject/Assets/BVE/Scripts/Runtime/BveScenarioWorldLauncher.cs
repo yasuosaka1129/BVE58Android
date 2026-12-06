@@ -17,6 +17,7 @@ public sealed class BveScenarioWorldLoadResult
     public BveVehicleMotionConfig VehicleMotionConfig;
     public BveVehiclePerformanceLoader.Result VehiclePerformance;
     public bool WorldRendered;
+    public bool VehicleRuntimeStarted;
     public List<string> Diagnostics = new List<string>();
 
     public bool Success
@@ -156,6 +157,13 @@ public static class BveScenarioWorldLauncher
                 result.Diagnostics.Add(
                     "FreeObj の一部または全部を3D配置できませんでした。路線表示は継続します。");
         }
+
+        string drivingDiagnostic;
+        result.VehicleRuntimeStarted = world.TryStartDriving(
+            result, out drivingDiagnostic);
+        if (!result.VehicleRuntimeStarted &&
+            !string.IsNullOrEmpty(drivingDiagnostic))
+            result.Diagnostics.Add("運転準備: " + drivingDiagnostic);
 
         return result;
     }
