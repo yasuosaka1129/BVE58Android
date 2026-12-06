@@ -2,23 +2,37 @@ using System;
 using UnityEngine;
 
 /// <summary>
-/// Applies the route poses calculated by BveVehicleRuntimeController to
-/// caller-supplied per-car model roots. This does not create or load vehicle
-/// assets; the host supplies one already-loaded GameObject per consist car.
+/// Applies route poses to caller-supplied consist car models and optional
+/// bogie/coupler roots. Vehicle assets remain caller-owned; this component
+/// does not invent missing model geometry or BVE vehicle model references.
 /// </summary>
 public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
 {
     private BveVehicleRuntimeController controller;
     private GameObject[] carObjects;
+    private GameObject[][] bogieObjects;
+    private double[][] bogieOffsetsM;
+    private GameObject[] frontCouplerObjects;
+    private GameObject[] rearCouplerObjects;
 
     public int ConfiguredCarCount
     {
         get { return carObjects == null ? 0 : carObjects.Length; }
     }
 
+    public bool HasBogieBindings
+    {
+        get { return bogieObjects != null; }
+    }
+
+    public bool HasCouplerBindings
+    {
+        get { return frontCouplerObjects != null || rearCouplerObjects != null; }
+    }
+
     /// <summary>
     /// Binds one visible model root to each parsed consist car, in front-to-rear
-    /// order. Model roots may contain bogies, body meshes and coupler children.
+    /// order. Child bogies and couplers may remain part of the car hierarchy.
     /// </summary>
     public bool Configure(
         BveVehicleRuntimeController vehicleController,
@@ -49,10 +63,79 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
 
         controller = vehicleController;
         carObjects = (GameObject[])visibleCarObjects.Clone();
+        bogieObjects = null;
+        bogieOffsetsM = null;
+        frontCouplerObjects = null;
+        rearCouplerObjects = null;
         return RefreshPoses(out diagnostic);
     }
 
-    /// <summary>Updates all car roots. Safe to call from LateUpdate or a host loop.</summary>
+    /// <summary>
+    /// Optionally binds separately animated bogies and couplers.
+    /// Bogie offsets are supplied by the vehicle model in metres from each
+    /// car center (+ toward its front); no generic bogie spacing is assumed.
+    /// Pass null for any optional group that is not available.
+    /// </summary>
+    public bool ConfigureRunningGear(
+        GameObject[][] perCarBogieObjects,
+        double[][] perCarBogieOffsetsM,
+        GameObject[] perCarFrontCouplers,
+        GameObject[] perCarRearCouplers,
+        out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (controller == null || carObjects == null)
+        {
+            diagnostic = "先に編成車両モデルを設定してください。";
+            return false;
+        }
+
+        int count = carObjects.Length;
+        if ((perCarBogieObjects == null) != (perCarBogieOffsetsM == null))
+        {
+            diagnostic = "台車モデルと台車位置はセットで指定してください。";
+            return false;
+        }
+        if (perCarBogieObjects != null)
+        {
+            if (perCarBogieObjects.Length != count ||
+                perCarBogieOffsetsM.Length != count)
+            {
+                diagnostic = "台車設定の車両数が編成両数と一致しません。";
+                return false;
+            }
+            for (int car = 0; car < count; car++)
+            {
+                if (perCarBogieObjects[car] == null ||
+                    perCarBogieOffsetsM[car] == null ||
+                    perCarBogieObjects[car].Length != perCarBogieOffsetsM[car].Length)
+                {
+                    diagnostic = (car + 1) + "両目の台車モデル数と位置数が一致しません。";
+                    return false;
+                }
+                for (int bogie = 0; bogie < perCarBogieObjects[car].Length; bogie++)
+                {
+                    if (perCarBogieObjects[car][bogie] == null ||
+                        !IsFiniteOffset(perCarBogieOffsetsM[car][bogie]))
+                    {
+                        diagnostic = (car + 1) + "両目の台車設定に不正な値があります。";
+                        return false;
+                    }
+                }
+            }
+        }
+        if (!ValidateCouplerArray(perCarFrontCouplers, count, "前側", out diagnostic) ||
+            !ValidateCouplerArray(perCarRearCouplers, count, "後側", out diagnostic))
+            return false;
+
+        bogieObjects = CloneJagged(perCarBogieObjects);
+        bogieOffsetsM = CloneJagged(perCarBogieOffsetsM);
+        frontCouplerObjects = CloneArray(perCarFrontCouplers);
+        rearCouplerObjects = CloneArray(perCarRearCouplers);
+        return RefreshPoses(out diagnostic);
+    }
+
+    /// <summary>Updates all bound car, bogie and coupler transforms atomically.</summary>
     public bool RefreshPoses(out string diagnostic)
     {
         diagnostic = string.Empty;
@@ -62,36 +145,126 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
             return false;
         }
 
-        // Evaluate all poses first so a partial update cannot leave a consist
-        // with only some cars moved when a later car is outside rail coverage.
-        var poses = new BveVehiclePose[carObjects.Length];
-        for (int i = 0; i < carObjects.Length; i++)
+        int count = carObjects.Length;
+        var carPoses = new BveVehiclePose[count];
+        var bogiePoses = new BveVehiclePose[count][];
+        var frontCouplerPoses = frontCouplerObjects == null
+            ? null : new BveVehiclePose[count];
+        var rearCouplerPoses = rearCouplerObjects == null
+            ? null : new BveVehiclePose[count];
+
+        // Calculate every required transform before applying any of them.
+        for (int car = 0; car < count; car++)
         {
-            if (!controller.TryGetConsistCarPose(i, out poses[i], out diagnostic))
+            if (!controller.TryGetConsistCarPose(car, out carPoses[car], out diagnostic))
             {
-                diagnostic = (i + 1) + "両目の配置に失敗しました: " + diagnostic;
+                diagnostic = (car + 1) + "両目の車体配置に失敗しました: " + diagnostic;
+                return false;
+            }
+
+            if (bogieObjects != null)
+            {
+                bogiePoses[car] = new BveVehiclePose[bogieObjects[car].Length];
+                for (int bogie = 0; bogie < bogiePoses[car].Length; bogie++)
+                {
+                    if (!controller.TryGetConsistCarFeaturePose(
+                        car, bogieOffsetsM[car][bogie], 0.0, 0.0,
+                        out bogiePoses[car][bogie], out diagnostic))
+                    {
+                        diagnostic = (car + 1) + "両目の台車配置に失敗しました: " + diagnostic;
+                        return false;
+                    }
+                }
+            }
+
+            double halfLength = controller.ConsistLayout.CarLengthM * 0.5;
+            if (frontCouplerPoses != null &&
+                !controller.TryGetConsistCarFeaturePose(
+                    car, halfLength, 0.0, 0.0,
+                    out frontCouplerPoses[car], out diagnostic))
+            {
+                diagnostic = (car + 1) + "両目の前側連結器配置に失敗しました: " + diagnostic;
+                return false;
+            }
+            if (rearCouplerPoses != null &&
+                !controller.TryGetConsistCarFeaturePose(
+                    car, -halfLength, 0.0, 0.0,
+                    out rearCouplerPoses[car], out diagnostic))
+            {
+                diagnostic = (car + 1) + "両目の後側連結器配置に失敗しました: " + diagnostic;
                 return false;
             }
         }
 
-        for (int i = 0; i < carObjects.Length; i++)
+        for (int car = 0; car < count; car++)
         {
-            BveVehiclePose pose = poses[i];
-            carObjects[i].transform.position = new Vector3(
-                (float)pose.Position.X,
-                (float)pose.Position.Y,
-                (float)pose.Position.Z);
-            carObjects[i].transform.rotation = Quaternion.LookRotation(
-                new Vector3(
-                    (float)pose.Forward.X,
-                    (float)pose.Forward.Y,
-                    (float)pose.Forward.Z),
-                new Vector3(
-                    (float)pose.Up.X,
-                    (float)pose.Up.Y,
-                    (float)pose.Up.Z));
+            ApplyPose(carObjects[car], carPoses[car]);
+            if (bogieObjects != null)
+            {
+                for (int bogie = 0; bogie < bogieObjects[car].Length; bogie++)
+                    ApplyPose(bogieObjects[car][bogie], bogiePoses[car][bogie]);
+            }
+            if (frontCouplerObjects != null)
+                ApplyPose(frontCouplerObjects[car], frontCouplerPoses[car]);
+            if (rearCouplerObjects != null)
+                ApplyPose(rearCouplerObjects[car], rearCouplerPoses[car]);
         }
         return true;
+    }
+
+    private static bool ValidateCouplerArray(
+        GameObject[] values, int count, string label, out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (values == null) return true;
+        if (values.Length != count)
+        {
+            diagnostic = label + "連結器の数が編成両数と一致しません。";
+            return false;
+        }
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (values[i] == null)
+            {
+                diagnostic = (i + 1) + "両目の" + label + "連結器モデルがありません。";
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void ApplyPose(GameObject target, BveVehiclePose pose)
+    {
+        target.transform.position = new Vector3(
+            (float)pose.Position.X, (float)pose.Position.Y, (float)pose.Position.Z);
+        target.transform.rotation = Quaternion.LookRotation(
+            new Vector3((float)pose.Forward.X, (float)pose.Forward.Y, (float)pose.Forward.Z),
+            new Vector3((float)pose.Up.X, (float)pose.Up.Y, (float)pose.Up.Z));
+    }
+
+    private static bool IsFiniteOffset(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value) &&
+            Math.Abs(value) <= 10000.0;
+    }
+
+    private static bool ValidateArrayLength<T>(T[] values, int count)
+    {
+        return values == null || values.Length == count;
+    }
+
+    private static T[] CloneArray<T>(T[] values)
+    {
+        return values == null ? null : (T[])values.Clone();
+    }
+
+    private static T[][] CloneJagged<T>(T[][] values)
+    {
+        if (values == null) return null;
+        var copy = new T[values.Length][];
+        for (int i = 0; i < values.Length; i++)
+            copy[i] = values[i] == null ? null : (T[])values[i].Clone();
+        return copy;
     }
 
     /// <summary>Unity updates model transforms after the vehicle motion update.</summary>
@@ -105,5 +278,9 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
     {
         controller = null;
         carObjects = null;
+        bogieObjects = null;
+        bogieOffsetsM = null;
+        frontCouplerObjects = null;
+        rearCouplerObjects = null;
     }
 }
