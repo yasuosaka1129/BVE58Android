@@ -14,6 +14,7 @@ internal static class Program
             TestScenarioReferenceSafety();
             TestIndependentRailGeometry();
             TestRouteTrackStateInterpreter();
+            TestBve5NamedTrackAndSemicolonArguments();
             TestSharedTextDecoder();
             TestSharedAssetReferenceResolver();
             TestDdsTextureHeader();
@@ -235,6 +236,45 @@ internal static class Program
             "geometry builder returned no samples for interpreted rail 1");
     }
 
+
+    private static void TestBve5NamedTrackAndSemicolonArguments()
+    {
+        BveRouteDocument document = BveRouteTextParser.Parse(
+            "bve5-named-track.map",
+            "BveTs Map 2.02:UTF-8\n" +
+            "0; .Legacy.Curve(500; 0.1); .Gradient.Begin(10); " +
+            ".Track['Right'].Position(3.5, 0.2, 0, 0)\n" +
+            "100; .Track['Right'].X.Interpolate(4.0, 0)\n");
+
+        Assert(document.Commands.Count == 4,
+            "semicolon inside BVE command arguments split a statement");
+        Assert(document.Commands[0].Arguments.Count == 2 &&
+            document.Commands[0].Arguments[0] == "500" &&
+            document.Commands[0].Arguments[1] == "0.1",
+            "Legacy.Curve semicolon arguments were not preserved");
+
+        BveRouteTrackStateResult interpreted =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(document));
+        Assert(interpreted.RailStates.ContainsKey(0) &&
+            interpreted.RailStates.ContainsKey(1),
+            "named BVE track was not assigned an independent rail");
+        List<BveRailState> named = interpreted.RailStates[1];
+        Assert(named.Count == 2,
+            "named track position updates were not recorded");
+        Assert(Math.Abs(named[0].LateralOffset - 3.5) < 1e-9 &&
+            Math.Abs(named[0].VerticalOffset - 0.2) < 1e-9,
+            "Track[key].Position X/Y values were not applied");
+        Assert(Math.Abs(named[1].LateralOffset - 4.0) < 1e-9,
+            "Track[key].X.Interpolate did not update lateral position");
+        Assert(Math.Abs(named[0].CurveRadius - 500.0) < 1e-9 &&
+            Math.Abs(named[0].Gradient - 0.01) < 1e-9,
+            "named track did not inherit player-rail curve and gradient");
+
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(1, named, 10.0, out geometry),
+            "named track state could not produce renderable geometry");
+    }
 
     private static void TestSharedTextDecoder()
     {
