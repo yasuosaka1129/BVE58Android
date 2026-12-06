@@ -679,6 +679,23 @@ internal static class Program
         runtime.SetTimeOfDay(6.5f);
         Assert(BveDayNightLightingRuntime.FormatTime(runtime.TimeOfDayHours) == "06:30",
             "custom time selection did not preserve minute precision");
+
+        runtime.SetTimeMode(true);
+        runtime.SetScheduleStartTime(17.5f);
+        runtime.AdvanceScheduleClock(1800.0);
+        Assert(runtime.ScheduleLinked &&
+            Math.Abs(runtime.TimeOfDayHours - 18.0f) < 1e-5,
+            "schedule-linked clock did not advance from its departure time");
+        runtime.AdvanceScheduleClock(6.0 * 3600.0);
+        Assert(Math.Abs(runtime.TimeOfDayHours - 0.0f) < 1e-5,
+            "schedule-linked clock did not wrap to the next day");
+        runtime.SetTimeMode(false);
+        float manualTime = runtime.TimeOfDayHours;
+        runtime.AdvanceScheduleClock(3600.0);
+        Assert(!runtime.ScheduleLinked &&
+            Math.Abs(runtime.TimeOfDayHours - manualTime) < 1e-5,
+            "manual clock advanced while schedule mode was disabled");
+
         Assert(BveDayNightLightingRuntime.NormalizeHour(27f) == 24f &&
             BveDayNightLightingRuntime.NormalizeHour(float.NaN) == 12f,
             "time-of-day input normalization failed");
