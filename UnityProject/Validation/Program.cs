@@ -55,6 +55,7 @@ internal static class Program
             TestVehicleControllerPassengerCurveSway();
             TestDrivingInputNotchClamping();
             TestCabInstrumentFormatting();
+            TestPanel2ConfigParser();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -63,6 +64,37 @@ internal static class Program
             Console.Error.WriteLine(exception);
             return 1;
         }
+    }
+
+    private static void TestPanel2ConfigParser()
+    {
+        string config =
+            "BveTs Panel 2.0:utf-8\n" +
+            "[This]\nResolution = 1024, 768\nCenter = 512, 384\n" +
+            "DaytimeImage = panel.png\n" +
+            "[Needle]\nSubject = kmph\nLocation = 500, 600\n" +
+            "DaytimeImage = speed.png\nOrigin = 12, 48\n" +
+            "InitialAngle = -120\nLastAngle = 120\nMinimum = 0\nMaximum = 160\n" +
+            "[PilotLamp]\nSubject = true\nLocation = 20, 30\nDaytimeImage = lamp.png\n";
+        BvePanel2ConfigDocument parsed = BvePanel2ConfigParser.Parse("Train/panel2.cfg", config);
+        Assert(parsed.IsValid, "valid Panel2.cfg was rejected");
+        Assert(parsed.Width == 1024 && parsed.Height == 768,
+            "Panel2 resolution was not parsed");
+        Assert(parsed.Elements.Count == 2, "Panel2 elements were not parsed");
+        Assert(parsed.Elements[0].Type == BvePanel2ElementType.Needle &&
+            parsed.Elements[0].Subject == "kmph" &&
+            parsed.Elements[0].DaytimeImagePath == "Train/speed.png" &&
+            Math.Abs(parsed.Elements[0].Maximum - 160.0) < 1e-9,
+            "Panel2 speed needle settings were not retained");
+        Assert(parsed.Elements[1].Type == BvePanel2ElementType.PilotLamp,
+            "Panel2 pilot lamp section was not parsed");
+
+        BvePanel2ConfigDocument invalid = BvePanel2ConfigParser.Parse(
+            "Train/panel2.cfg",
+            "BveTs Panel 2.0:utf-8\n[Needle]\nSubject = kmph\n" +
+            "DaytimeImage = ../../outside.png\nMaximum = NaN\n");
+        Assert(!invalid.IsValid && invalid.Diagnostics.Count > 0,
+            "unsafe Panel2 image path or invalid numeric value was accepted");
     }
 
     private static void TestCabInstrumentFormatting()
