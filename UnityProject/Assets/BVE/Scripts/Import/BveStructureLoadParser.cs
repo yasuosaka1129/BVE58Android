@@ -225,7 +225,7 @@ public static class BveStructureLoadParser
         string value = raw == null ? string.Empty : raw.Trim();
         if (value.Length >= 2 && value[0] == '"' &&
             value[value.Length - 1] == '"')
-            value = value.Substring(1, value.Length - 2).Replace("""", """);
+            value = value.Substring(1, value.Length - 2).Replace("\"\"", "\"");
 
         if (value.Length == 0 || value.Length > MaximumPathLength)
         {
