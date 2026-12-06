@@ -29,6 +29,23 @@ namespace UnityEngine
         protected Coroutine StartCoroutine(IEnumerator routine) { return new Coroutine(); }
     }
 
+    public static class PlayerPrefs
+    {
+        private static readonly Dictionary<string, int> IntValues =
+            new Dictionary<string, int>();
+        public static int GetInt(string key, int defaultValue)
+        {
+            int value;
+            return IntValues.TryGetValue(key, out value) ? value : defaultValue;
+        }
+        public static void SetInt(string key, int value) { IntValues[key] = value; }
+        public static void Save() { }
+    }
+    public static class Time
+    {
+        public static float unscaledDeltaTime = 1f / 60f;
+    }
+
     public struct Rect
     {
         public Rect(float x, float y, float width, float height) { }
