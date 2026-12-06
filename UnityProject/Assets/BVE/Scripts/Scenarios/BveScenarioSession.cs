@@ -48,6 +48,12 @@ public sealed class BveScenarioSession
         get { return scenarioTree != null; }
     }
 
+    /// <summary>Read-only tree used by the selected route and vehicle loaders.</summary>
+    public IBveScenarioTree AttachedTree
+    {
+        get { return scenarioTree; }
+    }
+
     public void AttachTree(IBveScenarioTree tree)
     {
         if (tree == null) throw new ArgumentNullException(nameof(tree));
