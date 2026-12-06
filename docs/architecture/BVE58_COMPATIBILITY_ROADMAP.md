@@ -86,3 +86,5 @@ Run a broad, permission-cleared route/vehicle corpus. Compare parser outputs, ev
 - Added `BveXUnityMaterialBuilder` for supported text-.x material diffuse RGBA values and material names, with finite-value validation and range diagnostics.
 - Texture filenames are deliberately reported as references only; no texture decoding/upload or route scenery placement is claimed.
 - Added tests for converted material values and invalid floating-point data. Unity Editor/Android runtime rendering still needs actual Unity and device verification.
+
+- Added a Unity object factory that connects parsed .x mesh data and converted diffuse materials to a renderable `GameObject`/`MeshFilter`/`MeshRenderer`. This is a reusable import stage, not yet wired to `Structure.Load` or route-distance placement; texture pixel loading remains unsupported.
