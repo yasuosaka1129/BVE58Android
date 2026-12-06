@@ -580,6 +580,9 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
         GameObject worldObject = new GameObject("BVE World Runtime");
         activeInstance = worldObject.AddComponent<BveWorldRuntime>();
+        BveDayNightLightingRuntime dayNight =
+            worldObject.AddComponent<BveDayNightLightingRuntime>();
+        dayNight.ConfigureLight(light);
         worldObject.AddComponent<BveGraphicsSettingsRuntime>();
         activeInstance.ShowStartupPreview();
     }
