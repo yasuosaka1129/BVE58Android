@@ -55,11 +55,15 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
 
         LoadPanelTexture(scenarioTree, panel2Config.DaytimeBackgroundPath);
+        LoadPanelTexture(scenarioTree, panel2Config.NighttimeBackgroundPath);
         for (int i = 0; i < panel2Config.Elements.Count; i++)
         {
             BvePanel2Element element = panel2Config.Elements[i];
             if (element != null)
+            {
                 LoadPanelTexture(scenarioTree, element.DaytimeImagePath);
+                LoadPanelTexture(scenarioTree, element.NighttimeImagePath);
+            }
         }
     }
 
@@ -178,14 +182,18 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     private void DrawCabInstrumentPanel()
     {
-        if (panel2Config != null &&
-            !string.IsNullOrEmpty(panel2Config.DaytimeBackgroundPath))
+        bool nightMode = IsPanelNightTime();
+        string backgroundPath = SelectPanelImage(
+            panel2Config == null ? string.Empty : panel2Config.DaytimeBackgroundPath,
+            panel2Config == null ? string.Empty : panel2Config.NighttimeBackgroundPath,
+            nightMode);
+        if (panel2Config != null && !string.IsNullOrEmpty(backgroundPath))
         {
             Texture2D background;
-            if (panelTextures.TryGetValue(panel2Config.DaytimeBackgroundPath, out background) &&
+            if (panelTextures.TryGetValue(backgroundPath, out background) &&
                 background != null)
             {
-                DrawLoadedPanel2(background);
+                DrawLoadedPanel2(background, nightMode);
                 if (!string.IsNullOrEmpty(panelTextureDiagnostic))
                     GUI.Label(new Rect(8f, 108f, Screen.width - 16f, 34f),
                         panelTextureDiagnostic);
@@ -222,7 +230,23 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 panel2Config.Width);
     }
 
-    private void DrawLoadedPanel2(Texture2D background)
+    private static bool IsPanelNightTime()
+    {
+        BveDayNightLightingRuntime clock = BveDayNightLightingRuntime.Active;
+        if (clock == null) return false;
+        float hour = clock.TimeOfDayHours;
+        return hour < 6f || hour >= 18f;
+    }
+
+    private static string SelectPanelImage(string daytimePath,
+        string nighttimePath, bool nightMode)
+    {
+        if (nightMode && !string.IsNullOrEmpty(nighttimePath))
+            return nighttimePath;
+        return daytimePath ?? string.Empty;
+    }
+
+    private void DrawLoadedPanel2(Texture2D background, bool nightMode)
     {
         float maxWidth = Math.Max(1f, Screen.width - 16f);
         float maxHeight = Math.Max(1f, Screen.height * 0.48f);
@@ -248,11 +272,14 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         {
             int elementIndex = order[orderIndex];
             BvePanel2Element element = panel2Config.Elements[elementIndex];
-            if (element == null || string.IsNullOrEmpty(element.DaytimeImagePath))
+            if (element == null)
+                continue;
+            string imagePath = SelectPanelImage(element.DaytimeImagePath,
+                element.NighttimeImagePath, nightMode);
+            if (string.IsNullOrEmpty(imagePath))
                 continue;
             Texture2D texture;
-            if (!panelTextures.TryGetValue(element.DaytimeImagePath, out texture) ||
-                texture == null)
+            if (!panelTextures.TryGetValue(imagePath, out texture) || texture == null)
                 continue;
             double subjectValue;
             if (!TryGetPanelSubjectValue(element.Subject, out subjectValue))
