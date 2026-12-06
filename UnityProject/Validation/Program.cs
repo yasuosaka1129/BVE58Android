@@ -1272,7 +1272,8 @@ internal static class Program
         };
         var loadResult = new BveScenarioWorldLoadResult
         {
-            Plan = new BveScenarioLaunchPlan { RoutePath = "route.map" },
+            Plan = new BveScenarioLaunchPlan { RoutePath = "route.map", VehiclePath = "vehicle/Vehicle.txt" },
+            Vehicle = new BveVehicleFileDocument(),
             Route = new BveRouteLoadResult
             {
                 Document = BveRouteTextParser.Parse(
@@ -1301,6 +1302,20 @@ internal static class Program
             "scenario Dynamics mass or LoadCompensating setting was not connected");
         Assert(controller.VehiclePerformance == performance,
             "scenario PerformanceCurve data was not attached to the runtime");
+        var missingVehicleResult = new BveScenarioWorldLoadResult
+        {
+            Plan = new BveScenarioLaunchPlan { RoutePath = "route.map" },
+            Route = loadResult.Route,
+            WorldRendered = true,
+            VehicleMotionConfig = loadResult.VehicleMotionConfig,
+            VehiclePerformance = performance
+        };
+        var rejectedController = new BveVehicleRuntimeController();
+        Assert(!rejectedController.InitializeFromScenarioLoadResult(
+            new UnityEngine.GameObject("Missing Vehicle"), geometry, 0.0,
+            missingVehicleResult, out diagnostic) &&
+            diagnostic.Contains("車両ファイル"),
+            "scenario runtime accepted a route-only result without a selected vehicle");
     }
 
     private static BveVehiclePerformanceTable CreateRuntimeTestTable(
