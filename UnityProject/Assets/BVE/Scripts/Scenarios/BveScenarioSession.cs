@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+#if UNITY_ANDROID && !UNITY_EDITOR
+using UnityEngine;
+#endif
 
 /// <summary>
 /// Application-level session for browsing Scenarios and opening a selected
@@ -28,6 +31,93 @@ public sealed class BveScenarioSession
         scenarioTree = tree;
         scenarios.Clear();
     }
+
+
+    /// <summary>
+    /// Attaches a SAF tree URI only when Android confirms that this app already
+    /// holds persisted read permission for that exact URI. The folder-picker
+    /// flow must call takePersistableUriPermission before invoking this method.
+    /// </summary>
+    public void AttachPersistedAndroidTreeUri(string treeUriString)
+    {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        if (string.IsNullOrWhiteSpace(treeUriString))
+            throw new ArgumentException("SAF Tree URI が空です。", nameof(treeUriString));
+
+        AndroidJavaObject activity = null;
+        AndroidJavaObject resolver = null;
+        AndroidJavaObject permissions = null;
+        AndroidJavaClass uriClass = null;
+        AndroidJavaObject requestedUri = null;
+        try
+        {
+            activity = GetCurrentActivity();
+            resolver = activity.Call<AndroidJavaObject>("getContentResolver");
+            permissions = resolver.Call<AndroidJavaObject>("getPersistedUriPermissions");
+            uriClass = new AndroidJavaClass("android.net.Uri");
+            requestedUri = uriClass.CallStatic<AndroidJavaObject>("parse", treeUriString);
+
+            bool found = false;
+            int count = permissions.Call<int>("size");
+            for (int i = 0; i < count; i++)
+            {
+                AndroidJavaObject permission = null;
+                AndroidJavaObject grantedUri = null;
+                try
+                {
+                    permission = permissions.Call<AndroidJavaObject>("get", i);
+                    if (permission == null ||
+                        !permission.Call<bool>("isReadPermission"))
+                        continue;
+
+                    grantedUri = permission.Call<AndroidJavaObject>("getUri");
+                    if (grantedUri == null) continue;
+                    bool sameUri = requestedUri.Call<bool>("equals", grantedUri);
+                    if (sameUri)
+                    {
+                        found = true;
+                        break;
+                    }
+                }
+                finally
+                {
+                    if (grantedUri != null) grantedUri.Dispose();
+                    if (permission != null) permission.Dispose();
+                }
+            }
+
+            if (!found)
+                throw new UnauthorizedAccessException(
+                    "この Scenarios フォルダーへの永続的な読み取り権限がありません。フォルダーを選び直してください。");
+
+            AttachTree(new BveAndroidSafScenarioTree(treeUriString));
+        }
+        catch (AndroidJavaException ex)
+        {
+            throw new InvalidOperationException(
+                "Android の Scenarios フォルダー権限を確認できませんでした。", ex);
+        }
+        finally
+        {
+            if (requestedUri != null) requestedUri.Dispose();
+            if (uriClass != null) uriClass.Dispose();
+            if (permissions != null) permissions.Dispose();
+            if (resolver != null) resolver.Dispose();
+            if (activity != null) activity.Dispose();
+        }
+#else
+        throw new PlatformNotSupportedException(
+            "SAF Tree URI の権限確認は Android Player 上でのみ利用できます。");
+#endif
+    }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+    private static AndroidJavaObject GetCurrentActivity()
+    {
+        using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+            return unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
+    }
+#endif
 
     public void DetachTree()
     {
