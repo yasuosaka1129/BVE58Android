@@ -161,9 +161,6 @@ public static class BvePanel2ConfigParser
             BvePanel2Element element = result.Elements[i];
             if (string.IsNullOrEmpty(element.Subject))
                 result.Diagnostics.Add("Panel2.cfg の " + (i + 1) + " 番目の要素に Subject がありません。");
-            if (element.Type == BvePanel2ElementType.Needle &&
-                string.IsNullOrEmpty(element.DaytimeImagePath))
-                result.Diagnostics.Add("Needle に DaytimeImage が指定されていません。");
             if ((element.Type == BvePanel2ElementType.PilotLamp ||
                  element.Type == BvePanel2ElementType.Needle ||
                  element.Type == BvePanel2ElementType.DigitalNumber) &&
@@ -213,7 +210,11 @@ public static class BvePanel2ConfigParser
                 result.Diagnostics.Add(line + "行目: Perspective が不正です。");
         }
         else if (string.Equals(key, "TransparentColor", StringComparison.OrdinalIgnoreCase))
+        {
             result.TransparentColor = NormalizeColor(value);
+            if (result.TransparentColor.Length == 0)
+                result.Diagnostics.Add(line + "行目: TransparentColor が不正です。");
+        }
         else if (string.Equals(key, "Center", StringComparison.OrdinalIgnoreCase))
         {
             if (!TryPair(value, out result.CenterX, out result.CenterY))
@@ -302,9 +303,17 @@ public static class BvePanel2ConfigParser
             else result.Diagnostics.Add(line + "行目: StopPin が不正です。");
         }
         else if (string.Equals(key, "Color", StringComparison.OrdinalIgnoreCase))
+        {
             element.Color = NormalizeColor(value);
+            if (element.Color.Length == 0)
+                result.Diagnostics.Add(line + "行目: Color が不正です。");
+        }
         else if (string.Equals(key, "TransparentColor", StringComparison.OrdinalIgnoreCase))
+        {
             element.TransparentColor = NormalizeColor(value);
+            if (element.TransparentColor.Length == 0)
+                result.Diagnostics.Add(line + "行目: TransparentColor が不正です。");
+        }
         else if (string.Equals(key, "Layer", StringComparison.OrdinalIgnoreCase))
         {
             if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out element.Layer))
