@@ -5,8 +5,8 @@ using UnityEngine;
 /// <summary>
 /// Connects the deterministic motion core to a Unity vehicle transform.
 /// Call Step from the host fixed-step loop after supplying controller notches.
-/// The controller samples loaded BVE performance tables and updates step-control
-/// curve state. Feeding sampled forces into the motion model remains pending.
+/// The controller samples loaded BVE performance tables and feeds selected
+/// Power.Force / Brake.Force values into the motion model when available.
 /// </summary>
 public sealed class BveVehicleRuntimeController : MonoBehaviour
 {
@@ -151,12 +151,6 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             return false;
         }
 
-        BveVehicleMotionState nextState;
-        if (!BveVehicleMotionModel.TryStep(
-            MotionConfig, MotionState, PowerNotch, BrakeNotch,
-            Direction, deltaTimeSeconds, out nextState, out diagnostic))
-            return false;
-
         BveVehicleStepControlState nextPowerStep = PowerStepState;
         BveVehicleStepControlState nextBrakeStep = BrakeStepState;
         BveVehiclePerformanceSample nextPowerSample = null;
@@ -202,6 +196,23 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
                     out nextBrakeSample, out diagnostic))
                 return false;
         }
+
+        BveVehicleMotionState nextState;
+        if (VehiclePerformance != null)
+        {
+            double tractiveForceN = nextPowerSample == null
+                ? 0.0 : nextPowerSample.TractiveOrBrakeForceN;
+            double brakingForceN = nextBrakeSample == null
+                ? 0.0 : nextBrakeSample.TractiveOrBrakeForceN;
+            if (!BveVehicleMotionModel.TryStepWithForces(
+                MotionConfig, MotionState, tractiveForceN, brakingForceN,
+                Direction, deltaTimeSeconds, out nextState, out diagnostic))
+                return false;
+        }
+        else if (!BveVehicleMotionModel.TryStep(
+            MotionConfig, MotionState, PowerNotch, BrakeNotch,
+            Direction, deltaTimeSeconds, out nextState, out diagnostic))
+            return false;
 
         BveVehiclePose nextPose;
         if (!BveVehicleTrackPose.TryEvaluate(
