@@ -112,6 +112,25 @@ internal static class Program
 
     private static void TestCabInstrumentFormatting()
     {
+        Assert(BveDrivingInputRuntime.TryGetPanelClockSubjectValue(
+            "hour", 21.5, out double clockHour) && clockHour == 21.0,
+            "Panel2 hour subject did not return the integer hour");
+        Assert(BveDrivingInputRuntime.TryGetPanelClockSubjectValue(
+            "min", 21.5, out double clockMinute) && clockMinute == 30.0,
+            "Panel2 min subject did not return the minute");
+        Assert(BveDrivingInputRuntime.TryGetPanelClockSubjectValue(
+            "sec", 21.5001, out double clockSecond) && clockSecond == 0.0,
+            "Panel2 sec subject did not return the second");
+        Assert(!BveDrivingInputRuntime.TryGetPanelClockSubjectValue(
+            "ats0", 12.0, out double ignoredClock) &&
+            !BveDrivingInputRuntime.TryGetPanelClockSubjectValue(
+            "hour", double.NaN, out ignoredClock),
+            "unsupported or invalid Panel2 clock subject was accepted");
+        Assert(BveDrivingInputRuntime.ExtractPanelSubjectDigit(5.0, 0) == 5.0 &&
+            BveDrivingInputRuntime.ExtractPanelSubjectDigit(5.0, 1) == 0.0 &&
+            BveDrivingInputRuntime.ExtractPanelSubjectDigit(372.0, 2) == 3.0 &&
+            BveDrivingInputRuntime.ExtractPanelSubjectDigit(0.0, 0) == 0.0,
+            "Panel2 decimal digit extraction failed");
         Assert(Math.Abs(BveDrivingInputRuntime.QuantizeDigitalGaugeValue(17.0, 5.0) - 15.0) < 1e-9 &&
             Math.Abs(BveDrivingInputRuntime.QuantizeDigitalGaugeValue(17.0, -5.0) - 20.0) < 1e-9 &&
             Math.Abs(BveDrivingInputRuntime.QuantizeDigitalGaugeValue(17.0, 0.0) - 17.0) < 1e-9,
