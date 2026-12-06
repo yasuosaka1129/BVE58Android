@@ -199,11 +199,6 @@ public static class BveStructureLoadParser
             {
                 arguments.Add(current.ToString().Trim());
                 close = i;
-                if (quoted)
-                {
-                    diagnostic = "Structure.Load の引用符が閉じていません。";
-                    return false;
-                }
                 return true;
             }
             current.Append(c);
