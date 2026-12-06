@@ -70,18 +70,24 @@ namespace UnityEngine
     {
         public static Camera main { get; set; }
         public float fieldOfView;
+        public float farClipPlane;
     }
 
     public enum LightType { Directional, Point, Spot, Area }
     public enum LightShadows { None, Hard, Soft }
     public enum ShadowQuality { Disable, HardOnly, All }
     public enum ShadowResolution { Low, Medium, High, VeryHigh }
+    public enum AnisotropicFiltering { Disable, Enable, ForceEnable }
     public static class QualitySettings
     {
         public static ShadowQuality shadows;
         public static ShadowResolution shadowResolution;
         public static int shadowCascades;
         public static float shadowDistance;
+        public static float lodBias;
+        public static int masterTextureLimit;
+        public static int antiAliasing;
+        public static AnisotropicFiltering anisotropicFiltering;
     }
     public sealed class Light : MonoBehaviour
     {
