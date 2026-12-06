@@ -410,6 +410,12 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         return ApplyPose();
     }
 
+    /// <summary>Sets optional parsed consist geometry for car and passenger placement.</summary>
+    public void SetConsistLayout(BveVehicleConsistLayout layout)
+    {
+        ConsistLayout = layout;
+    }
+
     /// <summary>Sets normalized controller inputs; actual limits are clamped by the motion model.</summary>
     public void SetController(int powerNotch, int brakeNotch, int direction)
     {
