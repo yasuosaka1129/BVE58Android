@@ -363,7 +363,7 @@ internal static class Program
     {
         BveRouteDocument included = BveRouteTextParser.Parse(
             "Common/Included.map",
-            "BveTs Map 2.02:utf-8\\n0; .Rail(-1)\\n");
+            "BveTs Map 2.02:utf-8\n0; .Rail(-1)\n");
         Assert(included.Commands.Count == 1 &&
             included.Commands[0].SourcePath == "Common/Included.map",
             "parsed route command did not retain its originating map path");
