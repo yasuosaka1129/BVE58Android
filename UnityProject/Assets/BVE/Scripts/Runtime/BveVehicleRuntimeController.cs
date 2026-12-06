@@ -33,6 +33,42 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public int PassengerCount { get; private set; }
     public int PassengerCapacity { get; private set; }
 
+    // Read-only electrical telemetry for cab instruments and diagnostic UI.
+    // Power and electric-brake currents remain separate because their sign
+    // convention depends on the vehicle's electrical system.
+    public bool HasPowerCurrent
+    {
+        get { return LastPowerSample != null; }
+    }
+    public double PowerCurrentA
+    {
+        get { return LastPowerSample == null ? 0.0 : LastPowerSample.AppliedCurrentA; }
+    }
+    public bool HasBrakeCurrent
+    {
+        get { return LastBrakeSample != null; }
+    }
+    public double BrakeCurrentA
+    {
+        get { return LastBrakeSample == null ? 0.0 : LastBrakeSample.AppliedCurrentA; }
+    }
+    public bool HasPowerNoLoadCurrent
+    {
+        get { return LastPowerSample != null && LastPowerSample.HasNoLoadCurrent; }
+    }
+    public double PowerNoLoadCurrentA
+    {
+        get { return HasPowerNoLoadCurrent ? LastPowerSample.NoLoadCurrentA : 0.0; }
+    }
+    public bool HasBrakeNoLoadCurrent
+    {
+        get { return LastBrakeSample != null && LastBrakeSample.HasNoLoadCurrent; }
+    }
+    public double BrakeNoLoadCurrentA
+    {
+        get { return HasBrakeNoLoadCurrent ? LastBrakeSample.NoLoadCurrentA : 0.0; }
+    }
+
     /// <summary>Registers a passenger rig so it reacts to this vehicle's acceleration.</summary>
     public bool RegisterPassengerRuntime(BvePassengerMotionRuntime passenger)
     {
