@@ -18,6 +18,7 @@ public sealed class BveScenarioWorldLoadResult
     public BveVehiclePerformanceLoader.Result VehiclePerformance;
     public bool WorldRendered;
     public bool VehicleRuntimeStarted;
+    public bool VehicleModelLoaded;
     public List<string> Diagnostics = new List<string>();
 
     public bool Success
@@ -160,7 +161,7 @@ public static class BveScenarioWorldLauncher
 
         string drivingDiagnostic;
         result.VehicleRuntimeStarted = world.TryStartDriving(
-            result, out drivingDiagnostic);
+            result, scenarioTree, out drivingDiagnostic);
         if (!result.VehicleRuntimeStarted &&
             !string.IsNullOrEmpty(drivingDiagnostic))
             result.Diagnostics.Add("運転準備: " + drivingDiagnostic);
