@@ -30,6 +30,7 @@ internal static class Program
             TestStructurePlacementTransform();
             TestStructurePlacementSceneBuilder();
             TestVehicleSoundConfigParser();
+        TestVehicleSoundConfigLoader();
             TestVehicleMotionModel();
             TestVehicleTrackPose();
             TestVehicleRuntimeController();
@@ -1105,6 +1106,36 @@ internal static class Program
             invalid.Entries[1].OriginalPath == "other.wav" &&
             invalid.Diagnostics.Count >= 3,
             "unsafe paths or duplicate sound keys were accepted");
+    }
+
+    private static void TestVehicleSoundConfigLoader()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Sample/Vehicle/Sound.cfg",
+            "[Horn]\nBegin = Sound/horn_start.wav\nEnd = Sound/horn_end.wav\n" +
+            "[Motor]\n0 = Sound/motor0.ogg\n[Run]\n0 = Sound/run.wav\n");
+        tree.Add("Sample/Vehicle/Sound/horn_start.wav", "test");
+        tree.Add("Sample/Vehicle/Sound/horn_end.wav", "test");
+        tree.Add("Sample/Vehicle/Sound/motor0.ogg", "test");
+        tree.Add("Sample/Vehicle/Sound/run.wav", "test");
+
+        BveVehicleSoundConfigLoader.Result loaded =
+            BveVehicleSoundConfigLoader.Load(tree, "Sample/Vehicle/Sound.cfg");
+        Assert(loaded.Success && loaded.Entries.Count == 4,
+            "vehicle sound config loader did not load entries");
+        Assert(loaded.Entries[0].Exists &&
+            loaded.Entries[0].ResolvedPath ==
+                "Sample/Vehicle/Sound/horn_start.wav",
+            "vehicle sound path was not resolved relative to Sound.cfg");
+        Assert(loaded.Entries[3].Exists &&
+            loaded.Entries[3].ResolvedPath ==
+                "Sample/Vehicle/Sound/run.wav",
+            "running sound path was not resolved");
+
+        BveVehicleSoundConfigLoader.Result missing =
+            BveVehicleSoundConfigLoader.Load(tree, "Sample/Vehicle/Missing.cfg");
+        Assert(!missing.Success && missing.Diagnostics.Count > 0,
+            "missing Sound.cfg did not produce a diagnostic");
     }
 
     private static void TestVehicleMotionModel()
