@@ -79,7 +79,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             using (var picker = new AndroidJavaClass(
                 "com.bve58android.unity.BveSafUnityPlayerActivity"))
-                picker.CallStatic("openScenariosFolderPicker");
+                picker.CallStatic<bool>("openScenariosFolderPicker");
             statusMessage = "Scenarios フォルダーを選択してください。";
         }
         catch (Exception ex)
