@@ -19,11 +19,11 @@ This audit covers `UnityProject/Assets/BVE/Scripts/` only. Kotlin/Android applic
 
 ## Unity project structure
 
-Added the Unity editor version file for Unity 6000.0.32f1 and a package manifest declaring the audio and UnityWebRequest built-in modules.
+The working branch contains `Packages/manifest.json`, `ProjectSettings/ProjectVersion.txt` for Unity 6000.0.32f1, and `ProjectSettings/EditorBuildSettings.asset`. The package manifest declares the audio and UnityWebRequest built-in modules. Static/source validation confirms their presence; opening the project in Unity Editor and a real Android player build remain outstanding.
 
 ## Validation
 
-A source-validation project compiles every C# script against a small set of Unity API stubs and runs smoke tests for command chaining, quoted arguments, route timeline construction, scenario reference safety, independent rail geometry, the limited route-to-rail-state interpreter, shared text decoding, shared asset path resolution, DDS header inspection, .x mesh conversion and track-ribbon mesh generation. The latest runtime-world tests are awaiting CI confirmation.
+A source-validation project compiles every C# script against a small set of Unity API stubs and runs smoke tests for command chaining, quoted arguments, route timeline construction, scenario reference safety, independent rail geometry, the limited route-to-rail-state interpreter, shared text decoding, shared asset path resolution, DDS header inspection, .x mesh conversion and track-ribbon mesh generation. The latest runtime-world tests, Android-conditional source/JNI-stub compilation, and SAF packaging checks passed on working-branch commit `9fe9b4e9b150e3d6361a86e817dba2d5603aacdc` (GitHub Actions run `47675974495`).
 
 - Validation workflow: `.github/workflows/unity-source-validation.yml`
 - Previous successful run for commit `38554b46cf5658003db623c92ded1e0c60cb58ad` (geometry foundation): https://github.com/yasuosaka1129/BVE58Android/actions/runs/47579679136
