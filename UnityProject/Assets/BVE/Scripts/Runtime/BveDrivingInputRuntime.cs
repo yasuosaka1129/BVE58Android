@@ -363,7 +363,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
         float panelWidth = (float)Math.Max(80.0,
             Math.Min(320.0, (double)viewportWidth - 16.0));
-        GUI.Box(new Rect(8f, 110f, panelWidth, 48f), "次駅・時刻表");
+        GUI.Box(new Rect(8f, 110f, panelWidth, 68f), "次駅・時刻表");
         double distance = Math.Abs(
             nextStop.TrackPosition - controller.CurrentPose.TrackPosition);
         string arrival = nextStop.HasArrivalTime
@@ -378,6 +378,28 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         GUI.Label(new Rect(16f, 132f, panelWidth - 16f, 22f),
             stationLabel + "  " + distance.ToString("0") +
             "m  着 " + arrival + "  発 " + departure);
+
+        BveDayNightLightingRuntime clock = BveDayNightLightingRuntime.Active;
+        bool hasScheduledTime = nextStop.HasArrivalTime ||
+            nextStop.HasDepartureTime;
+        if (clock != null && hasScheduledTime)
+        {
+            float scheduledHours = nextStop.HasArrivalTime
+                ? nextStop.ArrivalTimeHours : nextStop.DepartureTimeHours;
+            double deviation = BveRouteTimetableParser.GetScheduleDeviationSeconds(
+                clock.TimeOfDayHours, scheduledHours);
+            string status;
+            if (Math.Abs(deviation) < 60.0)
+                status = "時刻差：定時";
+            else
+            {
+                int minutes = (int)Math.Round(Math.Abs(deviation) / 60.0);
+                status = deviation > 0.0
+                    ? "時刻差：遅れ " + minutes + "分"
+                    : "時刻差：早着 " + minutes + "分";
+            }
+            GUI.Label(new Rect(16f, 154f, panelWidth - 16f, 20f), status);
+        }
     }
 
     private void DrawCabInstrumentPanel()
