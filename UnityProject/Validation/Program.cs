@@ -753,7 +753,7 @@ internal static class Program
             "Structures/placement-test.map",
             "BveTs Map 2.02:utf-8\n" +
             "0; .Structure(4).Put(1.5, 2, 3)\n" +
-            "100; .Structure(7).Put(-4, 0.25, 12.5)\n" +
+            "100; .Rail(1).Structure(7).Put(-4, 0.25, 12.5)\n" +
             "150; .Put(1, 2)\n" +
             "200; .Structure(8).Put(1, NaN, 3)\n");
         BveStructurePlacementCatalog placements =
@@ -842,6 +842,7 @@ internal static class Program
         placements.Placements.Add(new BveStructurePlacement
         {
             StructureIndex = 3,
+            RailIndex = 1,
             TrackPosition = 50.0,
             X = 2.0,
             Y = 1.0,
