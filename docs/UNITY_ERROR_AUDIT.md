@@ -92,3 +92,13 @@ A source-validation project compiles every C# script against a small set of Unit
 - Added route-to-world regression coverage proving a `Structure.Load` statement reaches the runtime catalog, plus fixtures for quoted paths, semicolons in filenames, duplicate indexes and invalid references.
 - Added `BveXUnityModelFactory` to connect a validated .x mesh and its diffuse materials to a Unity `GameObject`, `MeshFilter` and `MeshRenderer`. A validation test confirms the object, mesh and material array are created together.
 - This creates a standalone model object only. It is not yet called by `Structure.Load`, does not resolve route placement/transforms, and does not load referenced image textures.
+
+
+## Structure.Put rail-aware scenery placement increment
+
+- Added selected Rail(index) capture to each Structure.Put placement record.
+- Added route-distance interpolation of rail position and local tangent/normal/binormal vectors. Structure X/Y/Z values are provisionally interpreted as lateral/vertical/longitudinal offsets.
+- Added Unity scene instantiation for each resolved .x mesh at each valid Structure.Put location. Mesh and material references are shared between instances to avoid duplicating parsed mesh data.
+- Connected BveWorldRuntime.LoadStructureModels to the generated route geometry and Structure placement catalog.
+- Added validation for selected rail tracking, placement interpolation, range checks, and generated GameObject mesh/position assignment.
+- Compatibility caveat: this is a partial implementation. Axis signs, model origin, exact BVE placement semantics, curve/cant fidelity, texture decoding, binary .x support and full route command semantics still need verification. The CI checks source against stubs; it is not a Unity Editor build or Android device render test.
