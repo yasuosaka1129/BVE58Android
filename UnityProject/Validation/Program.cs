@@ -29,6 +29,7 @@ internal static class Program
             TestStructurePlacementParser();
             TestStructurePlacementTransform();
             TestStructurePlacementSceneBuilder();
+            TestVehicleSoundConfigParser();
             TestVehicleMotionModel();
             TestVehicleTrackPose();
             TestVehicleRuntimeController();
@@ -1073,6 +1074,36 @@ internal static class Program
         Assert(!BveVehicleTrackPose.TryEvaluate(
             geometry, 100.0, 0.0, 0, out pose, out diagnostic),
             "neutral direction was accepted as a vehicle pose direction");
+    }
+
+    private static void TestVehicleSoundConfigParser()
+    {
+        BveVehicleSoundConfigParser.Result parsed =
+            BveVehicleSoundConfigParser.Parse(
+                "; vehicle sound config\n" +
+                "[Horn]\nBegin = sound/horn_begin.wav\nEnd = sound/horn_end.wav\n" +
+                "[Motor]\n0 = motor/0.ogg\n5 = motor/5.ogg\n" +
+                "[Run]\n0 = run.wav\n",
+                "Vehicle/Sound.cfg");
+        Assert(parsed.Entries.Count == 5,
+            "vehicle sound config parser did not retain all valid entries");
+        Assert(parsed.Entries[0].Section == "Horn" &&
+            parsed.Entries[0].Key == "Begin" &&
+            parsed.Entries[0].OriginalPath == "sound/horn_begin.wav",
+            "horn sound entry was not preserved");
+        Assert(parsed.Entries[3].Section == "Run" &&
+            parsed.Entries[3].OriginalPath == "run.wav",
+            "running sound entry was not preserved");
+
+        BveVehicleSoundConfigParser.Result invalid =
+            BveVehicleSoundConfigParser.Parse(
+                "[Motor]\n1 = ../outside.wav\n1 = duplicate.wav\n" +
+                "2 = /absolute.wav\n3 = valid.wav\n",
+                "Vehicle/Sound.cfg");
+        Assert(invalid.Entries.Count == 1 &&
+            invalid.Entries[0].OriginalPath == "valid.wav" &&
+            invalid.Diagnostics.Count >= 3,
+            "unsafe paths or duplicate sound keys were accepted");
     }
 
     private static void TestVehicleMotionModel()
