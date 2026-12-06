@@ -18,6 +18,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public int BrakeNotch { get; private set; }
     public int Direction { get; private set; }
     public int LastTravelDirection { get; private set; }
+    public BVE.Unity.BveVehicleAudioRuntime AudioRuntime { get; private set; }
 
     public bool Initialize(
         GameObject vehicleObject,
@@ -33,6 +34,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             return false;
 
         VehicleObject = vehicleObject;
+        AudioRuntime = vehicleObject.GetComponent<BVE.Unity.BveVehicleAudioRuntime>();
         RailGeometry = railGeometry;
         RouteStartTrackPosition = routeStartTrackPosition;
         MotionConfig = motionConfig;
@@ -89,7 +91,17 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         VehicleObject.transform.position = ToUnity(nextPose.Position);
         VehicleObject.transform.rotation = Quaternion.LookRotation(
             ToUnity(nextPose.Forward), ToUnity(nextPose.Up));
+        if (AudioRuntime != null)
+            AudioRuntime.UpdateTrainState(
+                (float)MotionState.SpeedMps, PowerNotch, BrakeNotch);
         return true;
+    }
+
+    /// <summary>Forwards the driver's horn button state to the attached audio runtime.</summary>
+    public void SetHornHeld(bool held)
+    {
+        if (AudioRuntime != null)
+            AudioRuntime.SetHornHeld(held);
     }
 
     private bool ApplyPose()
