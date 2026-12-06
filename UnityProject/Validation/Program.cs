@@ -44,6 +44,7 @@ internal static class Program
             TestVehicleMotionModel();
             TestVehicleTrackPose();
             TestVehicleRuntimeController();
+            TestPassengerMotionRuntime();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -1204,6 +1205,38 @@ internal static class Program
             Values = new[] { firstCurve, secondCurve }
         });
         return table;
+    }
+
+    private static void TestPassengerMotionRuntime()
+    {
+        var passenger = new BvePassengerMotionRuntime();
+        var torso = new UnityEngine.Transform();
+        var head = new UnityEngine.Transform();
+        Assert(passenger.RegisterPassenger(torso, head),
+            "passenger rig registration failed");
+        Assert(passenger.RegisterPassenger(torso, head),
+            "duplicate passenger rig registration was not safe");
+
+        Assert(passenger.Step(-8.0, 0.1),
+            "passenger braking response step failed");
+        Assert(passenger.PitchDegrees > 0.0 &&
+            passenger.PitchDegrees <= 38.0,
+            "braking did not produce a bounded forward passenger lean");
+        Assert(passenger.Step(0.0, 0.1),
+            "passenger recovery step failed");
+        double pitchAfterRecoveryStart = passenger.PitchDegrees;
+        for (int i = 0; i < 80; i++)
+            Assert(passenger.Step(0.0, 0.05),
+                "passenger recovery simulation failed");
+        Assert(Math.Abs(passenger.PitchDegrees) < pitchAfterRecoveryStart,
+            "passenger body did not recover toward upright after braking");
+        Assert(!passenger.Step(double.NaN, 0.1) &&
+            !passenger.Step(0.0, 0.0),
+            "invalid passenger motion inputs were accepted");
+
+        passenger.ClearPassengers();
+        Assert(Math.Abs(passenger.PitchDegrees) < 1e-9,
+            "clearing passenger rigs did not reset the motion state");
     }
 
     private static void TestVehicleTrackPose()
