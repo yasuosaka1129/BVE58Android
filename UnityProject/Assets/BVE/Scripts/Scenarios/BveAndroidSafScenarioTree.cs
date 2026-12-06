@@ -151,12 +151,18 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
                 "getTreeDocumentId", treeUri);
             EnumerateDirectory(treeUri, documents, rootDocumentId, string.Empty, 0);
         }
-        catch (AndroidJavaException ex)
+        catch (Exception ex)
         {
+            // Enumeration can fail not only at the Android bridge, but also
+            // when a provider returns malformed metadata or safety limits are
+            // exceeded. Never leave a partially populated cache marked valid.
             documentUris.Clear();
             enumerated = false;
+            if (ex is IOException)
+                throw;
             throw new IOException(
-                "Scenarios の SAF フォルダーを列挙できません。読み取り権限を確認してください。", ex);
+                "Scenarios の SAF フォルダーを列挙できません。読み取り権限とフォルダー内容を確認してください。",
+                ex);
         }
         finally
         {
