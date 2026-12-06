@@ -34,8 +34,11 @@ def main():
             "guid: 5b8a4a1d6f2c4b2e9d3a7c1f0e8b6a42" in build_settings and
             "enabled: 1" in build_settings,
             "Startup scene is not enabled in Unity build settings")
-    require("RenderSettings:" in STARTUP_SCENE.read_text(encoding="utf-8"),
+    scene_text = STARTUP_SCENE.read_text(encoding="utf-8")
+    require("RenderSettings:" in scene_text,
             "Startup scene does not contain valid scene settings")
+    require("SceneRoots:" in scene_text and "m_Roots: []" in scene_text,
+            "Unity 6 startup scene root metadata is missing")
 
     gradle = GRADLE.read_text(encoding="utf-8")
     require("com.android.library" in gradle, "Android plugin must use com.android.library")
