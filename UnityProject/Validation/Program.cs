@@ -1339,6 +1339,56 @@ internal static class Program
         Assert(consistVisual.ConfiguredCarCount == 3 &&
             consistVisual.RefreshPoses(out diagnostic),
             "consist visual runtime could not refresh all car poses: " + diagnostic);
+
+        double quarterCarLength = controller.ConsistLayout.CarLengthM * 0.25;
+        var bogies = new[]
+        {
+            new[] { new UnityEngine.GameObject("Car 1 Bogie A"), new UnityEngine.GameObject("Car 1 Bogie B") },
+            new[] { new UnityEngine.GameObject("Car 2 Bogie A"), new UnityEngine.GameObject("Car 2 Bogie B") },
+            new[] { new UnityEngine.GameObject("Car 3 Bogie A"), new UnityEngine.GameObject("Car 3 Bogie B") }
+        };
+        var bogieOffsets = new[]
+        {
+            new[] { -quarterCarLength, quarterCarLength },
+            new[] { -quarterCarLength, quarterCarLength },
+            new[] { -quarterCarLength, quarterCarLength }
+        };
+        var frontCouplers = new[]
+        {
+            new UnityEngine.GameObject("Car 1 Front Coupler"),
+            new UnityEngine.GameObject("Car 2 Front Coupler"),
+            new UnityEngine.GameObject("Car 3 Front Coupler")
+        };
+        var rearCouplers = new[]
+        {
+            new UnityEngine.GameObject("Car 1 Rear Coupler"),
+            new UnityEngine.GameObject("Car 2 Rear Coupler"),
+            new UnityEngine.GameObject("Car 3 Rear Coupler")
+        };
+        Assert(consistVisual.ConfigureRunningGear(
+            bogies, bogieOffsets, frontCouplers, rearCouplers, out diagnostic),
+            "bogie/coupler model bindings failed: " + diagnostic);
+        Assert(consistVisual.HasBogieBindings && consistVisual.HasCouplerBindings &&
+            consistVisual.RefreshPoses(out diagnostic),
+            "bogie/coupler transforms could not be refreshed: " + diagnostic);
+        BveVehiclePose expectedBogiePose;
+        Assert(controller.TryGetConsistCarFeaturePose(
+            0, quarterCarLength, 0.0, 0.0,
+            out expectedBogiePose, out diagnostic) &&
+            Math.Abs(bogies[0][1].transform.position.z -
+                (float)expectedBogiePose.Position.Z) < 1e-4,
+            "front bogie did not follow its model-defined longitudinal offset");
+        BveVehiclePose expectedCouplerPose;
+        Assert(controller.TryGetConsistCarFeaturePose(
+            0, controller.ConsistLayout.CarLengthM * 0.5, 0.0, 0.0,
+            out expectedCouplerPose, out diagnostic) &&
+            Math.Abs(frontCouplers[0].transform.position.z -
+                (float)expectedCouplerPose.Position.Z) < 1e-4,
+            "front coupler did not follow the car end position");
+        Assert(!consistVisual.ConfigureRunningGear(
+            new[] { new[] { new UnityEngine.GameObject("Invalid Bogie") } },
+            new[] { new[] { double.NaN } }, null, null, out diagnostic),
+            "running gear accepted an invalid bogie offset");
         Assert(!consistVisual.Configure(controller,
             new[] { carModels[0], carModels[1] }, out diagnostic),
             "consist visual runtime accepted a model count mismatch");
