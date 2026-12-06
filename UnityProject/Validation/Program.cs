@@ -1182,8 +1182,8 @@ internal static class Program
             controller.PowerStepState.CurveIndex == 1 &&
             controller.LastPowerSample != null &&
             Math.Abs(controller.LastPowerSample.TractiveOrBrakeForceN - 20000.0) < 1e-6 &&
-            Math.Abs(controller.LastPowerSample.AppliedForceN - 15000.0) < 1e-6,
-            "runtime controller did not advance, cap, and sample the selected BVE power curve");
+            Math.Abs(controller.LastPowerSample.MaximumForceN - 15000.0) < 1e-6,
+            "runtime controller did not advance and retain the empty/full-load curves the selected BVE power curve");
 
         double speedBeforeBveBrake = controller.MotionState.SpeedMps;
         controller.SetController(0, 8, 1);
