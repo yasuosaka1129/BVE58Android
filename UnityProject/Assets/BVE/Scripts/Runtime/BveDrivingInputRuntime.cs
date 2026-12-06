@@ -50,8 +50,17 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
         controller.SetController(powerNotch, brakeNotch, direction);
         string diagnostic;
-        if (!controller.Step(Mathf.Clamp(Time.deltaTime, 0.001f, 0.05f), out diagnostic))
+        float simulationDelta = Mathf.Clamp(Time.deltaTime, 0.001f, 0.05f);
+        if (!controller.Step(simulationDelta, out diagnostic))
+        {
             lastDiagnostic = diagnostic;
+        }
+        else
+        {
+            BveDayNightLightingRuntime clock = BveDayNightLightingRuntime.Active;
+            if (clock != null && clock.ScheduleLinked)
+                clock.AdvanceScheduleClock(simulationDelta);
+        }
         UpdateCamera();
     }
 
