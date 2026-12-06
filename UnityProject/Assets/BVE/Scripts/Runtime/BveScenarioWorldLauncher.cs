@@ -42,6 +42,21 @@ public static class BveScenarioWorldLauncher
         IBveScenarioTree scenarioTree,
         BveWorldRuntime world)
     {
+        return Open(scenario, routeIndex, vehicleIndex, null, scenarioTree, world);
+    }
+
+    /// <summary>
+    /// Opens a route with an explicitly selected Vehicle.txt from the Scenarios
+    /// tree. This supports routes whose Scenario file has no Vehicle entry.
+    /// </summary>
+    public static BveScenarioWorldLoadResult Open(
+        BveScenarioInfo scenario,
+        int routeIndex,
+        int vehicleIndex,
+        string selectedVehiclePath,
+        IBveScenarioTree scenarioTree,
+        BveWorldRuntime world)
+    {
         var result = new BveScenarioWorldLoadResult();
 
         if (world == null)
@@ -57,6 +72,22 @@ public static class BveScenarioWorldLauncher
             return result;
 
         result.Plan = planResult.Plan;
+        if (!string.IsNullOrWhiteSpace(selectedVehiclePath))
+        {
+            List<BveVehicleCatalogEntry> availableVehicles =
+                BveVehicleCatalog.Scan(scenarioTree, result.Diagnostics);
+            string normalizedVehiclePath;
+            if (!BveScenarioReferenceResolver.TryNormalizeTreePath(
+                selectedVehiclePath, out normalizedVehiclePath) ||
+                !BveVehicleCatalog.ContainsPath(availableVehicles, normalizedVehiclePath))
+            {
+                result.Diagnostics.Add(
+                    "選択した Vehicle.txt が Scenarios フォルダー内の有効な車両ファイルではありません。");
+                return result;
+            }
+            result.Plan.VehiclePath = normalizedVehiclePath;
+            result.Plan.VehicleWeight = 1f;
+        }
         result.Route = BveRouteLoader.Load(result.Plan, scenarioTree);
         if (result.Route == null || !result.Route.Success)
         {
