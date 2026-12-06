@@ -361,6 +361,11 @@ public sealed class BveWorldRuntime : MonoBehaviour
             diagnostic = "走行開始には、路線の読み込みが必要です。";
             return false;
         }
+        if (playerTrain != null)
+        {
+            diagnostic = "すでに運転中です。先に運転を終了してください。";
+            return false;
+        }
 
         BveTrackRailGeometry drivingRail = null;
         for (int i = 0; i < routeGeometries.Count; i++)
@@ -394,6 +399,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
         }
 
         GameObject train = new GameObject("BVE Player Train Preview");
+        train.transform.SetParent(transform, true);
         try
         {
             MeshFilter filter = train.AddComponent<MeshFilter>();
@@ -602,6 +608,9 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 return false;
             }
 
+            // Keep generated route geometry under the runtime root so it is
+            // released with the world instead of becoming an orphaned scene object.
+            replacementRoot.transform.SetParent(transform, false);
             GameObject previousRoot = trackRoot;
             trackRoot = replacementRoot;
             if (previousRoot != null)
