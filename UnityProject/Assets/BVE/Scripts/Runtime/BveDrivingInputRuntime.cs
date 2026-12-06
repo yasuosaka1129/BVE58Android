@@ -238,14 +238,14 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         float panelWidth = Screen.width - 16f;
         if (panelWidth > 340f) panelWidth = 340f;
         float panelX = (Screen.width - panelWidth) * 0.5f;
-        float panelY = Screen.height - 166f;
+        float panelY = Screen.height - 180f;
         double speedMps = controller.MotionState.SpeedMps;
         if (speedMps < 0.0) speedMps = -speedMps;
         float speedKmh = (float)(speedMps * 3.6);
         string panelTitle = panel2Config == null
             ? "運転台計器（基本表示）"
             : "運転台計器（Panel2画像未読込）";
-        GUI.Box(new Rect(panelX, panelY, panelWidth, 96f), panelTitle);
+        GUI.Box(new Rect(panelX, panelY, panelWidth, 110f), panelTitle);
         GUI.Label(new Rect(panelX + 10f, panelY + 22f, panelWidth - 20f, 20f),
             "速度計  " + FormatInstrumentValue(speedKmh, "km/h", 160f));
         GUI.Label(new Rect(panelX + 10f, panelY + 42f, panelWidth - 20f, 18f),
@@ -258,8 +258,16 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         else
             currentText += "   制動 --";
         GUI.Label(new Rect(panelX + 10f, panelY + 60f, panelWidth - 20f, 18f), currentText);
+        string accelerationText = controller.HasMotionTelemetry
+            ? "加速度 " + controller.LongitudinalAccelerationMps2.ToString("+0.00;-0.00;0.00") + " m/s²"
+            : "加速度 --";
+        string brakeForceText = controller.HasBrakeForceTelemetry
+            ? "制動力 " + (controller.BrakeForceN / 1000.0).ToString("0.0") + " kN"
+            : "制動力 --";
+        GUI.Label(new Rect(panelX + 10f, panelY + 78f, panelWidth - 20f, 16f),
+            accelerationText + "   " + brakeForceText);
         if (panel2Config != null)
-            GUI.Label(new Rect(panelX + 10f, panelY + 78f, panelWidth - 20f, 16f),
+            GUI.Label(new Rect(panelX + 10f, panelY + 94f, panelWidth - 20f, 16f),
                 "Panel2要素 " + panel2Config.Elements.Count + " 件 / X解像度 " +
                 panel2Config.Width);
     }
