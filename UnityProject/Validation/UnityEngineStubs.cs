@@ -29,6 +29,17 @@ namespace UnityEngine
         protected Coroutine StartCoroutine(IEnumerator routine) { return new Coroutine(); }
     }
 
+    public struct Rect
+    {
+        public Rect(float x, float y, float width, float height) { }
+    }
+    public static class GUI
+    {
+        public static bool Button(Rect position, string text) { return false; }
+        public static void Box(Rect position, string text) { }
+        public static void Label(Rect position, string text) { }
+        public static float HorizontalSlider(Rect position, float value, float leftValue, float rightValue) { return value; }
+    }
     public sealed class Transform
     {
         public Vector3 position;
