@@ -130,6 +130,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
     private GameObject trackRoot;
     private static BveWorldRuntime activeInstance;
 
+    public BveStructureLoadCatalog StructureCatalog { get; private set; }
+
     public static BveWorldRuntime Active
     {
         get { return activeInstance; }
@@ -143,6 +145,10 @@ public sealed class BveWorldRuntime : MonoBehaviour
             diagnostics.Add("路線ドキュメントがありません。");
             return false;
         }
+
+        StructureCatalog = BveStructureLoadParser.ParseDocument(document);
+        if (StructureCatalog != null && StructureCatalog.Diagnostics != null)
+            diagnostics.AddRange(StructureCatalog.Diagnostics);
 
         BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
         BveRouteTrackStateResult interpreted =
