@@ -20,6 +20,67 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public int Direction { get; private set; }
     public int LastTravelDirection { get; private set; }
     public BVE.Unity.BveVehicleAudioRuntime AudioRuntime { get; private set; }
+    public BveVehiclePerformanceLoader.Result VehiclePerformance { get; private set; }
+    public BveVehicleStepControlState PowerStepState { get; private set; }
+    public BveVehicleStepControlState BrakeStepState { get; private set; }
+    public BveVehiclePerformanceSample LastPowerSample { get; private set; }
+    public BveVehiclePerformanceSample LastBrakeSample { get; private set; }
+
+    /// <summary>
+    /// Attaches already-loaded BVE performance tables. Curve 0 is the safe
+    /// initial state; step tables determine later transitions.
+    /// </summary>
+    public bool ConfigurePerformance(
+        BveVehiclePerformanceLoader.Result performance,
+        out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (performance == null || performance.Tables == null)
+        {
+            diagnostic = "車両性能データがありません。";
+            return false;
+        }
+
+        BveVehiclePerformanceTable powerForce;
+        BveVehiclePerformanceTable powerCurrent;
+        if (!performance.Tables.TryGetValue("Power.Force", out powerForce) ||
+            !performance.Tables.TryGetValue("Power.Current", out powerCurrent) ||
+            powerForce.CurveCount < 1 ||
+            powerForce.CurveCount != powerCurrent.CurveCount)
+        {
+            diagnostic = "Power の Force / Current テーブルが不正です。";
+            return false;
+        }
+
+        BveVehiclePerformanceTable brakeForce;
+        BveVehiclePerformanceTable brakeCurrent;
+        if (!performance.Tables.TryGetValue("Brake.Force", out brakeForce) ||
+            !performance.Tables.TryGetValue("Brake.Current", out brakeCurrent) ||
+            brakeForce.CurveCount < 1 ||
+            brakeForce.CurveCount != brakeCurrent.CurveCount)
+        {
+            diagnostic = "Brake の Force / Current テーブルが不正です。";
+            return false;
+        }
+
+        BveVehicleStepParameterTable powerParameters;
+        BveVehicleStepParameterTable brakeParameters;
+        performance.StepParameters.TryGetValue("Power.Params", out powerParameters);
+        performance.StepParameters.TryGetValue("Brake.Params", out brakeParameters);
+        if ((powerParameters != null && powerParameters.CurveCount != powerForce.CurveCount) ||
+            (brakeParameters != null && brakeParameters.CurveCount != brakeForce.CurveCount))
+        {
+            diagnostic = "Params と性能テーブルの特性曲線数が一致しません。";
+            return false;
+        }
+
+        VehiclePerformance = performance;
+        PowerStepState = new BveVehicleStepControlState();
+        BrakeStepState = new BveVehicleStepControlState();
+        LastPowerSample = null;
+        LastBrakeSample = null;
+        return true;
+    }
 
     public bool Initialize(
         GameObject vehicleObject,
@@ -79,6 +140,52 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             Direction, deltaTimeSeconds, out nextState, out diagnostic))
             return false;
 
+        BveVehicleStepControlState nextPowerStep = PowerStepState;
+        BveVehicleStepControlState nextBrakeStep = BrakeStepState;
+        BveVehiclePerformanceSample nextPowerSample = null;
+        BveVehiclePerformanceSample nextBrakeSample = null;
+        if (VehiclePerformance != null)
+        {
+            BveVehicleStepParameterTable powerParameters;
+            if (VehiclePerformance.StepParameters.TryGetValue("Power.Params", out powerParameters))
+            {
+                if (nextPowerStep == null) nextPowerStep = new BveVehicleStepControlState();
+                if (!BveVehicleStepController.TryAdvance(
+                    powerParameters, nextPowerStep, PowerNotch, deltaTimeSeconds,
+                    out nextPowerStep, out diagnostic))
+                    return false;
+            }
+            else if (nextPowerStep == null)
+                nextPowerStep = new BveVehicleStepControlState();
+
+            BveVehicleStepParameterTable brakeParameters;
+            if (VehiclePerformance.StepParameters.TryGetValue("Brake.Params", out brakeParameters))
+            {
+                if (nextBrakeStep == null) nextBrakeStep = new BveVehicleStepControlState();
+                if (!BveVehicleStepController.TryAdvance(
+                    brakeParameters, nextBrakeStep, BrakeNotch, deltaTimeSeconds,
+                    out nextBrakeStep, out diagnostic))
+                    return false;
+            }
+            else if (nextBrakeStep == null)
+                nextBrakeStep = new BveVehicleStepControlState();
+
+            if (PowerNotch > 0 &&
+                !BveVehiclePerformanceEvaluator.TryEvaluate(
+                    VehiclePerformance, "Power",
+                    nextState.SpeedMps * 3.6,
+                    nextPowerStep.CurveIndex,
+                    out nextPowerSample, out diagnostic))
+                return false;
+            if (BrakeNotch > 0 &&
+                !BveVehiclePerformanceEvaluator.TryEvaluate(
+                    VehiclePerformance, "Brake",
+                    nextState.SpeedMps * 3.6,
+                    nextBrakeStep.CurveIndex,
+                    out nextBrakeSample, out diagnostic))
+                return false;
+        }
+
         BveVehiclePose nextPose;
         if (!BveVehicleTrackPose.TryEvaluate(
             RailGeometry, RouteStartTrackPosition,
@@ -89,6 +196,13 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         // Commit simulation state only after the new track pose is valid.
         MotionState = nextState;
         CurrentPose = nextPose;
+        if (VehiclePerformance != null)
+        {
+            PowerStepState = nextPowerStep;
+            BrakeStepState = nextBrakeStep;
+            LastPowerSample = nextPowerSample;
+            LastBrakeSample = nextBrakeSample;
+        }
         VehicleObject.transform.position = ToUnity(nextPose.Position);
         VehicleObject.transform.rotation = Quaternion.LookRotation(
             ToUnity(nextPose.Forward), ToUnity(nextPose.Up));
