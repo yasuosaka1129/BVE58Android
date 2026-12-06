@@ -659,14 +659,16 @@ internal static class Program
 
         runtime.SetMorning();
         Assert(Math.Abs(runtime.TimeOfDayHours - 7.5f) < 1e-6 &&
-            light.intensity > 0.4f && light.shadowStrength > 0.5f,
+            light.intensity > 0.4f && light.shadowStrength > 0.5f &&
+            light.enabled,
             "morning preset did not apply warm daylight and shadows");
 
         runtime.SetEvening();
         float eveningIntensity = light.intensity;
         runtime.SetNight();
         Assert(eveningIntensity > light.intensity &&
-            light.intensity < 0.1f && light.shadowStrength < 0.2f,
+            light.intensity < 0.1f && light.shadowStrength < 0.2f &&
+            !light.enabled,
             "night preset did not reduce direct light and shadow strength");
 
         runtime.SetNoon();
