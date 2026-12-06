@@ -640,7 +640,7 @@ internal static class Program
             opened.Plan.RoutePath == "Sample/route.map" &&
             opened.Plan.VehiclePath == "Sample/vehicle.train",
             "scenario launch plan paths were not preserved");
-        Assert(opened.Route != null && opened.Route.Document.Commands.Count == 7,
+        Assert(opened.Route != null && opened.Route.Document.Commands.Count == 10,
             "route commands did not reach the world launch result");
         Assert(world.StructureModels != null && world.StructureModels.IsValid &&
             world.StructureModels.Root != null &&
