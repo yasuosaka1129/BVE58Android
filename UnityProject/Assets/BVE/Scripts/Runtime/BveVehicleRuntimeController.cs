@@ -30,6 +30,8 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public BveVehiclePerformanceSample LastBrakeSample { get; private set; }
     public bool LoadCompensatingEnabled { get; private set; }
     public double LoadCompensationRatio { get; private set; }
+    public int PassengerCount { get; private set; }
+    public int PassengerCapacity { get; private set; }
 
     /// <summary>Registers a passenger rig so it reacts to this vehicle's acceleration.</summary>
     public bool RegisterPassengerRuntime(BvePassengerMotionRuntime passenger)
@@ -104,10 +106,28 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         VehiclePerformance = performance;
         LoadCompensatingEnabled = loadCompensatingEnabled;
         LoadCompensationRatio = 0.0;
+        PassengerCount = 0;
+        PassengerCapacity = 0;
         PowerStepState = new BveVehicleStepControlState();
         BrakeStepState = new BveVehicleStepControlState();
         LastPowerSample = null;
         LastBrakeSample = null;
+        return true;
+    }
+
+    /// <summary>
+    /// Updates the load ratio from the current passenger count and rated capacity.
+    /// Over-capacity counts are accepted but the compensation ratio is capped at 1.
+    /// </summary>
+    public bool SetPassengerLoad(int passengerCount, int passengerCapacity)
+    {
+        if (passengerCount < 0 || passengerCapacity <= 0)
+            return false;
+        PassengerCount = passengerCount;
+        PassengerCapacity = passengerCapacity;
+        double ratio = Math.Min(1.0,
+            (double)passengerCount / passengerCapacity);
+        LoadCompensationRatio = ratio;
         return true;
     }
 
