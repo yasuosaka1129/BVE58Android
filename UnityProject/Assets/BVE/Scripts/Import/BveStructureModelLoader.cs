@@ -80,12 +80,9 @@ public static class BveStructureModelLoader
                     if (bytes == null)
                         throw new InvalidOperationException("モデルファイルの読み込み結果が null です。");
 
-                    string header = Encoding.ASCII.GetString(bytes, 0,
-                        Math.Min(bytes.Length, 128));
                     // Text .x headers declare token width, not a character encoding.
-                    // Keep the default decoder explicit; legacy non-ASCII model text
-                    // will be surfaced as a parsing limitation rather than misreading
-                    // the token-width marker as a charset name.
+                    // Decode as UTF-8 for now; legacy non-ASCII model text still needs
+                    // a dedicated encoding policy and is reported by parser diagnostics.
                     string modelText = BveTextEncodingDecoder.Decode(bytes, "utf-8");
                     BveXModel parsed = BveXModelParser.Parse(modelText);
                     if (parsed == null || !parsed.IsValid)
@@ -106,6 +103,58 @@ public static class BveStructureModelLoader
                         result.Diagnostics.AddRange(model.Diagnostics);
                         if (!model.IsValid || model.GameObject == null)
                             continue;
+
+                        BveXMesh sourceMesh = parsed.Meshes[meshIndex];
+                        for (int materialIndex = 0;
+                            materialIndex < sourceMesh.Materials.Count &&
+                            materialIndex < model.Materials.Count;
+                            materialIndex++)
+                        {
+                            BveXMaterial sourceMaterial = sourceMesh.Materials[materialIndex];
+                            if (sourceMaterial == null ||
+                                string.IsNullOrWhiteSpace(sourceMaterial.TextureFilename))
+                                continue;
+
+                            BveAssetReferenceResult textureReference =
+                                BveAssetReferenceResolver.Resolve(
+                                    reference.ResolvedPath,
+                                    sourceMaterial.TextureFilename,
+                                    availablePaths);
+                            if (textureReference == null || !textureReference.Exists)
+                            {
+                                result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                                    ") のテクスチャを解決できません: " +
+                                    sourceMaterial.TextureFilename);
+                                continue;
+                            }
+
+                            try
+                            {
+                                byte[] textureBytes =
+                                    scenarioTree.ReadAllBytes(textureReference.ResolvedPath);
+                                Texture2D texture;
+                                string textureDiagnostic;
+                                if (BveXUnityTextureLoader.TryLoad(
+                                    textureReference.ResolvedPath,
+                                    textureBytes,
+                                    out texture,
+                                    out textureDiagnostic))
+                                {
+                                    model.Materials[materialIndex].mainTexture = texture;
+                                }
+                                else
+                                {
+                                    result.Diagnostics.Add(textureDiagnostic);
+                                }
+                            }
+                            catch (Exception textureException)
+                            {
+                                result.Diagnostics.Add("テクスチャ読み込みに失敗しました: " +
+                                    textureReference.ResolvedPath + " (" +
+                                    textureException.Message + ")");
+                            }
+                        }
+
                         model.GameObject.transform.SetParent(root.transform, false);
                         instances.Add(model.GameObject);
                     }
