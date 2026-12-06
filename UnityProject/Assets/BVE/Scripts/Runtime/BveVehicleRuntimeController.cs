@@ -184,14 +184,14 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             if (PowerNotch > 0 &&
                 !BveVehiclePerformanceEvaluator.TryEvaluate(
                     VehiclePerformance, "Power",
-                    nextState.SpeedMps * 3.6,
+                    MotionState.SpeedMps * 3.6,
                     nextPowerStep.CurveIndex,
                     out nextPowerSample, out diagnostic))
                 return false;
             if (BrakeNotch > 0 &&
                 !BveVehiclePerformanceEvaluator.TryEvaluate(
                     VehiclePerformance, "Brake",
-                    nextState.SpeedMps * 3.6,
+                    MotionState.SpeedMps * 3.6,
                     nextBrakeStep.CurveIndex,
                     out nextBrakeSample, out diagnostic))
                 return false;
