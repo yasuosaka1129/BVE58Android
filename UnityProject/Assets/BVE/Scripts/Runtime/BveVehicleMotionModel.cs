@@ -40,6 +40,42 @@ public static class BveVehicleMotionModel
         out BveVehicleMotionState next,
         out string diagnostic)
     {
+        return TryStepInternal(config, state, powerNotch, brakeNotch,
+            direction, deltaTimeSeconds, false, 0.0, 0.0, out next, out diagnostic);
+    }
+
+    /// <summary>
+    /// Advances motion using force values sampled from the vehicle's BVE
+    /// performance tables. Forces are in Newtons and must be non-negative.
+    /// </summary>
+    public static bool TryStepWithForces(
+        BveVehicleMotionConfig config,
+        BveVehicleMotionState state,
+        double tractiveForceN,
+        double brakingForceN,
+        int direction,
+        double deltaTimeSeconds,
+        out BveVehicleMotionState next,
+        out string diagnostic)
+    {
+        return TryStepInternal(config, state, 0, 0, direction,
+            deltaTimeSeconds, true, tractiveForceN, brakingForceN,
+            out next, out diagnostic);
+    }
+
+    private static bool TryStepInternal(
+        BveVehicleMotionConfig config,
+        BveVehicleMotionState state,
+        int powerNotch,
+        int brakeNotch,
+        int direction,
+        double deltaTimeSeconds,
+        bool usePerformanceForces,
+        double tractiveForceN,
+        double brakingForceN,
+        out BveVehicleMotionState next,
+        out string diagnostic)
+    {
         next = null;
         diagnostic = string.Empty;
         if (config == null || state == null)
@@ -47,7 +83,10 @@ public static class BveVehicleMotionModel
             diagnostic = "車両の設定または状態がありません。";
             return false;
         }
-        if (!IsFinite(config.MassKg) || config.MassKg <= 0.0 ||
+        if ((usePerformanceForces &&
+                (!IsFinite(tractiveForceN) || tractiveForceN < 0.0 ||
+                 !IsFinite(brakingForceN) || brakingForceN < 0.0)) ||
+            !IsFinite(config.MassKg) || config.MassKg <= 0.0 ||
             !IsFinite(config.MaximumTractiveEffortN) || config.MaximumTractiveEffortN < 0.0 ||
             !IsFinite(config.MaximumBrakeDecelerationMps2) ||
                 config.MaximumBrakeDecelerationMps2 < 0.0 ||
@@ -77,8 +116,11 @@ public static class BveVehicleMotionModel
             (double)brake / config.BrakeNotchCount;
 
         double traction = direction == 0 ? 0.0 :
-            config.MaximumTractiveEffortN * powerRatio;
-        double braking = config.MaximumBrakeDecelerationMps2 * brakeRatio;
+            (usePerformanceForces ? tractiveForceN :
+                config.MaximumTractiveEffortN * powerRatio);
+        double braking = usePerformanceForces
+            ? brakingForceN / config.MassKg
+            : config.MaximumBrakeDecelerationMps2 * brakeRatio;
         double resistance = state.SpeedMps <= 1e-9 ? 0.0 :
             config.RollingResistanceN +
             config.AerodynamicDragNPerMpsSquared * state.SpeedMps * state.SpeedMps;
