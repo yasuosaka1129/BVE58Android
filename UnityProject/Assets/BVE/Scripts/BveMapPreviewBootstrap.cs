@@ -1705,18 +1705,32 @@ namespace BVE.Unity
             GUIStyle tickStyle = new GUIStyle(GUI.skin.label);
             tickStyle.fontSize = Mathf.Clamp(Screen.width / 58, 10, 14);
             tickStyle.alignment = TextAnchor.MiddleRight;
+            bool reverseVerticalDirection = prefix == "P";
             for (int i = 0; i <= maximumNotch; i++)
             {
                 float normalized = (float)i / maximumNotch;
-                float y = rail.yMax - normalized * rail.height;
+                // Power: P0 is at the bottom and higher power notches are
+                // reached by dragging downward. Brake keeps the conventional
+                // arrangement: B0 at the bottom, stronger braking upward.
+                float y = reverseVerticalDirection
+                    ? rail.y + normalized * rail.height
+                    : rail.yMax - normalized * rail.height;
                 GUI.Label(new Rect(rect.x + 1f, y - 9f, rect.width * 0.31f, 18f),
                     prefix + i.ToString(), tickStyle);
                 GUI.Box(new Rect(rail.x - 8f, y - 1f, rail.width + 16f, 2f),
                     GUIContent.none);
             }
 
-            float nextValue = GUI.VerticalSlider(rail, notch, maximumNotch, 0f);
-            int selected = Mathf.Clamp(Mathf.RoundToInt(nextValue), 0, maximumNotch);
+            // Unity's vertical slider increases toward the top. Invert only
+            // the power slider's displayed value so upward motion reduces P
+            // and downward motion increases P; brake direction remains normal.
+            float sliderValue = reverseVerticalDirection
+                ? maximumNotch - notch : notch;
+            float nextValue = GUI.VerticalSlider(rail, sliderValue, maximumNotch, 0f);
+            int selected = reverseVerticalDirection
+                ? maximumNotch - Mathf.RoundToInt(nextValue)
+                : Mathf.RoundToInt(nextValue);
+            selected = Mathf.Clamp(selected, 0, maximumNotch);
             if (selected != notch)
             {
                 notch = selected;
