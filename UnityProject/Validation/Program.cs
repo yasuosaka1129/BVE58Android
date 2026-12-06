@@ -848,6 +848,9 @@ internal static class Program
             Math.Abs(stationTimetable.Stops[0].DwellSeconds - 120.0) < 0.01 &&
             Math.Abs(stationTimetable.Stops[1].DwellSeconds - 90.0) < 0.01,
             "station arrival/departure times or dwell duration were not parsed");
+        Assert(stationTimetable.FindNextStop(25.0, 1).StationIndex == 1 &&
+            stationTimetable.FindNextStop(125.0, -1).StationIndex == 1,
+            "next scheduled station lookup did not respect travel direction");
 
         BveRouteDocument midnight = BveRouteTextParser.Parse(
             "timetable-midnight.map",
