@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 
 /// <summary>
-/// Parsed argument list for a single raw BVE route statement.
+/// Parsed argument list for a single BVE route statement.
 /// Values remain strings because command-specific typing is handled later.
 /// </summary>
 [Serializable]
@@ -17,8 +17,8 @@ public sealed class BveRouteCommandArguments
 }
 
 /// <summary>
-/// Tokenizes the common command(expression) shape without assigning BVE
-/// semantics. Quoted commas and escaped doubled quotes are preserved.
+/// Tokenizes BVE command(expression) syntax. Both quote styles are accepted,
+/// including modern selectors such as Track['Right'].Position(...).
 /// </summary>
 public static class BveRouteCommandTokenizer
 {
@@ -71,23 +71,31 @@ public static class BveRouteCommandTokenizer
         if (argumentText.Trim().Length == 0) return result;
 
         var current = new StringBuilder();
-        bool inQuotes = false;
+        char quote = '\0';
         for (int i = 0; i < argumentText.Length; i++)
         {
             char c = argumentText[i];
-            if (c == '"')
+            if (c == '"' || c == '\'')
             {
-                if (inQuotes && i + 1 < argumentText.Length && argumentText[i + 1] == '"')
+                if (quote == c && i + 1 < argumentText.Length && argumentText[i + 1] == c)
                 {
-                    current.Append('"');
+                    current.Append(c);
                     i++;
+                }
+                else if (quote == '\0')
+                {
+                    quote = c;
+                }
+                else if (quote == c)
+                {
+                    quote = '\0';
                 }
                 else
                 {
-                    inQuotes = !inQuotes;
+                    current.Append(c);
                 }
             }
-            else if (c == ',' && !inQuotes)
+            else if (c == ',' && quote == '\0')
             {
                 result.Values.Add(current.ToString().Trim());
                 current.Length = 0;
@@ -98,7 +106,7 @@ public static class BveRouteCommandTokenizer
             }
         }
 
-        if (inQuotes)
+        if (quote != '\0')
         {
             result.Diagnostic = "文字列引数の引用符が閉じていません。";
             return result;
@@ -111,22 +119,22 @@ public static class BveRouteCommandTokenizer
     private static int FindClosingParenthesis(string value, int openIndex)
     {
         int depth = 0;
-        bool inQuotes = false;
+        char quote = '\0';
         for (int i = openIndex; i < value.Length; i++)
         {
             char c = value[i];
-            if (c == '"')
+            if (c == '"' || c == '\'')
             {
-                // A doubled quote inside a quoted string represents one literal quote.
-                if (inQuotes && i + 1 < value.Length && value[i + 1] == '"')
+                if (quote == c && i + 1 < value.Length && value[i + 1] == c)
                 {
                     i++;
                     continue;
                 }
-                inQuotes = !inQuotes;
+                if (quote == '\0') quote = c;
+                else if (quote == c) quote = '\0';
                 continue;
             }
-            if (inQuotes) continue;
+            if (quote != '\0') continue;
 
             if (c == '(') depth++;
             else if (c == ')')
