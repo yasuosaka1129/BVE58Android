@@ -8,6 +8,7 @@ internal static class Program
         try
         {
             TestCommandChainAndArguments();
+            TestFreeObjParser();
             TestRouteParseAndTimeline();
             TestScenarioReferenceSafety();
             TestIndependentRailGeometry();
@@ -55,6 +56,38 @@ internal static class Program
 
         parsed = BveRouteCommandTokenizer.Tokenize(".Rail(0)unexpected");
         Assert(!string.IsNullOrEmpty(parsed.Diagnostic), "trailing command text was accepted");
+    }
+
+    private static void TestFreeObjParser()
+    {
+        BveRouteDocument document = BveRouteTextParser.Parse(
+            "freeobj.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Structure.FreeObj(2, \\"objects/tree.x\\")\\n" +
+            "25; .Rail(1).FreeObj(2).Put(3, 4, 5)\\n");
+        BveFreeObjCatalog catalog = BveFreeObjParser.ParseDocument(document);
+        Assert(catalog.Declarations.Count == 1 &&
+            catalog.Declarations[2].ModelPath == "objects/tree.x",
+            "FreeObj model declaration was not parsed");
+        Assert(catalog.Placements.Count == 1 &&
+            catalog.Placements[0].Index == 2 &&
+            catalog.Placements[0].RailIndex == 1 &&
+            Math.Abs(catalog.Placements[0].TrackPosition - 25.0) < 1e-9 &&
+            Math.Abs(catalog.Placements[0].X - 3.0) < 1e-9 &&
+            Math.Abs(catalog.Placements[0].Y - 4.0) < 1e-9 &&
+            Math.Abs(catalog.Placements[0].Z - 5.0) < 1e-9,
+            "FreeObj placement or rail selection was not preserved");
+
+        BveRouteDocument invalid = BveRouteTextParser.Parse(
+            "freeobj-invalid.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Structure.FreeObj(-1, \\"../escape.x\\")\\n" +
+            "5; .FreeObj(2).Put(0, NaN, 0)\\n");
+        BveFreeObjCatalog invalidCatalog = BveFreeObjParser.ParseDocument(invalid);
+        Assert(invalidCatalog.Declarations.Count == 0 &&
+            invalidCatalog.Placements.Count == 0 &&
+            invalidCatalog.Diagnostics.Count >= 2,
+            "invalid FreeObj index or placement values were accepted");
     }
 
     private static void TestRouteParseAndTimeline()
