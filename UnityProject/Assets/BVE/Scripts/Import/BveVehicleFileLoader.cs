@@ -107,6 +107,12 @@ public static class BveVehicleFileLoader
                     " : " + reference.Diagnostic);
         }
 
+        BveVehicleFileReference ats64 = document.Get("Ats64");
+        BveVehicleFileReference ats32 = document.Get("Ats32");
+        if ((ats64 != null && ats64.Exists) || (ats32 != null && ats32.Exists))
+            document.Diagnostics.Add(
+                "ATSプラグインの参照先は確認しましたが、Windows用DLLはAndroid上で実行しません。");
+
         return document;
     }
 
