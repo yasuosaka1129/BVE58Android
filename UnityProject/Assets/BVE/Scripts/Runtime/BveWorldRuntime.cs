@@ -128,6 +128,7 @@ public static class BveTrackRibbonMeshBuilder
 public sealed class BveWorldRuntime : MonoBehaviour
 {
     private GameObject trackRoot;
+    private GameObject playerTrain;
     private List<BveTrackRailGeometry> routeGeometries = new List<BveTrackRailGeometry>();
     private static BveWorldRuntime activeInstance;
 
@@ -141,9 +142,23 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
     public BveStructureModelLoadResult FreeObjModels { get; private set; }
 
+    public BveScenarioSelectionUI SelectionUI { get; private set; }
+
     public static BveWorldRuntime Active
     {
         get { return activeInstance; }
+    }
+
+    /// <summary>Stops the current preview train and returns to the scenario picker.</summary>
+    public void ReturnToSelection()
+    {
+        if (playerTrain != null)
+        {
+            UnityEngine.Object.Destroy(playerTrain);
+            playerTrain = null;
+        }
+        if (SelectionUI != null)
+            SelectionUI.ShowSelectionAfterDriving();
     }
 
     public bool LoadRoute(BveRouteDocument document, out List<string> diagnostics)
@@ -459,6 +474,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             BveDrivingInputRuntime input =
                 train.AddComponent<BveDrivingInputRuntime>();
             input.Initialize(controller, loadResult.Panel2Config, scenarioTree);
+            playerTrain = train;
             Camera camera = Camera.main;
             if (camera != null)
                 input.SetCamera(camera);
@@ -615,7 +631,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
         GameObject worldObject = new GameObject("BVE World Runtime");
         activeInstance = worldObject.AddComponent<BveWorldRuntime>();
-        worldObject.AddComponent<BveScenarioSelectionUI>();
+        activeInstance.SelectionUI = worldObject.AddComponent<BveScenarioSelectionUI>();
         BveDayNightLightingRuntime dayNight =
             worldObject.AddComponent<BveDayNightLightingRuntime>();
         dayNight.ConfigureLight(light);
