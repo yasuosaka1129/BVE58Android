@@ -372,9 +372,12 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         string departure = nextStop.HasDepartureTime
             ? BveDayNightLightingRuntime.FormatTime(nextStop.DepartureTimeHours)
             : "--:--";
+        string stationLabel = string.IsNullOrEmpty(nextStop.StationName)
+            ? "駅 " + nextStop.StationIndex
+            : nextStop.StationName;
         GUI.Label(new Rect(16f, 132f, panelWidth - 16f, 22f),
-            "駅 " + nextStop.StationIndex + "  " +
-            distance.ToString("0") + "m  着 " + arrival + "  発 " + departure);
+            stationLabel + "  " + distance.ToString("0") +
+            "m  着 " + arrival + "  発 " + departure);
     }
 
     private void DrawCabInstrumentPanel()
