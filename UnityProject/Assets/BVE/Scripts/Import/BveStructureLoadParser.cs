@@ -1,0 +1,280 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+public sealed class BveStructureLoadInput
+{
+    public string CommandText;
+    public string SourcePath;
+    public int LineNumber;
+    public double TrackPosition;
+}
+
+public sealed class BveStructureLoadDeclaration
+{
+    public int Index;
+    public string ModelPath;
+    public string SourcePath;
+    public int LineNumber;
+    public double TrackPosition;
+}
+
+public sealed class BveStructureLoadCatalog
+{
+    public readonly Dictionary<int, BveStructureLoadDeclaration> Declarations =
+        new Dictionary<int, BveStructureLoadDeclaration>();
+    public readonly List<string> Diagnostics = new List<string>();
+}
+
+/// <summary>
+/// Parses the Structure.Load(index, filename) declaration subset without
+/// depending on Unity APIs. Placement commands and model loading are separate
+/// stages. The parser intentionally accepts one declaration per input.
+/// </summary>
+public static class BveStructureLoadParser
+{
+    private const int MaximumStructureIndex = 1000000;
+    private const int MaximumPathLength = 4096;
+
+    public static BveStructureLoadCatalog Build(
+        IEnumerable<BveStructureLoadInput> inputs)
+    {
+        var catalog = new BveStructureLoadCatalog();
+        if (inputs == null)
+        {
+            catalog.Diagnostics.Add("Structure.Load 入力一覧がありません。");
+            return catalog;
+        }
+
+        foreach (BveStructureLoadInput input in inputs)
+        {
+            BveStructureLoadDeclaration declaration;
+            string diagnostic;
+            if (!TryParse(input, out declaration, out diagnostic))
+            {
+                catalog.Diagnostics.Add(diagnostic);
+                continue;
+            }
+
+            if (catalog.Declarations.ContainsKey(declaration.Index))
+            {
+                catalog.Diagnostics.Add(FormatSource(input) +
+                    " Structure.Load index " + declaration.Index +
+                    " が重複しています。先に定義された宣言を維持します。");
+                continue;
+            }
+            catalog.Declarations.Add(declaration.Index, declaration);
+        }
+        return catalog;
+    }
+
+    public static bool TryParse(
+        BveStructureLoadInput input,
+        out BveStructureLoadDeclaration declaration,
+        out string diagnostic)
+    {
+        declaration = null;
+        diagnostic = string.Empty;
+        if (input == null)
+        {
+            diagnostic = "Structure.Load 入力が null です。";
+            return false;
+        }
+        if (double.IsNaN(input.TrackPosition) ||
+            double.IsInfinity(input.TrackPosition) || input.TrackPosition < 0.0)
+        {
+            diagnostic = FormatSource(input) +
+                " Structure.Load の距離が不正です。";
+            return false;
+        }
+
+        string text = input.CommandText == null
+            ? string.Empty : input.CommandText.Trim();
+        if (text.StartsWith(".", StringComparison.Ordinal))
+            text = text.Substring(1).TrimStart();
+
+        const string commandName = "Structure.Load";
+        if (!text.StartsWith(commandName, StringComparison.OrdinalIgnoreCase))
+        {
+            diagnostic = FormatSource(input) +
+                " Structure.Load 以外のコマンドが渡されました。";
+            return false;
+        }
+
+        int open = commandName.Length;
+        while (open < text.Length && char.IsWhiteSpace(text[open])) open++;
+        if (open >= text.Length || text[open] != '(')
+        {
+            diagnostic = FormatSource(input) +
+                " Structure.Load の引数開始括弧がありません。";
+            return false;
+        }
+
+        int close;
+        List<string> arguments;
+        if (!TryReadArguments(text, open, out close, out arguments, out diagnostic))
+        {
+            diagnostic = FormatSource(input) + " " + diagnostic;
+            return false;
+        }
+        if (close != text.Length - 1)
+        {
+            diagnostic = FormatSource(input) +
+                " Structure.Load の後ろに未対応の文字列があります。";
+            return false;
+        }
+        if (arguments.Count != 2)
+        {
+            diagnostic = FormatSource(input) +
+                " Structure.Load は index と filename の2引数が必要です。";
+            return false;
+        }
+
+        int index;
+        if (!int.TryParse(arguments[0].Trim(), NumberStyles.Integer,
+            CultureInfo.InvariantCulture, out index) ||
+            index < 0 || index > MaximumStructureIndex)
+        {
+            diagnostic = FormatSource(input) +
+                " Structure.Load の index が範囲外または不正です。";
+            return false;
+        }
+
+        string path;
+        if (!TryNormalizeModelPath(arguments[1], out path, out diagnostic))
+        {
+            diagnostic = FormatSource(input) + " " + diagnostic;
+            return false;
+        }
+
+        declaration = new BveStructureLoadDeclaration
+        {
+            Index = index,
+            ModelPath = path,
+            SourcePath = input.SourcePath ?? string.Empty,
+            LineNumber = input.LineNumber,
+            TrackPosition = input.TrackPosition
+        };
+        return true;
+    }
+
+    private static bool TryReadArguments(
+        string text,
+        int open,
+        out int close,
+        out List<string> arguments,
+        out string diagnostic)
+    {
+        close = -1;
+        arguments = new List<string>();
+        diagnostic = string.Empty;
+        var current = new System.Text.StringBuilder();
+        bool quoted = false;
+
+        for (int i = open + 1; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '"')
+            {
+                if (quoted && i + 1 < text.Length && text[i + 1] == '"')
+                {
+                    current.Append('"');
+                    i++;
+                }
+                else
+                {
+                    quoted = !quoted;
+                    current.Append(c);
+                }
+                continue;
+            }
+
+            if (!quoted && c == ',')
+            {
+                arguments.Add(current.ToString().Trim());
+                current.Length = 0;
+                continue;
+            }
+            if (!quoted && c == ')')
+            {
+                arguments.Add(current.ToString().Trim());
+                close = i;
+                if (quoted)
+                {
+                    diagnostic = "Structure.Load の引用符が閉じていません。";
+                    return false;
+                }
+                return true;
+            }
+            current.Append(c);
+        }
+
+        diagnostic = quoted
+            ? "Structure.Load の引用符が閉じていません。"
+            : "Structure.Load の閉じ括弧がありません。";
+        return false;
+    }
+
+    private static bool TryNormalizeModelPath(
+        string raw,
+        out string normalized,
+        out string diagnostic)
+    {
+        normalized = string.Empty;
+        diagnostic = string.Empty;
+        string value = raw == null ? string.Empty : raw.Trim();
+        if (value.Length >= 2 && value[0] == '"' &&
+            value[value.Length - 1] == '"')
+            value = value.Substring(1, value.Length - 2).Replace("""", """);
+
+        if (value.Length == 0 || value.Length > MaximumPathLength)
+        {
+            diagnostic = "Structure.Load の model path が空、または長すぎます。";
+            return false;
+        }
+        if (value.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0)
+        {
+            diagnostic = "Structure.Load の model path に制御文字があります。";
+            return false;
+        }
+
+        value = value.Replace('\\', '/');
+        if (value.StartsWith("/", StringComparison.Ordinal) ||
+            (value.Length >= 2 && char.IsLetter(value[0]) && value[1] == ':'))
+        {
+            diagnostic = "Structure.Load の絶対パスは使用できません。";
+            return false;
+        }
+
+        string[] segments = value.Split('/');
+        var safe = new List<string>();
+        for (int i = 0; i < segments.Length; i++)
+        {
+            string segment = segments[i].Trim();
+            if (segment.Length == 0 || segment == ".") continue;
+            if (segment == "..")
+            {
+                diagnostic = "Structure.Load の model path が Scenarios の範囲外を指しています。";
+                return false;
+            }
+            safe.Add(segment);
+        }
+        if (safe.Count == 0)
+        {
+            diagnostic = "Structure.Load の model path が空です。";
+            return false;
+        }
+
+        normalized = string.Join("/", safe.ToArray());
+        return true;
+    }
+
+    private static string FormatSource(BveStructureLoadInput input)
+    {
+        if (input == null) return "[unknown source]";
+        string path = string.IsNullOrEmpty(input.SourcePath)
+            ? "route" : input.SourcePath;
+        return "[" + path + ":" + input.LineNumber + " @ " +
+            input.TrackPosition.ToString("0.###", CultureInfo.InvariantCulture) + "m]";
+    }
+}
