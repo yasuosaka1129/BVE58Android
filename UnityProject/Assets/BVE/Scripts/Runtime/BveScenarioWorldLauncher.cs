@@ -13,6 +13,8 @@ public sealed class BveScenarioWorldLoadResult
     public BveRouteLoadResult Route;
     public BveVehicleFileDocument Vehicle;
     public BveVehicleSoundConfigLoader.Result VehicleSound;
+    public BveVehicleParametersDocument VehicleParameters;
+    public BveVehicleMotionConfig VehicleMotionConfig;
     public bool WorldRendered;
     public List<string> Diagnostics = new List<string>();
 
@@ -83,6 +85,24 @@ public static class BveScenarioWorldLauncher
                 scenarioTree, result.Plan.VehiclePath);
             if (result.Vehicle != null)
                 result.Diagnostics.AddRange(result.Vehicle.Diagnostics);
+
+            BveVehicleFileReference parametersReference =
+                result.Vehicle == null ? null : result.Vehicle.Get("Parameters");
+            if (parametersReference != null && parametersReference.Exists)
+            {
+                result.VehicleParameters = BveVehicleParametersLoader.Load(
+                    scenarioTree, parametersReference.ResolvedPath);
+                if (result.VehicleParameters != null)
+                {
+                    result.Diagnostics.AddRange(result.VehicleParameters.Diagnostics);
+                    string motionDiagnostic;
+                    if (result.VehicleParameters.TryCreateMotionConfig(
+                        out result.VehicleMotionConfig, out motionDiagnostic))
+                        result.Diagnostics.Add(motionDiagnostic);
+                    else if (!string.IsNullOrEmpty(motionDiagnostic))
+                        result.Diagnostics.Add(motionDiagnostic);
+                }
+            }
 
             BveVehicleFileReference soundReference =
                 result.Vehicle == null ? null : result.Vehicle.Get("Sound");
