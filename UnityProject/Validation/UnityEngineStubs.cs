@@ -57,6 +57,13 @@ namespace UnityEngine
             return components.TryGetValue(typeof(T), out component)
                 ? component as T : null;
         }
+        public T[] GetComponentsInChildren<T>(bool includeInactive) where T : class
+        {
+            var result = new List<T>();
+            foreach (object component in components.Values)
+                if (component is T) result.Add((T)component);
+            return result.ToArray();
+        }
     }
 
     public sealed class Camera : MonoBehaviour
@@ -66,9 +73,29 @@ namespace UnityEngine
     }
 
     public enum LightType { Directional, Point, Spot, Area }
+    public enum LightShadows { None, Hard, Soft }
+    public enum ShadowQuality { Disable, HardOnly, All }
+    public enum ShadowResolution { Low, Medium, High, VeryHigh }
+    public static class QualitySettings
+    {
+        public static ShadowQuality shadows;
+        public static ShadowResolution shadowResolution;
+        public static int shadowCascades;
+        public static float shadowDistance;
+    }
     public sealed class Light : MonoBehaviour
     {
         public LightType type;
+        public LightShadows shadows;
+        public float shadowStrength;
+        public float shadowBias;
+        public float shadowNormalBias;
+        public float shadowNearPlane;
+    }
+    public class Renderer : MonoBehaviour
+    {
+        public ShadowCastingMode shadowCastingMode;
+        public bool receiveShadows;
     }
 
     public sealed class MeshFilter : MonoBehaviour
@@ -76,7 +103,7 @@ namespace UnityEngine
         public Mesh sharedMesh;
     }
 
-    public sealed class MeshRenderer : MonoBehaviour
+    public sealed class MeshRenderer : Renderer
     {
         public Material sharedMaterial;
         public Material[] sharedMaterials;
@@ -227,6 +254,7 @@ namespace UnityEngine
 namespace UnityEngine.Rendering
 {
     public enum IndexFormat { UInt16, UInt32 }
+    public enum ShadowCastingMode { Off, On, TwoSided, ShadowsOnly }
 }
 
 namespace UnityEngine.Networking
