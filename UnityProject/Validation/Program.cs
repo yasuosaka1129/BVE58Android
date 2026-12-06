@@ -1422,7 +1422,7 @@ internal static class Program
         autoVisual.Clear();
         Assert(autoVisual.ConfiguredCarCount == 0,
             "generated model roots were not released by Clear");
-        GameObject[] partialRoots;
+        UnityEngine.GameObject[] partialRoots;
         List<string> modelDiagnostics;
         Assert(!BveVehicleConsistModelFactory.TryCreateCarRoots(
             new[] { parsedCarModel, (BveXModel)null, parsedCarModel },
