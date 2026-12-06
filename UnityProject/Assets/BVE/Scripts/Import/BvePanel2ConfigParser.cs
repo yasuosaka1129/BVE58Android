@@ -1,0 +1,279 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+/// <summary>
+/// Safe first-stage parser for BVE Panel2.cfg. It retains panel geometry,
+/// needle and pilot-lamp definitions without executing arbitrary file paths.
+/// Image rendering and the full BVE subject catalogue are handled separately.
+/// </summary>
+public enum BvePanel2ElementType
+{
+    Needle,
+    PilotLamp,
+    DigitalGauge,
+    DigitalNumber
+}
+
+public sealed class BvePanel2Element
+{
+    public BvePanel2ElementType Type;
+    public string Subject = string.Empty;
+    public string DaytimeImagePath = string.Empty;
+    public string NighttimeImagePath = string.Empty;
+    public double LocationX;
+    public double LocationY;
+    public double OriginX;
+    public double OriginY;
+    public double Minimum;
+    public double Maximum = 1000.0;
+    public double InitialAngle;
+    public double LastAngle = 360.0;
+    public int Layer;
+}
+
+public sealed class BvePanel2ConfigDocument
+{
+    public string SourcePath = string.Empty;
+    public int Width;
+    public int Height;
+    public double CenterX;
+    public double CenterY;
+    public string DaytimeBackgroundPath = string.Empty;
+    public string NighttimeBackgroundPath = string.Empty;
+    public readonly List<BvePanel2Element> Elements = new List<BvePanel2Element>();
+    public readonly List<string> Diagnostics = new List<string>();
+    public bool IsValid;
+}
+
+public static class BvePanel2ConfigParser
+{
+    private const int MaximumTextLength = 1024 * 1024;
+    private const int MaximumElements = 512;
+    private const string Header = "BveTs Panel 2.0";
+
+    public static BvePanel2ConfigDocument Parse(string sourcePath, string text)
+    {
+        var result = new BvePanel2ConfigDocument { SourcePath = sourcePath ?? string.Empty };
+        string normalizedSource;
+        if (!BveScenarioReferenceResolver.TryNormalizeTreePath(sourcePath, out normalizedSource))
+        {
+            result.Diagnostics.Add("Panel2.cfg の配置パスが不正です。");
+            return result;
+        }
+        if (string.IsNullOrEmpty(text) || text.Length > MaximumTextLength)
+        {
+            result.Diagnostics.Add("Panel2.cfg が空、またはサイズ上限を超えています。");
+            return result;
+        }
+
+        string directory = GetDirectory(normalizedSource);
+        string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        bool headerSeen = false;
+        string section = string.Empty;
+        BvePanel2Element current = null;
+
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = StripComment(lines[i]).Trim().TrimStart('\uFEFF');
+            if (line.Length == 0) continue;
+
+            if (!headerSeen)
+            {
+                int colon = line.IndexOf(':');
+                string format = colon < 0 ? line : line.Substring(0, colon).Trim();
+                if (!string.Equals(format, Header, StringComparison.OrdinalIgnoreCase))
+                {
+                    result.Diagnostics.Add("Panel2.cfg の形式ヘッダーが正しくありません。");
+                    return result;
+                }
+                headerSeen = true;
+                continue;
+            }
+
+            if (line[0] == '[' && line[line.Length - 1] == ']')
+            {
+                section = line.Substring(1, line.Length - 2).Trim();
+                current = null;
+                if (string.Equals(section, "Needle", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(section, "PilotLamp", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(section, "DigitalGauge", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(section, "DigitalNumber", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (result.Elements.Count >= MaximumElements)
+                    {
+                        result.Diagnostics.Add("Panel2.cfg の要素数が上限を超えています。");
+                        break;
+                    }
+                    BvePanel2ElementType type;
+                    Enum.TryParse(section, true, out type);
+                    current = new BvePanel2Element { Type = type };
+                    result.Elements.Add(current);
+                }
+                else if (!string.Equals(section, "This", StringComparison.OrdinalIgnoreCase))
+                {
+                    result.Diagnostics.Add((i + 1) + "行目: 未対応セクションを無視しました: " + section);
+                }
+                continue;
+            }
+
+            int equals = line.IndexOf('=');
+            if (equals <= 0)
+            {
+                result.Diagnostics.Add((i + 1) + "行目: key=value 形式ではありません。");
+                continue;
+            }
+            string key = line.Substring(0, equals).Trim();
+            string value = line.Substring(equals + 1).Trim();
+            if (string.Equals(section, "This", StringComparison.OrdinalIgnoreCase))
+                ParsePanelKey(result, key, value, directory, i + 1);
+            else if (current != null)
+                ParseElementKey(result, current, key, value, directory, i + 1);
+        }
+
+        if (!headerSeen)
+            result.Diagnostics.Add("Panel2.cfg のヘッダーがありません。");
+        if (result.Width < 0 || result.Height < 0)
+            result.Diagnostics.Add("Panel2.cfg の解像度が不正です。");
+
+        for (int i = 0; i < result.Elements.Count; i++)
+        {
+            BvePanel2Element element = result.Elements[i];
+            if (string.IsNullOrEmpty(element.Subject))
+                result.Diagnostics.Add("Panel2.cfg の " + (i + 1) + " 番目の要素に Subject がありません。");
+            if (element.Type == BvePanel2ElementType.Needle &&
+                string.IsNullOrEmpty(element.DaytimeImagePath))
+                result.Diagnostics.Add("Needle に DaytimeImage が指定されていません。");
+            if (element.Type == BvePanel2ElementType.PilotLamp &&
+                string.IsNullOrEmpty(element.DaytimeImagePath))
+                result.Diagnostics.Add("PilotLamp に DaytimeImage が指定されていません。");
+            if (element.Maximum <= element.Minimum)
+                result.Diagnostics.Add("計器の Maximum は Minimum より大きくする必要があります。");
+        }
+
+        result.IsValid = headerSeen && result.Diagnostics.Count == 0;
+        return result;
+    }
+
+    private static void ParsePanelKey(BvePanel2ConfigDocument result,
+        string key, string value, string directory, int line)
+    {
+        if (string.Equals(key, "Resolution", StringComparison.OrdinalIgnoreCase))
+        {
+            double x, y;
+            if (TryPair(value, out x, out y) && IsInteger(x) && IsInteger(y) &&
+                x > 0 && y > 0 && x <= 8192 && y <= 8192)
+            {
+                result.Width = (int)x;
+                result.Height = (int)y;
+            }
+            else result.Diagnostics.Add(line + "行目: Resolution が不正です。");
+        }
+        else if (string.Equals(key, "Center", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!TryPair(value, out result.CenterX, out result.CenterY))
+                result.Diagnostics.Add(line + "行目: Center が不正です。");
+        }
+        else if (string.Equals(key, "DaytimeImage", StringComparison.OrdinalIgnoreCase))
+            result.DaytimeBackgroundPath = ResolveImage(result, value, directory, line);
+        else if (string.Equals(key, "NighttimeImage", StringComparison.OrdinalIgnoreCase))
+            result.NighttimeBackgroundPath = ResolveImage(result, value, directory, line);
+    }
+
+    private static void ParseElementKey(BvePanel2ConfigDocument result,
+        BvePanel2Element element, string key, string value, string directory, int line)
+    {
+        double number;
+        if (string.Equals(key, "Subject", StringComparison.OrdinalIgnoreCase))
+            element.Subject = value.Trim();
+        else if (string.Equals(key, "Location", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!TryPair(value, out element.LocationX, out element.LocationY))
+                result.Diagnostics.Add(line + "行目: Location が不正です。");
+        }
+        else if (string.Equals(key, "Origin", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!TryPair(value, out element.OriginX, out element.OriginY))
+                result.Diagnostics.Add(line + "行目: Origin が不正です。");
+        }
+        else if (string.Equals(key, "DaytimeImage", StringComparison.OrdinalIgnoreCase))
+            element.DaytimeImagePath = ResolveImage(result, value, directory, line);
+        else if (string.Equals(key, "NighttimeImage", StringComparison.OrdinalIgnoreCase))
+            element.NighttimeImagePath = ResolveImage(result, value, directory, line);
+        else if (string.Equals(key, "Minimum", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TryNumber(value, out number)) element.Minimum = number;
+            else result.Diagnostics.Add(line + "行目: Minimum が不正です。");
+        }
+        else if (string.Equals(key, "Maximum", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TryNumber(value, out number)) element.Maximum = number;
+            else result.Diagnostics.Add(line + "行目: Maximum が不正です。");
+        }
+        else if (string.Equals(key, "InitialAngle", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TryNumber(value, out number)) element.InitialAngle = number;
+            else result.Diagnostics.Add(line + "行目: InitialAngle が不正です。");
+        }
+        else if (string.Equals(key, "LastAngle", StringComparison.OrdinalIgnoreCase))
+        {
+            if (TryNumber(value, out number)) element.LastAngle = number;
+            else result.Diagnostics.Add(line + "行目: LastAngle が不正です。");
+        }
+        else if (string.Equals(key, "Layer", StringComparison.OrdinalIgnoreCase))
+        {
+            if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out element.Layer))
+            {
+                if (element.Layer < -10000 || element.Layer > 10000)
+                    result.Diagnostics.Add(line + "行目: Layer が範囲外です。");
+            }
+            else result.Diagnostics.Add(line + "行目: Layer が不正です。");
+        }
+    }
+
+    private static string ResolveImage(BvePanel2ConfigDocument result,
+        string value, string directory, int line)
+    {
+        string path = value.Trim().Trim('"').Replace('\\', '/');
+        string combined = directory.Length == 0 ? path : directory + "/" + path;
+        string normalized;
+        if (!BveScenarioReferenceResolver.TryNormalizeTreePath(combined, out normalized))
+        {
+            result.Diagnostics.Add(line + "行目: Scenarios フォルダー外への画像参照を拒否しました。");
+            return string.Empty;
+        }
+        return normalized;
+    }
+
+    private static bool TryPair(string value, out double x, out double y)
+    {
+        x = y = 0;
+        string[] parts = value.Split(',');
+        return parts.Length == 2 && TryNumber(parts[0], out x) && TryNumber(parts[1], out y);
+    }
+
+    private static bool TryNumber(string value, out double number)
+    {
+        return double.TryParse(value.Trim(), NumberStyles.Float,
+            CultureInfo.InvariantCulture, out number) &&
+            !double.IsNaN(number) && !double.IsInfinity(number);
+    }
+
+    private static bool IsInteger(double value)
+    {
+        return Math.Abs(value - Math.Round(value)) < 0.000001;
+    }
+
+    private static string StripComment(string line)
+    {
+        if (line == null) return string.Empty;
+        int semicolon = line.IndexOf(';');
+        return semicolon < 0 ? line : line.Substring(0, semicolon);
+    }
+
+    private static string GetDirectory(string path)
+    {
+        int slash = path.LastIndexOf('/');
+        return slash < 0 ? string.Empty : path.Substring(0, slash);
+    }
+}
