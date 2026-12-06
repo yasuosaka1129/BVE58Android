@@ -831,6 +831,36 @@ internal static class Program
                 (8f + 15f / 60f + 30f / 3600f)) < 1e-5,
             "route timetable parser did not select the earliest departure time");
 
+        BveRouteDocument stationTimes = BveRouteTextParser.Parse(
+            "timetable-stations.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Station(0)\n" +
+            "0; .ArrivalTime(08:00)\n" +
+            "0; .DepartureTime(08:02)\n" +
+            "100; .Station(1)\n" +
+            "100; .ArrivalTime(08, 10, 0)\n" +
+            "100; .DepartureTime(08, 11, 30)\n");
+        BveRouteTimetable stationTimetable =
+            BveRouteTimetableParser.Parse(stationTimes);
+        Assert(stationTimetable.Stops.Count == 2 &&
+            stationTimetable.Stops[0].HasArrivalTime &&
+            stationTimetable.Stops[0].HasDepartureTime &&
+            Math.Abs(stationTimetable.Stops[0].DwellSeconds - 120.0) < 1e-4 &&
+            Math.Abs(stationTimetable.Stops[1].DwellSeconds - 90.0) < 1e-4,
+            "station arrival/departure times or dwell duration were not parsed");
+
+        BveRouteDocument midnight = BveRouteTextParser.Parse(
+            "timetable-midnight.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Station(0)\n" +
+            "0; .ArrivalTime(23:58)\n" +
+            "0; .DepartureTime(00:03)\n");
+        BveRouteTimetable midnightTimetable =
+            BveRouteTimetableParser.Parse(midnight);
+        Assert(midnightTimetable.Stops.Count == 1 &&
+            Math.Abs(midnightTimetable.Stops[0].DwellSeconds - 300.0) < 1e-4,
+            "station dwell duration did not account for midnight rollover");
+
         BveRouteDocument invalid = BveRouteTextParser.Parse(
             "timetable-invalid.map",
             "BveTs Map 2.02:utf-8\n" +
