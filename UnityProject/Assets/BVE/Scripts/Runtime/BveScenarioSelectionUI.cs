@@ -20,6 +20,9 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private string selectedVehiclePath = string.Empty;
     private string statusMessage = "Scenarios フォルダーを接続してください。";
     private bool driving;
+    private Vector2 scenarioScrollPosition;
+    private Vector2 routeScrollPosition;
+    private Vector2 vehicleScrollPosition;
 
     public BveScenarioSession Session { get { return session; } }
     public bool IsDriving { get { return driving; } }
@@ -253,40 +256,52 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             new Rect(scenarioX + 4f, top + 22f, scenarioWidth - 8f, 28f), searchText);
         scenarioList.SetFilter(searchText);
         selectedScenarioIndex = scenarioList.SelectedIndex;
-        float y = top + 54f;
         IList<BveScenarioInfo> scenarios = scenarioList.VisibleScenarios;
-        int scenarioCount = Math.Min(scenarios.Count, 5);
-        for (int i = 0; i < scenarioCount && y + rowHeight < bottom; i++)
+        float scenarioViewportHeight = Math.Max(rowHeight, bottom - (top + 54f));
+        float scenarioContentHeight = Math.Max(scenarioViewportHeight, scenarios.Count * rowHeight);
+        Rect scenarioViewport = new Rect(scenarioX + 4f, top + 54f,
+            scenarioWidth - 8f, scenarioViewportHeight);
+        scenarioScrollPosition = GUI.BeginScrollView(scenarioViewport,
+            scenarioScrollPosition, new Rect(0f, 0f, scenarioWidth - 26f, scenarioContentHeight));
+        float y = 0f;
+        for (int i = 0; i < scenarios.Count; i++)
         {
             BveScenarioInfo info = scenarios[i];
             string title = string.IsNullOrWhiteSpace(info.Title) ? info.SourceName : info.Title;
-            if (GUI.Button(new Rect(scenarioX + 4f, y, scenarioWidth - 8f, rowHeight - 2f),
+            if (GUI.Button(new Rect(0f, y, scenarioWidth - 28f, rowHeight - 2f),
                 (i == scenarioList.SelectedIndex ? "▶ " : "") + title))
             {
                 scenarioList.Select(i);
                 selectedScenarioIndex = i;
                 selectedRouteIndex = 0;
+                routeScrollPosition = Vector2.zero;
             }
             y += rowHeight;
         }
+        GUI.EndScrollView();
 
         BveScenarioInfo selected = scenarioList.SelectedScenario;
         GUI.Label(new Rect(routeX + 4f, top, routeWidth - 8f, 22f), "Route");
-        y = top + 26f;
-        if (selected != null && selected.ResolvedRoutes != null)
+        IList<BveResolvedReference> routes = selected == null
+            ? null : selected.ResolvedRoutes;
+        int routeCount = routes == null ? 0 : routes.Count;
+        float routeViewportHeight = Math.Max(rowHeight, bottom - (top + 26f));
+        routeScrollPosition = GUI.BeginScrollView(
+            new Rect(routeX + 4f, top + 26f, routeWidth - 8f, routeViewportHeight),
+            routeScrollPosition,
+            new Rect(0f, 0f, routeWidth - 26f, Math.Max(routeViewportHeight, routeCount * rowHeight)));
+        y = 0f;
+        for (int i = 0; i < routeCount; i++)
         {
-            int count = Math.Min(selected.ResolvedRoutes.Count, 6);
-            for (int i = 0; i < count && y + rowHeight < bottom; i++)
-            {
-                BveResolvedReference route = selected.ResolvedRoutes[i];
-                string label = route == null ? "不明" :
-                    route.ResolvedPath + (route.Exists ? "" : "（未検出）");
-                if (GUI.Button(new Rect(routeX + 4f, y, routeWidth - 8f, rowHeight - 2f),
-                    (i == selectedRouteIndex ? "▶ " : "") + label))
-                    selectedRouteIndex = i;
-                y += rowHeight;
-            }
+            BveResolvedReference route = routes[i];
+            string label = route == null ? "不明" :
+                route.ResolvedPath + (route.Exists ? "" : "（未検出）");
+            if (GUI.Button(new Rect(0f, y, routeWidth - 28f, rowHeight - 2f),
+                (i == selectedRouteIndex ? "▶ " : "") + label))
+                selectedRouteIndex = i;
+            y += rowHeight;
         }
+        GUI.EndScrollView();
 
         GUI.Label(new Rect(vehicleX + 4f, top, vehicleWidth - 8f, 22f), "車両 Vehicle.txt");
         vehicleSearchText = GUI.TextField(
@@ -305,14 +320,19 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             selectedVehicleIndex = -1;
         }
 
-        y = top + 54f;
         IList<BveVehicleCatalogEntry> vehicles = session.VehiclePicker.VisibleEntries;
-        int vehicleCount = Math.Min(vehicles.Count, 6);
-        for (int i = 0; i < vehicleCount && y + rowHeight < bottom; i++)
+        float vehicleViewportHeight = Math.Max(rowHeight, bottom - (top + 54f));
+        vehicleScrollPosition = GUI.BeginScrollView(
+            new Rect(vehicleX + 4f, top + 54f, vehicleWidth - 8f, vehicleViewportHeight),
+            vehicleScrollPosition,
+            new Rect(0f, 0f, vehicleWidth - 26f,
+                Math.Max(vehicleViewportHeight, vehicles.Count * rowHeight)));
+        y = 0f;
+        for (int i = 0; i < vehicles.Count; i++)
         {
             BveVehicleCatalogEntry entry = vehicles[i];
             string label = entry.DisplayName + " [" + entry.ReadinessLabel + "]";
-            if (GUI.Button(new Rect(vehicleX + 4f, y, vehicleWidth - 8f, rowHeight - 2f),
+            if (GUI.Button(new Rect(0f, y, vehicleWidth - 28f, rowHeight - 2f),
                 (entry.RelativePath == selectedVehiclePath ? "▶ " : "") + label))
             {
                 session.VehiclePicker.Select(i);
@@ -321,12 +341,11 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             }
             y += rowHeight;
         }
-
         if (vehicles.Count == 0)
-            GUI.Label(new Rect(vehicleX + 4f, y, vehicleWidth - 8f, 40f),
+            GUI.Label(new Rect(0f, 0f, vehicleWidth - 28f, 40f),
                 session.VehicleFiles.Count == 0
-                    ? "車両なし：簡易車両で走行"
-                    : "検索結果なし");
+                    ? "車両なし：簡易車両で走行" : "検索結果なし");
+        GUI.EndScrollView();
 
         if (GUI.Button(new Rect(Screen.width - margin - 250f,
             Screen.height - margin - 42f, 238f, 34f), "選択した路線で運転開始"))
