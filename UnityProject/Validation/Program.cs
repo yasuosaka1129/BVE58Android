@@ -1097,11 +1097,12 @@ internal static class Program
 
         BveVehicleSoundConfigParser.Result invalid =
             BveVehicleSoundConfigParser.Parse(
-                "[Motor]\n1 = ../outside.wav\n1 = duplicate.wav\n" +
-                "2 = /absolute.wav\n3 = valid.wav\n",
+                "[Motor]\n1 = valid.wav\n1 = duplicate.wav\n" +
+                "2 = ../outside.wav\n3 = /absolute.wav\n4 = other.wav\n",
                 "Vehicle/Sound.cfg");
-        Assert(invalid.Entries.Count == 1 &&
+        Assert(invalid.Entries.Count == 2 &&
             invalid.Entries[0].OriginalPath == "valid.wav" &&
+            invalid.Entries[1].OriginalPath == "other.wav" &&
             invalid.Diagnostics.Count >= 3,
             "unsafe paths or duplicate sound keys were accepted");
     }
