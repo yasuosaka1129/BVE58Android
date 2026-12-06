@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -15,14 +17,80 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private string lastDiagnostic = string.Empty;
     private bool cabView;
     private BvePanel2ConfigDocument panel2Config;
+    private readonly Dictionary<string, Texture2D> panelTextures =
+        new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
+    private readonly List<Texture2D> ownedPanelTextures = new List<Texture2D>();
+    private double[] needleAngles;
+    private double[] needleAngularVelocities;
+    private string panelTextureDiagnostic = string.Empty;
 
     public void Initialize(BveVehicleRuntimeController vehicleController,
-        BvePanel2ConfigDocument panelConfig = null)
+        BvePanel2ConfigDocument panelConfig = null,
+        IBveScenarioTree scenarioTree = null)
     {
         controller = vehicleController;
         panel2Config = panelConfig != null && panelConfig.IsValid ? panelConfig : null;
         if (controller != null)
             controller.SetController(powerNotch, brakeNotch, direction);
+        LoadPanel2Textures(scenarioTree);
+    }
+
+    private void LoadPanel2Textures(IBveScenarioTree scenarioTree)
+    {
+        panelTextures.Clear();
+        for (int i = 0; i < ownedPanelTextures.Count; i++)
+            if (ownedPanelTextures[i] != null)
+                UnityEngine.Object.Destroy(ownedPanelTextures[i]);
+        ownedPanelTextures.Clear();
+        if (panel2Config == null) return;
+        needleAngles = new double[panel2Config.Elements.Count];
+        needleAngularVelocities = new double[panel2Config.Elements.Count];
+        if (scenarioTree == null)
+        {
+            panelTextureDiagnostic = "Panel2.cfg の画像を読む Scenarios ツリーがありません。";
+            return;
+        }
+
+        LoadPanelTexture(scenarioTree, panel2Config.DaytimeBackgroundPath);
+        for (int i = 0; i < panel2Config.Elements.Count; i++)
+        {
+            BvePanel2Element element = panel2Config.Elements[i];
+            if (element != null)
+                LoadPanelTexture(scenarioTree, element.DaytimeImagePath);
+        }
+    }
+
+    private void LoadPanelTexture(IBveScenarioTree scenarioTree, string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || panelTextures.ContainsKey(path))
+            return;
+        try
+        {
+            byte[] bytes = scenarioTree.ReadAllBytes(path);
+            Texture2D texture;
+            string diagnostic;
+            if (BveXUnityTextureLoader.TryLoad(path, bytes, out texture, out diagnostic))
+            {
+                panelTextures.Add(path, texture);
+                ownedPanelTextures.Add(texture);
+            }
+            else if (!string.IsNullOrEmpty(diagnostic))
+                panelTextureDiagnostic += (panelTextureDiagnostic.Length == 0 ? "" : "\n") + diagnostic;
+        }
+        catch (Exception ex)
+        {
+            panelTextureDiagnostic += (panelTextureDiagnostic.Length == 0 ? "" : "\n") +
+                "Panel2画像の読み込みに失敗: " + path + " (" + ex.Message + ")";
+        }
+    }
+
+    private void OnDestroy()
+    {
+        for (int i = 0; i < ownedPanelTextures.Count; i++)
+            if (ownedPanelTextures[i] != null)
+                UnityEngine.Object.Destroy(ownedPanelTextures[i]);
+        ownedPanelTextures.Clear();
+        panelTextures.Clear();
     }
 
     public void SetCamera(Camera camera)
@@ -107,6 +175,21 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     private void DrawCabInstrumentPanel()
     {
+        if (panel2Config != null &&
+            !string.IsNullOrEmpty(panel2Config.DaytimeBackgroundPath))
+        {
+            Texture2D background;
+            if (panelTextures.TryGetValue(panel2Config.DaytimeBackgroundPath, out background) &&
+                background != null)
+            {
+                DrawLoadedPanel2(background);
+                if (!string.IsNullOrEmpty(panelTextureDiagnostic))
+                    GUI.Label(new Rect(8f, 108f, Screen.width - 16f, 34f),
+                        panelTextureDiagnostic);
+                return;
+            }
+        }
+
         float panelWidth = Screen.width - 16f;
         if (panelWidth > 340f) panelWidth = 340f;
         float panelX = (Screen.width - panelWidth) * 0.5f;
@@ -116,7 +199,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         float speedKmh = (float)(speedMps * 3.6);
         string panelTitle = panel2Config == null
             ? "運転台計器（基本表示）"
-            : "運転台計器（Panel2.cfg 読込済み）";
+            : "運転台計器（Panel2画像未読込）";
         GUI.Box(new Rect(panelX, panelY, panelWidth, 96f), panelTitle);
         GUI.Label(new Rect(panelX + 10f, panelY + 22f, panelWidth - 20f, 20f),
             "速度計  " + FormatInstrumentValue(speedKmh, "km/h", 160f));
@@ -132,8 +215,198 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         GUI.Label(new Rect(panelX + 10f, panelY + 60f, panelWidth - 20f, 18f), currentText);
         if (panel2Config != null)
             GUI.Label(new Rect(panelX + 10f, panelY + 78f, panelWidth - 20f, 16f),
-                "設定要素 " + panel2Config.Elements.Count + " 件 / X解像度 " +
+                "Panel2要素 " + panel2Config.Elements.Count + " 件 / X解像度 " +
                 panel2Config.Width);
+    }
+
+    private void DrawLoadedPanel2(Texture2D background)
+    {
+        float maxWidth = Math.Max(1f, Screen.width - 16f);
+        float maxHeight = Math.Max(1f, Screen.height * 0.48f);
+        float scale = Math.Min(maxWidth / Math.Max(1, background.width),
+            maxHeight / Math.Max(1, background.height));
+        float width = background.width * scale;
+        float height = background.height * scale;
+        float left = (Screen.width - width) * 0.5f;
+        float top = Screen.height - 154f - height;
+        Rect panelRect = new Rect(left, top, width, height);
+        GUI.DrawTexture(panelRect, background);
+
+        var order = new List<int>();
+        for (int i = 0; i < panel2Config.Elements.Count; i++)
+            order.Add(i);
+        order.Sort(delegate(int a, int b)
+        {
+            return panel2Config.Elements[a].Layer.CompareTo(
+                panel2Config.Elements[b].Layer);
+        });
+
+        for (int orderIndex = 0; orderIndex < order.Count; orderIndex++)
+        {
+            int elementIndex = order[orderIndex];
+            BvePanel2Element element = panel2Config.Elements[elementIndex];
+            if (element == null || string.IsNullOrEmpty(element.DaytimeImagePath))
+                continue;
+            Texture2D texture;
+            if (!panelTextures.TryGetValue(element.DaytimeImagePath, out texture) ||
+                texture == null)
+                continue;
+            double subjectValue;
+            if (!TryGetPanelSubjectValue(element.Subject, out subjectValue))
+                continue;
+
+            if (element.Type == BvePanel2ElementType.PilotLamp)
+            {
+                if (subjectValue >= 1.0)
+                {
+                    float x = left + (float)element.LocationX * scale;
+                    float y = top + (float)element.LocationY * scale;
+                    GUI.DrawTexture(new Rect(x, y, texture.width * scale,
+                        texture.height * scale), texture);
+                }
+            }
+            else if (element.Type == BvePanel2ElementType.Needle)
+            {
+                DrawPanel2Needle(elementIndex, element, texture, left, top, scale,
+                    subjectValue);
+            }
+            else if (element.Type == BvePanel2ElementType.DigitalNumber)
+            {
+                DrawPanel2DigitalNumber(element, texture, left, top, scale,
+                    subjectValue);
+            }
+            // DigitalGauge is a generated radial mask and is intentionally
+            // left out until its exact rasterization can be validated.
+        }
+    }
+
+    private void DrawPanel2Needle(int index, BvePanel2Element element,
+        Texture2D texture, float panelLeft, float panelTop, float scale,
+        double value)
+    {
+        if (element.Maximum <= element.Minimum) return;
+        double ratio = (value - element.Minimum) /
+            (element.Maximum - element.Minimum);
+        if (element.StopPin)
+            ratio = Math.Max(0.0, Math.Min(1.0, ratio));
+        double targetAngle = element.InitialAngle +
+            (element.LastAngle - element.InitialAngle) * ratio;
+        if (needleAngles == null || index >= needleAngles.Length) return;
+
+        if (element.NaturalFrequency > 0.0 && element.DampingRatio >= 0.0)
+        {
+            double dt = Math.Max(0.0, Math.Min(0.05, Time.deltaTime));
+            double omega = element.NaturalFrequency;
+            double acceleration = omega * omega * (targetAngle - needleAngles[index]) -
+                2.0 * element.DampingRatio * omega * needleAngularVelocities[index];
+            needleAngularVelocities[index] += acceleration * dt;
+            needleAngles[index] += needleAngularVelocities[index] * dt;
+        }
+        else
+        {
+            needleAngles[index] = targetAngle;
+            needleAngularVelocities[index] = 0.0;
+        }
+
+        float radiusScale = 1f;
+        if (element.Radius > 0.0 && element.OriginY > 0.0)
+            radiusScale = (float)(element.Radius / element.OriginY);
+        float imageScale = scale * radiusScale;
+        float centerX = panelLeft + (float)element.LocationX * scale;
+        float centerY = panelTop + (float)element.LocationY * scale;
+        float originX = (float)element.OriginX * imageScale;
+        float originY = (float)element.OriginY * imageScale;
+        Rect imageRect = new Rect(centerX - originX, centerY - originY,
+            texture.width * imageScale, texture.height * imageScale);
+        Matrix4x4 previousMatrix = GUI.matrix;
+        Color previousColor = GUI.color;
+        try
+        {
+            GUI.color = ParsePanelColor(element.Color);
+            GUIUtility.RotateAroundPivot((float)needleAngles[index],
+                new Vector2(centerX, centerY));
+            GUI.DrawTexture(imageRect, texture);
+        }
+        finally
+        {
+            GUI.matrix = previousMatrix;
+            GUI.color = previousColor;
+        }
+    }
+
+    private static void DrawPanel2DigitalNumber(BvePanel2Element element,
+        Texture2D texture, float panelLeft, float panelTop, float scale,
+        double value)
+    {
+        if (element.Interval <= 0.0 || texture.height <= 0) return;
+        int frame = (int)Math.Floor(value);
+        int frameCount = (int)Math.Floor(texture.height / element.Interval);
+        if (frame < 0 || frame >= frameCount) return;
+        float frameHeight = (float)element.Interval;
+        float yMin = 1f - ((frame + 1) * frameHeight / texture.height);
+        Rect source = new Rect(0f, yMin, 1f, frameHeight / texture.height);
+        Rect destination = new Rect(
+            panelLeft + (float)element.LocationX * scale,
+            panelTop + (float)element.LocationY * scale,
+            texture.width * scale, frameHeight * scale);
+        GUI.DrawTextureWithTexCoords(destination, texture, source);
+    }
+
+    private bool TryGetPanelSubjectValue(string subject, out double value)
+    {
+        value = 0.0;
+        if (string.IsNullOrWhiteSpace(subject)) return false;
+        string key = subject.Trim().ToLowerInvariant();
+        int digit = -1;
+        if (key.Length >= 3 && key[key.Length - 2] == 'd' &&
+            char.IsDigit(key[key.Length - 1]))
+        {
+            digit = key[key.Length - 1] - '0';
+            key = key.Substring(0, key.Length - 2);
+        }
+
+        double baseValue;
+        if (key == "true") baseValue = 1.0;
+        else if (key == "kmph")
+        {
+            baseValue = Math.Abs(controller.MotionState.SpeedMps) * 3.6;
+        }
+        else if (key == "am" || key == "amabs")
+        {
+            if (!controller.HasPowerCurrent && !controller.HasBrakeCurrent)
+                return false;
+            double current = controller.HasPowerCurrent ? controller.PowerCurrentA : 0.0;
+            if (controller.HasBrakeCurrent) current -= controller.BrakeCurrentA;
+            baseValue = key == "amabs" ? Math.Abs(current) : current;
+        }
+        else if (key == "power") baseValue = controller.PowerNotch;
+        else if (key == "brake") baseValue = controller.BrakeNotch;
+        else return false;
+
+        if (digit >= 0)
+        {
+            double divisor = Math.Pow(10.0, digit);
+            if (Math.Abs(baseValue) < divisor * 10.0)
+                value = 10.0;
+            else
+                value = Math.Floor(Math.Abs(baseValue) / divisor) % 10.0;
+        }
+        else value = baseValue;
+        return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    private static Color ParsePanelColor(string hex)
+    {
+        if (string.IsNullOrEmpty(hex) || hex.Length != 6)
+            return new Color(1f, 1f, 1f, 1f);
+        try
+        {
+            int red = Convert.ToInt32(hex.Substring(0, 2), 16);
+            int green = Convert.ToInt32(hex.Substring(2, 2), 16);
+            int blue = Convert.ToInt32(hex.Substring(4, 2), 16);
+            return new Color(red / 255f, green / 255f, blue / 255f, 1f);
+        }
+        catch { return new Color(1f, 1f, 1f, 1f); }
     }
 
     internal static string FormatInstrumentValue(float value, string unit, float maximum)
