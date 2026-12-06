@@ -14,6 +14,7 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
     private double[][] bogieOffsetsM;
     private GameObject[] frontCouplerObjects;
     private GameObject[] rearCouplerObjects;
+    private bool ownsCarObjects;
 
     public int ConfiguredCarCount
     {
@@ -61,13 +62,60 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
             }
         }
 
+        DestroyOwnedCarObjects();
         controller = vehicleController;
         carObjects = (GameObject[])visibleCarObjects.Clone();
+        ownsCarObjects = false;
         bogieObjects = null;
         bogieOffsetsM = null;
         frontCouplerObjects = null;
         rearCouplerObjects = null;
         return RefreshPoses(out diagnostic);
+    }
+
+    /// <summary>
+    /// Builds a separate Unity hierarchy for every parsed car model and binds
+    /// those roots to the current consist. The generated roots are owned by
+    /// this runtime and are destroyed by Clear or when replaced.
+    /// </summary>
+    public bool ConfigureFromModels(
+        BveVehicleRuntimeController vehicleController,
+        BveXModel[] perCarModels,
+        out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (vehicleController == null || vehicleController.ConsistLayout == null)
+        {
+            diagnostic = "編成レイアウトを持つ車両コントローラーが必要です。";
+            return false;
+        }
+        if (perCarModels == null ||
+            perCarModels.Length != vehicleController.ConsistLayout.Cars.Count)
+        {
+            diagnostic = "車両モデル数と編成両数が一致しません。";
+            return false;
+        }
+
+        GameObject[] roots;
+        System.Collections.Generic.List<string> buildDiagnostics;
+        if (!BveVehicleConsistModelFactory.TryCreateCarRoots(
+            perCarModels, out roots, out buildDiagnostics))
+        {
+            diagnostic = buildDiagnostics == null
+                ? "車両モデルの生成に失敗しました。"
+                : string.Join(" | ", buildDiagnostics.ToArray());
+            return false;
+        }
+
+        if (!Configure(vehicleController, roots, out diagnostic))
+        {
+            BveVehicleConsistModelFactory.DestroyRoots(roots);
+            return false;
+        }
+        ownsCarObjects = true;
+        if (buildDiagnostics != null && buildDiagnostics.Count > 0)
+            diagnostic = string.Join(" | ", buildDiagnostics.ToArray());
+        return true;
     }
 
     /// <summary>
@@ -269,8 +317,16 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
         RefreshPoses(out ignored);
     }
 
+    private void DestroyOwnedCarObjects()
+    {
+        if (ownsCarObjects && carObjects != null)
+            BveVehicleConsistModelFactory.DestroyRoots(carObjects);
+        ownsCarObjects = false;
+    }
+
     public void Clear()
     {
+        DestroyOwnedCarObjects();
         controller = null;
         carObjects = null;
         bogieObjects = null;
