@@ -702,10 +702,12 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
         else if (key == "am" || key == "amabs")
         {
-            if (!controller.HasPowerCurrent && !controller.HasBrakeCurrent)
+            double current;
+            if (!TryGetSignedPanelCurrent(controller.PowerNotch,
+                controller.BrakeNotch, controller.HasPowerCurrent,
+                controller.PowerCurrentA, controller.HasBrakeCurrent,
+                controller.BrakeCurrentA, out current))
                 return false;
-            double current = controller.HasPowerCurrent ? controller.PowerCurrentA : 0.0;
-            if (controller.HasBrakeCurrent) current -= controller.BrakeCurrentA;
             baseValue = key == "amabs" ? Math.Abs(current) : current;
         }
         else if (key == "power") baseValue = controller.PowerNotch;
@@ -718,6 +720,32 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
         else value = baseValue;
         return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    internal static bool TryGetSignedPanelCurrent(int powerNotch,
+        int brakeNotch, bool hasPowerCurrent, double powerCurrentA,
+        bool hasBrakeCurrent, double brakeCurrentA, out double currentA)
+    {
+        currentA = 0.0;
+        if (powerNotch > 0)
+        {
+            if (!hasPowerCurrent || double.IsNaN(powerCurrentA) ||
+                double.IsInfinity(powerCurrentA))
+                return false;
+            currentA = Math.Abs(powerCurrentA);
+            return true;
+        }
+        if (brakeNotch > 0)
+        {
+            if (!hasBrakeCurrent || double.IsNaN(brakeCurrentA) ||
+                double.IsInfinity(brakeCurrentA))
+                return false;
+            currentA = -Math.Abs(brakeCurrentA);
+            return true;
+        }
+        if (!hasPowerCurrent && !hasBrakeCurrent)
+            return false;
+        return true;
     }
 
     internal static bool TryGetPanelClockSubjectValue(string subject,
