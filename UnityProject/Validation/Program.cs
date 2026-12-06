@@ -610,8 +610,21 @@ internal static class Program
         var tree = new InMemoryScenarioTree();
         tree.Add("Sample/route.map",
             "BveTs Map 2.02:utf-8\n" +
+            "0; .Structure.Load(7, \"Structures/Platform.x\")\n" +
+            "0; .Structure(7).Put(0, 0, 0)\n" +
             "0; .Rail(0).Curve(0)\n" +
             "100; .Curve(0)\n");
+        tree.Add("Sample/Structures/Platform.x",
+            "xof 0303txt 0032\n" +
+            "Mesh Platform {\n" +
+            "4; 0;0;0;, 1;0;0;, 1;1;0;, 0;1;0;;\n" +
+            "1; 4; 0,1,2,3;;\n" +
+            " MeshNormals { 4; 0;0;1;, 0;0;1;, 0;0;1;, 0;0;1;; " +
+            "1; 4; 0,1,2,3;; }\n" +
+            " MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; }\n" +
+            " MeshMaterialList { 1; 1; 0;; " +
+            "Material PlatformMat { 1;1;1;1;; 16; 0;0;0;; 0;0;0;; } }\n" +
+            "}\n");
         tree.Add("Sample/vehicle.train", "placeholder");
 
         var world = new BveWorldRuntime();
@@ -625,8 +638,16 @@ internal static class Program
             opened.Plan.RoutePath == "Sample/route.map" &&
             opened.Plan.VehiclePath == "Sample/vehicle.train",
             "scenario launch plan paths were not preserved");
-        Assert(opened.Route != null && opened.Route.Document.Commands.Count == 3,
+        Assert(opened.Route != null && opened.Route.Document.Commands.Count == 5,
             "route commands did not reach the world launch result");
+        Assert(world.StructureModels != null && world.StructureModels.IsValid &&
+            world.StructureModels.Root != null &&
+            world.StructureModels.Models.ContainsKey(7) &&
+            world.StructureModels.Models[7].Count == 1,
+            "scenario launch did not automatically load and place Structure.Load .x scenery");
+        UnityEngine.GameObject placedStructure = world.StructureModels.Models[7][0];
+        Assert(Math.Abs(placedStructure.transform.position.z) < 1e-6,
+            "scenario-launched Structure.Put model was not placed at its declared track position");
     }
 
     private sealed class InMemoryScenarioTree : IBveScenarioTree
