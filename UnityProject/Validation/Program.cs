@@ -474,9 +474,8 @@ internal static class Program
         Assert(modelObject.IsValid && modelObject.GameObject != null &&
             modelObject.Mesh != null && modelObject.Materials.Count == 1,
             "parsed .x mesh and diffuse material were not connected to a Unity object");
-        Assert(modelObject.Diagnostics.Count == 1 &&
-            modelObject.Diagnostics[0].Contains("テクスチャ"),
-            "Unity model factory did not preserve texture limitation diagnostics");
+        Assert(modelObject.Diagnostics.Count == 0,
+            "Unity model factory retained an obsolete texture limitation diagnostic");
 
         parsed.Meshes[0].Materials[0].Red = float.NaN;
         Assert(!BveXUnityMaterialBuilder.TryBuild(
