@@ -27,8 +27,8 @@ public sealed class BvePanel2Element
     public double OriginY;
     public double Minimum;
     public double Maximum = 1000.0;
-    public double InitialAngle;
-    public double LastAngle = 360.0;
+    public double InitialAngle = -120.0;
+    public double LastAngle = 120.0;
     public double Radius;
     public double Interval;
     public double Step;
@@ -174,6 +174,10 @@ public static class BvePanel2ConfigParser
                 result.Diagnostics.Add("計器の Maximum は Minimum より大きくする必要があります。");
             if (element.Type == BvePanel2ElementType.DigitalGauge && Math.Abs(element.Radius) <= 0)
                 result.Diagnostics.Add("DigitalGauge の Radius は 0 以外の値が必要です。");
+            if ((element.Type == BvePanel2ElementType.Needle ||
+                 element.Type == BvePanel2ElementType.DigitalGauge) &&
+                Math.Abs(element.LastAngle - element.InitialAngle) > 360.0)
+                result.Diagnostics.Add("計器の InitialAngle と LastAngle の差は 360 度以内にしてください。");
             if (element.Type == BvePanel2ElementType.DigitalNumber && element.Interval <= 0)
                 result.Diagnostics.Add("DigitalNumber の Interval は正の値が必要です。");
             if (element.HasNaturalFrequency && element.NaturalFrequency < 0)
