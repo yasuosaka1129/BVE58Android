@@ -54,7 +54,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     {
         int maximum = controller.MotionConfig == null ? 5 :
             controller.MotionConfig.PowerNotchCount;
-        powerNotch = Mathf.Clamp(powerNotch + delta, 0, maximum);
+        powerNotch = ClampNotch(powerNotch + delta, maximum);
         if (powerNotch > 0) brakeNotch = 0;
     }
 
@@ -62,8 +62,13 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     {
         int maximum = controller.MotionConfig == null ? 8 :
             controller.MotionConfig.BrakeNotchCount;
-        brakeNotch = Mathf.Clamp(brakeNotch + delta, 0, maximum);
+        brakeNotch = ClampNotch(brakeNotch + delta, maximum);
         if (brakeNotch > 0) powerNotch = 0;
+    }
+
+    private static int ClampNotch(int value, int maximum)
+    {
+        return value < 0 ? 0 : (value > maximum ? maximum : value);
     }
 
     private void UpdateCamera()
