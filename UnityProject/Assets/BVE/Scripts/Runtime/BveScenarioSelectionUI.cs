@@ -16,6 +16,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private int selectedRouteIndex;
     private int selectedVehicleIndex;
     private string searchText = string.Empty;
+    private string vehicleSearchText = string.Empty;
+    private string selectedVehiclePath = string.Empty;
     private string statusMessage = "Scenarios フォルダーを接続してください。";
     private bool driving;
     private Vector2 unusedScrollPosition;
@@ -63,6 +65,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             selectedScenarioIndex = scenarioList.SelectedIndex;
             selectedRouteIndex = 0;
             selectedVehicleIndex = session.VehiclePicker.SelectedIndex;
+            selectedVehiclePath = session.VehiclePicker.SelectedEntry == null
+                ? string.Empty : session.VehiclePicker.SelectedEntry.RelativePath;
             statusMessage = found.Count == 0
                 ? "BVE Scenario ファイルが見つかりません。"
                 : found.Count + " 件のシナリオを読み込みました。";
@@ -130,6 +134,16 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
                 GUI.Label(new Rect(left + 12f, y, width - 24f, 24f), "Vehicle.txt（車両）");
                 y += 24f;
+                vehicleSearchText = GUI.TextField(
+                    new Rect(left + 12f, y, width - 24f, 30f), vehicleSearchText);
+                session.VehiclePicker.SetFilter(vehicleSearchText);
+                BveVehicleCatalogEntry filteredSelection = session.VehiclePicker.SelectedEntry;
+                if (filteredSelection != null)
+                {
+                    selectedVehiclePath = filteredSelection.RelativePath;
+                    selectedVehicleIndex = FindVehicleFileIndex(selectedVehiclePath);
+                }
+                y += 34f;
                 DrawVehicleRows(left + 12f, ref y, width - 24f, rowHeight);
             }
 
@@ -192,17 +206,18 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
     private void DrawVehicleRows(float x, ref float y, float width, float rowHeight)
     {
-        IList<BveVehicleCatalogEntry> entries = session.VehicleFiles;
+        IList<BveVehicleCatalogEntry> entries = session.VehiclePicker.VisibleEntries;
         int visible = Math.Min(entries.Count, 3);
         for (int i = 0; i < visible && y < Screen.height - 110f; i++)
         {
             BveVehicleCatalogEntry entry = entries[i];
             string label = entry.DisplayName + "  [" + entry.ReadinessLabel + "]";
             if (GUI.Button(new Rect(x, y, width, rowHeight - 3f),
-                (i == selectedVehicleIndex ? "▶ " : "") + label))
+                (entry.RelativePath == selectedVehiclePath ? "▶ " : "") + label))
             {
-                selectedVehicleIndex = i;
                 session.VehiclePicker.Select(i);
+                selectedVehiclePath = entry.RelativePath;
+                selectedVehicleIndex = FindVehicleFileIndex(selectedVehiclePath);
             }
             y += rowHeight;
         }
