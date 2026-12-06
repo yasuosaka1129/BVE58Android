@@ -744,6 +744,9 @@ public sealed class BveWorldRuntime : MonoBehaviour
         BveShadowRuntime.ConfigureLight(light);
 
         GameObject worldObject = new GameObject("BVE World Runtime");
+        // The directional light belongs to this world instance; otherwise
+        // recreating the runtime would leave an orphaned sun in the scene.
+        lightObject.transform.SetParent(worldObject.transform, false);
         activeInstance = worldObject.AddComponent<BveWorldRuntime>();
         activeInstance.SelectionUI = worldObject.AddComponent<BveScenarioSelectionUI>();
         BveDayNightLightingRuntime dayNight =
