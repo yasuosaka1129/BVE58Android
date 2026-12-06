@@ -434,6 +434,15 @@ internal static class Program
             materialDiagnostics[0].Contains("テクスチャ"),
             "unloaded texture limitation was not reported");
 
+        BveXUnityModelResult modelObject = BveXUnityModelFactory.Create(
+            parsed.Meshes[0], "Platform Object");
+        Assert(modelObject.IsValid && modelObject.GameObject != null &&
+            modelObject.Mesh != null && modelObject.Materials.Count == 1,
+            "parsed .x mesh and diffuse material were not connected to a Unity object");
+        Assert(modelObject.Diagnostics.Count == 1 &&
+            modelObject.Diagnostics[0].Contains("テクスチャ"),
+            "Unity model factory did not preserve texture limitation diagnostics");
+
         parsed.Meshes[0].Materials[0].Red = float.NaN;
         Assert(!BveXUnityMaterialBuilder.TryBuild(
             parsed.Meshes[0], out materials, out materialDiagnostics) &&
