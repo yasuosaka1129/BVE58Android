@@ -335,11 +335,9 @@ public sealed class BveWorldRuntime : MonoBehaviour
         out string diagnostic)
     {
         diagnostic = string.Empty;
-        if (loadResult == null || !loadResult.Success ||
-            loadResult.VehicleMotionConfig == null ||
-            loadResult.VehiclePerformance == null)
+        if (loadResult == null || !loadResult.Success)
         {
-            diagnostic = "走行開始には、路線・車両 Parameters・PerformanceCurve の読み込みが必要です。";
+            diagnostic = "走行開始には、路線の読み込みが必要です。";
             return false;
         }
 
@@ -391,12 +389,49 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
             BveVehicleRuntimeController controller =
                 train.AddComponent<BveVehicleRuntimeController>();
-            if (!controller.InitializeFromScenarioLoadResult(
-                train, drivingRail, trainStartTrackPosition,
-                loadResult, out diagnostic))
+            // A route should remain drivable even when its vehicle data is
+            // incomplete. Prefer the scenario's Dynamics settings and BVE
+            // performance curves, but fall back to the documented generic
+            // motion model rather than blocking the playable preview.
+            BveVehicleMotionConfig motionConfig =
+                loadResult.VehicleMotionConfig ?? new BveVehicleMotionConfig();
+            if (!controller.Initialize(
+                train, drivingRail, trainStartTrackPosition, motionConfig))
             {
                 UnityEngine.Object.Destroy(train);
+                diagnostic = "仮車両の走行状態を初期化できませんでした。";
                 return false;
+            }
+
+            if (loadResult.VehiclePerformance != null)
+            {
+                string performanceDiagnostic;
+                if (!controller.ConfigurePerformance(
+                    loadResult.VehiclePerformance, out performanceDiagnostic))
+                {
+                    loadResult.Diagnostics.Add(
+                        "車両性能データを適用できないため、簡易走行モデルを使用します: " +
+                        performanceDiagnostic);
+                }
+            }
+            else
+            {
+                loadResult.Diagnostics.Add(
+                    "PerformanceCurve がないため、簡易走行モデルで運転します。");
+            }
+
+            if (loadResult.VehicleParameters != null)
+            {
+                BveVehicleConsistLayout optionalLayout;
+                string optionalLayoutDiagnostic;
+                if (BveVehicleConsistLayout.TryCreate(
+                    loadResult.VehicleParameters, out optionalLayout,
+                    out optionalLayoutDiagnostic))
+                    controller.SetConsistLayout(optionalLayout);
+                else if (!string.IsNullOrEmpty(optionalLayoutDiagnostic))
+                    loadResult.Diagnostics.Add(
+                        "編成情報を利用できないため、単純な仮車両で運転します: " +
+                        optionalLayoutDiagnostic);
             }
 
             // A consist.txt beside Vehicle.txt is an optional, explicit
