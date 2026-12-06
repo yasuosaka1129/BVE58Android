@@ -10,7 +10,6 @@ public sealed class BveVehiclePerformanceSample
     public double SpeedKph;
     public int CurveIndex;
     public double TractiveOrBrakeForceN;
-    public double AppliedForceN;
     public double MotorCurrentA;
     public bool HasMaximumForce;
     public double MaximumForceN;
@@ -95,7 +94,6 @@ public static class BveVehiclePerformanceEvaluator
             SpeedKph = speedKph,
             CurveIndex = curveIndex,
             TractiveOrBrakeForceN = forceValue,
-            AppliedForceN = forceValue,
             MotorCurrentA = currentValue
         };
 
@@ -117,11 +115,10 @@ public static class BveVehiclePerformanceEvaluator
                 diagnostic = "MaxForce に負の値が含まれています。";
                 return false;
             }
+            // MaxForce is the full-load target for load compensation, not
+            // a cap on the empty-load Force curve. Keep it as a separate sample;
+            // applying it requires a supported load-factor calculation.
             value.HasMaximumForce = true;
-            // MaxForce is an upper bound; preserve the source Force sample
-            // separately for diagnostics and apply the bounded value to motion.
-            value.AppliedForceN = Math.Min(value.TractiveOrBrakeForceN,
-                value.MaximumForceN);
         }
         if (performance.Tables.TryGetValue(normalizedSection + ".MaxCurrent", out optional))
         {
