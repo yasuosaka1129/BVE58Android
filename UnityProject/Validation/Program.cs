@@ -1777,6 +1777,18 @@ internal static class Program
         Assert(moving.SpeedMps > 0.0 && moving.TrackDistanceM > 0.0,
             "power notch did not accelerate and advance the vehicle");
 
+        BveVehicleMotionState forceDriven;
+        Assert(BveVehicleMotionModel.TryStepWithForces(
+            config, stopped, 15000.0, 0.0, 1, 1.0,
+            out forceDriven, out diagnostic),
+            "BVE force-driven acceleration step failed: " + diagnostic);
+        Assert(Math.Abs(forceDriven.SpeedMps - 0.5) < 1e-9,
+            "BVE tractive force was not converted to acceleration using vehicle mass");
+        Assert(!BveVehicleMotionModel.TryStepWithForces(
+            config, stopped, -1.0, 0.0, 1, 0.1,
+            out forceDriven, out diagnostic),
+            "negative BVE tractive force was accepted");
+
         BveVehicleMotionState braking;
         Assert(BveVehicleMotionModel.TryStep(
             config, moving, 0, 8, 1, 1.0,
