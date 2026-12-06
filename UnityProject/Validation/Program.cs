@@ -613,8 +613,8 @@ internal static class Program
             "0; .Structure.Load(7, \"Structures/Platform.x\")\n" +
             "0; .Structure(7).Put(0, 0, 0)\n" +
             "0; .Structure.FreeObj(3, \"Structures/Platform.x\")\n" +
-            "25; .Rail(0).FreeObj(3).Put(2, 0, 10)\n" +
             "0; .Rail(0).Curve(0)\n" +
+            "25; .Rail(0).FreeObj(3).Put(2, 0, 10)\n" +
             "100; .Curve(0)\n");
         tree.Add("Sample/Structures/Platform.x",
             "xof 0303txt 0032\n" +
