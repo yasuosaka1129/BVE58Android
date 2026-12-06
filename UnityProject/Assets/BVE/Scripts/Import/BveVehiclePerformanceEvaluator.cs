@@ -10,7 +10,9 @@ public sealed class BveVehiclePerformanceSample
     public double SpeedKph;
     public int CurveIndex;
     public double TractiveOrBrakeForceN;
+    public double AppliedForceN;
     public double MotorCurrentA;
+    public double AppliedCurrentA;
     public bool HasMaximumForce;
     public double MaximumForceN;
     public bool HasMaximumCurrent;
@@ -46,13 +48,34 @@ public static class BveVehiclePerformanceEvaluator
         out BveVehiclePerformanceSample sample,
         out string diagnostic)
     {
+        return TryEvaluate(performance, section, speedKph, curveIndex, 0.0,
+            out sample, out diagnostic);
+    }
+
+    /// <summary>
+    /// Samples the empty-load curves and, when enabled by vehicle parameters,
+    /// interpolates toward the full-load MaxForce / MaxCurrent curves.
+    /// The ratio is supplied by the passenger/load subsystem (0=empty, 1=full).
+    /// </summary>
+    public static bool TryEvaluate(
+        BveVehiclePerformanceLoader.Result performance,
+        string section,
+        double speedKph,
+        int curveIndex,
+        double loadCompensationRatio,
+        out BveVehiclePerformanceSample sample,
+        out string diagnostic)
+    {
         sample = null;
         diagnostic = string.Empty;
         if (performance == null ||
             (!string.Equals(section, "Power", StringComparison.OrdinalIgnoreCase) &&
              !string.Equals(section, "Brake", StringComparison.OrdinalIgnoreCase)) ||
             double.IsNaN(speedKph) || double.IsInfinity(speedKph) ||
-            speedKph < 0.0 || curveIndex < 0)
+            speedKph < 0.0 || curveIndex < 0 ||
+            double.IsNaN(loadCompensationRatio) ||
+            double.IsInfinity(loadCompensationRatio) ||
+            loadCompensationRatio < 0.0 || loadCompensationRatio > 1.0)
         {
             diagnostic = "車両性能の評価条件が不正です。";
             return false;
@@ -94,7 +117,9 @@ public static class BveVehiclePerformanceEvaluator
             SpeedKph = speedKph,
             CurveIndex = curveIndex,
             TractiveOrBrakeForceN = forceValue,
-            MotorCurrentA = currentValue
+            AppliedForceN = forceValue,
+            MotorCurrentA = currentValue,
+            AppliedCurrentA = currentValue
         };
 
         BveVehiclePerformanceTable optional;
@@ -156,6 +181,18 @@ public static class BveVehiclePerformanceEvaluator
         {
             diagnostic = "Params と Force の特性曲線数が一致しません。";
             return false;
+        }
+
+        if (loadCompensationRatio > 0.0)
+        {
+            if (value.HasMaximumForce)
+                value.AppliedForceN = value.TractiveOrBrakeForceN +
+                    (value.MaximumForceN - value.TractiveOrBrakeForceN) *
+                    loadCompensationRatio;
+            if (value.HasMaximumCurrent)
+                value.AppliedCurrentA = value.MotorCurrentA +
+                    (value.MaximumCurrentA - value.MotorCurrentA) *
+                    loadCompensationRatio;
         }
 
         sample = value;
