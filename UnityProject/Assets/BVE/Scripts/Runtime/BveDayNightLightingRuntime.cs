@@ -16,6 +16,12 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
     private Light sunLight;
     private bool panelVisible;
 
+    private void OnDestroy()
+    {
+        if (Active == this)
+            Active = null;
+    }
+
     private void Awake()
     {
         Active = this;
