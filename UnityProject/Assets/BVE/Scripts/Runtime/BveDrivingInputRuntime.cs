@@ -26,6 +26,112 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private Color[][] digitalGaugePixelBuffers;
     private double[] digitalGaugeRenderedAngles;
     private string panelTextureDiagnostic = string.Empty;
+    private int leftControlFingerId = -1;
+    private int rightControlFingerId = -1;
+    private float leftControlDragRemainder;
+    private float rightControlDragRemainder;
+
+    private bool UsesLetterboxedWideLayout
+    {
+        get { return Screen.height > 0 && Screen.width / (float)Screen.height > (16f / 9f); }
+    }
+
+    private float GameplayViewportWidth
+    {
+        get { return UsesLetterboxedWideLayout ? Screen.height * (16f / 9f) : Screen.width; }
+    }
+
+    private float GameplayViewportLeft
+    {
+        get { return (Screen.width - GameplayViewportWidth) * 0.5f; }
+    }
+
+    private void UpdateCameraViewport()
+    {
+        if (followCamera == null) return;
+        if (UsesLetterboxedWideLayout)
+            followCamera.rect = new Rect(GameplayViewportLeft / Screen.width, 0f,
+                GameplayViewportWidth / Screen.width, 1f);
+        else
+            followCamera.rect = new Rect(0f, 0f, 1f, 1f);
+    }
+
+    private void HandleSideSlideInput()
+    {
+        if (!UsesLetterboxedWideLayout) return;
+        float leftEdge = GameplayViewportLeft;
+        float rightEdge = leftEdge + GameplayViewportWidth;
+        float notchDragDistance = Mathf.Max(24f, Screen.height * 0.045f);
+
+        for (int i = 0; i < Input.touchCount; i++)
+        {
+            Touch touch = Input.GetTouch(i);
+            bool isLeft = touch.fingerId == leftControlFingerId;
+            bool isRight = touch.fingerId == rightControlFingerId;
+
+            if (touch.phase == TouchPhase.Began)
+            {
+                if (touch.position.x < leftEdge && leftControlFingerId < 0)
+                {
+                    leftControlFingerId = touch.fingerId;
+                    leftControlDragRemainder = 0f;
+                    isLeft = true;
+                }
+                else if (touch.position.x > rightEdge && rightControlFingerId < 0)
+                {
+                    rightControlFingerId = touch.fingerId;
+                    rightControlDragRemainder = 0f;
+                    isRight = true;
+                }
+            }
+
+            if (touch.phase == TouchPhase.Moved)
+            {
+                if (isLeft)
+                {
+                    leftControlDragRemainder += touch.deltaPosition.y;
+                    while (leftControlDragRemainder >= notchDragDistance)
+                    {
+                        ChangePower(1);
+                        leftControlDragRemainder -= notchDragDistance;
+                    }
+                    while (leftControlDragRemainder <= -notchDragDistance)
+                    {
+                        ChangePower(-1);
+                        leftControlDragRemainder += notchDragDistance;
+                    }
+                }
+                else if (isRight)
+                {
+                    rightControlDragRemainder += touch.deltaPosition.y;
+                    while (rightControlDragRemainder >= notchDragDistance)
+                    {
+                        ChangeBrake(1);
+                        rightControlDragRemainder -= notchDragDistance;
+                    }
+                    while (rightControlDragRemainder <= -notchDragDistance)
+                    {
+                        ChangeBrake(-1);
+                        rightControlDragRemainder += notchDragDistance;
+                    }
+                }
+            }
+
+            if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
+            {
+                if (isLeft)
+                {
+                    leftControlFingerId = -1;
+                    leftControlDragRemainder = 0f;
+                }
+                if (isRight)
+                {
+                    rightControlFingerId = -1;
+                    rightControlDragRemainder = 0f;
+                }
+            }
+        }
+    }
 
     public void Initialize(BveVehicleRuntimeController vehicleController,
         BvePanel2ConfigDocument panelConfig = null,
@@ -137,6 +243,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         followCamera = camera;
         if (followCamera != null)
             followCamera.transform.SetParent(transform, false);
+        UpdateCameraViewport();
         UpdateCamera();
     }
 
@@ -145,6 +252,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (controller == null || controller.MotionState == null)
             return;
 
+        HandleSideSlideInput();
         if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow))
             ChangePower(1);
         if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow))
@@ -197,6 +305,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     private void UpdateCamera()
     {
+        UpdateCameraViewport();
         if (followCamera == null || controller == null ||
             controller.CurrentPose == null)
             return;
@@ -229,15 +338,15 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             {
                 DrawLoadedPanel2(background, nightMode);
                 if (!string.IsNullOrEmpty(panelTextureDiagnostic))
-                    GUI.Label(new Rect(8f, 108f, Screen.width - 16f, 34f),
+                    GUI.Label(new Rect(8f, 108f, GameplayViewportWidth - 16f, 34f),
                         panelTextureDiagnostic);
                 return;
             }
         }
 
-        float panelWidth = Screen.width - 16f;
+        float panelWidth = GameplayViewportWidth - 16f;
         if (panelWidth > 340f) panelWidth = 340f;
-        float panelX = (Screen.width - panelWidth) * 0.5f;
+        float panelX = (GameplayViewportWidth - panelWidth) * 0.5f;
         float panelY = Screen.height - 180f;
         double speedMps = controller.MotionState.SpeedMps;
         if (speedMps < 0.0) speedMps = -speedMps;
@@ -290,13 +399,13 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     private void DrawLoadedPanel2(Texture2D background, bool nightMode)
     {
-        float maxWidth = Math.Max(1f, Screen.width - 16f);
+        float maxWidth = Math.Max(1f, GameplayViewportWidth - 16f);
         float maxHeight = Math.Max(1f, Screen.height * 0.48f);
         float scale = Math.Min(maxWidth / Math.Max(1, background.width),
             maxHeight / Math.Max(1, background.height));
         float width = background.width * scale;
         float height = background.height * scale;
-        float left = (Screen.width - width) * 0.5f;
+        float left = (GameplayViewportWidth - width) * 0.5f;
         float top = Screen.height - 154f - height;
         Rect panelRect = new Rect(left, top, width, height);
         GUI.DrawTexture(panelRect, background);
@@ -683,6 +792,12 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     {
         if (controller == null || controller.MotionState == null)
             return;
+
+        bool wideLayout = UsesLetterboxedWideLayout;
+        float viewportLeft = wideLayout ? GameplayViewportLeft : 0f;
+        float viewportWidth = wideLayout ? GameplayViewportWidth : Screen.width;
+        GUI.BeginGroup(new Rect(viewportLeft, 0f, viewportWidth, Screen.height));
+
         GUI.Box(new Rect(8f, 8f, 244f, 96f), "BVE 運転プレビュー");
         GUI.Label(new Rect(18f, 32f, 224f, 20f),
             "速度 " + (controller.MotionState.SpeedMps * 3.6).ToString("0.0") +
@@ -697,20 +812,67 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             "電流  力行 " + powerCurrent + "  制動 " + brakeCurrent);
 
         if (cabView)
-        {
             DrawCabInstrumentPanel();
+
+        if (!wideLayout)
+        {
+            // Keep the existing five-button layout on standard and portrait screens.
+            float buttonWidth = Mathf.Max(44f, (viewportWidth - 48f) / 5f);
+            float buttonY = Screen.height - 78f;
+            float buttonHeight = 64f;
+            if (GUI.Button(new Rect(8f, buttonY, buttonWidth, buttonHeight), "P +")) ChangePower(1);
+            if (GUI.Button(new Rect(16f + buttonWidth, buttonY, buttonWidth, buttonHeight), "P -")) ChangePower(-1);
+            if (GUI.Button(new Rect(24f + buttonWidth * 2f, buttonY, buttonWidth, buttonHeight), "B +")) ChangeBrake(1);
+            if (GUI.Button(new Rect(32f + buttonWidth * 3f, buttonY, buttonWidth, buttonHeight), "B -")) ChangeBrake(-1);
+            if (GUI.Button(new Rect(40f + buttonWidth * 4f, buttonY, buttonWidth, buttonHeight), cabView ? "車外視点" : "運転台")) cabView = !cabView;
         }
 
-        // Responsive touch targets for portrait and landscape screens.
-        float buttonWidth = Mathf.Max(44f, (Screen.width - 48f) / 5f);
-        float buttonY = Screen.height - 78f;
-        float buttonHeight = 64f;
-        if (GUI.Button(new Rect(8f, buttonY, buttonWidth, buttonHeight), "P +")) ChangePower(1);
-        if (GUI.Button(new Rect(16f + buttonWidth, buttonY, buttonWidth, buttonHeight), "P -")) ChangePower(-1);
-        if (GUI.Button(new Rect(24f + buttonWidth * 2f, buttonY, buttonWidth, buttonHeight), "B +")) ChangeBrake(1);
-        if (GUI.Button(new Rect(32f + buttonWidth * 3f, buttonY, buttonWidth, buttonHeight), "B -")) ChangeBrake(-1);
-        if (GUI.Button(new Rect(40f + buttonWidth * 4f, buttonY, buttonWidth, buttonHeight), cabView ? "車外視点" : "運転台")) cabView = !cabView;
         if (!string.IsNullOrEmpty(lastDiagnostic))
-            GUI.Label(new Rect(8f, 88f, 360f, 36f), lastDiagnostic);
+            GUI.Label(new Rect(8f, 108f, viewportWidth - 16f, 36f), lastDiagnostic);
+        GUI.EndGroup();
+
+        if (wideLayout)
+        {
+            float sideWidth = viewportLeft;
+            DrawSideSlideControl(new Rect(0f, 0f, sideWidth, Screen.height),
+                "マスコン", powerNotch,
+                controller.MotionConfig == null ? 5 : controller.MotionConfig.PowerNotchCount,
+                true);
+            DrawSideSlideControl(new Rect(viewportLeft + viewportWidth, 0f,
+                sideWidth, Screen.height),
+                "ブレーキ", brakeNotch,
+                controller.MotionConfig == null ? 8 : controller.MotionConfig.BrakeNotchCount,
+                false);
+        }
+    }
+
+    private static void DrawSideSlideControl(Rect area, string title,
+        int currentNotch, int maximumNotch, bool powerControl)
+    {
+        GUI.Box(area, GUIContent.none);
+        float centerX = area.width * 0.5f;
+        GUI.Label(new Rect(3f, 12f, area.width - 6f, 28f), title);
+        GUI.Label(new Rect(3f, 42f, area.width - 6f, 30f),
+            currentNotch.ToString() + " / " + maximumNotch.ToString());
+        GUI.Label(new Rect(3f, 78f, area.width - 6f, 24f), "▲ 強");
+        GUI.Label(new Rect(3f, area.height - 38f, area.width - 6f, 24f), "弱 ▼");
+
+        float trackTop = 116f;
+        float trackBottom = Mathf.Max(trackTop + 40f, area.height - 72f);
+        float trackHeight = trackBottom - trackTop;
+        GUI.Box(new Rect(centerX - 5f, trackTop, 10f, trackHeight), GUIContent.none);
+        int safeMaximum = Mathf.Max(1, maximumNotch);
+        for (int i = 0; i <= safeMaximum; i++)
+        {
+            float y = trackBottom - trackHeight * i / safeMaximum;
+            GUI.Label(new Rect(centerX + 7f, y - 9f, area.width * 0.45f, 18f),
+                i.ToString());
+        }
+        float markerY = trackBottom - trackHeight *
+            Mathf.Clamp(currentNotch, 0, safeMaximum) / safeMaximum;
+        GUI.Box(new Rect(centerX - 13f, markerY - 5f, 26f, 10f),
+            powerControl ? "P" : "B");
+        GUI.Label(new Rect(3f, area.height * 0.5f - 18f,
+            area.width - 6f, 36f), "上下に\nスライド");
     }
 }
