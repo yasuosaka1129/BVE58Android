@@ -104,10 +104,13 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     private void DrawCabInstrumentPanel()
     {
-        float panelWidth = Mathf.Min(340f, Screen.width - 16f);
+        float panelWidth = Screen.width - 16f;
+        if (panelWidth > 340f) panelWidth = 340f;
         float panelX = (Screen.width - panelWidth) * 0.5f;
         float panelY = Screen.height - 166f;
-        float speedKmh = (float)(Math.Abs(controller.MotionState.SpeedMps) * 3.6);
+        double speedMps = controller.MotionState.SpeedMps;
+        if (speedMps < 0.0) speedMps = -speedMps;
+        float speedKmh = (float)(speedMps * 3.6);
         GUI.Box(new Rect(panelX, panelY, panelWidth, 80f), "運転台計器（連動表示）");
         GUI.Label(new Rect(panelX + 10f, panelY + 22f, panelWidth - 20f, 20f),
             "速度計  " + FormatInstrumentValue(speedKmh, "km/h", 160f));
