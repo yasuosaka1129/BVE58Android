@@ -117,6 +117,31 @@ public static class BveStructurePlacementTransform
 /// </summary>
 public static class BveStructurePlacementSceneBuilder
 {
+    public static BveStructureModelLoadResult BuildFreeObj(
+        BveStructureModelLoadResult source,
+        BveFreeObjCatalog freeObjects,
+        System.Collections.Generic.IList<BveTrackRailGeometry> railGeometries)
+    {
+        var converted = new BveStructurePlacementCatalog();
+        if (freeObjects != null)
+        {
+            for (int i = 0; i < freeObjects.Placements.Count; i++)
+            {
+                BveFreeObjPlacement item = freeObjects.Placements[i];
+                if (item == null) continue;
+                converted.Placements.Add(new BveStructurePlacement
+                {
+                    StructureIndex = item.Index, RailIndex = item.RailIndex,
+                    X = item.X, Y = item.Y, Z = item.Z,
+                    TrackPosition = item.TrackPosition,
+                    SourcePath = item.SourcePath, LineNumber = item.LineNumber
+                });
+            }
+            converted.Diagnostics.AddRange(freeObjects.Diagnostics);
+        }
+        return Build(source, converted, railGeometries);
+    }
+
     public static BveStructureModelLoadResult Build(
         BveStructureModelLoadResult source,
         BveStructurePlacementCatalog placements,
