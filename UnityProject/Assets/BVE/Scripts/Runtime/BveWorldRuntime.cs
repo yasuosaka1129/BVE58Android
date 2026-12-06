@@ -176,19 +176,21 @@ public sealed class BveWorldRuntime : MonoBehaviour
             return false;
         }
 
-        StructureCatalog = BveStructureLoadParser.ParseDocument(document);
-        if (StructureCatalog != null && StructureCatalog.Diagnostics != null)
-            diagnostics.AddRange(StructureCatalog.Diagnostics);
+        BveStructureLoadCatalog nextStructureCatalog =
+            BveStructureLoadParser.ParseDocument(document);
+        if (nextStructureCatalog != null && nextStructureCatalog.Diagnostics != null)
+            diagnostics.AddRange(nextStructureCatalog.Diagnostics);
 
-        FreeObjCatalog = BveFreeObjParser.ParseDocument(document);
-        if (FreeObjCatalog != null && FreeObjCatalog.Diagnostics != null)
-            diagnostics.AddRange(FreeObjCatalog.Diagnostics);
-        if (FreeObjCatalog != null)
+        BveFreeObjCatalog nextFreeObjCatalog =
+            BveFreeObjParser.ParseDocument(document);
+        if (nextFreeObjCatalog != null && nextFreeObjCatalog.Diagnostics != null)
+            diagnostics.AddRange(nextFreeObjCatalog.Diagnostics);
+        if (nextFreeObjCatalog != null)
         {
-            foreach (BveFreeObjPlacement freeObj in FreeObjCatalog.Placements)
+            foreach (BveFreeObjPlacement freeObj in nextFreeObjCatalog.Placements)
             {
                 if (freeObj != null &&
-                    !FreeObjCatalog.Declarations.ContainsKey(freeObj.Index))
+                    !nextFreeObjCatalog.Declarations.ContainsKey(freeObj.Index))
                 {
                     diagnostics.Add("[ " + freeObj.SourcePath + ":" +
                         freeObj.LineNumber + " ] FreeObj(" + freeObj.Index +
@@ -197,19 +199,20 @@ public sealed class BveWorldRuntime : MonoBehaviour
             }
         }
 
-        StructurePlacementCatalog = BveStructurePlacementParser.ParseDocument(document);
-        if (StructurePlacementCatalog != null && StructurePlacementCatalog.Diagnostics != null)
-            diagnostics.AddRange(StructurePlacementCatalog.Diagnostics);
+        BveStructurePlacementCatalog nextPlacementCatalog =
+            BveStructurePlacementParser.ParseDocument(document);
+        if (nextPlacementCatalog != null && nextPlacementCatalog.Diagnostics != null)
+            diagnostics.AddRange(nextPlacementCatalog.Diagnostics);
 
-        if (StructureCatalog != null && StructurePlacementCatalog != null)
+        if (nextStructureCatalog != null && nextPlacementCatalog != null)
         {
             for (int placementIndex = 0;
-                placementIndex < StructurePlacementCatalog.Placements.Count;
+                placementIndex < nextPlacementCatalog.Placements.Count;
                 placementIndex++)
             {
                 BveStructurePlacement placement =
                     StructurePlacementCatalog.Placements[placementIndex];
-                if (!StructureCatalog.Declarations.ContainsKey(placement.StructureIndex))
+                if (!nextStructureCatalog.Declarations.ContainsKey(placement.StructureIndex))
                 {
                     diagnostics.Add("[" + placement.SourcePath + ":" +
                         placement.LineNumber + "] Structure(" +
@@ -248,9 +251,29 @@ public sealed class BveWorldRuntime : MonoBehaviour
         }
 
         bool trackBuilt = ReplaceTrackGeometry(geometries, diagnostics);
-        if (trackBuilt)
-            routeGeometries = new List<BveTrackRailGeometry>(geometries);
-        return trackBuilt;
+        if (!trackBuilt)
+            return false;
+
+        // Commit the new route's catalogs only after its track geometry has
+        // been built successfully. This prevents a failed route load from
+        // pairing old scenery with new declarations.
+        ReleaseModelResult(StructureModels);
+        ReleaseModelResult(FreeObjModels);
+        StructureModels = null;
+        FreeObjModels = null;
+        StructureCatalog = nextStructureCatalog;
+        FreeObjCatalog = nextFreeObjCatalog;
+        StructurePlacementCatalog = nextPlacementCatalog;
+        routeGeometries = new List<BveTrackRailGeometry>(geometries);
+        return true;
+    }
+
+    private static void ReleaseModelResult(BveStructureModelLoadResult result)
+    {
+        if (result == null) return;
+        if (result.Root != null)
+            UnityEngine.Object.Destroy(result.Root);
+        BveStructureModelLoader.DestroyOwnedResources(result);
     }
 
     /// <summary>
