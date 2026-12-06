@@ -134,6 +134,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
     public BveStructurePlacementCatalog StructurePlacementCatalog { get; private set; }
 
+    public BveStructureModelLoadResult StructureModels { get; private set; }
+
     public static BveWorldRuntime Active
     {
         get { return activeInstance; }
@@ -203,6 +205,36 @@ public sealed class BveWorldRuntime : MonoBehaviour
         }
 
         return ReplaceTrackGeometry(geometries, diagnostics);
+    }
+
+    /// <summary>
+    /// Loads the declared text-.x scenery models from an already attached
+    /// Scenarios tree. Placement coordinates are retained separately until
+    /// track-distance-to-world transformation is available.
+    /// </summary>
+    public bool LoadStructureModels(IBveScenarioTree scenarioTree,
+        out List<string> diagnostics)
+    {
+        diagnostics = new List<string>();
+        if (StructureCatalog == null)
+        {
+            diagnostics.Add("先にLoadRouteで路線を読み込んでください。");
+            return false;
+        }
+
+        BveStructureModelLoadResult loaded =
+            BveStructureModelLoader.Load(StructureCatalog, scenarioTree);
+        if (loaded != null && loaded.Diagnostics != null)
+            diagnostics.AddRange(loaded.Diagnostics);
+        if (loaded == null || !loaded.IsValid || loaded.Root == null)
+            return false;
+
+        GameObject previous = StructureModels == null ? null : StructureModels.Root;
+        loaded.Root.transform.SetParent(transform, false);
+        StructureModels = loaded;
+        if (previous != null)
+            UnityEngine.Object.Destroy(previous);
+        return true;
     }
 
     public bool ShowStartupPreview()
