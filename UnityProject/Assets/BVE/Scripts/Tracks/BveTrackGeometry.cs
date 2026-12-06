@@ -46,6 +46,11 @@ public struct BveRouteVector3
         return new BveRouteVector3(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
     }
 
+    public static BveRouteVector3 operator -(BveRouteVector3 a, BveRouteVector3 b)
+    {
+        return new BveRouteVector3(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+    }
+
     public static BveRouteVector3 operator *(BveRouteVector3 value, double scale)
     {
         return new BveRouteVector3(value.X * scale, value.Y * scale, value.Z * scale);
