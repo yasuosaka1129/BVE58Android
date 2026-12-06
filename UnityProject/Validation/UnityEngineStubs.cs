@@ -141,6 +141,7 @@ namespace UnityEngine
     {
         public UnityEngine.Rendering.ShadowCastingMode shadowCastingMode;
         public bool receiveShadows;
+        public bool enabled = true;
     }
 
     public sealed class MeshFilter : MonoBehaviour
