@@ -268,6 +268,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
         BveStructureModelLoadResult previousModels = StructureModels;
         GameObject previous = previousModels == null ? null : previousModels.Root;
         placed.Root.transform.SetParent(transform, false);
+        BveShadowRuntime.ConfigureHierarchy(placed.Root);
         StructureModels = placed;
         UnityEngine.Object.Destroy(loaded.Root);
         if (previous != null)
@@ -311,6 +312,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
         BveStructureModelLoadResult previousModels = FreeObjModels;
         placed.Root.transform.SetParent(transform, false);
+        BveShadowRuntime.ConfigureHierarchy(placed.Root);
         FreeObjModels = placed;
         if (loaded.Root != null) UnityEngine.Object.Destroy(loaded.Root);
         if (previousModels != null)
@@ -368,6 +370,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 MeshFilter filter = railObject.AddComponent<MeshFilter>();
                 filter.sharedMesh = mesh;
                 MeshRenderer renderer = railObject.AddComponent<MeshRenderer>();
+                BveShadowRuntime.ConfigureRenderer(renderer);
                 Shader shader = Shader.Find("Standard");
                 if (shader != null)
                     renderer.sharedMaterial = new Material(shader);
@@ -412,7 +415,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
         GameObject lightObject = new GameObject("BVE World Light");
         Light light = lightObject.AddComponent<Light>();
-        light.type = LightType.Directional;
+        BveShadowRuntime.ConfigureLight(light);
 
         GameObject worldObject = new GameObject("BVE World Runtime");
         activeInstance = worldObject.AddComponent<BveWorldRuntime>();
