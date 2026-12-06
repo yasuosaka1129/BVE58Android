@@ -114,11 +114,11 @@ internal static class Program
 
     private static void TestCabInstrumentFormatting()
     {
-        Color[] keyedPixels =
+        UnityEngine.Color[] keyedPixels =
         {
-            new Color(0f, 0f, 1f, 1f),
-            new Color(1f, 0f, 1f, 1f),
-            new Color(0f, 1f, 0f, 0.5f)
+            new UnityEngine.Color(0f, 0f, 1f, 1f),
+            new UnityEngine.Color(1f, 0f, 1f, 1f),
+            new UnityEngine.Color(0f, 1f, 0f, 0.5f)
         };
         int keyedCount = BveDrivingInputRuntime.ApplyTransparentColorKey(
             keyedPixels, "0000FF");
