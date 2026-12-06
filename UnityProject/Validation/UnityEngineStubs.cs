@@ -64,6 +64,7 @@ namespace UnityEngine
     public sealed class MeshRenderer : MonoBehaviour
     {
         public Material sharedMaterial;
+        public Material[] sharedMaterials;
     }
 
     public sealed class Shader : Object
