@@ -58,6 +58,18 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             followCamera.rect = new Rect(0f, 0f, 1f, 1f);
     }
 
+    // Positive screen-space Y means an upward swipe in Unity's touch coordinates.
+    // Power is reversed (up = lower notch); brake follows strength (up = higher notch).
+    internal static int GetPowerNotchDeltaForSwipe(float verticalDelta)
+    {
+        return verticalDelta > 0f ? -1 : (verticalDelta < 0f ? 1 : 0);
+    }
+
+    internal static int GetBrakeNotchDeltaForSwipe(float verticalDelta)
+    {
+        return verticalDelta > 0f ? 1 : (verticalDelta < 0f ? -1 : 0);
+    }
+
     private void HandleSideSlideInput()
     {
         if (!UsesLetterboxedWideLayout)
@@ -101,12 +113,12 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                     leftControlDragRemainder += touch.deltaPosition.y;
                     while (leftControlDragRemainder >= notchDragDistance)
                     {
-                        ChangePower(-1);
+                        ChangePower(GetPowerNotchDeltaForSwipe(notchDragDistance));
                         leftControlDragRemainder -= notchDragDistance;
                     }
                     while (leftControlDragRemainder <= -notchDragDistance)
                     {
-                        ChangePower(1);
+                        ChangePower(GetPowerNotchDeltaForSwipe(-notchDragDistance));
                         leftControlDragRemainder += notchDragDistance;
                     }
                 }
@@ -115,12 +127,12 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                     rightControlDragRemainder += touch.deltaPosition.y;
                     while (rightControlDragRemainder >= notchDragDistance)
                     {
-                        ChangeBrake(1);
+                        ChangeBrake(GetBrakeNotchDeltaForSwipe(notchDragDistance));
                         rightControlDragRemainder -= notchDragDistance;
                     }
                     while (rightControlDragRemainder <= -notchDragDistance)
                     {
-                        ChangeBrake(-1);
+                        ChangeBrake(GetBrakeNotchDeltaForSwipe(-notchDragDistance));
                         rightControlDragRemainder += notchDragDistance;
                     }
                 }
