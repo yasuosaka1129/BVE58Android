@@ -139,6 +139,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
     public BveStructureModelLoadResult StructureModels { get; private set; }
 
+    public BveStructureModelLoadResult FreeObjModels { get; private set; }
+
     public static BveWorldRuntime Active
     {
         get { return activeInstance; }
@@ -272,6 +274,51 @@ public sealed class BveWorldRuntime : MonoBehaviour
             UnityEngine.Object.Destroy(previous);
         if (previousModels != null)
             BveStructureModelLoader.DestroyOwnedResources(previousModels);
+        return true;
+    }
+
+    /// <summary>
+    /// Loads and places Structure.FreeObj models independently from Structure.Load.
+    /// FreeObj and Structure use separate index spaces and separate resource ownership.
+    /// </summary>
+    public bool LoadFreeObjModels(IBveScenarioTree scenarioTree,
+        out List<string> diagnostics)
+    {
+        diagnostics = new List<string>();
+        if (FreeObjCatalog == null)
+        {
+            diagnostics.Add("先にLoadRouteでFreeObj定義を読み込んでください。");
+            return false;
+        }
+        BveStructureModelLoadResult loaded =
+            BveStructureModelLoader.Load(FreeObjCatalog, scenarioTree);
+        if (loaded != null && loaded.Diagnostics != null)
+            diagnostics.AddRange(loaded.Diagnostics);
+        if (loaded == null || !loaded.IsValid || loaded.Root == null)
+            return false;
+
+        BveStructureModelLoadResult placed =
+            BveStructurePlacementSceneBuilder.BuildFreeObj(
+                loaded, FreeObjCatalog, routeGeometries);
+        if (placed != null && placed.Diagnostics != null)
+            diagnostics.AddRange(placed.Diagnostics);
+        if (placed == null || !placed.IsValid || placed.Root == null)
+        {
+            if (loaded.Root != null) UnityEngine.Object.Destroy(loaded.Root);
+            BveStructureModelLoader.DestroyOwnedResources(loaded);
+            return false;
+        }
+
+        BveStructureModelLoadResult previousModels = FreeObjModels;
+        placed.Root.transform.SetParent(transform, false);
+        FreeObjModels = placed;
+        if (loaded.Root != null) UnityEngine.Object.Destroy(loaded.Root);
+        if (previousModels != null)
+        {
+            if (previousModels.Root != null)
+                UnityEngine.Object.Destroy(previousModels.Root);
+            BveStructureModelLoader.DestroyOwnedResources(previousModels);
+        }
         return true;
     }
 
