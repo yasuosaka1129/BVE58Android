@@ -420,6 +420,27 @@ internal static class Program
             built.Mesh.SubmeshTriangles[0].Count == 6,
             "quad was not emitted as two triangles in its material submesh");
 
+        List<UnityEngine.Material> materials;
+        List<string> materialDiagnostics;
+        Assert(BveXUnityMaterialBuilder.TryBuild(
+            parsed.Meshes[0], out materials, out materialDiagnostics),
+            "valid .x diffuse material was not converted");
+        Assert(materials.Count == 1 &&
+            materials[0].name == "PlatformMat" &&
+            Math.Abs(materials[0].color.r - 1f) < 1e-6 &&
+            Math.Abs(materials[0].color.a - 1f) < 1e-6,
+            "diffuse material name or RGBA values were not preserved");
+        Assert(materialDiagnostics.Count == 1 &&
+            materialDiagnostics[0].Contains("テクスチャ"),
+            "unloaded texture limitation was not reported");
+
+        parsed.Meshes[0].Materials[0].Red = float.NaN;
+        Assert(!BveXUnityMaterialBuilder.TryBuild(
+            parsed.Meshes[0], out materials, out materialDiagnostics) &&
+            materials.Count == 0 && materialDiagnostics.Count > 0,
+            "non-finite diffuse material value was accepted");
+        parsed.Meshes[0].Materials[0].Red = 1f;
+
         parsed.Meshes[0].FaceMaterialIndices[0] = 4;
         BveXUnityMeshResult invalid = BveXUnityMeshBuilder.Build(
             parsed.Meshes[0], "Invalid");
