@@ -20,7 +20,6 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private string selectedVehiclePath = string.Empty;
     private string statusMessage = "Scenarios フォルダーを接続してください。";
     private bool driving;
-    private Vector2 unusedScrollPosition;
 
     public BveScenarioSession Session { get { return session; } }
     public bool IsDriving { get { return driving; } }
@@ -228,10 +227,21 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         }
         if (visible == 0)
         {
-            GUI.Label(new Rect(x, y, width, 28f),
-                "Vehicle.txt がありません。簡易車両での走行を試します。");
+            string message = session.VehicleFiles.Count == 0
+                ? "Vehicle.txt がありません。簡易車両での走行を試します。"
+                : "検索条件に一致する Vehicle.txt がありません。";
+            GUI.Label(new Rect(x, y, width, 28f), message);
             y += 30f;
         }
+    }
+
+    private int FindVehicleFileIndex(string relativePath)
+    {
+        for (int i = 0; i < session.VehicleFiles.Count; i++)
+            if (string.Equals(session.VehicleFiles[i].RelativePath, relativePath,
+                StringComparison.OrdinalIgnoreCase))
+                return i;
+        return -1;
     }
 
     private void StartSelectedRoute()
