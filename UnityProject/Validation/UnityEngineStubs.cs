@@ -51,11 +51,13 @@ namespace UnityEngine
     {
         public Rect(float x, float y, float width, float height) { }
     }
-    public enum KeyCode { W, S, X, Z, R, UpArrow, DownArrow, LeftArrow, RightArrow }
+    public enum KeyCode { W, S, X, Z, R, V, UpArrow, DownArrow, LeftArrow, RightArrow }
     public static class Input
     {
         public static bool GetKeyDown(KeyCode key) { return false; }
     }
+
+    public static class Screen { public static int width = 800; public static int height = 480; }
 
     public static class GUI
     {
@@ -67,6 +69,8 @@ namespace UnityEngine
     public sealed class Transform
     {
         public Vector3 position;
+        public Vector3 localPosition;
+        public Vector3 forward;
         public Quaternion rotation;
         public Quaternion localRotation;
         public void SetParent(Transform parent, bool worldPositionStays) { }
@@ -280,6 +284,7 @@ namespace UnityEngine
         public static float Max(float a, float b) { return Math.Max(a, b); }
         public static int Max(int a, int b) { return Math.Max(a, b); }
         public static float Clamp01(float value) { return Math.Max(0f, Math.Min(1f, value)); }
+        public static float Max(float a, float b) { return a > b ? a : b; }
         public static float Clamp(float value, float min, float max)
         {
             return Math.Max(min, Math.Min(max, value));
