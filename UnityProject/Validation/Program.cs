@@ -33,6 +33,8 @@ internal static class Program
             TestVehicleSoundConfigParser();
             TestVehicleFileParser();
             TestVehicleFileLoader();
+            TestVehicleParametersParser();
+            TestVehicleParametersLoader();
         TestVehicleSoundConfigLoader();
             TestVehicleMotionModel();
             TestVehicleTrackPose();
@@ -641,7 +643,24 @@ internal static class Program
             "Parameters = Parameters.txt\n" +
             "Sound = Sound.cfg\n");
         tree.Add("Sample/Vehicle/Performance/curve.txt", "performance");
-        tree.Add("Sample/Vehicle/Parameters.txt", "parameters");
+        tree.Add("Sample/Vehicle/Parameters.txt",
+            "BveTs Vehicle Parameters 2.01:utf-8\n" +
+            "FirstCar = M\n" +
+            "LoadCompensating = true\n" +
+            "[Cab]\n" +
+            "PowerNotchCount = 6\n" +
+            "BrakeNotchCount = 7\n" +
+            "HoldingSpeedNotchCount = 2\n" +
+            "[Ecb]\n" +
+            "MaximumPressure = 440000\n" +
+            "[Dynamics]\n" +
+            "MotorcarWeight = 40000\n" +
+            "TrailerWeight = 35000\n" +
+            "MotorcarCount = 4\n" +
+            "TrailerCount = 2\n" +
+            "MotorcarInertiaFactor = 0.12\n" +
+            "TrailerInertiaFactor = 0.06\n" +
+            "CarLength = 19.5\n");
         tree.Add("Sample/Vehicle/Sound.cfg",
             "[Horn]\nBegin = Sound/horn.wav\n");
         tree.Add("Sample/Vehicle/Sound/horn.wav", "audio");
@@ -665,6 +684,15 @@ internal static class Program
             opened.VehicleSound.Entries.Count == 1 &&
             opened.VehicleSound.Entries[0].Exists,
             "scenario launch did not load and resolve the vehicle Sound.cfg");
+        Assert(opened.VehicleParameters != null &&
+            opened.VehicleParameters.CabSection == "Cab" &&
+            opened.VehicleParameters.BrakeSystemSection == "Ecb",
+            "scenario launch did not parse vehicle control and brake parameters");
+        Assert(opened.VehicleMotionConfig != null &&
+            Math.Abs(opened.VehicleMotionConfig.MassKg - 230000.0) < 1e-6 &&
+            opened.VehicleMotionConfig.PowerNotchCount == 6 &&
+            opened.VehicleMotionConfig.BrakeNotchCount == 7,
+            "scenario launch did not prepare motion config from vehicle parameters");
         Assert(opened.Route != null && opened.Route.Document.Commands.Count == 10,
             "route commands did not reach the world launch result");
         Assert(world.StructureModels != null && world.StructureModels.IsValid &&
@@ -1190,6 +1218,91 @@ internal static class Program
             BveVehicleFileLoader.Load(tree, "Sample/Vehicle/Missing.txt");
         Assert(missing.Diagnostics.Count > 0,
             "missing Vehicle.txt did not produce a diagnostic");
+    }
+
+    private static void TestVehicleParametersParser()
+    {
+        BveVehicleParametersDocument parsed =
+            BveVehicleParametersParser.Parse(
+                "Vehicle/Parameters.txt",
+                "BveTs Vehicle Parameters 2.01:shift_jis\n" +
+                "# header comment\n" +
+                "FirstCar = M\n" +
+                "LoadCompensating = false\n" +
+                "[Cab]\n" +
+                "PowerNotchCount = 6\n" +
+                "BrakeNotchCount = 7\n" +
+                "HoldingSpeedNotchCount = 2\n" +
+                "[Ecb]\n" +
+                "MaximumPressure = 440000\n" +
+                "[Dynamics]\n" +
+                "MotorcarWeight = 40000\n" +
+                "TrailerWeight = 35000\n" +
+                "MotorcarCount = 4\n" +
+                "TrailerCount = 2\n" +
+                "MotorcarInertiaFactor = 0.12\n" +
+                "TrailerInertiaFactor = 0.06\n" +
+                "CarLength = 19.5\n" +
+                "UnimplementedFutureKey = retained\n");
+        Assert(parsed.Header == "BveTs Vehicle Parameters 2.01" &&
+            parsed.EncodingName == "shift_jis",
+            "Parameters header or encoding was not parsed");
+        Assert(parsed.FirstCar == "M" && !parsed.LoadCompensating &&
+            parsed.CabSection == "Cab" && parsed.BrakeSystemSection == "Ecb",
+            "vehicle global/cab/brake parameters were not parsed");
+        Assert(parsed.PowerNotchCount == 6 && parsed.BrakeNotchCount == 7 &&
+            parsed.HoldingSpeedNotchCount == 2,
+            "vehicle controller notch counts were not parsed");
+        Assert(Math.Abs(parsed.TotalMassKg - 230000.0) < 1e-6 &&
+            Math.Abs(parsed.CarLengthM - 19.5) < 1e-6,
+            "vehicle Dynamics values or consist mass were not parsed");
+        Assert(parsed.Sections["Dynamics"]["UnimplementedFutureKey"] == "retained",
+            "unknown Dynamics value was not preserved");
+        BveVehicleMotionConfig config;
+        string diagnostic;
+        Assert(parsed.TryCreateMotionConfig(out config, out diagnostic) &&
+            Math.Abs(config.MassKg - 230000.0) < 1e-6 &&
+            config.PowerNotchCount == 6 && config.BrakeNotchCount == 7 &&
+            diagnostic.Contains("仮設定"),
+            "motion config adapter did not use parsed mass and notches");
+
+        BveVehicleParametersDocument invalid =
+            BveVehicleParametersParser.Parse(
+                "Vehicle/InvalidParameters.txt",
+                "BveTs Vehicle Parameters 2.01\n" +
+                "FirstCar = X\n" +
+                "LoadCompensating = maybe\n" +
+                "[Cab]\nPowerNotchCount = -1\n" +
+                "[OneLeverCab]\nBrakeNotchCount = 999\n" +
+                "[Ecb]\n[Smee]\n" +
+                "[Dynamics]\nMotorcarWeight = NaN\nMotorcarCount = 1000\n");
+        Assert(invalid.Diagnostics.Count >= 6,
+            "invalid vehicle parameter values or conflicting sections were not diagnosed");
+    }
+
+    private static void TestVehicleParametersLoader()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Sample/Vehicle/Parameters.txt",
+            "BveTs Vehicle Parameters 2.01:utf-8\n" +
+            "FirstCar = T\n" +
+            "[OneLeverCab]\nPowerNotchCount = 5\nBrakeNotchCount = 8\n" +
+            "[Cl]\n" +
+            "[Dynamics]\nMotorcarWeight = 30000\nTrailerWeight = 32000\n" +
+            "MotorcarCount = 2\nTrailerCount = 3\n");
+        BveVehicleParametersDocument loaded =
+            BveVehicleParametersLoader.Load(tree, "Sample/Vehicle/Parameters.txt");
+        Assert(loaded.CabSection == "OneLeverCab" &&
+            loaded.BrakeSystemSection == "Cl" &&
+            Math.Abs(loaded.TotalMassKg - 156000.0) < 1e-6,
+            "Parameters loader did not parse the attached Scenarios file");
+
+        tree.Add("Sample/Vehicle/InvalidHeader.txt",
+            "BveTs Vehicle Parameters 9.99:utf-8\n");
+        BveVehicleParametersDocument invalid =
+            BveVehicleParametersLoader.Load(tree, "Sample/Vehicle/InvalidHeader.txt");
+        Assert(invalid.Diagnostics.Count > 0 && invalid.Header == null,
+            "unsupported Parameters header was accepted");
     }
 
     private static void TestVehicleSoundConfigParser()
