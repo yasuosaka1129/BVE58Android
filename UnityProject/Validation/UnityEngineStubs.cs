@@ -49,22 +49,41 @@ namespace UnityEngine
 
     public struct Rect
     {
-        public Rect(float x, float y, float width, float height) { }
+        public float x, y, width, height;
+        public Rect(float x, float y, float width, float height)
+        { this.x = x; this.y = y; this.width = width; this.height = height; }
     }
     public enum KeyCode { W, S, X, Z, R, V, UpArrow, DownArrow, LeftArrow, RightArrow }
+    public enum TouchPhase { Began, Moved, Stationary, Ended, Canceled }
+    public struct Touch
+    {
+        public int fingerId;
+        public Vector2 position;
+        public Vector2 deltaPosition;
+        public TouchPhase phase;
+    }
     public static class Input
     {
+        public static int touchCount { get { return 0; } }
+        public static Touch GetTouch(int index) { return new Touch(); }
         public static bool GetKeyDown(KeyCode key) { return false; }
     }
 
     public static class Screen { public static int width = 800; public static int height = 480; }
 
+    public sealed class GUIContent
+    {
+        public static readonly GUIContent none = new GUIContent();
+    }
     public static class GUI
     {
         public static Matrix4x4 matrix;
         public static Color color = new Color(1f, 1f, 1f, 1f);
         public static bool Button(Rect position, string text) { return false; }
+        public static void BeginGroup(Rect position) { }
+        public static void EndGroup() { }
         public static void Box(Rect position, string text) { }
+        public static void Box(Rect position, GUIContent content) { }
         public static void Label(Rect position, string text) { }
         public static void DrawTexture(Rect position, Texture texture) { }
         public static void DrawTextureWithTexCoords(Rect position, Texture texture, Rect texCoords) { }
@@ -118,6 +137,7 @@ namespace UnityEngine
         public static Camera main { get; set; }
         public float fieldOfView;
         public float farClipPlane;
+        public Rect rect;
     }
 
     public enum LightType { Directional, Point, Spot, Area }
