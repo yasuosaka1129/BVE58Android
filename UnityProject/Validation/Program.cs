@@ -30,6 +30,7 @@ internal static class Program
             TestScenarioToWorldLaunch();
             TestScenarioSessionWorkflow();
             TestManualVehicleCatalogSelection();
+            TestVehiclePickerModel();
             TestAndroidSafPathValidation();
             TestStructureLoadParser();
             TestStructurePlacementParser();
@@ -1194,6 +1195,49 @@ internal static class Program
         session.DetachTree();
         Assert(session.VehicleFiles.Count == 0,
             "vehicle picker retained stale files after detaching the Scenarios tree");
+    }
+
+    private static void TestVehiclePickerModel()
+    {
+        var standard = new BveVehicleCatalogEntry
+        {
+            RelativePath = "Vehicles/Standard/Vehicle.txt",
+            DisplayName = "Vehicles/Standard / Vehicle.txt",
+            HasPerformanceCurve = true,
+            HasParameters = true
+        };
+        var simple = new BveVehicleCatalogEntry
+        {
+            RelativePath = "Vehicles/Simple/Vehicle.txt",
+            DisplayName = "Vehicles/Simple / Vehicle.txt",
+            HasPerformanceCurve = false,
+            HasParameters = false
+        };
+
+        var picker = new BveVehiclePickerModel();
+        picker.SetEntries(new[] { standard, simple });
+        Assert(picker.VisibleEntries.Count == 2 &&
+            picker.SelectedEntry == standard &&
+            picker.SelectionSummary.Contains("性能・車両設定あり"),
+            "Vehicle picker did not select and summarize the first available vehicle");
+        Assert(picker.Select(1) && picker.SelectedEntry == simple &&
+            picker.SelectionSummary.Contains("基本設定のみ・簡易走行"),
+            "Vehicle picker did not expose the selected vehicle readiness");
+        picker.SetFilter("Standard");
+        Assert(picker.VisibleEntries.Count == 1 &&
+            picker.SelectedEntry == standard,
+            "Vehicle picker filter did not retain a matching selection");
+        Assert(!picker.Select(1) && !picker.SelectNext() == false,
+            "Vehicle picker rejected valid navigation unexpectedly");
+        picker.SetFilter("not-found");
+        Assert(picker.VisibleEntries.Count == 0 &&
+            picker.SelectedEntry == null &&
+            picker.EmptyMessage.Contains("検索条件"),
+            "Vehicle picker did not explain an empty filtered result");
+        picker.SetEntries(null);
+        Assert(picker.EmptyMessage.Contains("有効な Vehicle.txt") &&
+            !picker.SelectPrevious(),
+            "Vehicle picker did not handle an empty catalog safely");
     }
 
     private static void TestAndroidSafPathValidation()
