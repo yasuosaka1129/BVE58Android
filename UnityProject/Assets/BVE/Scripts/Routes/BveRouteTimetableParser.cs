@@ -78,6 +78,24 @@ public sealed class BveRouteTimetable
 
 public static class BveRouteTimetableParser
 {
+    /// <summary>
+    /// Returns actual-minus-scheduled time in seconds, using the nearest
+    /// 24-hour interpretation so a midnight crossing is handled correctly.
+    /// Positive values mean late; negative values mean early.
+    /// </summary>
+    public static double GetScheduleDeviationSeconds(
+        float actualTimeHours, float scheduledTimeHours)
+    {
+        if (float.IsNaN(actualTimeHours) || float.IsInfinity(actualTimeHours) ||
+            float.IsNaN(scheduledTimeHours) || float.IsInfinity(scheduledTimeHours))
+            return 0.0;
+
+        double difference = (actualTimeHours - scheduledTimeHours) * 3600.0;
+        while (difference > 12.0 * 3600.0) difference -= 24.0 * 3600.0;
+        while (difference < -12.0 * 3600.0) difference += 24.0 * 3600.0;
+        return difference;
+    }
+
     public static BveRouteTimetable Parse(BveRouteDocument document)
     {
         var result = new BveRouteTimetable();
