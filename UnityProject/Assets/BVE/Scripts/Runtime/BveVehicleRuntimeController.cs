@@ -26,6 +26,20 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public BveVehiclePerformanceSample LastPowerSample { get; private set; }
     public BveVehiclePerformanceSample LastBrakeSample { get; private set; }
 
+    /// <summary>Registers a passenger rig so it reacts to this vehicle's acceleration.</summary>
+    public bool RegisterPassengerRuntime(BvePassengerMotionRuntime passenger)
+    {
+        if (passenger == null) return false;
+        if (!passengerRuntimes.Contains(passenger))
+            passengerRuntimes.Add(passenger);
+        return true;
+    }
+
+    public void ClearPassengerRuntimes()
+    {
+        passengerRuntimes.Clear();
+    }
+
     /// <summary>
     /// Attaches already-loaded BVE performance tables. Curve 0 is the safe
     /// initial state; step tables determine later transitions.
@@ -194,8 +208,13 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             return false;
 
         // Commit simulation state only after the new track pose is valid.
+        double longitudinalAcceleration =
+            (nextState.SpeedMps - MotionState.SpeedMps) / deltaTimeSeconds;
         MotionState = nextState;
         CurrentPose = nextPose;
+        for (int i = 0; i < passengerRuntimes.Count; i++)
+            if (passengerRuntimes[i] != null)
+                passengerRuntimes[i].Step(longitudinalAcceleration, deltaTimeSeconds);
         if (VehiclePerformance != null)
         {
             PowerStepState = nextPowerStep;
