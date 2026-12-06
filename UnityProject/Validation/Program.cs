@@ -31,6 +31,8 @@ internal static class Program
             TestStructurePlacementTransform();
             TestStructurePlacementSceneBuilder();
             TestVehicleSoundConfigParser();
+            TestVehicleFileParser();
+            TestVehicleFileLoader();
         TestVehicleSoundConfigLoader();
             TestVehicleMotionModel();
             TestVehicleTrackPose();
@@ -1080,6 +1082,84 @@ internal static class Program
         Assert(!BveVehicleTrackPose.TryEvaluate(
             geometry, 100.0, 0.0, 0, out pose, out diagnostic),
             "neutral direction was accepted as a vehicle pose direction");
+    }
+
+    private static void TestVehicleFileParser()
+    {
+        BveVehicleFileDocument parsed = BveVehicleFileParser.Parse(
+            "Sample/Vehicle/Vehicle.txt",
+            "BveTs Vehicle 2.00:shift_jis\n" +
+            "# official vehicle file header\n" +
+            "PerformanceCurve = performance/curve.txt\n" +
+            "Parameters = ../Parameters.txt\n" +
+            "Panel = panel/panel.cfg\n" +
+            "Sound = Sound.cfg\n" +
+            "Ats64 = Plugins/ats64.dll\n" +
+            "Ats32 = Plugins/ats32.dll\n" +
+            "MotorNoise = motor/motor.txt\n" +
+            "UnknownKey = ignored.dat\n" +
+            "Panel = duplicate.cfg\n");
+        Assert(parsed.Header == "BveTs Vehicle 2.00" &&
+            parsed.EncodingName == "shift_jis",
+            "Vehicle.txt header or encoding was not parsed");
+        Assert(parsed.References.Count == 7 &&
+            parsed.Get("PerformanceCurve") != null &&
+            parsed.Get("Parameters") != null &&
+            parsed.Get("Sound").OriginalPath == "Sound.cfg" &&
+            parsed.Get("Ats64").OriginalPath == "Plugins/ats64.dll",
+            "Vehicle.txt references were not parsed");
+        Assert(parsed.Diagnostics.Count >= 2,
+            "unknown or duplicate Vehicle.txt entries were not diagnosed");
+
+        BveVehicleFileDocument unsafeFile = BveVehicleFileParser.Parse(
+            "Sample/Vehicle/Vehicle.txt",
+            "BveTs Vehicle 2.00\n" +
+            "PerformanceCurve = ../../outside.txt\n" +
+            "Parameters = C:/outside.txt\n");
+        Assert(unsafeFile.References.Count == 0 &&
+            unsafeFile.Diagnostics.Count >= 4,
+            "unsafe Vehicle.txt references were accepted");
+    }
+
+    private static void TestVehicleFileLoader()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Sample/Vehicle/Vehicle.txt",
+            "BveTs Vehicle 2.00:utf-8\n" +
+            "PerformanceCurve = performance/curve.txt\n" +
+            "Parameters = ../Parameters.txt\n" +
+            "Panel = panel/panel.cfg\n" +
+            "Sound = Sound.cfg\n" +
+            "Ats32 = Plugins/ats32.dll\n" +
+            "MotorNoise = motor/motor.txt\n");
+        tree.Add("Sample/Vehicle/performance/curve.txt", "performance");
+        tree.Add("Sample/Parameters.txt", "parameters");
+        tree.Add("Sample/Vehicle/panel/panel.cfg", "panel");
+        tree.Add("Sample/Vehicle/Sound.cfg", "sound");
+        tree.Add("Sample/Vehicle/Plugins/ats32.dll", "plugin reference only");
+        tree.Add("Sample/Vehicle/motor/motor.txt", "motor");
+
+        BveVehicleFileDocument loaded =
+            BveVehicleFileLoader.Load(tree, "Sample/Vehicle/Vehicle.txt");
+        Assert(loaded.Get("PerformanceCurve").Exists &&
+            loaded.Get("PerformanceCurve").ResolvedPath ==
+                "Sample/Vehicle/performance/curve.txt",
+            "Vehicle.txt performance curve path was not resolved");
+        Assert(loaded.Get("Parameters").Exists &&
+            loaded.Get("Parameters").ResolvedPath == "Sample/Parameters.txt",
+            "Vehicle.txt parent-relative path was not safely resolved");
+        Assert(loaded.Get("Sound").Exists &&
+            loaded.Get("Sound").ResolvedPath == "Sample/Vehicle/Sound.cfg",
+            "Vehicle.txt sound config path was not resolved");
+        Assert(loaded.Get("Ats32").Exists,
+            "ATS plugin path was not recorded as a file reference");
+        Assert(loaded.Diagnostics.Count == 0,
+            "valid Vehicle.txt references produced diagnostics");
+
+        BveVehicleFileDocument missing =
+            BveVehicleFileLoader.Load(tree, "Sample/Vehicle/Missing.txt");
+        Assert(missing.Diagnostics.Count > 0,
+            "missing Vehicle.txt did not produce a diagnostic");
     }
 
     private static void TestVehicleSoundConfigParser()
