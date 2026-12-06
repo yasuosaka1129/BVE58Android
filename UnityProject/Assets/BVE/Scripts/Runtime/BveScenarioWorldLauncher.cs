@@ -11,6 +11,8 @@ public sealed class BveScenarioWorldLoadResult
 {
     public BveScenarioLaunchPlan Plan;
     public BveRouteLoadResult Route;
+    public BveVehicleFileDocument Vehicle;
+    public BveVehicleSoundConfigLoader.Result VehicleSound;
     public bool WorldRendered;
     public List<string> Diagnostics = new List<string>();
 
@@ -71,6 +73,26 @@ public static class BveScenarioWorldLauncher
         {
             result.Diagnostics.Add("現在対応しているコマンドから3D線路を生成できませんでした。");
             return result;
+        }
+
+        // Read the selected Vehicle.txt only after the route has rendered.
+        // This resolves declared data files but does not execute ATS plugins.
+        if (result.Plan.HasVehicle)
+        {
+            result.Vehicle = BveVehicleFileLoader.Load(
+                scenarioTree, result.Plan.VehiclePath);
+            if (result.Vehicle != null)
+                result.Diagnostics.AddRange(result.Vehicle.Diagnostics);
+
+            BveVehicleFileReference soundReference =
+                result.Vehicle == null ? null : result.Vehicle.Get("Sound");
+            if (soundReference != null && soundReference.Exists)
+            {
+                result.VehicleSound = BveVehicleSoundConfigLoader.Load(
+                    scenarioTree, soundReference.ResolvedPath);
+                if (result.VehicleSound != null)
+                    result.Diagnostics.AddRange(result.VehicleSound.Diagnostics);
+            }
         }
 
         // Route loading and scenery loading share the same attached Scenarios
