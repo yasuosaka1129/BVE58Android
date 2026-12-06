@@ -24,6 +24,7 @@ internal static class Program
             TestXModelUnityMeshBuilder();
             TestTrackRibbonMeshBuilder();
             TestBveShadowRuntime();
+            TestBveDayNightLightingRuntime();
             TestWorldRuntimeRoutePipeline();
             TestScenarioToWorldLaunch();
             TestScenarioSessionWorkflow();
@@ -648,6 +649,37 @@ internal static class Program
             UnityEngine.Rendering.ShadowCastingMode.On &&
             renderer.receiveShadows,
             "renderer did not cast and receive shadows");
+    }
+
+    private static void TestBveDayNightLightingRuntime()
+    {
+        var runtime = new BveDayNightLightingRuntime();
+        var light = new UnityEngine.Light();
+        runtime.ConfigureLight(light);
+
+        runtime.SetMorning();
+        Assert(Math.Abs(runtime.TimeOfDayHours - 7.5f) < 1e-6 &&
+            light.intensity > 0.4f && light.shadowStrength > 0.5f,
+            "morning preset did not apply warm daylight and shadows");
+
+        runtime.SetEvening();
+        float eveningIntensity = light.intensity;
+        runtime.SetNight();
+        Assert(eveningIntensity > light.intensity &&
+            light.intensity < 0.1f && light.shadowStrength < 0.2f,
+            "night preset did not reduce direct light and shadow strength");
+
+        runtime.SetNoon();
+        Assert(light.intensity > eveningIntensity &&
+            Math.Abs(runtime.TimeOfDayHours - 12f) < 1e-6,
+            "noon preset did not restore strong overhead daylight");
+
+        runtime.SetTimeOfDay(6.5f);
+        Assert(BveDayNightLightingRuntime.FormatTime(runtime.TimeOfDayHours) == "06:30",
+            "custom time selection did not preserve minute precision");
+        Assert(BveDayNightLightingRuntime.NormalizeHour(27f) == 24f &&
+            BveDayNightLightingRuntime.NormalizeHour(float.NaN) == 12f,
+            "time-of-day input normalization failed");
     }
 
     private static void TestWorldRuntimeRoutePipeline()
