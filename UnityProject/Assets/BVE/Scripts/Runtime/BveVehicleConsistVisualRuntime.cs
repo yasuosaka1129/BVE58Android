@@ -204,6 +204,74 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
     }
 
     /// <summary>
+    /// Loads an explicit vehicle-model manifest from Scenarios, then imports
+    /// the listed per-car models and textures. This avoids guessing model paths
+    /// from Vehicle.txt, which has no universal body-model field.
+    /// </summary>
+    public bool ConfigureFromScenarioManifest(
+        BveVehicleRuntimeController vehicleController,
+        IBveScenarioTree scenarioTree,
+        string manifestRelativePath,
+        out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (scenarioTree == null)
+        {
+            diagnostic = "Scenarios フォルダーが接続されていません。";
+            return false;
+        }
+
+        string normalizedManifestPath;
+        if (!BveScenarioReferenceResolver.TryNormalizeTreePath(
+            manifestRelativePath, out normalizedManifestPath))
+        {
+            diagnostic = "車両モデル一覧ファイルのパスが不正です。";
+            return false;
+        }
+
+        byte[] bytes;
+        try
+        {
+            bytes = scenarioTree.ReadAllBytes(normalizedManifestPath);
+        }
+        catch (Exception ex)
+        {
+            diagnostic = "車両モデル一覧ファイルを読み込めません: " + ex.Message;
+            return false;
+        }
+        if (bytes == null || bytes.Length == 0 || bytes.Length > 1024 * 1024)
+        {
+            diagnostic = "車両モデル一覧ファイルが空、または1MBを超えています。";
+            return false;
+        }
+
+        string text;
+        try
+        {
+            text = BveTextEncodingDecoder.Decode(bytes, "utf-8");
+        }
+        catch (Exception ex)
+        {
+            diagnostic = "車両モデル一覧の文字コードを変換できません: " + ex.Message;
+            return false;
+        }
+
+        BveVehicleModelManifest manifest =
+            BveVehicleModelManifestParser.Parse(normalizedManifestPath, text);
+        if (manifest == null || !manifest.IsValid)
+        {
+            diagnostic = manifest == null
+                ? "車両モデル一覧を解析できません。"
+                : string.Join(" | ", manifest.Diagnostics.ToArray());
+            return false;
+        }
+
+        return ConfigureFromScenarioTree(
+            vehicleController, scenarioTree,
+            manifest.CarModelPaths.ToArray(), out diagnostic);
+    }
+
+    /// <summary>
     /// Optionally binds separately animated bogies and couplers.
     /// Bogie offsets are supplied by the vehicle model in metres from each
     /// car center (+ toward its front); no generic bogie spacing is assumed.
