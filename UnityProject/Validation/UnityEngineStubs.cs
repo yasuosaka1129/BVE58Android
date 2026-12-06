@@ -86,6 +86,8 @@ namespace UnityEngine
         public static void Box(Rect position, GUIContent content) { }
         public static void Label(Rect position, string text) { }
         public static string TextField(Rect position, string text) { return text; }
+        public static Vector2 BeginScrollView(Rect position, Vector2 scrollPosition, Rect viewRect) { return scrollPosition; }
+        public static void EndScrollView() { }
         public static void DrawTexture(Rect position, Texture texture) { }
         public static void DrawTextureWithTexCoords(Rect position, Texture texture, Rect texCoords) { }
         public static float HorizontalSlider(Rect position, float value, float leftValue, float rightValue) { return value; }
