@@ -2,8 +2,8 @@ using System;
 
 /// <summary>
 /// Converts accumulated vehicle travel distance into a pose on one sampled rail.
-/// TrackDistanceM is measured from the configured route start, not absolute
-/// BVE track position. The returned axes are route-local X/Y/Z coordinates.
+/// TrackDistanceM is measured from the configured route start; reverse travel
+/// decreases absolute BVE track position. The returned axes are route-local X/Y/Z coordinates.
 /// </summary>
 [Serializable]
 public sealed class BveVehiclePose
@@ -40,7 +40,7 @@ public static class BveVehicleTrackPose
             return false;
         }
 
-        double trackPosition = routeStartTrackPosition + travelledDistance;
+        double trackPosition = routeStartTrackPosition + direction * travelledDistance;
         if (!IsFinite(trackPosition))
         {
             diagnostic = "車両の線路上の距離が範囲外です。";
