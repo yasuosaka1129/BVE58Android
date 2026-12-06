@@ -14,6 +14,15 @@ public static class BveXUnityMaterialBuilder
         out List<Material> materials,
         out List<string> diagnostics)
     {
+        return TryBuild(source, null, out materials, out diagnostics);
+    }
+
+    public static bool TryBuild(
+        BveXMesh source,
+        IDictionary<BveXMaterial, Texture2D> resolvedTextures,
+        out List<Material> materials,
+        out List<string> diagnostics)
+    {
         materials = new List<Material>();
         diagnostics = new List<string>();
         if (source == null)
@@ -59,6 +68,13 @@ public static class BveXUnityMaterialBuilder
             material.color = new Color(
                 Mathf.Clamp01(red), Mathf.Clamp01(green),
                 Mathf.Clamp01(blue), Mathf.Clamp01(alpha));
+            Texture2D resolvedTexture;
+            if (sourceMaterial != null && resolvedTextures != null &&
+                resolvedTextures.TryGetValue(sourceMaterial, out resolvedTexture) &&
+                resolvedTexture != null)
+            {
+                material.mainTexture = resolvedTexture;
+            }
             materials.Add(material);
 
             if (red < 0f || red > 1f || green < 0f || green > 1f ||
