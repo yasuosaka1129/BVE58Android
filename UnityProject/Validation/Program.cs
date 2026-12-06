@@ -24,6 +24,7 @@ internal static class Program
             TestScenarioSessionWorkflow();
             TestAndroidSafPathValidation();
             TestStructureLoadParser();
+            TestStructurePlacementParser();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -734,6 +735,35 @@ internal static class Program
             }, out quoted, out diagnostic) &&
             !string.IsNullOrEmpty(diagnostic),
             "non-finite Structure.Load track position was accepted");
+    }
+
+
+    private static void TestStructurePlacementParser()
+    {
+        BveRouteDocument route = BveRouteTextParser.Parse(
+            "Structures/placement-test.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Structure(4).Put(1.5, 2, 3)\\n" +
+            "100; .Structure(7).Put(-4, 0.25, 12.5)\\n" +
+            "150; .Put(1, 2)\\n" +
+            "200; .Structure(8).Put(1, NaN, 3)\\n");
+        BveStructurePlacementCatalog placements =
+            BveStructurePlacementParser.ParseDocument(route);
+
+        Assert(placements.Placements.Count == 2,
+            "valid Structure.Put commands were not collected");
+        Assert(placements.Placements[0].StructureIndex == 4 &&
+            Math.Abs(placements.Placements[0].X - 1.5) < 1e-9 &&
+            Math.Abs(placements.Placements[0].Y - 2.0) < 1e-9 &&
+            Math.Abs(placements.Placements[0].Z - 3.0) < 1e-9 &&
+            placements.Placements[0].TrackPosition == 0.0,
+            "first Structure.Put coordinates or route distance were not preserved");
+        Assert(placements.Placements[1].StructureIndex == 7 &&
+            placements.Placements[1].TrackPosition == 100.0 &&
+            Math.Abs(placements.Placements[1].X + 4.0) < 1e-9,
+            "second Structure.Put selection or coordinates were not preserved");
+        Assert(placements.Diagnostics.Count == 2,
+            "invalid Structure.Put commands were not diagnosed");
     }
 
     private static void Assert(bool condition, string message)
