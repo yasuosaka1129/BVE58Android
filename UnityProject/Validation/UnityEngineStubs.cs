@@ -205,6 +205,7 @@ namespace UnityEngine
             this.width = width;
             this.height = height;
         }
+        public Color[] GetPixels() { return new Color[Math.Max(0, width * height)]; }
         public void SetPixels(Color[] colors) { }
         public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
     }
