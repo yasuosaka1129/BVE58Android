@@ -28,6 +28,8 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public BveVehicleStepControlState BrakeStepState { get; private set; }
     public BveVehiclePerformanceSample LastPowerSample { get; private set; }
     public BveVehiclePerformanceSample LastBrakeSample { get; private set; }
+    public bool LoadCompensatingEnabled { get; private set; }
+    public double LoadCompensationRatio { get; private set; }
 
     /// <summary>Registers a passenger rig so it reacts to this vehicle's acceleration.</summary>
     public bool RegisterPassengerRuntime(BvePassengerMotionRuntime passenger)
@@ -49,6 +51,14 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     /// </summary>
     public bool ConfigurePerformance(
         BveVehiclePerformanceLoader.Result performance,
+        out string diagnostic)
+    {
+        return ConfigurePerformance(performance, false, out diagnostic);
+    }
+
+    public bool ConfigurePerformance(
+        BveVehiclePerformanceLoader.Result performance,
+        bool loadCompensatingEnabled,
         out string diagnostic)
     {
         diagnostic = string.Empty;
@@ -92,10 +102,20 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         }
 
         VehiclePerformance = performance;
+        LoadCompensatingEnabled = loadCompensatingEnabled;
+        LoadCompensationRatio = 0.0;
         PowerStepState = new BveVehicleStepControlState();
         BrakeStepState = new BveVehicleStepControlState();
         LastPowerSample = null;
         LastBrakeSample = null;
+        return true;
+    }
+
+    public bool SetLoadCompensationRatio(double ratio)
+    {
+        if (!IsFinite(ratio) || ratio < 0.0 || ratio > 1.0)
+            return false;
+        LoadCompensationRatio = ratio;
         return true;
     }
 
@@ -186,6 +206,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
                     VehiclePerformance, "Power",
                     MotionState.SpeedMps * 3.6,
                     nextPowerStep.CurveIndex,
+                    LoadCompensatingEnabled ? LoadCompensationRatio : 0.0,
                     out nextPowerSample, out diagnostic))
                 return false;
             if (BrakeNotch > 0 &&
@@ -193,6 +214,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
                     VehiclePerformance, "Brake",
                     MotionState.SpeedMps * 3.6,
                     nextBrakeStep.CurveIndex,
+                    LoadCompensatingEnabled ? LoadCompensationRatio : 0.0,
                     out nextBrakeSample, out diagnostic))
                 return false;
         }
@@ -201,9 +223,9 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         if (VehiclePerformance != null)
         {
             double tractiveForceN = nextPowerSample == null
-                ? 0.0 : nextPowerSample.TractiveOrBrakeForceN;
+                ? 0.0 : nextPowerSample.AppliedForceN;
             double brakingForceN = nextBrakeSample == null
-                ? 0.0 : nextBrakeSample.TractiveOrBrakeForceN;
+                ? 0.0 : nextBrakeSample.AppliedForceN;
             if (!BveVehicleMotionModel.TryStepWithForces(
                 MotionConfig, MotionState, tractiveForceN, brakingForceN,
                 Direction, deltaTimeSeconds, out nextState, out diagnostic))
