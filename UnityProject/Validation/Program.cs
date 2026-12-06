@@ -497,6 +497,7 @@ internal static class Program
         BveRouteDocument route = BveRouteTextParser.Parse(
             "runtime-test.map",
             "BveTs Map 2.02:utf-8\n" +
+            "0; .Structure.Load(7, \"Structures/Platform.x\")\n" +
             "0; .Rail(0).Curve(500)\n" +
             "100; .Curve(0)\n" +
             "200; .Gradient(5)\n");
@@ -505,6 +506,11 @@ internal static class Program
         Assert(world.LoadRoute(route, out diagnostics),
             "Unity world runtime did not render interpreted route geometry: " +
             string.Join(" | ", diagnostics));
+        Assert(world.StructureCatalog != null &&
+            world.StructureCatalog.Declarations.Count == 1 &&
+            world.StructureCatalog.Declarations[7].ModelPath == "Structures/Platform.x" &&
+            world.StructureCatalog.Declarations[7].TrackPosition == 0.0,
+            "route document Structure.Load declarations were not connected to the Unity world runtime");
     }
 
 
