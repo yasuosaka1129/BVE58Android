@@ -1,0 +1,2328 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+internal static class Program
+{
+    private static int Main()
+    {
+        try
+        {
+            TestCommandChainAndArguments();
+            TestFreeObjParser();
+            TestRouteParseAndTimeline();
+            TestScenarioReferenceSafety();
+            TestIndependentRailGeometry();
+            TestRouteTrackStateInterpreter();
+            TestSharedTextDecoder();
+            TestSharedAssetReferenceResolver();
+            TestDdsTextureHeader();
+            TestXUnityTextureLoader();
+            TestAssetFormatRegistry();
+            TestTextXModelParser();
+            TestXModelUnityMeshBuilder();
+            TestTrackRibbonMeshBuilder();
+            TestBveShadowRuntime();
+            TestWorldRuntimeRoutePipeline();
+            TestScenarioToWorldLaunch();
+            TestScenarioSessionWorkflow();
+            TestAndroidSafPathValidation();
+            TestStructureLoadParser();
+            TestStructurePlacementParser();
+            TestStructurePlacementTransform();
+            TestStructurePlacementSceneBuilder();
+            TestVehicleSoundConfigParser();
+            TestVehicleFileParser();
+            TestVehicleFileLoader();
+            TestVehicleParametersParser();
+            TestVehicleConsistLayout();
+            TestVehicleModelManifest();
+            TestVehicleParametersLoader();
+            TestVehiclePerformanceFileParser();
+            TestVehiclePerformanceTableParser();
+            TestVehicleStepParameterTableParser();
+            TestVehicleStepController();
+            TestVehiclePerformanceLoader();
+            TestNoLoadCurrentAtZeroForce();
+        TestVehicleSoundConfigLoader();
+            TestVehicleMotionModel();
+            TestVehicleTrackPose();
+            TestVehicleRuntimeController();
+            TestScenarioVehicleRuntimeInitialization();
+            TestPassengerMotionRuntime();
+            TestVehicleControllerPassengerCurveSway();
+            Console.WriteLine("Unity C# source validation passed.");
+            return 0;
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine(exception);
+            return 1;
+        }
+    }
+
+    private static void TestCommandChainAndArguments()
+    {
+        List<string> segments;
+        string diagnostic;
+        Assert(BveRouteCommandChainTokenizer.TrySplit(
+            ".Rail(0).RailStart()", out segments, out diagnostic),
+            "valid command chain was rejected");
+        Assert(segments.Count == 2, "command chain was not split into two commands");
+
+        BveRouteCommandArguments parsed = BveRouteCommandTokenizer.Tokenize(
+            ".Structure.Load(0, \"a,b\"\"c\")");
+        Assert(string.IsNullOrEmpty(parsed.Diagnostic), "quoted argument parse failed");
+        Assert(parsed.Values.Count == 2, "quoted comma split an argument");
+        Assert(parsed.Values[1] == "a,b\"c", "doubled quote was not decoded");
+
+        parsed = BveRouteCommandTokenizer.Tokenize(".Rail(0)unexpected");
+        Assert(!string.IsNullOrEmpty(parsed.Diagnostic), "trailing command text was accepted");
+    }
+
+    private static void TestFreeObjParser()
+    {
+        BveRouteDocument document = BveRouteTextParser.Parse(
+            "freeobj.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Structure.FreeObj(2, \"objects/tree.x\")\n" +
+            "25; .Rail(1).FreeObj(2).Put(3, 4, 5)\n");
+        BveFreeObjCatalog catalog = BveFreeObjParser.ParseDocument(document);
+        Assert(catalog.Declarations.Count == 1 &&
+            catalog.Declarations[2].ModelPath == "objects/tree.x",
+            "FreeObj model declaration was not parsed");
+        Assert(catalog.Placements.Count == 1 &&
+            catalog.Placements[0].Index == 2 &&
+            catalog.Placements[0].RailIndex == 1 &&
+            Math.Abs(catalog.Placements[0].TrackPosition - 25.0) < 1e-9 &&
+            Math.Abs(catalog.Placements[0].X - 3.0) < 1e-9 &&
+            Math.Abs(catalog.Placements[0].Y - 4.0) < 1e-9 &&
+            Math.Abs(catalog.Placements[0].Z - 5.0) < 1e-9,
+            "FreeObj placement or rail selection was not preserved");
+
+        BveRouteDocument invalid = BveRouteTextParser.Parse(
+            "freeobj-invalid.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Structure.FreeObj(-1, \"../escape.x\")\n" +
+            "5; .FreeObj(2).Put(0, NaN, 0)\n");
+        BveFreeObjCatalog invalidCatalog = BveFreeObjParser.ParseDocument(invalid);
+        Assert(invalidCatalog.Declarations.Count == 0 &&
+            invalidCatalog.Placements.Count == 0 &&
+            invalidCatalog.Diagnostics.Count >= 2,
+            "invalid FreeObj index or placement values were accepted");
+    }
+
+    private static void TestRouteParseAndTimeline()
+    {
+        BveRouteDocument document = BveRouteTextParser.Parse(
+            "test.map",
+            "BveTs Map 2.02:utf-8\n0; .Rail(0).RailStart()\n100; .Rail(1)\n");
+        Assert(document.Commands.Count == 3, "route parser lost a command");
+
+        BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
+        Assert(timeline.Positions.Count == 2, "timeline did not group track positions");
+        Assert(timeline.CommandCount == 3, "timeline command count is incorrect");
+        Assert(timeline.Positions[0].Commands[0].CommandName == "Rail",
+            "same-position command order changed");
+    }
+
+    private static void TestScenarioReferenceSafety()
+    {
+        BveScenarioInfo scenario = BveScenarioParser.Parse(
+            "scenario.txt",
+            "BveTs Scenario\nTitle = Test\nRoute = route.map * invalid\n");
+        Assert(scenario.Routes.Count == 0, "invalid weighted reference was retained");
+
+        var references = new List<BveScenarioReference>
+        {
+            new BveScenarioReference { Path = "route.map", Weight = 1f }
+        };
+        var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "route.map"
+        };
+        List<BveResolvedReference> resolved = BveScenarioReferenceResolver.Resolve(
+            "../outside/scenario.txt", references, available);
+        Assert(resolved.Count == 1 && !resolved[0].Exists &&
+            !string.IsNullOrEmpty(resolved[0].Diagnostic),
+            "invalid scenario path was treated as the Scenarios root");
+    }
+
+    private static void TestIndependentRailGeometry()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, CurveRadius = 0.0, Gradient = 0.1 },
+            new BveRailState
+            {
+                TrackPosition = 20.0,
+                LateralOffset = 2.0,
+                CurveRadius = 0.0,
+                Gradient = 0.1
+            }
+        };
+
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(3, states, 10.0, out geometry),
+            "valid rail geometry was rejected");
+        Assert(geometry.Samples.Count == 3, "rail sampler returned an incorrect sample count");
+        Assert(Math.Abs(geometry.Samples[2].Position.X - 2.0) < 1e-6,
+            "lateral offset was not applied to the rail");
+        Assert(Math.Abs(geometry.Samples[2].Position.Y - 2.0) < 1e-6,
+            "gradient was not integrated into rail elevation");
+        Assert(Math.Abs(geometry.Samples[2].Position.Z - 20.0) < 1e-6,
+            "straight rail longitudinal distance is incorrect");
+
+        var curvedStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, CurveRadius = 100.0 },
+            new BveRailState { TrackPosition = 10.0, CurveRadius = 100.0 }
+        };
+        Assert(BveTrackGeometryBuilder.TryBuildRail(4, curvedStates, 5.0, out geometry),
+            "valid curved rail geometry was rejected");
+        Assert(geometry.Samples[2].Position.X > 0.0,
+            "positive curve radius did not curve toward the positive lateral axis");
+
+        var invalidStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 10.0 },
+            new BveRailState { TrackPosition = 5.0 }
+        };
+        Assert(!BveTrackGeometryBuilder.TryBuildRail(5, invalidStates, 1.0, out geometry),
+            "out-of-order rail states were accepted");
+    }
+
+    private static void TestRouteTrackStateInterpreter()
+    {
+        BveRouteDocument document = BveRouteTextParser.Parse(
+            "multi-rail.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Rail(0).Curve(500).Gradient(10)\n" +
+            "100; .Rail(1).Curve(-250).Gradient(-5)\n" +
+            "200; .Rail(0).Curve(0)\n");
+        BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
+        BveRouteTrackStateResult interpreted =
+            BveRouteTrackStateInterpreter.Interpret(timeline);
+
+        Assert(interpreted.RailStates.Count == 2,
+            "interpreter did not create independent rail state streams");
+        Assert(interpreted.RailStates.ContainsKey(0) &&
+            interpreted.RailStates.ContainsKey(1),
+            "interpreter lost a selected rail");
+
+        List<BveRailState> rail0 = interpreted.RailStates[0];
+        List<BveRailState> rail1 = interpreted.RailStates[1];
+        Assert(rail0.Count == 2, "rail 0 state transitions are incorrect");
+        Assert(rail1.Count == 1, "rail 1 state transitions are incorrect");
+        Assert(Math.Abs(rail0[0].CurveRadius - 500.0) < 1e-9,
+            "rail 0 curve radius was not interpreted");
+        Assert(Math.Abs(rail0[0].Gradient - 0.01) < 1e-9,
+            "positive per-mille gradient was not converted to rise/run");
+        Assert(Math.Abs(rail1[0].CurveRadius + 250.0) < 1e-9,
+            "rail 1 curve radius was not interpreted");
+        Assert(Math.Abs(rail1[0].Gradient + 0.005) < 1e-9,
+            "negative per-mille gradient was not converted to rise/run");
+        Assert(Math.Abs(rail0[1].TrackPosition - 200.0) < 1e-9 &&
+            Math.Abs(rail0[1].CurveRadius) < 1e-9,
+            "later state update for rail 0 was not retained");
+        Assert(Math.Abs(rail0[1].Gradient - 0.01) < 1e-9,
+            "switching to another rail changed rail 0's independent gradient state");
+
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(1, rail1, 25.0, out geometry),
+            "interpreted rail 1 states could not be passed to the geometry builder");
+        Assert(geometry.Samples.Count > 0,
+            "geometry builder returned no samples for interpreted rail 1");
+    }
+
+
+    private static void TestSharedTextDecoder()
+    {
+        byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(
+            "BveTs Map 2.02:utf-8\n0; .Rail(0)\n");
+        BveRouteDocument route = BveRouteTextParser.ParseBytes("utf8.map", utf8);
+        Assert(route.Commands.Count == 1,
+            "shared UTF-8 route decoding did not preserve the route command");
+
+        byte[] scenarioBytes = System.Text.Encoding.UTF8.GetBytes(
+            "BveTs Scenario\nTitle = Decoder Test\nRoute = route.map\n");
+        string scenarioText = BveTextEncodingDecoder.Decode(scenarioBytes, "UTF-8");
+        BveScenarioInfo scenario = BveScenarioParser.Parse("scenario.txt", scenarioText);
+        Assert(scenario.Title == "Decoder Test" && scenario.Routes.Count == 1,
+            "shared UTF-8 scenario decoding failed");
+
+        bool rejectedUnknownEncoding = false;
+        try
+        {
+            BveTextEncodingDecoder.Decode(utf8, "not-a-real-encoding");
+        }
+        catch (NotSupportedException)
+        {
+            rejectedUnknownEncoding = true;
+        }
+        Assert(rejectedUnknownEncoding,
+            "unknown text encoding was not reported as unsupported");
+    }
+
+
+    private static void TestSharedAssetReferenceResolver()
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Nagoya_Common/Structures/Platform.x",
+            "LocalRoute/Structures/Platform.x",
+            "LocalRoute/Map/Signal.x"
+        };
+
+        BveAssetReferenceResult common = BveAssetReferenceResolver.Resolve(
+            "LocalRoute/Map/main.map",
+            "Nagoya_Common/Structures/Platform.x",
+            paths);
+        Assert(common.Exists &&
+            common.ResolvedPath == "Nagoya_Common/Structures/Platform.x",
+            "root-level Nagoya_Common shared asset was not resolved");
+        Assert(common.FormatInfo != null &&
+            common.FormatInfo.Kind == BveAssetKind.Model &&
+            common.FormatInfo.SupportLevel == BveAssetSupportLevel.ParsedData,
+            "resolved Nagoya_Common model did not expose its current support level");
+
+        BveAssetReferenceResult local = BveAssetReferenceResolver.Resolve(
+            "LocalRoute/main.map",
+            "Structures/Platform.x",
+            paths);
+        Assert(local.Exists &&
+            local.ResolvedPath == "LocalRoute/Structures/Platform.x",
+            "map-relative asset was not preferred over root fallback");
+
+        BveAssetReferenceResult unsafeReference = BveAssetReferenceResolver.Resolve(
+            "LocalRoute/main.map",
+            "../../outside/secret.x",
+            paths);
+        Assert(!unsafeReference.Exists &&
+            !string.IsNullOrEmpty(unsafeReference.Diagnostic),
+            "asset reference escaping the Scenarios tree was accepted");
+    }
+
+
+    private static void TestDdsTextureHeader()
+    {
+        byte[] dds = new byte[128];
+        dds[0] = (byte)'D';
+        dds[1] = (byte)'D';
+        dds[2] = (byte)'S';
+        dds[3] = (byte)' ';
+        SetUInt32(dds, 4, 124);
+        SetUInt32(dds, 12, 256);
+        SetUInt32(dds, 16, 512);
+        SetUInt32(dds, 28, 9);
+        SetUInt32(dds, 76, 32);
+        SetUInt32(dds, 80, 4);
+        dds[84] = (byte)'D';
+        dds[85] = (byte)'X';
+        dds[86] = (byte)'T';
+        dds[87] = (byte)'1';
+
+        BveDdsTextureInfo info;
+        Assert(BveDdsTextureHeader.TryRead(dds, out info),
+            "valid DXT1 DDS header was rejected");
+        Assert(info.Width == 512 && info.Height == 256 &&
+            info.MipMapCount == 9 && info.FourCc == "DXT1",
+            "DDS header metadata was read incorrectly");
+
+        dds[0] = (byte)'X';
+        Assert(!BveDdsTextureHeader.TryRead(dds, out info) &&
+            !string.IsNullOrEmpty(info.Diagnostic),
+            "invalid DDS magic was accepted without a diagnostic");
+    }
+
+    private static void SetUInt32(byte[] bytes, int offset, uint value)
+    {
+        bytes[offset] = (byte)(value & 0xff);
+        bytes[offset + 1] = (byte)((value >> 8) & 0xff);
+        bytes[offset + 2] = (byte)((value >> 16) & 0xff);
+        bytes[offset + 3] = (byte)((value >> 24) & 0xff);
+    }
+
+
+    private static void TestXUnityTextureLoader()
+    {
+        UnityEngine.Texture2D texture;
+        string diagnostic;
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/platform.PNG", new byte[] { 1, 2, 3 },
+            out texture, out diagnostic),
+            "PNG texture was not accepted by the texture loader");
+        Assert(texture != null &&
+            texture.wrapMode == UnityEngine.TextureWrapMode.Repeat &&
+            texture.filterMode == UnityEngine.FilterMode.Bilinear,
+            "loaded texture did not receive expected sampling settings");
+
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/platform.jpeg", new byte[] { 4, 5, 6 },
+            out texture, out diagnostic),
+            "JPEG texture was not accepted by the texture loader");
+
+        Assert(!BveXUnityTextureLoader.TryLoad(
+            "Textures/platform.dds", new byte[] { 1, 2, 3 },
+            out texture, out diagnostic) &&
+            texture == null && !string.IsNullOrEmpty(diagnostic),
+            "unsupported DDS texture was silently accepted");
+
+        Assert(!BveXUnityTextureLoader.TryLoad(
+            "Textures/empty.png", new byte[0],
+            out texture, out diagnostic) &&
+            texture == null && !string.IsNullOrEmpty(diagnostic),
+            "empty image data was silently accepted");
+    }
+
+    private static void TestAssetFormatRegistry()
+    {
+        BveAssetFormatInfo info;
+        Assert(BveAssetFormatRegistry.TryGet(
+            "Nagoya_Common/Structures/Platform.X", out info),
+            "uppercase .X model extension was not recognized");
+        Assert(info.Kind == BveAssetKind.Model &&
+            info.SupportLevel == BveAssetSupportLevel.ParsedData,
+            "text .x parser support was not reported accurately");
+
+        Assert(BveAssetFormatRegistry.TryGet("Textures/Platform.DDS", out info),
+            "DDS texture extension was not recognized");
+        Assert(info.Kind == BveAssetKind.Texture &&
+            info.SupportLevel == BveAssetSupportLevel.MetadataOnly,
+            "DDS metadata-only support level is incorrect");
+
+        Assert(BveAssetFormatRegistry.TryGet("Sounds/Horn.WAV", out info),
+            "WAV audio extension was not recognized");
+        Assert(info.Kind == BveAssetKind.Audio &&
+            info.SupportLevel == BveAssetSupportLevel.RuntimePartial,
+            "audio partial runtime support was not reported");
+
+        Assert(BveAssetFormatRegistry.TryGet("route.map", out info) &&
+            info.Kind == BveAssetKind.RouteData,
+            "route data extension was not recognized");
+
+        info = BveAssetFormatRegistry.GetOrUnknown("unknown.custom");
+        Assert(info.Kind == BveAssetKind.Unknown &&
+            info.SupportLevel == BveAssetSupportLevel.Unsupported,
+            "unknown extension was not reported as unsupported");
+
+        List<BveAssetFormatInfo> classified =
+            BveAssetFormatRegistry.ClassifyPaths(new[]
+            {
+                "a.x", "b.dds", "c.wav", "d.unknown"
+            });
+        Assert(classified.Count == 4 &&
+            classified[0].Kind == BveAssetKind.Model &&
+            classified[3].Kind == BveAssetKind.Unknown,
+            "asset path batch classification lost entries or order");
+    }
+
+
+    private static void TestTextXModelParser()
+    {
+        string fixture =
+            "xof 0303txt 0032\n" +
+            "Mesh Platform {\n" +
+            "4; 0;0;0;, 1;0;0;, 1;1;0;, 0;1;0;;\n" +
+            "1; 4; 0,1,2,3;;\n" +
+            " MeshNormals { 4; 0;0;1;, 0;0;1;, 0;0;1;, 0;0;1;; " +
+            "1; 4; 0,1,2,3;; }\n" +
+            " MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; }\n" +
+            " MeshMaterialList { 1; 1; 0;; " +
+            "Material PlatformMat { 1;1;1;1;; 16; 0;0;0;; 0;0;0;; " +
+            "TextureFilename { \"platform.dds\"; } } }\n" +
+            "}\n";
+
+        BveXModel model = BveXModelParser.Parse(fixture);
+        Assert(model.IsValid && model.Meshes.Count == 1,
+            "valid text .x mesh fixture was rejected");
+        BveXMesh mesh = model.Meshes[0];
+        Assert(mesh.Name == "Platform" && mesh.Vertices.Count == 4,
+            "mesh name or vertex data was not parsed");
+        Assert(mesh.Faces.Count == 1 && mesh.Triangles.Count == 2,
+            "quad face was not triangulated into two triangles");
+        Assert(mesh.Normals.Count == 4 && mesh.FaceNormals.Count == 1,
+            "mesh normals were not parsed");
+        Assert(mesh.TextureCoordinates.Count == 4 &&
+            Math.Abs(mesh.TextureCoordinates[2].U - 1f) < 1e-6,
+            "mesh texture coordinates were not parsed");
+        Assert(mesh.Materials.Count == 1 &&
+            mesh.Materials[0].TextureFilename == "platform.dds" &&
+            mesh.FaceMaterialIndices[0] == 0,
+            "material or texture filename was not parsed");
+
+        var modelAssets = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Scenery/Models/platform.x",
+            "Scenery/Models/platform.dds"
+        };
+        BveXModelImportResult imported = BveXModelImporter.ImportText(
+            "Scenery/Models/platform.x", fixture, modelAssets);
+        Assert(imported.IsValid && imported.Textures.Count == 1 &&
+            imported.Textures[0].Resolution.Exists &&
+            imported.Textures[0].Resolution.ResolvedPath ==
+                "Scenery/Models/platform.dds",
+            "model material texture reference was not resolved relative to the model");
+
+        string badIndex =
+            "xof 0303txt 0032\nMesh Bad { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,9;; }";
+        model = BveXModelParser.Parse(badIndex);
+        Assert(!model.IsValid && model.Diagnostics.Count > 0,
+            "out-of-range mesh vertex index was accepted");
+
+        model = BveXModelParser.Parse("xof 0303bin 0032");
+        Assert(!model.IsValid && model.Diagnostics.Count > 0,
+            "binary .x file was accepted as text");
+
+        model = BveXModelParser.Parse(
+            "xof 0303txt 0032\n// no mesh follows\n");
+        Assert(!model.IsValid, "empty text .x document was accepted");
+    }
+
+
+    private static void TestXModelUnityMeshBuilder()
+    {
+        string fixture =
+            "xof 0303txt 0032\n" +
+            "Mesh Platform { 4; 0;0;0;, 1;0;0;, 1;1;0;, 0;1;0;; " +
+            "1; 4; 0,1,2,3;; " +
+            "MeshNormals { 4; 0;0;1;, 0;0;1;, 0;0;1;, 0;0;1;; " +
+            "1; 4; 0,1,2,3;; } " +
+            "MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; } " +
+            "MeshMaterialList { 1; 1; 0;; " +
+            "Material PlatformMat { 1;1;1;1;; 16; 0;0;0;; 0;0;0;; " +
+            "TextureFilename { \"platform.dds\"; } } } }";
+        BveXModel parsed = BveXModelParser.Parse(fixture);
+        Assert(parsed.IsValid, "mesh builder fixture did not parse: " +
+            string.Join(" | ", parsed.Diagnostics));
+
+        BveXUnityMeshResult built = BveXUnityMeshBuilder.Build(
+            parsed.Meshes[0], "Platform");
+        Assert(built.IsValid && built.Mesh != null,
+            "valid parsed .x mesh was not converted to Unity Mesh");
+        Assert(built.Mesh.name == "Platform" &&
+            built.Mesh.Vertices.Count == 4 &&
+            built.Mesh.Uvs.Count == 4,
+            "Unity mesh lost vertex or UV data");
+        Assert(built.Mesh.Normals.Count == 4,
+            "Unity mesh did not preserve per-corner normals");
+        Assert(built.Mesh.subMeshCount == 1 &&
+            built.Mesh.SubmeshTriangles[0].Count == 6,
+            "quad was not emitted as two triangles in its material submesh");
+
+        List<UnityEngine.Material> materials;
+        List<string> materialDiagnostics;
+        Assert(BveXUnityMaterialBuilder.TryBuild(
+            parsed.Meshes[0], out materials, out materialDiagnostics),
+            "valid .x diffuse material was not converted");
+        Assert(materials.Count == 1 &&
+            materials[0].name == "PlatformMat" &&
+            Math.Abs(materials[0].color.r - 1f) < 1e-6 &&
+            Math.Abs(materials[0].color.a - 1f) < 1e-6,
+            "diffuse material name or RGBA values were not preserved");
+        Assert(materialDiagnostics.Count == 0,
+            "material builder reported a texture limitation now handled by the structure loader");
+
+        BveXUnityModelResult modelObject = BveXUnityModelFactory.Create(
+            parsed.Meshes[0], "Platform Object");
+        Assert(modelObject.IsValid && modelObject.GameObject != null &&
+            modelObject.Mesh != null && modelObject.Materials.Count == 1,
+            "parsed .x mesh and diffuse material were not connected to a Unity object");
+        Assert(modelObject.Diagnostics.Count == 0,
+            "Unity model factory retained an obsolete texture limitation diagnostic");
+
+        parsed.Meshes[0].Materials[0].Red = float.NaN;
+        Assert(!BveXUnityMaterialBuilder.TryBuild(
+            parsed.Meshes[0], out materials, out materialDiagnostics) &&
+            materials.Count == 0 && materialDiagnostics.Count > 0,
+            "non-finite diffuse material value was accepted");
+        parsed.Meshes[0].Materials[0].Red = 1f;
+
+        parsed.Meshes[0].FaceMaterialIndices[0] = 4;
+        BveXUnityMeshResult invalid = BveXUnityMeshBuilder.Build(
+            parsed.Meshes[0], "Invalid");
+        Assert(!invalid.IsValid && invalid.Mesh == null &&
+            invalid.Diagnostics.Count > 0,
+            "out-of-range face material index was accepted");
+
+        BveXUnityMeshResult missing = BveXUnityMeshBuilder.Build(null, "Missing");
+        Assert(!missing.IsValid && missing.Diagnostics.Count > 0,
+            "null source mesh was accepted");
+    }
+
+
+    private static void TestTrackRibbonMeshBuilder()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 20.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(0, states, 10.0, out geometry),
+            "track ribbon fixture geometry could not be built");
+
+        UnityEngine.Mesh mesh;
+        string diagnostic;
+        Assert(BveTrackRibbonMeshBuilder.TryBuild(
+            geometry, 1.067f, 0.07f, out mesh, out diagnostic),
+            "valid rail geometry was not converted to a render mesh: " + diagnostic);
+        Assert(mesh != null && mesh.Vertices.Count == geometry.Samples.Count * 4,
+            "track ribbon mesh vertex count is incorrect");
+        Assert(mesh.subMeshCount == 1 && mesh.SubmeshTriangles[0].Count == 24,
+            "two rail strips were not triangulated across all samples");
+
+        Assert(!BveTrackRibbonMeshBuilder.TryBuild(
+            geometry, 0f, 0.07f, out mesh, out diagnostic) &&
+            mesh == null && !string.IsNullOrEmpty(diagnostic),
+            "invalid gauge was accepted by the track mesh builder");
+    }
+
+
+    private static void TestBveShadowRuntime()
+    {
+        var light = new UnityEngine.Light();
+        BveShadowRuntime.ConfigureLight(light);
+        Assert(light.type == UnityEngine.LightType.Directional &&
+            light.shadows == UnityEngine.LightShadows.Soft &&
+            light.shadowStrength > 0f &&
+            UnityEngine.QualitySettings.shadowDistance ==
+                BveShadowRuntime.DefaultShadowDistance,
+            "directional real-time shadow settings were not configured");
+
+        BveShadowRuntime.ConfigureQuality(BveShadowRuntime.QualityPreset.Low);
+        Assert(UnityEngine.QualitySettings.shadowDistance == 35f &&
+            UnityEngine.QualitySettings.shadowCascades == 0 &&
+            UnityEngine.QualitySettings.shadowResolution ==
+                UnityEngine.ShadowResolution.Low &&
+            UnityEngine.QualitySettings.shadows ==
+                UnityEngine.ShadowQuality.HardOnly,
+            "low mobile shadow preset was not applied");
+
+        BveShadowRuntime.ConfigureLight(light, BveShadowRuntime.QualityPreset.High);
+        Assert(light.shadows == UnityEngine.LightShadows.Soft &&
+            UnityEngine.QualitySettings.shadowDistance == 180f &&
+            UnityEngine.QualitySettings.shadowCascades == 4 &&
+            UnityEngine.QualitySettings.shadowResolution ==
+                UnityEngine.ShadowResolution.High,
+            "high shadow preset was not applied");
+
+        var renderer = new UnityEngine.MeshRenderer();
+        BveShadowRuntime.ConfigureRenderer(renderer);
+        Assert(renderer.shadowCastingMode ==
+            UnityEngine.Rendering.ShadowCastingMode.On &&
+            renderer.receiveShadows,
+            "renderer did not cast and receive shadows");
+    }
+
+    private static void TestWorldRuntimeRoutePipeline()
+    {
+        BveRouteDocument route = BveRouteTextParser.Parse(
+            "runtime-test.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Structure.Load(7, \"Structures/Platform.x\")\n" +
+            "0; .Structure(7).Put(1.5, 2, 3)\n" +
+            "0; .Rail(0).Curve(500)\n" +
+            "100; .Curve(0)\n" +
+            "200; .Gradient(5)\n");
+        var world = new BveWorldRuntime();
+        List<string> diagnostics;
+        Assert(world.LoadRoute(route, out diagnostics),
+            "Unity world runtime did not render interpreted route geometry: " +
+            string.Join(" | ", diagnostics));
+        Assert(world.StructureCatalog != null &&
+            world.StructureCatalog.Declarations.Count == 1 &&
+            world.StructureCatalog.Declarations[7].ModelPath == "Structures/Platform.x" &&
+            world.StructureCatalog.Declarations[7].TrackPosition == 0.0,
+            "route document Structure.Load declarations were not connected to the Unity world runtime");
+        Assert(world.StructurePlacementCatalog != null &&
+            world.StructurePlacementCatalog.Placements.Count == 1 &&
+            world.StructurePlacementCatalog.Placements[0].StructureIndex == 7 &&
+            Math.Abs(world.StructurePlacementCatalog.Placements[0].X - 1.5) < 1e-9 &&
+            world.StructurePlacementCatalog.Placements[0].TrackPosition == 0.0,
+            "route document Structure.Put placements were not connected to the Unity world runtime");
+    }
+
+
+    private static void TestScenarioToWorldLaunch()
+    {
+        BveScenarioInfo scenario = BveScenarioParser.Parse(
+            "Sample/scenario.txt",
+            "BveTs Scenario\n" +
+            "Title = World Launch Test\n" +
+            "Route = route.map\n" +
+            "Vehicle = Vehicle/Vehicle.txt\n");
+
+        var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Sample/scenario.txt",
+            "Sample/route.map",
+            "Sample/Vehicle/Vehicle.txt"
+        };
+        scenario.ResolvedRoutes = BveScenarioReferenceResolver.Resolve(
+            scenario.SourceName, scenario.Routes, available);
+        scenario.ResolvedVehicles = BveScenarioReferenceResolver.Resolve(
+            scenario.SourceName, scenario.Vehicles, available);
+
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Sample/route.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Structure.Load(7, \"Structures/Platform.x\")\n" +
+            "0; .Structure(7).Put(0, 0, 0)\n" +
+            "0; .Structure.FreeObj(3, \"Structures/Platform.x\")\n" +
+            "0; .Rail(0).Curve(0)\n" +
+            "25; .Rail(0).FreeObj(3).Put(2, 0, 10)\n" +
+            "100; .Curve(0)\n");
+        tree.Add("Sample/Structures/Platform.x",
+            "xof 0303txt 0032\n" +
+            "Mesh Platform {\n" +
+            "4; 0;0;0;, 1;0;0;, 1;1;0;, 0;1;0;;\n" +
+            "1; 4; 0,1,2,3;;\n" +
+            " MeshNormals { 4; 0;0;1;, 0;0;1;, 0;0;1;, 0;0;1;; " +
+            "1; 4; 0,1,2,3;; }\n" +
+            " MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; }\n" +
+            " MeshMaterialList { 1; 1; 0;; " +
+            "Material PlatformMat { 1;1;1;1;; 16; 0;0;0;; 0;0;0;; } }\n" +
+            "}\n");
+        tree.Add("Sample/Vehicle/Vehicle.txt",
+            "BveTs Vehicle 2.00:utf-8\n" +
+            "PerformanceCurve = Performance/curve.txt\n" +
+            "Parameters = Parameters.txt\n" +
+            "Sound = Sound.cfg\n");
+        tree.Add("Sample/Vehicle/Performance/curve.txt",
+            "[Power]\n" +
+            "Force = power/force.csv\n" +
+            "MaxForce = power/max-force.csv\n" +
+            "Current = power/current.csv\n" +
+            "MaxCurrent = power/max-current.csv\n" +
+            "NoLoadCurrent = power/no-load-current.csv\n" +
+            "Params = power/params.csv\n" +
+            "[Brake]\n" +
+            "Force = brake/force.csv\n" +
+            "MaxForce = brake/max-force.csv\n" +
+            "Current = brake/current.csv\n" +
+            "MaxCurrent = brake/max-current.csv\n" +
+            "NoLoadCurrent = brake/no-load-current.csv\n" +
+            "Params = brake/params.csv\n");
+        tree.Add("Sample/Vehicle/Performance/power/force.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+            "0,100000,80000\n50,75000,60000\n100,50000,40000\n");
+        tree.Add("Sample/Vehicle/Performance/power/current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+            "0,1000,800\n50,750,600\n100,500,400\n");
+        tree.Add("Sample/Vehicle/Performance/brake/force.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+            "0,90000\n50,60000\n100,30000\n");
+        tree.Add("Sample/Vehicle/Performance/brake/current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+            "0,800\n50,500\n100,200\n");
+        tree.Add("Sample/Vehicle/Performance/power/max-force.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,110000,90000\n50,80000,65000\n100,55000,45000\n");
+        tree.Add("Sample/Vehicle/Performance/power/max-current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,1100,900\n50,850,700\n100,600,500\n");
+        tree.Add("Sample/Vehicle/Performance/power/no-load-current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,100,100\n50,100,100\n100,100,100\n");
+        tree.Add("Sample/Vehicle/Performance/power/params.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+            "BreakerDelay_On,0.1,0.1\n" +
+            "BreakerDelay_Off,0.1,0.1\n" +
+            "RequiredNotch_Up,1,2\n");
+        tree.Add("Sample/Vehicle/Performance/brake/max-force.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,95000\n50,65000\n100,35000\n");
+        tree.Add("Sample/Vehicle/Performance/brake/max-current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,850\n50,550\n100,250\n");
+        tree.Add("Sample/Vehicle/Performance/brake/no-load-current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,0\n50,0\n100,0\n");
+        tree.Add("Sample/Vehicle/Performance/brake/params.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+            "BreakerDelay_On,0.2\n" +
+            "BreakerDelay_Off,0.2\n" +
+            "CurrentReducingTime,0.5\n");
+        tree.Add("Sample/Vehicle/Parameters.txt",
+            "BveTs Vehicle Parameters 2.01:utf-8\n" +
+            "FirstCar = M\n" +
+            "LoadCompensating = true\n" +
+            "[Cab]\n" +
+            "PowerNotchCount = 6\n" +
+            "BrakeNotchCount = 7\n" +
+            "HoldingSpeedNotchCount = 2\n" +
+            "[Ecb]\n" +
+            "MaximumPressure = 440000\n" +
+            "[Dynamics]\n" +
+            "MotorcarWeight = 40000\n" +
+            "TrailerWeight = 35000\n" +
+            "MotorcarCount = 4\n" +
+            "TrailerCount = 2\n" +
+            "MotorcarInertiaFactor = 0.12\n" +
+            "TrailerInertiaFactor = 0.06\n" +
+            "CarLength = 19.5\n");
+        tree.Add("Sample/Vehicle/Sound.cfg",
+            "[Horn]\nBegin = Sound/horn.wav\n");
+        tree.Add("Sample/Vehicle/Sound/horn.wav", "audio");
+
+        var world = new BveWorldRuntime();
+        BveScenarioWorldLoadResult opened = BveScenarioWorldLauncher.Open(
+            scenario, 0, 0, tree, world);
+
+        Assert(opened.Success,
+            "scenario -> route loader -> Unity world launch failed: " +
+            string.Join(" | ", opened.Diagnostics));
+        Assert(opened.Plan != null &&
+            opened.Plan.RoutePath == "Sample/route.map" &&
+            opened.Plan.VehiclePath == "Sample/Vehicle/Vehicle.txt",
+            "scenario launch plan paths were not preserved");
+        Assert(opened.Vehicle != null &&
+            opened.Vehicle.Get("PerformanceCurve") != null &&
+            opened.Vehicle.Get("PerformanceCurve").Exists,
+            "scenario launch did not load and resolve Vehicle.txt references");
+        Assert(opened.VehiclePerformance != null &&
+            opened.VehiclePerformance.Tables.ContainsKey("Power.Force") &&
+            opened.VehiclePerformance.Tables.ContainsKey("Power.Current") &&
+            opened.VehiclePerformance.Tables.ContainsKey("Brake.Force") &&
+            opened.VehiclePerformance.Tables.ContainsKey("Power.MaxForce") &&
+            opened.VehiclePerformance.Tables.ContainsKey("Power.MaxCurrent") &&
+            opened.VehiclePerformance.Tables.ContainsKey("Power.NoLoadCurrent") &&
+            opened.VehiclePerformance.StepParameters.ContainsKey("Power.Params") &&
+            opened.VehiclePerformance.StepParameters.ContainsKey("Brake.Params"),
+            "scenario launch did not load vehicle performance and step parameter tables");
+        double interpolatedForce;
+        string performanceDiagnostic;
+        Assert(opened.VehiclePerformance.Tables["Power.Force"].TrySample(
+            25.0, 0, out interpolatedForce, out performanceDiagnostic) &&
+            Math.Abs(interpolatedForce - 87500.0) < 1e-6,
+            "scenario-loaded tractive force table did not interpolate correctly");
+        Assert(opened.VehicleSound != null &&
+            opened.VehicleSound.Entries.Count == 1 &&
+            opened.VehicleSound.Entries[0].Exists,
+            "scenario launch did not load and resolve the vehicle Sound.cfg");
+        Assert(opened.VehicleParameters != null &&
+            opened.VehicleParameters.CabSection == "Cab" &&
+            opened.VehicleParameters.BrakeSystemSection == "Ecb",
+            "scenario launch did not parse vehicle control and brake parameters");
+        Assert(opened.VehicleMotionConfig != null &&
+            Math.Abs(opened.VehicleMotionConfig.MassKg - 230000.0) < 1e-6 &&
+            opened.VehicleMotionConfig.PowerNotchCount == 6 &&
+            opened.VehicleMotionConfig.BrakeNotchCount == 7,
+            "scenario launch did not prepare motion config from vehicle parameters");
+        Assert(opened.Route != null && opened.Route.Document.Commands.Count == 10,
+            "route commands did not reach the world launch result");
+        Assert(world.StructureModels != null && world.StructureModels.IsValid &&
+            world.StructureModels.Root != null &&
+            world.StructureModels.Models.ContainsKey(7) &&
+            world.StructureModels.Models[7].Count == 1,
+            "scenario launch did not automatically load and place Structure.Load .x scenery");
+        UnityEngine.GameObject placedStructure = world.StructureModels.Models[7][0];
+        Assert(Math.Abs(placedStructure.transform.position.z) < 1e-6,
+            "scenario-launched Structure.Put model was not placed at its declared track position");
+        Assert(world.FreeObjModels != null && world.FreeObjModels.IsValid &&
+            world.FreeObjModels.Root != null &&
+            world.FreeObjModels.Models.ContainsKey(3) &&
+            world.FreeObjModels.Models[3].Count == 1,
+            "scenario launch did not automatically load and place Structure.FreeObj scenery");
+        UnityEngine.GameObject placedFreeObj = world.FreeObjModels.Models[3][0];
+        Assert(Math.Abs(placedFreeObj.transform.position.z - 35.0) < 1e-4,
+            "scenario-launched FreeObj was not positioned using track distance and longitudinal offset");
+    }
+
+    private sealed class InMemoryScenarioTree : IBveScenarioTree
+    {
+        private readonly Dictionary<string, byte[]> files =
+            new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+
+        public void Add(string path, string text)
+        {
+            files[path] = System.Text.Encoding.UTF8.GetBytes(text);
+        }
+
+        public IEnumerable<string> EnumerateFilesRecursively()
+        {
+            return files.Keys;
+        }
+
+        public byte[] ReadAllBytes(string relativePath)
+        {
+            byte[] bytes;
+            if (!files.TryGetValue(relativePath, out bytes))
+                throw new InvalidOperationException("Missing test file: " + relativePath);
+            return bytes;
+        }
+    }
+
+
+
+    private static void TestScenarioSessionWorkflow()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Sample/scenario.txt",
+            "BveTs Scenario\n" +
+            "Title = Session Workflow Test\n" +
+            "Route = route.map\n" +
+            "Vehicle = vehicle.train\n");
+        tree.Add("Sample/route.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Rail(0).Curve(0)\n" +
+            "100; .Curve(0)\n");
+        tree.Add("Sample/vehicle.train", "placeholder");
+
+        var session = new BveScenarioSession();
+        bool rejectedMissingTree = false;
+        try { session.RefreshCatalog(); }
+        catch (InvalidOperationException) { rejectedMissingTree = true; }
+        Assert(rejectedMissingTree, "scenario session accepted refresh without a tree");
+
+        session.AttachTree(tree);
+        List<BveScenarioInfo> catalog = session.RefreshCatalog();
+        Assert(catalog.Count == 1 &&
+            catalog[0].Title == "Session Workflow Test",
+            "scenario session did not populate the catalog");
+        Assert(catalog[0].ResolvedRoutes.Count == 1 &&
+            catalog[0].ResolvedRoutes[0].Exists,
+            "scenario session did not resolve route path");
+        Assert(catalog[0].ResolvedVehicles.Count == 1 &&
+            catalog[0].ResolvedVehicles[0].Exists,
+            "scenario session did not resolve vehicle path");
+
+        var world = new BveWorldRuntime();
+        BveScenarioWorldLoadResult launch = session.OpenScenario(0, 0, 0, world);
+        Assert(launch.Success,
+            "catalog -> selected scenario -> Unity world failed: " +
+            string.Join(" | ", launch.Diagnostics));
+
+        BveScenarioWorldLoadResult badIndex = session.OpenScenario(4, 0, 0, world);
+        Assert(!badIndex.Success && badIndex.Diagnostics.Count > 0,
+            "scenario session accepted an invalid selected index");
+
+        session.DetachTree();
+        Assert(!session.IsAttached && session.Scenarios.Count == 0,
+            "scenario session did not clear detached catalog");
+    }
+
+    private static void TestAndroidSafPathValidation()
+    {
+        string normalized;
+        Assert(BveAndroidSafScenarioTree.TryNormalizeRelativePath(
+            "Routes\\\\Main\\\\route.map", out normalized) &&
+            normalized == "Routes/Main/route.map",
+            "SAF path normalization did not convert Windows separators");
+        Assert(!BveAndroidSafScenarioTree.TryNormalizeRelativePath(
+            "../../outside.map", out normalized),
+            "SAF path traversal was accepted");
+        Assert(!BveAndroidSafScenarioTree.TryNormalizeRelativePath(
+            "C:\\\\outside.map", out normalized),
+            "SAF absolute drive path was accepted");
+        Assert(!BveAndroidSafScenarioTree.TryNormalizeRelativePath(
+            "/outside.map", out normalized),
+            "SAF absolute path was accepted");
+    }
+
+
+    private static void TestStructureLoadParser()
+    {
+        var inputs = new List<BveStructureLoadInput>
+        {
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(12, \"Nagoya_Common\\\\Structures\\\\Platform.x\")",
+                SourcePath = "route/main.map",
+                LineNumber = 42,
+                TrackPosition = 1250.5
+            },
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(12, \"duplicate.x\")",
+                SourcePath = "route/main.map",
+                LineNumber = 43,
+                TrackPosition = 1260.0
+            },
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(13, \"../outside.x\")",
+                SourcePath = "route/main.map",
+                LineNumber = 44,
+                TrackPosition = 1270.0
+            },
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(-1, \"bad.x\")",
+                SourcePath = "route/main.map",
+                LineNumber = 45,
+                TrackPosition = 1280.0
+            },
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(14, \"bad.x\" ) trailing",
+                SourcePath = "route/main.map",
+                LineNumber = 46,
+                TrackPosition = 1290.0
+            }
+        };
+
+        BveStructureLoadCatalog catalog = BveStructureLoadParser.Build(inputs);
+        Assert(catalog.Declarations.Count == 1 &&
+            catalog.Declarations.ContainsKey(12),
+            "Structure.Load catalog retained invalid or duplicate declarations");
+        BveStructureLoadDeclaration declaration = catalog.Declarations[12];
+        Assert(declaration.ModelPath == "Nagoya_Common/Structures/Platform.x" &&
+            declaration.SourcePath == "route/main.map" &&
+            declaration.LineNumber == 42 &&
+            Math.Abs(declaration.TrackPosition - 1250.5) < 1e-9,
+            "Structure.Load path normalization or source provenance failed");
+        Assert(catalog.Diagnostics.Count == 4,
+            "Structure.Load duplicate and malformed declarations were not diagnosed");
+
+        BveStructureLoadCatalog routeCatalog = BveStructureLoadParser.ParseRouteText(
+            "Routes/sample.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Structure.Load(20, \"Shared/Platform.x\")\n" +
+            "250; .Structure.Load(21, \"Shared/Platform;Upper.x\")\n" +
+            "// 300; .Structure.Load(22, \"ignored.x\")\n");
+        Assert(routeCatalog.Declarations.Count == 2 &&
+            routeCatalog.Declarations[20].TrackPosition == 0.0 &&
+            routeCatalog.Declarations[21].TrackPosition == 250.0 &&
+            routeCatalog.Declarations[21].ModelPath == "Shared/Platform;Upper.x" &&
+            routeCatalog.Declarations[21].LineNumber == 3,
+            "Structure.Load declarations were not extracted from route text with positions and source lines");
+
+        BveStructureLoadDeclaration quoted;
+        string diagnostic;
+        Assert(BveStructureLoadParser.TryParse(
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(15, \"Models/Platform, Upper.x\")",
+                TrackPosition = 10
+            }, out quoted, out diagnostic) &&
+            quoted.ModelPath == "Models/Platform, Upper.x",
+            "quoted comma in Structure.Load filename was split incorrectly");
+
+        Assert(!BveStructureLoadParser.TryParse(
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(16, \"bad.x\")",
+                TrackPosition = double.NaN
+            }, out quoted, out diagnostic) &&
+            !string.IsNullOrEmpty(diagnostic),
+            "non-finite Structure.Load track position was accepted");
+    }
+
+
+    private static void TestStructurePlacementParser()
+    {
+        BveRouteDocument route = BveRouteTextParser.Parse(
+            "Structures/placement-test.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Structure(4).Put(1.5, 2, 3)\n" +
+            "100; .Rail(1).Structure(7).Put(-4, 0.25, 12.5)\n" +
+            "150; .Put(1, 2)\n" +
+            "200; .Structure(8).Put(1, NaN, 3)\n");
+        BveStructurePlacementCatalog placements =
+            BveStructurePlacementParser.ParseDocument(route);
+
+        Assert(placements.Placements.Count == 2,
+            "valid Structure.Put commands were not collected");
+        Assert(placements.Placements[0].StructureIndex == 4 &&
+            Math.Abs(placements.Placements[0].X - 1.5) < 1e-9 &&
+            Math.Abs(placements.Placements[0].Y - 2.0) < 1e-9 &&
+            Math.Abs(placements.Placements[0].Z - 3.0) < 1e-9 &&
+            placements.Placements[0].TrackPosition == 0.0,
+            "first Structure.Put coordinates or route distance were not preserved");
+        Assert(placements.Placements[1].StructureIndex == 7 &&
+            placements.Placements[1].RailIndex == 1 &&
+            placements.Placements[1].TrackPosition == 100.0 &&
+            Math.Abs(placements.Placements[1].X + 4.0) < 1e-9,
+            "second Structure.Put selection or coordinates were not preserved");
+        Assert(placements.Diagnostics.Count == 2,
+            "invalid Structure.Put commands were not diagnosed");
+    }
+
+    private static void TestStructurePlacementTransform()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, CurveRadius = 0.0, Gradient = 0.0 },
+            new BveRailState { TrackPosition = 100.0, CurveRadius = 0.0, Gradient = 0.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(0, states, 10.0, out geometry),
+            "reference rail geometry for Structure.Put transform was rejected");
+
+        var placement = new BveStructurePlacement
+        {
+            StructureIndex = 3,
+            RailIndex = 1,
+            TrackPosition = 50.0,
+            X = 2.0,
+            Y = 1.0,
+            Z = 3.0
+        };
+        BveRouteVector3 position, forward, up;
+        string diagnostic;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            geometry, placement, out position, out forward, out up, out diagnostic),
+            "valid Structure.Put placement could not be transformed: " + diagnostic);
+        Assert(Math.Abs(position.X - 2.0) < 1e-6 &&
+            Math.Abs(position.Y - 1.0) < 1e-6 &&
+            Math.Abs(position.Z - 53.0) < 1e-6,
+            "Structure.Put local offsets were not applied in the rail frame");
+        Assert(Math.Abs(forward.Z - 1.0) < 1e-6 &&
+            Math.Abs(up.Y - 1.0) < 1e-6,
+            "Structure.Put orientation frame was not interpolated");
+
+        // Curved and graded rails must retain a stable orthogonal placement frame.
+        var curvedStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, CurveRadius = 180.0, Gradient = 0.04 },
+            new BveRailState { TrackPosition = 120.0, CurveRadius = 180.0, Gradient = 0.04 }
+        };
+        BveTrackRailGeometry curvedGeometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            2, curvedStates, 5.0, out curvedGeometry),
+            "curved/graded reference rail geometry was rejected");
+        placement.RailIndex = 2;
+        placement.TrackPosition = 63.0;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            curvedGeometry, placement, out position, out forward, out up, out diagnostic),
+            "curved/graded Structure.Put pose failed: " + diagnostic);
+        BveRouteVector3 lateral = BveRouteVector3.Cross(up, forward).Normalized;
+        double frameDotForwardUp =
+            forward.X * up.X + forward.Y * up.Y + forward.Z * up.Z;
+        double frameDotForwardLateral =
+            forward.X * lateral.X + forward.Y * lateral.Y + forward.Z * lateral.Z;
+        double frameDotUpLateral =
+            up.X * lateral.X + up.Y * lateral.Y + up.Z * lateral.Z;
+        Assert(Math.Abs(forward.Magnitude - 1.0) < 1e-6 &&
+            Math.Abs(up.Magnitude - 1.0) < 1e-6 &&
+            Math.Abs(lateral.Magnitude - 1.0) < 1e-6 &&
+            Math.Abs(frameDotForwardUp) < 1e-6 &&
+            Math.Abs(frameDotForwardLateral) < 1e-6 &&
+            Math.Abs(frameDotUpLateral) < 1e-6,
+            "curved/graded rail placement frame is not orthonormal");
+
+        placement.TrackPosition = 120.0;
+        Assert(!BveStructurePlacementTransform.TryEvaluate(
+            geometry, placement, out position, out forward, out up, out diagnostic) &&
+            !string.IsNullOrEmpty(diagnostic),
+            "Structure.Put beyond the generated rail extent was accepted");
+    }
+
+    private static void TestStructurePlacementSceneBuilder()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 100.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(1, states, 10.0, out geometry),
+            "reference rail for Structure scene builder was rejected");
+
+        var source = new BveStructureModelLoadResult { IsValid = true };
+        source.Root = new UnityEngine.GameObject("source");
+        var template = new UnityEngine.GameObject("template");
+        UnityEngine.Mesh sourceMesh = new UnityEngine.Mesh();
+        template.AddComponent<UnityEngine.MeshFilter>().sharedMesh = sourceMesh;
+        UnityEngine.Material sourceMaterial =
+            new UnityEngine.Material(UnityEngine.Shader.Find("Standard"));
+        template.AddComponent<UnityEngine.MeshRenderer>().sharedMaterials =
+            new[] { sourceMaterial };
+        source.Models[3] = new List<UnityEngine.GameObject> { template };
+
+        var placements = new BveStructurePlacementCatalog();
+        placements.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 3,
+            RailIndex = 1,
+            TrackPosition = 50.0,
+            X = 2.0,
+            Y = 1.0,
+            Z = 3.0
+        });
+
+        BveStructureModelLoadResult placed =
+            BveStructurePlacementSceneBuilder.Build(source, placements,
+                new List<BveTrackRailGeometry> { geometry });
+        Assert(placed.IsValid && placed.Root != null &&
+            placed.Models.ContainsKey(3) && placed.Models[3].Count == 1,
+            "Structure.Put scene builder did not create the placed model instance");
+        UnityEngine.GameObject instance = placed.Models[3][0];
+        UnityEngine.MeshFilter filter = instance.GetComponent<UnityEngine.MeshFilter>();
+        Assert(filter != null && object.ReferenceEquals(filter.sharedMesh, sourceMesh),
+            "placed model did not reuse the parsed source mesh");
+        Assert(Math.Abs(instance.transform.position.x - 2.0f) < 1e-6 &&
+            Math.Abs(instance.transform.position.y - 1.0f) < 1e-6 &&
+            Math.Abs(instance.transform.position.z - 53.0f) < 1e-6,
+            "placed model did not receive the calculated world position");
+    }
+
+    private static void TestNoLoadCurrentAtZeroForce()
+    {
+        var performance = new BveVehiclePerformanceLoader.Result();
+        performance.Tables.Add("Power.Force", CreateRuntimeTestTable(0.0, 0.0));
+        performance.Tables.Add("Power.Current", CreateRuntimeTestTable(80.0, 100.0));
+        performance.Tables.Add("Power.NoLoadCurrent", CreateRuntimeTestTable(12.0, 15.0));
+
+        BveVehiclePerformanceSample sample;
+        string diagnostic;
+        Assert(BveVehiclePerformanceEvaluator.TryEvaluate(
+            performance, "Power", 25.0, 1, 0.75,
+            out sample, out diagnostic),
+            "NoLoadCurrent zero-force evaluation failed: " + diagnostic);
+        Assert(sample.HasNoLoadCurrent &&
+            Math.Abs(sample.NoLoadCurrentA - 15.0) < 1e-9 &&
+            Math.Abs(sample.MotorCurrentA - 100.0) < 1e-9 &&
+            Math.Abs(sample.AppliedCurrentA - 15.0) < 1e-9,
+            "NoLoadCurrent was not selected as applied current at zero force");
+    }
+
+    private static void TestVehicleModelManifest()
+    {
+        BveVehicleModelManifest manifest = BveVehicleModelManifestParser.Parse(
+            "Scenario/Models/consist.txt",
+            "BveTs VehicleModels 1.0\n" +
+            "# car order is front to rear\n" +
+            "Car = \"front.x\"\n" +
+            "Car = ../Shared/middle.x\n" +
+            "Car = rear.x\n");
+        Assert(manifest.IsValid && manifest.CarModelPaths.Count == 3 &&
+            manifest.CarModelPaths[0] == "Scenario/Models/front.x" &&
+            manifest.CarModelPaths[1] == "Scenario/Shared/middle.x" &&
+            manifest.CarModelPaths[2] == "Scenario/Models/rear.x",
+            "vehicle model manifest did not resolve paths relative to its own folder");
+
+        BveVehicleModelManifest escaped = BveVehicleModelManifestParser.Parse(
+            "Scenario/consist.txt",
+            "BveTs VehicleModels 1.0\nCar = ../../outside/car.x\n");
+        Assert(!escaped.IsValid && escaped.Diagnostics.Count > 0,
+            "vehicle model manifest accepted a path outside Scenarios");
+
+        BveVehicleModelManifest badHeader = BveVehicleModelManifestParser.Parse(
+            "Scenario/consist.txt", "Not a vehicle manifest\nCar = car.x\n");
+        Assert(!badHeader.IsValid,
+            "vehicle model manifest accepted an unknown format header");
+    }
+
+    private static void TestVehicleRuntimeController()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 100.0 },
+            new BveRailState { TrackPosition = 200.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, states, 10.0, out geometry),
+            "runtime controller reference rail was rejected");
+
+        var vehicleObject = new UnityEngine.GameObject("Validation Vehicle");
+        vehicleObject.AddComponent<BVE.Unity.BveVehicleAudioRuntime>();
+        var controller = new BveVehicleRuntimeController();
+        var config = new BveVehicleMotionConfig
+        {
+            MassKg = 30000.0,
+            MaximumTractiveEffortN = 90000.0,
+            MaximumBrakeDecelerationMps2 = 1.0,
+            RollingResistanceN = 0.0,
+            AerodynamicDragNPerMpsSquared = 0.0,
+            PowerNotchCount = 5,
+            BrakeNotchCount = 8
+        };
+        Assert(controller.Initialize(vehicleObject, geometry, 100.0, config),
+            "runtime controller initialization failed");
+        Assert(controller.AudioRuntime != null,
+            "runtime controller did not discover attached vehicle audio runtime");
+
+        var performance = new BveVehiclePerformanceLoader.Result();
+        performance.Tables.Add("Power.Force", CreateRuntimeTestTable(10000.0, 20000.0));
+        performance.Tables.Add("Power.Current", CreateRuntimeTestTable(100.0, 200.0));
+        performance.Tables.Add("Power.MaxForce", CreateRuntimeTestTable(30000.0, 30000.0));
+        performance.Tables.Add("Power.MaxCurrent", CreateRuntimeTestTable(200.0, 400.0));
+        performance.Tables.Add("Brake.Force", CreateRuntimeTestTable(60000.0, 60000.0));
+        performance.Tables.Add("Brake.Current", CreateRuntimeTestTable(0.0, 0.0));
+        var powerParameters = new BveVehicleStepParameterTable { CurveCount = 2 };
+        powerParameters.Rows.Add("RequiredNotch_Up", new BveVehicleStepParameterRow
+        {
+            Name = "RequiredNotch_Up", Values = new[] { 5.0, 5.0 }
+        });
+        powerParameters.Rows.Add("RequiredNotch_Down", new BveVehicleStepParameterRow
+        {
+            Name = "RequiredNotch_Down", Values = new[] { -1.0, -1.0 }
+        });
+        powerParameters.Rows.Add("StepDelay_Up", new BveVehicleStepParameterRow
+        {
+            Name = "StepDelay_Up", Values = new[] { 0.5, 0.5 }
+        });
+        powerParameters.Rows.Add("StepDelay_Down", new BveVehicleStepParameterRow
+        {
+            Name = "StepDelay_Down", Values = new[] { 0.5, 0.5 }
+        });
+        performance.StepParameters.Add("Power.Params", powerParameters);
+        string diagnostic;
+        Assert(controller.ConfigurePerformance(performance, true, out diagnostic),
+            "runtime controller rejected valid BVE performance tables: " + diagnostic);
+        Assert(controller.SetPassengerLoad(50, 100) &&
+            controller.PassengerCount == 50 &&
+            controller.PassengerCapacity == 100 &&
+            Math.Abs(controller.LoadCompensationRatio - 0.5) < 1e-9,
+            "runtime controller did not derive the half-load ratio from passenger count");
+        Assert(controller.SetPassengerLoad(120, 100) &&
+            Math.Abs(controller.LoadCompensationRatio - 1.0) < 1e-9,
+            "runtime controller did not cap an over-capacity load ratio");
+        Assert(!controller.SetPassengerLoad(-1, 100) &&
+            !controller.SetPassengerLoad(10, 0),
+            "runtime controller accepted an invalid passenger load");
+        Assert(controller.SetPassengerLoad(50, 100),
+            "runtime controller could not restore a valid half-load ratio");
+        controller.SetHornHeld(true);
+        controller.SetController(5, 0, 1);
+        Assert(controller.Step(1.0, out diagnostic),
+            "runtime controller simulation step failed: " + diagnostic);
+        Assert(controller.MotionState.SpeedMps > 0.0 &&
+            controller.CurrentPose.TrackPosition > 100.0 &&
+            Math.Abs(vehicleObject.transform.position.z -
+                controller.CurrentPose.Position.Z) < 1e-5,
+            "runtime controller did not synchronize motion and Unity transform");
+        Assert(controller.PowerStepState != null &&
+            controller.PowerStepState.CurveIndex == 1 &&
+            controller.LastPowerSample != null,
+            "runtime controller did not select the expected BVE power curve");
+        Assert(Math.Abs(controller.LastPowerSample.TractiveOrBrakeForceN - 20000.0) < 1e-6,
+            "runtime controller changed the source empty-load Force sample");
+        Assert(Math.Abs(controller.LastPowerSample.MaximumForceN - 30000.0) < 1e-6,
+            "runtime controller did not retain the full-load MaxForce sample");
+        Assert(Math.Abs(controller.LastPowerSample.AppliedForceN - 25000.0) < 1e-6,
+            "runtime controller did not interpolate empty/full-load Force samples");
+        Assert(Math.Abs(controller.LastPowerSample.AppliedCurrentA - 300.0) < 1e-6,
+            "runtime controller did not interpolate empty/full-load Current samples");
+        Assert(controller.HasPowerCurrent &&
+            Math.Abs(controller.PowerCurrentA - 300.0) < 1e-6,
+            "runtime controller did not expose applied power current for cab telemetry");
+        Assert(!controller.HasBrakeCurrent,
+            "runtime controller reported brake current before a brake sample existed");
+
+        double speedBeforeBveBrake = controller.MotionState.SpeedMps;
+        controller.SetController(0, 8, 1);
+        Assert(controller.Step(0.5, out diagnostic),
+            "runtime controller braking step failed: " + diagnostic);
+        Assert(controller.MotionState.SpeedMps >= 0.0 &&
+            controller.MotionState.SpeedMps < speedBeforeBveBrake &&
+            controller.LastBrakeSample != null &&
+            Math.Abs(controller.LastBrakeSample.TractiveOrBrakeForceN - 60000.0) < 1e-6,
+            "runtime controller did not apply the selected BVE Brake.Force value");
+    }
+
+    private static void TestScenarioVehicleRuntimeInitialization()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 100.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(0, states, 10.0, out geometry),
+            "scenario runtime reference rail was rejected");
+
+        var performance = new BveVehiclePerformanceLoader.Result();
+        performance.Tables.Add("Power.Force", CreateRuntimeTestTable(10000.0, 20000.0));
+        performance.Tables.Add("Power.Current", CreateRuntimeTestTable(100.0, 200.0));
+        performance.Tables.Add("Brake.Force", CreateRuntimeTestTable(30000.0, 30000.0));
+        performance.Tables.Add("Brake.Current", CreateRuntimeTestTable(0.0, 0.0));
+
+        var parameters = new BveVehicleParametersDocument
+        {
+            LoadCompensating = true,
+            MotorcarWeightKg = 32000.0,
+            TrailerWeightKg = 28000.0,
+            MotorcarCount = 2,
+            TrailerCount = 1,
+            PowerNotchCount = 5,
+            BrakeNotchCount = 8
+        };
+        var loadResult = new BveScenarioWorldLoadResult
+        {
+            Plan = new BveScenarioLaunchPlan { RoutePath = "route.map", VehiclePath = "vehicle/Vehicle.txt" },
+            Vehicle = new BveVehicleFileDocument(),
+            Route = new BveRouteLoadResult
+            {
+                Document = BveRouteTextParser.Parse(
+                    "route.map", "BveTs Map 2.02:utf-8\\n0; .Rail(0)\\n100; .Rail(0)\\n")
+            },
+            WorldRendered = true,
+            VehicleParameters = parameters,
+            VehicleMotionConfig = new BveVehicleMotionConfig
+            {
+                MassKg = parameters.TotalMassKg,
+                PowerNotchCount = 5,
+                BrakeNotchCount = 8,
+                MaximumTractiveEffortN = 90000.0,
+                MaximumBrakeDecelerationMps2 = 1.0
+            },
+            VehiclePerformance = performance
+        };
+        var vehicleObject = new UnityEngine.GameObject("Scenario Vehicle");
+        var controller = new BveVehicleRuntimeController();
+        string diagnostic;
+        Assert(controller.InitializeFromScenarioLoadResult(
+            vehicleObject, geometry, 50.0, loadResult, out diagnostic),
+            "controller did not initialize from scenario vehicle data: " + diagnostic);
+        Assert(Math.Abs(controller.MotionConfig.MassKg - 92000.0) < 1e-6 &&
+            controller.LoadCompensatingEnabled,
+            "scenario Dynamics mass or LoadCompensating setting was not connected");
+        Assert(controller.VehiclePerformance == performance,
+            "scenario PerformanceCurve data was not attached to the runtime");
+        Assert(controller.ConsistLayout != null &&
+            controller.ConsistLayout.Cars.Count == 3 &&
+            !controller.ConsistLayout.Cars[0].IsMotorcar &&
+            Math.Abs(controller.ConsistLayout.TotalMassKg - 92000.0) < 1e-6,
+            "scenario Dynamics consist layout was not connected to the runtime");
+        BveVehiclePose firstCarPose = null;
+        BveVehiclePose lastCarPose = null;
+        bool firstCarPoseValid = controller.TryGetConsistCarPose(
+            0, out firstCarPose, out diagnostic);
+        Assert(firstCarPoseValid,
+            "first car route pose could not be evaluated: " + diagnostic);
+        bool lastCarPoseValid = controller.TryGetConsistCarPose(
+            2, out lastCarPose, out diagnostic);
+        Assert(lastCarPoseValid,
+            "last car route pose could not be evaluated: " + diagnostic);
+        Assert(Math.Abs(firstCarPose.TrackPosition - 70.0) < 1e-6 &&
+            Math.Abs(lastCarPose.TrackPosition - 30.0) < 1e-6 &&
+            firstCarPose.TrackPosition > lastCarPose.TrackPosition,
+            "per-car positions were not distributed around the consist center");
+        Assert(!controller.TryGetConsistCarPose(
+            3, out firstCarPose, out diagnostic),
+            "out-of-range consist car index was accepted");
+
+        var consistVisual = new BveVehicleConsistVisualRuntime();
+        var carModels = new[]
+        {
+            new UnityEngine.GameObject("Car 1"),
+            new UnityEngine.GameObject("Car 2"),
+            new UnityEngine.GameObject("Car 3")
+        };
+        Assert(consistVisual.Configure(controller, carModels, out diagnostic),
+            "consist visual runtime could not bind one model per car: " + diagnostic);
+        Assert(consistVisual.ConfiguredCarCount == 3 &&
+            consistVisual.RefreshPoses(out diagnostic),
+            "consist visual runtime could not refresh all car poses: " + diagnostic);
+
+        double quarterCarLength = controller.ConsistLayout.CarLengthM * 0.25;
+        var bogies = new[]
+        {
+            new[] { new UnityEngine.GameObject("Car 1 Bogie A"), new UnityEngine.GameObject("Car 1 Bogie B") },
+            new[] { new UnityEngine.GameObject("Car 2 Bogie A"), new UnityEngine.GameObject("Car 2 Bogie B") },
+            new[] { new UnityEngine.GameObject("Car 3 Bogie A"), new UnityEngine.GameObject("Car 3 Bogie B") }
+        };
+        var bogieOffsets = new[]
+        {
+            new[] { -quarterCarLength, quarterCarLength },
+            new[] { -quarterCarLength, quarterCarLength },
+            new[] { -quarterCarLength, quarterCarLength }
+        };
+        var frontCouplers = new[]
+        {
+            new UnityEngine.GameObject("Car 1 Front Coupler"),
+            new UnityEngine.GameObject("Car 2 Front Coupler"),
+            new UnityEngine.GameObject("Car 3 Front Coupler")
+        };
+        var rearCouplers = new[]
+        {
+            new UnityEngine.GameObject("Car 1 Rear Coupler"),
+            new UnityEngine.GameObject("Car 2 Rear Coupler"),
+            new UnityEngine.GameObject("Car 3 Rear Coupler")
+        };
+        Assert(consistVisual.ConfigureRunningGear(
+            bogies, bogieOffsets, frontCouplers, rearCouplers, out diagnostic),
+            "bogie/coupler model bindings failed: " + diagnostic);
+        Assert(consistVisual.HasBogieBindings && consistVisual.HasCouplerBindings &&
+            consistVisual.RefreshPoses(out diagnostic),
+            "bogie/coupler transforms could not be refreshed: " + diagnostic);
+        BveVehiclePose expectedBogiePose;
+        Assert(controller.TryGetConsistCarFeaturePose(
+            0, quarterCarLength, 0.0, 0.0,
+            out expectedBogiePose, out diagnostic) &&
+            Math.Abs(bogies[0][1].transform.position.z -
+                (float)expectedBogiePose.Position.Z) < 1e-4,
+            "front bogie did not follow its model-defined longitudinal offset");
+        BveVehiclePose expectedCouplerPose;
+        Assert(controller.TryGetConsistCarFeaturePose(
+            0, controller.ConsistLayout.CarLengthM * 0.5, 0.0, 0.0,
+            out expectedCouplerPose, out diagnostic) &&
+            Math.Abs(frontCouplers[0].transform.position.z -
+                (float)expectedCouplerPose.Position.Z) < 1e-4,
+            "front coupler did not follow the car end position");
+        Assert(Math.Abs(rearCouplers[0].transform.position.z -
+            frontCouplers[1].transform.position.z) < 1e-4,
+            "adjacent car couplers were not aligned at the shared car boundary");
+        Assert(!consistVisual.ConfigureRunningGear(
+            null, null, new[] { frontCouplers[0] }, null, out diagnostic),
+            "running gear accepted a coupler count mismatch");
+        Assert(consistVisual.RefreshPoses(out diagnostic),
+            "valid running gear bindings were lost after rejecting invalid configuration");
+        Assert(!consistVisual.ConfigureRunningGear(
+            new[] { new[] { new UnityEngine.GameObject("Invalid Bogie") } },
+            new[] { new[] { double.NaN } }, null, null, out diagnostic),
+            "running gear accepted an invalid bogie offset");
+        Assert(!consistVisual.Configure(controller,
+            new[] { carModels[0], carModels[1] }, out diagnostic),
+            "consist visual runtime accepted a model count mismatch");
+        consistVisual.Clear();
+        Assert(consistVisual.ConfiguredCarCount == 0 &&
+            !consistVisual.RefreshPoses(out diagnostic),
+            "cleared consist visual runtime retained stale model bindings");
+
+        string carModelText =
+            "xof 0303txt 0032\n" +
+            "Mesh CarBody { 4; 0;0;0;, 1;0;0;, 1;1;0;, 0;1;0;; " +
+            "1; 4; 0,1,2,3;; " +
+            "MeshNormals { 4; 0;0;1;, 0;0;1;, 0;0;1;, 0;0;1;; " +
+            "1; 4; 0,1,2,3;; } " +
+            "MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; } }";
+        BveXModel parsedCarModel = BveXModelParser.Parse(carModelText);
+        Assert(parsedCarModel.IsValid,
+            "simple vehicle body .x model did not parse: " +
+            string.Join(" | ", parsedCarModel.Diagnostics));
+        var autoVisual = new BveVehicleConsistVisualRuntime();
+        Assert(autoVisual.ConfigureFromModels(controller,
+            new[] { parsedCarModel, parsedCarModel, parsedCarModel },
+            out diagnostic),
+            "parsed per-car .x models were not automatically built and bound: " + diagnostic);
+        Assert(autoVisual.ConfiguredCarCount == 3 &&
+            autoVisual.RefreshPoses(out diagnostic),
+            "generated car model roots did not follow the consist poses");
+        autoVisual.Clear();
+        Assert(autoVisual.ConfiguredCarCount == 0,
+            "generated model roots were not released by Clear");
+        UnityEngine.GameObject[] partialRoots;
+        List<UnityEngine.Mesh> partialMeshes;
+        List<UnityEngine.Material> partialMaterials;
+        List<string> modelDiagnostics;
+        Assert(!BveVehicleConsistModelFactory.TryCreateCarRoots(
+            new[] { parsedCarModel, (BveXModel)null, parsedCarModel },
+            out partialRoots, out partialMeshes, out partialMaterials,
+            out modelDiagnostics) &&
+            partialRoots == null && partialMeshes.Count == 0 &&
+            partialMaterials.Count == 0 && modelDiagnostics.Count > 0,
+            "invalid per-car model array left a partial consist hierarchy");
+
+        var modelTree = new InMemoryScenarioTree();
+        modelTree.Add("Vehicles/car.x", carModelText);
+        var treeVisual = new BveVehicleConsistVisualRuntime();
+        Assert(treeVisual.ConfigureFromScenarioTree(controller, modelTree,
+            new[] { "Vehicles/car.x", "Vehicles/car.x", "Vehicles/car.x" },
+            out diagnostic),
+            "vehicle models were not loaded from Scenarios tree: " + diagnostic);
+        Assert(treeVisual.ConfiguredCarCount == 3 &&
+            treeVisual.RefreshPoses(out diagnostic),
+            "Scenarios-loaded car models did not follow the consist");
+        treeVisual.Clear();
+        Assert(!treeVisual.ConfigureFromScenarioTree(controller, modelTree,
+            new[] { "Vehicles/car.x", "Vehicles/missing.x", "Vehicles/car.x" },
+            out diagnostic) && treeVisual.ConfiguredCarCount == 0,
+            "missing Scenarios model did not reject the consist atomically");
+
+        string texturedModelText = carModelText.Substring(
+            0, carModelText.Length - 1) +
+            " MeshMaterialList { 1; 1; 0; " +
+            "Material Body { 0.8; 0.8; 0.8; 1; 16; 0;0;0; 0;0;0;; " +
+            "TextureFilename { \"body.png\"; } } } }";
+        var texturedTree = new InMemoryScenarioTree();
+        texturedTree.Add("Vehicles/car.x", texturedModelText);
+        texturedTree.Add("Vehicles/body.png", "test-image-bytes");
+        BveVehicleConsistModelAssetSet textureAssets;
+        List<string> textureDiagnostics;
+        Assert(BveVehicleConsistModelAssetLoader.TryLoad(
+            texturedTree,
+            new[] { "Vehicles/car.x", "Vehicles/car.x", "Vehicles/car.x" },
+            out textureAssets, out textureDiagnostics),
+            "vehicle model asset loader rejected a valid texture fixture: " +
+            string.Join(" | ", textureDiagnostics.ToArray()));
+        Assert(textureAssets.Textures.Count == 3 &&
+            textureAssets.OwnedTextures.Count == 1,
+            "vehicle texture cache did not share the resolved image across repeated cars");
+        List<UnityEngine.Material> texturedMaterials;
+        List<string> materialDiagnostics;
+        Assert(BveXUnityMaterialBuilder.TryBuild(
+            textureAssets.Models[0].Meshes[0], textureAssets.Textures,
+            out texturedMaterials, out materialDiagnostics) &&
+            texturedMaterials.Count == 1 &&
+            texturedMaterials[0].mainTexture != null,
+            "resolved vehicle texture was not assigned to the Unity material");
+        for (int materialIndex = 0; materialIndex < texturedMaterials.Count; materialIndex++)
+            UnityEngine.Object.Destroy(texturedMaterials[materialIndex]);
+        BveVehicleConsistModelAssetLoader.DestroyTextures(textureAssets.OwnedTextures);
+        var texturedVisual = new BveVehicleConsistVisualRuntime();
+        Assert(texturedVisual.ConfigureFromScenarioTree(controller, texturedTree,
+            new[] { "Vehicles/car.x", "Vehicles/car.x", "Vehicles/car.x" },
+            out diagnostic) &&
+            texturedVisual.ConfiguredCarCount == 3 &&
+            texturedVisual.RefreshPoses(out diagnostic),
+            "textured vehicle models did not bind to the running consist: " + diagnostic);
+        texturedVisual.Clear();
+        texturedTree.Add("Vehicles/consist.txt",
+            "BveTs VehicleModels 1.0\n" +
+            "Car = car.x\nCar = car.x\nCar = car.x\n");
+        var manifestVisual = new BveVehicleConsistVisualRuntime();
+        Assert(manifestVisual.ConfigureFromScenarioManifest(
+            controller, texturedTree, "Vehicles/consist.txt", out diagnostic) &&
+            manifestVisual.ConfiguredCarCount == 3 &&
+            manifestVisual.RefreshPoses(out diagnostic),
+            "vehicle model manifest did not configure a textured consist: " + diagnostic);
+        manifestVisual.Clear();
+
+        var missingVehicleResult = new BveScenarioWorldLoadResult
+        {
+            Plan = new BveScenarioLaunchPlan { RoutePath = "route.map" },
+            Route = loadResult.Route,
+            WorldRendered = true,
+            VehicleMotionConfig = loadResult.VehicleMotionConfig,
+            VehiclePerformance = performance
+        };
+        var rejectedController = new BveVehicleRuntimeController();
+        Assert(!rejectedController.InitializeFromScenarioLoadResult(
+            new UnityEngine.GameObject("Missing Vehicle"), geometry, 0.0,
+            missingVehicleResult, out diagnostic) &&
+            diagnostic.Contains("車両ファイル"),
+            "scenario runtime accepted a route-only result without a selected vehicle");
+    }
+
+    private static BveVehiclePerformanceTable CreateRuntimeTestTable(
+        double firstCurve, double secondCurve)
+    {
+        var table = new BveVehiclePerformanceTable { CurveCount = 2 };
+        table.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0,
+            Values = new[] { firstCurve, secondCurve }
+        });
+        table.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 100.0,
+            Values = new[] { firstCurve, secondCurve }
+        });
+        return table;
+    }
+
+    private static void TestPassengerMotionRuntime()
+    {
+        var passenger = new BvePassengerMotionRuntime();
+        var torso = new UnityEngine.Transform();
+        var head = new UnityEngine.Transform();
+        Assert(passenger.RegisterPassenger(torso, head),
+            "passenger rig registration failed");
+        Assert(passenger.RegisterPassenger(torso, head),
+            "duplicate passenger rig registration was not safe");
+
+        Assert(passenger.Step(-8.0, 0.1),
+            "passenger braking response step failed");
+        Assert(passenger.PitchDegrees > 0.0 &&
+            passenger.PitchDegrees <= 38.0,
+            "braking did not produce a bounded forward passenger lean");
+        Assert(passenger.Step(0.0, 0.1),
+            "passenger recovery step failed");
+        double pitchAfterRecoveryStart = passenger.PitchDegrees;
+        for (int i = 0; i < 80; i++)
+            Assert(passenger.Step(0.0, 0.05),
+                "passenger recovery simulation failed");
+        Assert(Math.Abs(passenger.PitchDegrees) < pitchAfterRecoveryStart,
+            "passenger body did not recover toward upright after braking");
+        Assert(passenger.Step(0.0, 6.0, 0.1),
+            "passenger curve response step failed");
+        Assert(passenger.RollDegrees > 0.0 &&
+            passenger.RollDegrees <= 38.0 &&
+            Math.Abs(passenger.LateralAccelerationMps2 - 6.0) < 1e-9,
+            "lateral acceleration did not produce a bounded passenger curve lean");
+        Assert(!passenger.Step(double.NaN, 0.1) &&
+            !passenger.Step(0.0, double.PositiveInfinity, 0.1) &&
+            !passenger.Step(0.0, 0.0),
+            "invalid passenger motion inputs were accepted");
+
+        passenger.ClearPassengers();
+        Assert(Math.Abs(passenger.PitchDegrees) < 1e-9 &&
+            Math.Abs(passenger.RollDegrees) < 1e-9 &&
+            Math.Abs(passenger.LateralAccelerationMps2) < 1e-9,
+            "clearing passenger rigs did not reset the motion state");
+    }
+
+    private static void TestVehicleControllerPassengerCurveSway()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, CurveRadius = 100.0 },
+            new BveRailState { TrackPosition = 100.0, CurveRadius = 100.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, states, 5.0, out geometry),
+            "curved rail for passenger sway was rejected");
+
+        var vehicle = new UnityEngine.GameObject("Curve Sway Vehicle");
+        var controller = new BveVehicleRuntimeController();
+        var config = new BveVehicleMotionConfig
+        {
+            MassKg = 30000.0,
+            MaximumTractiveEffortN = 90000.0,
+            MaximumBrakeDecelerationMps2 = 1.0,
+            RollingResistanceN = 0.0,
+            AerodynamicDragNPerMpsSquared = 0.0,
+            PowerNotchCount = 5,
+            BrakeNotchCount = 8
+        };
+        Assert(controller.Initialize(vehicle, geometry, 10.0, config),
+            "vehicle controller failed to initialize on curved rail");
+        controller.MotionState.SpeedMps = 10.0;
+        var passenger = new BvePassengerMotionRuntime();
+        Assert(passenger.RegisterPassenger(
+            new UnityEngine.Transform(), new UnityEngine.Transform()) &&
+            controller.RegisterPassengerRuntime(passenger),
+            "passenger rig could not be connected to curved-rail controller");
+        controller.SetController(0, 0, 1);
+        string diagnostic;
+        Assert(controller.Step(0.1, out diagnostic),
+            "vehicle step on curved rail failed: " + diagnostic);
+        Assert(passenger.LateralAccelerationMps2 > 0.0 &&
+            passenger.RollDegrees > 0.0,
+            "rail curvature was not propagated into passenger lateral sway");
+    }
+
+    private static void TestVehicleTrackPose()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 100.0 },
+            new BveRailState { TrackPosition = 200.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, states, 10.0, out geometry),
+            "vehicle pose reference rail was rejected");
+
+        BveVehiclePose pose;
+        string diagnostic;
+        Assert(BveVehicleTrackPose.TryEvaluate(
+            geometry, 100.0, 25.0, 1, out pose, out diagnostic),
+            "forward vehicle pose failed: " + diagnostic);
+        Assert(Math.Abs(pose.TrackPosition - 125.0) < 1e-6 &&
+            Math.Abs(pose.Position.Z - 125.0) < 1e-6 &&
+            pose.Forward.Z > 0.99,
+            "forward vehicle pose did not follow route distance");
+
+        // Begin at 150m so reverse travel remains inside the sampled 100-200m rail.
+        Assert(BveVehicleTrackPose.TryEvaluate(
+            geometry, 150.0, 25.0, -1, out pose, out diagnostic),
+            "reverse vehicle pose failed: " + diagnostic);
+        Assert(pose.Forward.Z < -0.99 &&
+            Math.Abs(pose.TrackPosition - 125.0) < 1e-6 &&
+            Math.Abs(pose.Position.Z - 125.0) < 1e-6,
+            "reverse direction did not decrease route position and reverse orientation");
+
+        Assert(!BveVehicleTrackPose.TryEvaluate(
+            geometry, 100.0, 150.0, 1, out pose, out diagnostic) &&
+            !string.IsNullOrEmpty(diagnostic),
+            "vehicle pose beyond rail extent was accepted");
+        Assert(!BveVehicleTrackPose.TryEvaluate(
+            geometry, 100.0, 0.0, 0, out pose, out diagnostic),
+            "neutral direction was accepted as a vehicle pose direction");
+    }
+
+    private static void TestVehicleFileParser()
+    {
+        BveVehicleFileDocument parsed = BveVehicleFileParser.Parse(
+            "Sample/Vehicle/Vehicle.txt",
+            "BveTs Vehicle 2.00:shift_jis\n" +
+            "# official vehicle file header\n" +
+            "PerformanceCurve = performance/curve.txt\n" +
+            "Parameters = ../Parameters.txt\n" +
+            "Panel = panel/panel.cfg\n" +
+            "Sound = Sound.cfg\n" +
+            "Ats64 = Plugins/ats64.dll\n" +
+            "Ats32 = Plugins/ats32.dll\n" +
+            "MotorNoise = motor/motor.txt\n" +
+            "UnknownKey = ignored.dat\n" +
+            "Panel = duplicate.cfg\n");
+        Assert(parsed.Header == "BveTs Vehicle 2.00" &&
+            parsed.EncodingName == "shift_jis",
+            "Vehicle.txt header or encoding was not parsed");
+        Assert(parsed.References.Count == 7 &&
+            parsed.Get("PerformanceCurve") != null &&
+            parsed.Get("Parameters") != null &&
+            parsed.Get("Sound").OriginalPath == "Sound.cfg" &&
+            parsed.Get("Ats64").OriginalPath == "Plugins/ats64.dll",
+            "Vehicle.txt references were not parsed");
+        Assert(parsed.Diagnostics.Count >= 2,
+            "unknown or duplicate Vehicle.txt entries were not diagnosed");
+
+        BveVehicleFileDocument unsafeFile = BveVehicleFileParser.Parse(
+            "Sample/Vehicle/Vehicle.txt",
+            "BveTs Vehicle 2.00\n" +
+            "PerformanceCurve = ../Performance/curve.txt\n" +
+            "Parameters = C:/outside.txt\n");
+        Assert(unsafeFile.References.Count == 1 &&
+            unsafeFile.Get("PerformanceCurve") != null &&
+            unsafeFile.Diagnostics.Count >= 1,
+            "Vehicle.txt did not preserve safe parent-relative paths or reject absolute paths");
+    }
+
+    private static void TestVehicleFileLoader()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Sample/Vehicle/Vehicle.txt",
+            "BveTs Vehicle 2.00:utf-8\n" +
+            "PerformanceCurve = performance/curve.txt\n" +
+            "Parameters = ../Parameters.txt\n" +
+            "Panel = panel/panel.cfg\n" +
+            "Sound = Sound.cfg\n" +
+            "Ats32 = Plugins/ats32.dll\n" +
+            "MotorNoise = motor/motor.txt\n");
+        tree.Add("Sample/Vehicle/performance/curve.txt", "performance");
+        tree.Add("Sample/Parameters.txt", "parameters");
+        tree.Add("Sample/Vehicle/panel/panel.cfg", "panel");
+        tree.Add("Sample/Vehicle/Sound.cfg", "sound");
+        tree.Add("Sample/Vehicle/Plugins/ats32.dll", "plugin reference only");
+        tree.Add("Sample/Vehicle/motor/motor.txt", "motor");
+
+        BveVehicleFileDocument loaded =
+            BveVehicleFileLoader.Load(tree, "Sample/Vehicle/Vehicle.txt");
+        Assert(loaded.Get("PerformanceCurve").Exists &&
+            loaded.Get("PerformanceCurve").ResolvedPath ==
+                "Sample/Vehicle/performance/curve.txt",
+            "Vehicle.txt performance curve path was not resolved");
+        Assert(loaded.Get("Parameters").Exists &&
+            loaded.Get("Parameters").ResolvedPath == "Sample/Parameters.txt",
+            "Vehicle.txt parent-relative path was not safely resolved");
+        Assert(loaded.Get("Sound").Exists &&
+            loaded.Get("Sound").ResolvedPath == "Sample/Vehicle/Sound.cfg",
+            "Vehicle.txt sound config path was not resolved");
+        Assert(loaded.Get("Ats32").Exists,
+            "ATS plugin path was not recorded as a file reference");
+        Assert(loaded.Diagnostics.Count == 1 &&
+            loaded.Diagnostics[0].Contains("Android"),
+            "ATS DLL compatibility limitation was not reported clearly");
+
+        tree.Add("Sample/Vehicle/Traversal.txt",
+            "BveTs Vehicle 2.00:utf-8\n" +
+            "PerformanceCurve = ../../../outside.txt\n" +
+            "Parameters = Parameters.txt\n");
+        BveVehicleFileDocument traversal =
+            BveVehicleFileLoader.Load(tree, "Sample/Vehicle/Traversal.txt");
+        Assert(traversal.Get("PerformanceCurve") != null &&
+            !traversal.Get("PerformanceCurve").Exists &&
+            traversal.Get("PerformanceCurve").Diagnostic.Contains("範囲外"),
+            "Vehicle.txt reference escaping the Scenarios root was not rejected");
+
+        BveVehicleFileDocument missing =
+            BveVehicleFileLoader.Load(tree, "Sample/Vehicle/Missing.txt");
+        Assert(missing.Diagnostics.Count > 0,
+            "missing Vehicle.txt did not produce a diagnostic");
+    }
+
+    private static void TestVehicleParametersParser()
+    {
+        BveVehicleParametersDocument parsed =
+            BveVehicleParametersParser.Parse(
+                "Vehicle/Parameters.txt",
+                "BveTs Vehicle Parameters 2.01:shift_jis\n" +
+                "# header comment\n" +
+                "FirstCar = M\n" +
+                "LoadCompensating = false\n" +
+                "[Cab]\n" +
+                "PowerNotchCount = 6\n" +
+                "BrakeNotchCount = 7\n" +
+                "HoldingSpeedNotchCount = 2\n" +
+                "[Ecb]\n" +
+                "MaximumPressure = 440000\n" +
+                "[Dynamics]\n" +
+                "MotorcarWeight = 40000\n" +
+                "TrailerWeight = 35000\n" +
+                "MotorcarCount = 4\n" +
+                "TrailerCount = 2\n" +
+                "MotorcarInertiaFactor = 0.12\n" +
+                "TrailerInertiaFactor = 0.06\n" +
+                "CarLength = 19.5\n" +
+                "UnimplementedFutureKey = retained\n");
+        Assert(parsed.Header == "BveTs Vehicle Parameters 2.01" &&
+            parsed.EncodingName == "shift_jis",
+            "Parameters header or encoding was not parsed");
+        Assert(parsed.FirstCar == "M" && !parsed.LoadCompensating &&
+            parsed.CabSection == "Cab" && parsed.BrakeSystemSection == "Ecb",
+            "vehicle global/cab/brake parameters were not parsed");
+        Assert(parsed.PowerNotchCount == 6 && parsed.BrakeNotchCount == 7 &&
+            parsed.HoldingSpeedNotchCount == 2,
+            "vehicle controller notch counts were not parsed");
+        Assert(Math.Abs(parsed.TotalMassKg - 230000.0) < 1e-6 &&
+            Math.Abs(parsed.CarLengthM - 19.5) < 1e-6,
+            "vehicle Dynamics values or consist mass were not parsed");
+        Assert(parsed.Sections["Dynamics"]["UnimplementedFutureKey"] == "retained",
+            "unknown Dynamics value was not preserved");
+        BveVehicleMotionConfig config;
+        string diagnostic;
+        Assert(parsed.TryCreateMotionConfig(out config, out diagnostic) &&
+            Math.Abs(config.MassKg - 230000.0) < 1e-6 &&
+            config.PowerNotchCount == 6 && config.BrakeNotchCount == 7 &&
+            diagnostic.Contains("仮設定"),
+            "motion config adapter did not use parsed mass and notches");
+
+        BveVehicleParametersDocument invalid =
+            BveVehicleParametersParser.Parse(
+                "Vehicle/InvalidParameters.txt",
+                "BveTs Vehicle Parameters 2.01\n" +
+                "FirstCar = X\n" +
+                "LoadCompensating = maybe\n" +
+                "[Cab]\nPowerNotchCount = -1\n" +
+                "[OneLeverCab]\nBrakeNotchCount = 999\n" +
+                "[Ecb]\n[Smee]\n" +
+                "[Dynamics]\nMotorcarWeight = NaN\nMotorcarCount = 1000\n");
+        Assert(invalid.Diagnostics.Count >= 6,
+            "invalid vehicle parameter values or conflicting sections were not diagnosed");
+    }
+
+    private static void TestVehicleConsistLayout()
+    {
+        BveVehicleParametersDocument parameters =
+            BveVehicleParametersParser.Parse(
+                "Vehicle/Parameters.txt",
+                "BveTs Vehicle Parameters 2.01:utf-8\n" +
+                "FirstCar = M\n" +
+                "[Cab]\nPowerNotchCount = 5\nBrakeNotchCount = 8\n" +
+                "[Ecb]\n" +
+                "[Dynamics]\n" +
+                "MotorcarWeight = 40000\nTrailerWeight = 35000\n" +
+                "MotorcarCount = 4\nTrailerCount = 2\n" +
+                "MotorcarInertiaFactor = 0.12\nTrailerInertiaFactor = 0.06\n" +
+                "CarLength = 19.5\n");
+        BveVehicleConsistLayout layout;
+        string diagnostic;
+        Assert(BveVehicleConsistLayout.TryCreate(
+            parameters, out layout, out diagnostic),
+            "valid Dynamics parameters could not create a consist layout: " + diagnostic);
+        Assert(layout.Cars.Count == 6 &&
+            layout.Cars[0].IsMotorcar &&
+            layout.Cars.FindAll(car => car.IsMotorcar).Count == 4 &&
+            layout.Cars.FindAll(car => !car.IsMotorcar).Count == 2,
+            "consist layout did not preserve FirstCar and M/T counts");
+        Assert(Math.Abs(layout.TotalMassKg - 230000.0) < 1e-6 &&
+            Math.Abs(layout.EffectiveInertialMassKg -
+                (4.0 * 40000.0 * 1.12 + 2.0 * 35000.0 * 1.06)) < 1e-6,
+            "per-car mass or inertia summary was incorrect");
+        Assert(Math.Abs(layout.Cars[0].CenterOffsetFromConsistCenterM -
+                48.75) < 1e-6 &&
+            Math.Abs(layout.Cars[5].CenterOffsetFromConsistCenterM +
+                48.75) < 1e-6 &&
+            Math.Abs(layout.Cars[0].RearCouplerOffsetM -
+                layout.Cars[1].FrontCouplerOffsetM) < 1e-6,
+            "car centers or adjacent coupler positions were incorrect");
+        Assert(layout.IsCarOrderEstimated &&
+            layout.CarOrderDescription.Contains("仮配置"),
+            "estimated formation order was not disclosed");
+
+        parameters.FirstCar = "T";
+        Assert(BveVehicleConsistLayout.TryCreate(
+            parameters, out layout, out diagnostic) &&
+            !layout.Cars[0].IsMotorcar,
+            "trailer-first consist was not preserved");
+
+        parameters.FirstCar = "M";
+        parameters.MotorcarCount = 0;
+        Assert(!BveVehicleConsistLayout.TryCreate(
+            parameters, out layout, out diagnostic) && layout == null,
+            "inconsistent FirstCar/MotorcarCount was accepted");
+    }
+
+    private static void TestVehicleParametersLoader()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Sample/Vehicle/Parameters.txt",
+            "BveTs Vehicle Parameters 2.01:utf-8\n" +
+            "FirstCar = T\n" +
+            "[OneLeverCab]\nPowerNotchCount = 5\nBrakeNotchCount = 8\n" +
+            "[Cl]\n" +
+            "[Dynamics]\nMotorcarWeight = 30000\nTrailerWeight = 32000\n" +
+            "MotorcarCount = 2\nTrailerCount = 3\n");
+        BveVehicleParametersDocument loaded =
+            BveVehicleParametersLoader.Load(tree, "Sample/Vehicle/Parameters.txt");
+        Assert(loaded.CabSection == "OneLeverCab" &&
+            loaded.BrakeSystemSection == "Cl" &&
+            Math.Abs(loaded.TotalMassKg - 156000.0) < 1e-6,
+            "Parameters loader did not parse the attached Scenarios file");
+
+        tree.Add("Sample/Vehicle/InvalidHeader.txt",
+            "BveTs Vehicle Parameters 9.99:utf-8\n");
+        BveVehicleParametersDocument invalid =
+            BveVehicleParametersLoader.Load(tree, "Sample/Vehicle/InvalidHeader.txt");
+        Assert(invalid.Diagnostics.Count > 0 && invalid.Header == null,
+            "unsupported Parameters header was accepted");
+    }
+
+    private static void TestVehiclePerformanceFileParser()
+    {
+        BveVehiclePerformanceFile parsed =
+            BveVehiclePerformanceFileParser.Parse(
+                "Vehicle/Performance/curve.txt",
+                "# BVE vehicle performance file\n" +
+                "[Power]\nForce = power/force.csv\n" +
+                "Current = power/current.csv\n" +
+                "MaxForce = power/max-force.csv\n" +
+                "[Brake]\nForce = brake/force.csv\n" +
+                "Current = brake/current.csv\n" +
+                "Params = brake/params.csv\n");
+        Assert(parsed.GetPath("Power", "Force") == "power/force.csv" &&
+            parsed.GetPath("Power", "MaxForce") == "power/max-force.csv" &&
+            parsed.GetPath("Brake", "Params") == "brake/params.csv",
+            "performance file section references were not parsed");
+        Assert(parsed.Diagnostics.Count == 0,
+            "valid performance file produced diagnostics");
+
+        BveVehiclePerformanceFile invalid =
+            BveVehiclePerformanceFileParser.Parse(
+                "Vehicle/Performance/invalid.txt",
+                "[Power]\nForce = force.csv\nForce = duplicate.csv\n" +
+                "[Unknown]\nFuture = keep.txt\n[Brake]\nCurrent = current.csv\n");
+        Assert(invalid.Diagnostics.Count >= 3 &&
+            invalid.GetPath("Unknown", "Future") == "keep.txt",
+            "duplicate or unknown performance entries were not handled safely");
+    }
+
+    private static void TestVehiclePerformanceTableParser()
+    {
+        BveVehiclePerformanceTable table =
+            BveVehiclePerformanceTableParser.Parse(
+                "Vehicle/force.csv",
+                "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+                "# speed, curve 1, curve 2\n" +
+                "0,100000,80000\n" +
+                "50,75000,60000\n" +
+                "100,50000,40000\n");
+        Assert(table.Rows.Count == 3 && table.CurveCount == 2,
+            "performance table rows or curve columns were not parsed");
+        double value;
+        string diagnostic;
+        Assert(table.TrySample(25.0, 0, out value, out diagnostic) &&
+            Math.Abs(value - 87500.0) < 1e-6,
+            "performance table linear interpolation failed");
+        Assert(table.TrySample(50.0, 1, out value, out diagnostic) &&
+            Math.Abs(value - 60000.0) < 1e-6,
+            "performance table curve selection failed");
+        Assert(table.TrySample(150.0, 0, out value, out diagnostic) &&
+            Math.Abs(value - 50000.0) < 1e-6,
+            "performance table upper boundary clamp failed");
+
+        BveVehiclePerformanceTable invalid =
+            BveVehiclePerformanceTableParser.Parse(
+                "Vehicle/invalid.csv",
+                "BveTs Vehicle Performance Table 2.01\n" +
+                "0,100\n50,90\n40,80\n100,NaN\n");
+        Assert(invalid.Diagnostics.Count >= 2,
+            "descending speeds or non-finite table values were not rejected");
+    }
+
+    private static void TestVehicleStepParameterTableParser()
+    {
+        BveVehicleStepParameterTable parsed =
+            BveVehicleStepParameterTableParser.Parse(
+                "Vehicle/params.csv",
+                "BveTs Vehicle Performance Table 2.01:utf-8\n" +
+                "# step control parameters\n" +
+                "BreakerDelay_On,0.1,0.2\n" +
+                "CurrentReducingTime,0,0.5\n" +
+                "RequiredNotch_Up,1,3\n" +
+                "StepDelay_Down,0.2,0.3\n");
+        Assert(parsed.Rows.Count == 4 && parsed.CurveCount == 2 &&
+            Math.Abs(parsed.Rows["CurrentReducingTime"].Values[1] - 0.5) < 1e-6,
+            "step parameter table values or curve columns were not parsed");
+
+        BveVehicleStepParameterTable invalid =
+            BveVehicleStepParameterTableParser.Parse(
+                "Vehicle/invalid-params.csv",
+                "BveTs Vehicle Performance Table 2.01\n" +
+                "BreakerDelay_On,0.1\n" +
+                "BreakerDelay_On,0.2\n" +
+                "StepDelay_Up,NaN\n" +
+                "FutureParameter,3\n");
+        Assert(invalid.Diagnostics.Count >= 2 &&
+            invalid.Rows.ContainsKey("FutureParameter"),
+            "duplicate, invalid or future step parameters were not handled");
+    }
+
+    private static void TestVehiclePerformanceLoader()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Vehicle/performance/curve.txt",
+            "[Power]\nForce = power/force.csv\nCurrent = power/current.csv\nParams = power/params.csv\n" +
+            "[Brake]\nForce = brake/force.csv\nCurrent = brake/current.csv\nParams = brake/params.csv\n");
+        tree.Add("Vehicle/performance/power/force.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,90000\n100,30000\n");
+        tree.Add("Vehicle/performance/power/current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,900\n100,300\n");
+        tree.Add("Vehicle/performance/brake/force.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,80000\n100,20000\n");
+        tree.Add("Vehicle/performance/brake/current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,700\n100,100\n");
+        tree.Add("Vehicle/performance/power/params.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\nBreakerDelay_On,0.1\nStepDelay_Up,0.2\n");
+        tree.Add("Vehicle/performance/brake/params.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\nBreakerDelay_On,0.2\n");
+        BveVehiclePerformanceLoader.Result loaded =
+            BveVehiclePerformanceLoader.Load(tree, "Vehicle/performance/curve.txt");
+        Assert(loaded.Tables.Count == 4 && loaded.StepParameters.Count == 2 &&
+            loaded.StepParameters["Power.Params"].Rows.ContainsKey("StepDelay_Up") &&
+            loaded.ResolvedReferences["Power.Force"] ==
+                "Vehicle/performance/power/force.csv",
+            "performance loader did not resolve and load all four supported tables");
+        Assert(loaded.Diagnostics.Count == 0,
+            "valid performance curve files produced diagnostics");
+        BveVehiclePerformanceSample powerSample;
+        string evaluationDiagnostic;
+        Assert(BveVehiclePerformanceEvaluator.TryEvaluate(
+            loaded, "Power", 50.0, 0, out powerSample, out evaluationDiagnostic),
+            "power performance evaluator failed: " + evaluationDiagnostic);
+        Assert(Math.Abs(powerSample.TractiveOrBrakeForceN - 60000.0) < 1e-6 &&
+            Math.Abs(powerSample.MotorCurrentA - 600.0) < 1e-6,
+            "power evaluator did not interpolate force and current");
+        double stepDelay;
+        Assert(powerSample.TryGetStepParameter("StepDelay_Up", out stepDelay) &&
+            Math.Abs(stepDelay - 0.2) < 1e-6,
+            "power evaluator did not expose the selected curve step parameter");
+
+        BveVehiclePerformanceSample brakeSample;
+        Assert(BveVehiclePerformanceEvaluator.TryEvaluate(
+            loaded, "Brake", 50.0, 0, out brakeSample, out evaluationDiagnostic) &&
+            Math.Abs(brakeSample.TractiveOrBrakeForceN - 50000.0) < 1e-6,
+            "electric brake performance evaluator did not interpolate force");
+        Assert(!BveVehiclePerformanceEvaluator.TryEvaluate(
+            loaded, "Power", 50.0, 5, out powerSample, out evaluationDiagnostic),
+            "performance evaluator accepted an invalid curve index");
+
+        tree.Add("Vehicle/performance/outside.txt", "not used");
+        tree.Add("Vehicle/performance/invalid.txt",
+            "[Power]\nForce = ../../../outside.csv\nCurrent = power/current.csv\n" +
+            "[Brake]\nForce = brake/force.csv\nCurrent = brake/current.csv\n");
+        BveVehiclePerformanceLoader.Result invalid =
+            BveVehiclePerformanceLoader.Load(tree, "Vehicle/performance/invalid.txt");
+        Assert(invalid.Diagnostics.Count > 0 &&
+            !invalid.ResolvedReferences.ContainsKey("Power.Force"),
+            "performance loader accepted a reference outside the Scenarios root");
+    }
+
+    private static void TestVehicleSoundConfigParser()
+    {
+        BveVehicleSoundConfigParser.Result parsed =
+            BveVehicleSoundConfigParser.Parse(
+                "; vehicle sound config\n" +
+                "[Horn]\nBegin = sound/horn_begin.wav\nEnd = sound/horn_end.wav\n" +
+                "[Motor]\n0 = motor/0.ogg\n5 = motor/5.ogg\n" +
+                "[Run]\n0 = run.wav\n",
+                "Vehicle/Sound.cfg");
+        Assert(parsed.Entries.Count == 5,
+            "vehicle sound config parser did not retain all valid entries");
+        Assert(parsed.Entries[0].Section == "Horn" &&
+            parsed.Entries[0].Key == "Begin" &&
+            parsed.Entries[0].OriginalPath == "sound/horn_begin.wav",
+            "horn sound entry was not preserved");
+        Assert(parsed.Entries[4].Section == "Run" &&
+            parsed.Entries[4].OriginalPath == "run.wav",
+            "running sound entry was not preserved");
+
+        BveVehicleSoundConfigParser.Result invalid =
+            BveVehicleSoundConfigParser.Parse(
+                "[Motor]\n1 = valid.wav\n1 = duplicate.wav\n" +
+                "2 = ../outside.wav\n3 = /absolute.wav\n4 = other.wav\n",
+                "Vehicle/Sound.cfg");
+        Assert(invalid.Entries.Count == 2 &&
+            invalid.Entries[0].OriginalPath == "valid.wav" &&
+            invalid.Entries[1].OriginalPath == "other.wav" &&
+            invalid.Diagnostics.Count >= 3,
+            "unsafe paths or duplicate sound keys were accepted");
+    }
+
+    private static void TestVehicleSoundConfigLoader()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Sample/Vehicle/Sound.cfg",
+            "[Horn]\nBegin = Sound/horn_start.wav\nEnd = Sound/horn_end.wav\n" +
+            "[Motor]\n0 = Sound/motor0.ogg\n[Run]\n0 = Sound/run.wav\n");
+        tree.Add("Sample/Vehicle/Sound/horn_start.wav", "test");
+        tree.Add("Sample/Vehicle/Sound/horn_end.wav", "test");
+        tree.Add("Sample/Vehicle/Sound/motor0.ogg", "test");
+        tree.Add("Sample/Vehicle/Sound/run.wav", "test");
+
+        BveVehicleSoundConfigLoader.Result loaded =
+            BveVehicleSoundConfigLoader.Load(tree, "Sample/Vehicle/Sound.cfg");
+        Assert(loaded.Success && loaded.Entries.Count == 4,
+            "vehicle sound config loader did not load entries");
+        Assert(loaded.Entries[0].Exists &&
+            loaded.Entries[0].ResolvedPath ==
+                "Sample/Vehicle/Sound/horn_start.wav",
+            "vehicle sound path was not resolved relative to Sound.cfg");
+        Assert(loaded.Entries[3].Exists &&
+            loaded.Entries[3].ResolvedPath ==
+                "Sample/Vehicle/Sound/run.wav",
+            "running sound path was not resolved");
+
+        BveVehicleSoundConfigLoader.Result missing =
+            BveVehicleSoundConfigLoader.Load(tree, "Sample/Vehicle/Missing.cfg");
+        Assert(!missing.Success && missing.Diagnostics.Count > 0,
+            "missing Sound.cfg did not produce a diagnostic");
+
+        string cacheDirectory = Path.Combine(Path.GetTempPath(),
+            "BveSoundCacheTest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var cacheDiagnostics = new List<string>();
+            BveVehicleSoundAssetCache.CacheEntries(
+                tree, loaded.Entries, cacheDirectory, cacheDiagnostics);
+            for (int i = 0; i < loaded.Entries.Count; i++)
+            {
+                Assert(loaded.Entries[i].Exists &&
+                    Path.IsPathRooted(loaded.Entries[i].ResolvedPath) &&
+                    File.Exists(loaded.Entries[i].ResolvedPath),
+                    "SAF sound entry was not copied to the private cache");
+                Assert(File.ReadAllText(loaded.Entries[i].ResolvedPath) == "test",
+                    "cached sound bytes did not match the source document");
+            }
+
+            var unsupported = new BVE.Unity.Import.BveVehicleSoundEntry
+            {
+                Section = "Horn", Key = "Begin", OriginalPath = "bad.xyz",
+                ResolvedPath = "Sample/Vehicle/Sound/bad.xyz", Exists = true
+            };
+            BveVehicleSoundAssetCache.CacheEntries(
+                tree, new List<BVE.Unity.Import.BveVehicleSoundEntry> { unsupported },
+                cacheDirectory, cacheDiagnostics);
+            Assert(!unsupported.Exists && unsupported.Diagnostic.Contains("未対応"),
+                "unsupported sound extension was not rejected");
+        }
+        finally
+        {
+            if (Directory.Exists(cacheDirectory))
+                Directory.Delete(cacheDirectory, true);
+        }
+    }
+
+    private static void TestVehicleStepController()
+    {
+        var parameters = new BveVehicleStepParameterTable { CurveCount = 3 };
+        parameters.Rows.Add("RequiredNotch_Up", new BveVehicleStepParameterRow
+        {
+            Name = "RequiredNotch_Up", Values = new[] { 2.0, 3.0, 4.0 }
+        });
+        parameters.Rows.Add("RequiredNotch_Down", new BveVehicleStepParameterRow
+        {
+            Name = "RequiredNotch_Down", Values = new[] { 0.0, 1.0, -1.0 }
+        });
+        parameters.Rows.Add("StepDelay_Up", new BveVehicleStepParameterRow
+        {
+            Name = "StepDelay_Up", Values = new[] { 0.2, 0.2, 0.2 }
+        });
+        parameters.Rows.Add("StepDelay_Down", new BveVehicleStepParameterRow
+        {
+            Name = "StepDelay_Down", Values = new[] { 0.1, 0.1, 0.1 }
+        });
+
+        var state = new BveVehicleStepControlState { CurveIndex = 0 };
+        BveVehicleStepControlState next;
+        string diagnostic;
+        Assert(BveVehicleStepController.TryAdvance(
+            parameters, state, 2, 0.1, out next, out diagnostic) &&
+            next.CurveIndex == 0 && next.PendingDirection == 1 &&
+            Math.Abs(next.PendingTimeSeconds - 0.1) < 1e-9,
+            "curve-up delay did not begin when the required handle notch was reached");
+
+        Assert(BveVehicleStepController.TryAdvance(
+            parameters, next, 2, 0.1, out state, out diagnostic) &&
+            state.CurveIndex == 1 && state.PendingDirection == 0,
+            "curve-up did not advance after StepDelay_Up elapsed");
+
+        Assert(BveVehicleStepController.TryAdvance(
+            parameters, state, 1, 0.1, out next, out diagnostic) &&
+            next.CurveIndex == 0,
+            "curve-down did not return after RequiredNotch_Down and StepDelay_Down");
+
+        state = new BveVehicleStepControlState { CurveIndex = 2 };
+        Assert(BveVehicleStepController.TryAdvance(
+            parameters, state, 0, 0.5, out next, out diagnostic) &&
+            next.CurveIndex == 2,
+            "RequiredNotch_Down=-1 did not preserve the current curve while coasting");
+
+        Assert(!BveVehicleStepController.TryAdvance(
+            parameters, state, 0, 1.5, out next, out diagnostic) &&
+            !string.IsNullOrEmpty(diagnostic),
+            "oversized step-control time interval was accepted");
+    }
+
+    private static void TestVehicleMotionModel()
+    {
+        var config = new BveVehicleMotionConfig
+        {
+            MassKg = 30000.0,
+            MaximumTractiveEffortN = 90000.0,
+            MaximumBrakeDecelerationMps2 = 1.0,
+            RollingResistanceN = 0.0,
+            AerodynamicDragNPerMpsSquared = 0.0,
+            PowerNotchCount = 5,
+            BrakeNotchCount = 8
+        };
+        var stopped = new BveVehicleMotionState
+        {
+            SpeedMps = 0.0,
+            TrackDistanceM = 0.0
+        };
+        BveVehicleMotionState moving;
+        string diagnostic;
+        Assert(BveVehicleMotionModel.TryStep(
+            config, stopped, 5, 0, 1, 1.0,
+            out moving, out diagnostic),
+            "vehicle acceleration step failed: " + diagnostic);
+        Assert(moving.SpeedMps > 0.0 && moving.TrackDistanceM > 0.0,
+            "power notch did not accelerate and advance the vehicle");
+
+        BveVehicleMotionState forceDriven;
+        Assert(BveVehicleMotionModel.TryStepWithForces(
+            config, stopped, 15000.0, 0.0, 1, 1.0,
+            out forceDriven, out diagnostic),
+            "BVE force-driven acceleration step failed: " + diagnostic);
+        Assert(Math.Abs(forceDriven.SpeedMps - 0.5) < 1e-9,
+            "BVE tractive force was not converted to acceleration using vehicle mass");
+        BveVehicleMotionState forceBraked;
+        Assert(BveVehicleMotionModel.TryStepWithForces(
+            config, forceDriven, 15000.0, 15000.0, 1, 0.5,
+            out forceBraked, out diagnostic),
+            "BVE force-driven braking step failed: " + diagnostic);
+        Assert(Math.Abs(forceBraked.SpeedMps - 0.5) < 1e-9,
+            "BVE brake force was not converted to deceleration using vehicle mass");
+        Assert(!BveVehicleMotionModel.TryStepWithForces(
+            config, stopped, -1.0, 0.0, 1, 0.1,
+            out forceDriven, out diagnostic),
+            "negative BVE tractive force was accepted");
+
+        BveVehicleMotionState braking;
+        Assert(BveVehicleMotionModel.TryStep(
+            config, moving, 0, 8, 1, 1.0,
+            out braking, out diagnostic),
+            "vehicle braking step failed: " + diagnostic);
+        Assert(braking.SpeedMps < moving.SpeedMps &&
+            braking.SpeedMps >= 0.0 &&
+            braking.TrackDistanceM >= moving.TrackDistanceM,
+            "brake notch did not reduce speed safely");
+
+        BveVehicleMotionState coasting;
+        Assert(BveVehicleMotionModel.TryStep(
+            config, stopped, 0, 0, 0, 0.5,
+            out coasting, out diagnostic) &&
+            coasting.SpeedMps == 0.0 && coasting.TrackDistanceM == 0.0,
+            "neutral stopped vehicle unexpectedly moved");
+
+        Assert(!BveVehicleMotionModel.TryStep(
+            config, stopped, 5, 0, 1, 2.0,
+            out moving, out diagnostic) &&
+            !string.IsNullOrEmpty(diagnostic),
+            "oversized simulation time step was accepted");
+        Assert(!BveVehicleMotionModel.TryStep(
+            config, stopped, 5, 0, 2, 0.1,
+            out moving, out diagnostic),
+            "invalid direction value was accepted");
+    }
+
+    private static void Assert(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}
