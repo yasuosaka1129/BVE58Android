@@ -1404,6 +1404,32 @@ internal static class Program
         Assert(consistVisual.ConfiguredCarCount == 0 &&
             !consistVisual.RefreshPoses(out diagnostic),
             "cleared consist visual runtime retained stale model bindings");
+
+        BveXModel parsedCarModel = BveXModelParser.Parse(
+            "xof 0303txt 0032\\n" +
+            "Mesh CarBody { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,2;; }");
+        Assert(parsedCarModel.IsValid,
+            "simple vehicle body .x model did not parse");
+        var autoVisual = new BveVehicleConsistVisualRuntime();
+        Assert(autoVisual.ConfigureFromModels(controller,
+            new[] { parsedCarModel, parsedCarModel, parsedCarModel },
+            out diagnostic),
+            "parsed per-car .x models were not automatically built and bound: " + diagnostic);
+        Assert(autoVisual.ConfiguredCarCount == 3 &&
+            autoVisual.RefreshPoses(out diagnostic),
+            "generated car model roots did not follow the consist poses");
+        autoVisual.Clear();
+        Assert(autoVisual.ConfiguredCarCount == 0,
+            "generated model roots were not released by Clear");
+        GameObject[] partialRoots;
+        List<string> modelDiagnostics;
+        Assert(!BveVehicleConsistModelFactory.TryCreateCarRoots(
+            new[] { parsedCarModel, (BveXModel)null, parsedCarModel },
+            out partialRoots, out modelDiagnostics) &&
+            partialRoots == null && modelDiagnostics.Count > 0,
+            "invalid per-car model array left a partial consist hierarchy");
+
         var missingVehicleResult = new BveScenarioWorldLoadResult
         {
             Plan = new BveScenarioLaunchPlan { RoutePath = "route.map" },
