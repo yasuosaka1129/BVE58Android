@@ -183,13 +183,21 @@ public static class BveVehiclePerformanceEvaluator
             return false;
         }
 
+        // BVE defines NoLoadCurrent as the motor current when tractive /
+        // electric-braking force is zero. Keep the ordinary Current curve as
+        // source telemetry, but use NoLoadCurrent for the applied current at
+        // that exact zero-force operating point.
+        if (value.HasNoLoadCurrent && value.TractiveOrBrakeForceN == 0.0)
+            value.AppliedCurrentA = value.NoLoadCurrentA;
+
         if (loadCompensationRatio > 0.0)
         {
             if (value.HasMaximumForce)
                 value.AppliedForceN = value.TractiveOrBrakeForceN +
                     (value.MaximumForceN - value.TractiveOrBrakeForceN) *
                     loadCompensationRatio;
-            if (value.HasMaximumCurrent)
+            if (value.HasMaximumCurrent &&
+                !(value.HasNoLoadCurrent && value.TractiveOrBrakeForceN == 0.0))
                 value.AppliedCurrentA = value.MotorCurrentA +
                     (value.MaximumCurrentA - value.MotorCurrentA) *
                     loadCompensationRatio;
