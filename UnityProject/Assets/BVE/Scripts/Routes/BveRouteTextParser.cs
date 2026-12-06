@@ -10,6 +10,9 @@ using System.Text;
 [Serializable]
 public sealed class BveRouteCommand
 {
+    // Keep the originating map path on each command so included maps can be
+    // diagnosed independently after their commands enter a shared timeline.
+    public string SourcePath;
     public double TrackPosition;
     public int LineNumber;
     public string RawStatement;
@@ -124,6 +127,7 @@ public static class BveRouteTextParser
                         BveRouteCommandTokenizer.Tokenize(segment);
                     var command = new BveRouteCommand
                     {
+                        SourcePath = document.SourcePath,
                         TrackPosition = currentPosition,
                         LineNumber = lineIndex + 1,
                         RawStatement = segment,
