@@ -1170,8 +1170,9 @@ internal static class Program
             "Vehicle.txt sound config path was not resolved");
         Assert(loaded.Get("Ats32").Exists,
             "ATS plugin path was not recorded as a file reference");
-        Assert(loaded.Diagnostics.Count == 0,
-            "valid Vehicle.txt references produced diagnostics");
+        Assert(loaded.Diagnostics.Count == 1 &&
+            loaded.Diagnostics[0].Contains("Android"),
+            "ATS DLL compatibility limitation was not reported clearly");
 
         BveVehicleFileDocument missing =
             BveVehicleFileLoader.Load(tree, "Sample/Vehicle/Missing.txt");
