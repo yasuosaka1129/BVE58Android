@@ -79,6 +79,17 @@ public static class BveStructurePlacementParser
                 continue;
             }
 
+            // FreeObj has its own index space and its following Put must
+            // never be interpreted as a Structure.Put using a stale selection.
+            if (string.Equals(command.CommandName, "FreeObj",
+                    StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(command.CommandName, "Structure.FreeObj",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                selectedStructure = null;
+                continue;
+            }
+
             if (!string.Equals(command.CommandName, "Put",
                 StringComparison.OrdinalIgnoreCase))
                 continue;
