@@ -5,8 +5,8 @@ using UnityEngine;
 
 /// <summary>
 /// Resolves Structure.Load declarations against the selected Scenarios tree,
-/// parses text-mode .x files and creates Unity model objects. This stage does
-/// not yet place instances at route coordinates or decode texture pixels.
+/// parses text-mode .x files, creates Unity model objects and applies supported
+/// PNG/JPEG material textures. Route placement is a separate stage.
 /// </summary>
 public sealed class BveStructureModelLoadResult
 {
