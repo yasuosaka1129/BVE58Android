@@ -2,10 +2,32 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 
+/// <summary>One station's scheduled arrival and departure information.</summary>
+public sealed class BveRouteTimetableStop
+{
+    public int StationIndex { get; set; }
+    public double TrackPosition { get; set; }
+    public bool HasArrivalTime { get; set; }
+    public float ArrivalTimeHours { get; set; }
+    public bool HasDepartureTime { get; set; }
+    public float DepartureTimeHours { get; set; }
+
+    /// <summary>Scheduled dwell duration, including a midnight rollover.</summary>
+    public double DwellSeconds
+    {
+        get
+        {
+            if (!HasArrivalTime || !HasDepartureTime) return 0.0;
+            double seconds = (DepartureTimeHours - ArrivalTimeHours) * 3600.0;
+            if (seconds < 0.0) seconds += 24.0 * 3600.0;
+            return seconds;
+        }
+    }
+}
+
 /// <summary>
-/// Extracts the earliest explicit Station(...).DepartureTime(...) from a
-/// parsed BVE route command stream. Unsupported or absent time syntax is
-/// reported as unavailable rather than guessed.
+/// Timetable information extracted from Station, ArrivalTime and
+/// DepartureTime route commands. Missing fields remain explicitly unavailable.
 /// </summary>
 public sealed class BveRouteTimetable
 {
@@ -13,10 +35,12 @@ public sealed class BveRouteTimetable
     public float FirstDepartureTimeHours { get; set; }
     public double FirstDepartureTrackPosition { get; set; }
     public int FirstDepartureStationIndex { get; set; }
+    public List<BveRouteTimetableStop> Stops { get; private set; }
     public List<string> Diagnostics { get; private set; }
 
     public BveRouteTimetable()
     {
+        Stops = new List<BveRouteTimetableStop>();
         Diagnostics = new List<string>();
     }
 }
@@ -32,55 +56,92 @@ public static class BveRouteTimetableParser
             return result;
         }
 
-        int currentStationIndex = -1;
-        int currentStationLine = -1;
+        BveRouteTimetableStop currentStop = null;
         for (int i = 0; i < document.Commands.Count; i++)
         {
             BveRouteCommand command = document.Commands[i];
             if (command == null || string.IsNullOrEmpty(command.RawStatement))
                 continue;
 
-            int declaredStationIndex;
-            if (TryReadStationIndex(command.RawStatement, out declaredStationIndex))
-            {
-                currentStationIndex = declaredStationIndex;
-                currentStationLine = command.LineNumber;
-                continue;
-            }
-
             int stationIndex;
-            string timeArguments;
-            if (!TryReadDepartureCommand(command.RawStatement,
-                out stationIndex, out timeArguments))
-            {
-                if (!TryReadDepartureArguments(command.RawStatement, out timeArguments) ||
-                    currentStationLine != command.LineNumber ||
-                    currentStationIndex < 0)
-                    continue;
-                stationIndex = currentStationIndex;
-            }
+            if (TryReadStationIndex(command.RawStatement, out stationIndex))
+                currentStop = FindOrCreateStop(result, stationIndex,
+                    command.TrackPosition);
 
-            float departureHours;
-            if (!TryParseTime(timeArguments, out departureHours))
-            {
-                result.Diagnostics.Add("発車時刻を解析できません: " +
-                    command.SourcePath + ":" + command.LineNumber);
+            if (currentStop == null)
                 continue;
+
+            string timeArguments;
+            if (TryReadTimeArguments(command.RawStatement, "ArrivalTime",
+                out timeArguments))
+            {
+                float arrivalHours;
+                if (TryParseTime(timeArguments, out arrivalHours))
+                {
+                    currentStop.HasArrivalTime = true;
+                    currentStop.ArrivalTimeHours = arrivalHours;
+                }
+                else
+                    AddInvalidTimeDiagnostic(result, command, "到着");
             }
 
+            if (TryReadTimeArguments(command.RawStatement, "DepartureTime",
+                out timeArguments))
+            {
+                float departureHours;
+                if (TryParseTime(timeArguments, out departureHours))
+                {
+                    currentStop.HasDepartureTime = true;
+                    currentStop.DepartureTimeHours = departureHours;
+                }
+                else
+                    AddInvalidTimeDiagnostic(result, command, "発車");
+            }
+        }
+
+        for (int i = 0; i < result.Stops.Count; i++)
+        {
+            BveRouteTimetableStop stop = result.Stops[i];
+            if (!stop.HasDepartureTime) continue;
             if (!result.HasFirstDepartureTime ||
-                command.TrackPosition < result.FirstDepartureTrackPosition)
+                stop.TrackPosition < result.FirstDepartureTrackPosition)
             {
                 result.HasFirstDepartureTime = true;
-                result.FirstDepartureTimeHours = departureHours;
-                result.FirstDepartureTrackPosition = command.TrackPosition;
-                result.FirstDepartureStationIndex = stationIndex;
+                result.FirstDepartureTimeHours = stop.DepartureTimeHours;
+                result.FirstDepartureTrackPosition = stop.TrackPosition;
+                result.FirstDepartureStationIndex = stop.StationIndex;
             }
         }
 
         if (!result.HasFirstDepartureTime)
-            result.Diagnostics.Add("路線内に対応形式の Station(...).DepartureTime(...) がありません。手動設定時刻を使用します。");
+            result.Diagnostics.Add("路線内に対応形式の DepartureTime(...) がありません。手動設定時刻を使用します。");
         return result;
+    }
+
+    private static BveRouteTimetableStop FindOrCreateStop(
+        BveRouteTimetable timetable, int stationIndex, double trackPosition)
+    {
+        for (int i = 0; i < timetable.Stops.Count; i++)
+        {
+            if (timetable.Stops[i].StationIndex == stationIndex)
+            {
+                timetable.Stops[i].TrackPosition = trackPosition;
+                return timetable.Stops[i];
+            }
+        }
+
+        var stop = new BveRouteTimetableStop();
+        stop.StationIndex = stationIndex;
+        stop.TrackPosition = trackPosition;
+        timetable.Stops.Add(stop);
+        return stop;
+    }
+
+    private static void AddInvalidTimeDiagnostic(
+        BveRouteTimetable timetable, BveRouteCommand command, string kind)
+    {
+        timetable.Diagnostics.Add(kind + "時刻を解析できません: " +
+            command.SourcePath + ":" + command.LineNumber);
     }
 
     private static bool TryReadStationIndex(string raw, out int stationIndex)
@@ -96,40 +157,15 @@ public static class BveRouteTimetableParser
             NumberStyles.Integer, CultureInfo.InvariantCulture, out stationIndex);
     }
 
-    private static bool TryReadDepartureArguments(string raw, out string timeArguments)
+    private static bool TryReadTimeArguments(
+        string raw, string commandName, out string timeArguments)
     {
         timeArguments = string.Empty;
         string value = (raw ?? string.Empty).Trim();
-        int departure = value.IndexOf("DepartureTime(",
+        int command = value.IndexOf(commandName + "(",
             StringComparison.OrdinalIgnoreCase);
-        if (departure < 0) return false;
-        int open = value.IndexOf('(', departure);
-        int close = value.IndexOf(')', open + 1);
-        if (open < 0 || close < 0) return false;
-        timeArguments = value.Substring(open + 1, close - open - 1).Trim();
-        return timeArguments.Length > 0;
-    }
-
-    private static bool TryReadDepartureCommand(string raw,
-        out int stationIndex, out string timeArguments)
-    {
-        stationIndex = -1;
-        timeArguments = string.Empty;
-        string value = raw.Trim();
-        int station = value.IndexOf("Station(", StringComparison.OrdinalIgnoreCase);
-        if (station < 0) return false;
-        int stationOpen = value.IndexOf('(', station);
-        int stationClose = value.IndexOf(')', stationOpen + 1);
-        if (stationOpen < 0 || stationClose < 0) return false;
-        if (!int.TryParse(value.Substring(stationOpen + 1,
-            stationClose - stationOpen - 1).Trim(),
-            NumberStyles.Integer, CultureInfo.InvariantCulture, out stationIndex))
-            return false;
-
-        int departure = value.IndexOf(".DepartureTime(",
-            stationClose, StringComparison.OrdinalIgnoreCase);
-        if (departure < 0) return false;
-        int open = value.IndexOf('(', departure);
+        if (command < 0) return false;
+        int open = value.IndexOf('(', command);
         int close = value.IndexOf(')', open + 1);
         if (open < 0 || close < 0) return false;
         timeArguments = value.Substring(open + 1, close - open - 1).Trim();
