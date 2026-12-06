@@ -69,8 +69,8 @@ internal static class Program
     private static void TestPanel2ConfigParser()
     {
         string config =
-            "BveTs Panel 2.0:utf-8\n" +
-            "[This]\nResolution = 1024, 768\nCenter = 512, 384\n" +
+            "BveTs Instrument Panel 2.01:utf-8\n" +
+            "[This]\nResolution = 1024\nCenter = 512, 384\n" +
             "DaytimeImage = panel.png\n" +
             "[Needle]\nSubject = kmph\nLocation = 500, 600\n" +
             "DaytimeImage = speed.png\nOrigin = 12, 48\n" +
@@ -78,8 +78,8 @@ internal static class Program
             "[PilotLamp]\nSubject = true\nLocation = 20, 30\nDaytimeImage = lamp.png\n";
         BvePanel2ConfigDocument parsed = BvePanel2ConfigParser.Parse("Train/panel2.cfg", config);
         Assert(parsed.IsValid, "valid Panel2.cfg was rejected");
-        Assert(parsed.Width == 1024 && parsed.Height == 768,
-            "Panel2 resolution was not parsed");
+        Assert(parsed.Width == 1024 && parsed.Height == 0,
+            "Panel2 X resolution was not parsed");
         Assert(parsed.Elements.Count == 2, "Panel2 elements were not parsed");
         Assert(parsed.Elements[0].Type == BvePanel2ElementType.Needle &&
             parsed.Elements[0].Subject == "kmph" &&
