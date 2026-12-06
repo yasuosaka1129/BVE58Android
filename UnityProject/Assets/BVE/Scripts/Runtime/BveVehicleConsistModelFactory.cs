@@ -16,6 +16,18 @@ public static class BveVehicleConsistModelFactory
         out List<Material> ownedMaterials,
         out List<string> diagnostics)
     {
+        return TryCreateCarRoots(perCarModels, null, out carRoots,
+            out ownedMeshes, out ownedMaterials, out diagnostics);
+    }
+
+    public static bool TryCreateCarRoots(
+        BveXModel[] perCarModels,
+        IDictionary<BveXMaterial, Texture2D> resolvedTextures,
+        out GameObject[] carRoots,
+        out List<Mesh> ownedMeshes,
+        out List<Material> ownedMaterials,
+        out List<string> diagnostics)
+    {
         carRoots = null;
         ownedMeshes = new List<Mesh>();
         ownedMaterials = new List<Material>();
@@ -49,7 +61,8 @@ public static class BveVehicleConsistModelFactory
                 {
                     BveXUnityModelResult meshResult = BveXUnityModelFactory.Create(
                         model.Meshes[meshIndex],
-                        "Car " + (carIndex + 1) + " Mesh " + (meshIndex + 1));
+                        "Car " + (carIndex + 1) + " Mesh " + (meshIndex + 1),
+                        resolvedTextures);
                     if (meshResult.Diagnostics != null)
                         diagnostics.AddRange(meshResult.Diagnostics);
                     if (!meshResult.IsValid || meshResult.GameObject == null)
