@@ -696,6 +696,19 @@ internal static class Program
         Assert(catalog.Diagnostics.Count == 4,
             "Structure.Load duplicate and malformed declarations were not diagnosed");
 
+        BveStructureLoadCatalog routeCatalog = BveStructureLoadParser.ParseRouteText(
+            "Routes/sample.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Structure.Load(20, \\"Shared/Platform.x\\")\\n" +
+            "250; .Structure.Load(21, \\"Shared/Platform;Upper.x\\")\\n" +
+            "// 300; .Structure.Load(22, \\"ignored.x\\")\\n");
+        Assert(routeCatalog.Declarations.Count == 2 &&
+            routeCatalog.Declarations[20].TrackPosition == 0.0 &&
+            routeCatalog.Declarations[21].TrackPosition == 250.0 &&
+            routeCatalog.Declarations[21].ModelPath == "Shared/Platform;Upper.x" &&
+            routeCatalog.Declarations[21].LineNumber == 3,
+            "Structure.Load declarations were not extracted from route text with positions and source lines");
+
         BveStructureLoadDeclaration quoted;
         string diagnostic;
         Assert(BveStructureLoadParser.TryParse(
