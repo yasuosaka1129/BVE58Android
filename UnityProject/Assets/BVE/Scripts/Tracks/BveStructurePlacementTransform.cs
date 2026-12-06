@@ -120,7 +120,7 @@ public static class BveStructurePlacementSceneBuilder
     public static BveStructureModelLoadResult Build(
         BveStructureModelLoadResult source,
         BveStructurePlacementCatalog placements,
-        BveTrackRailGeometry referenceRail)
+        System.Collections.Generic.IList<BveTrackRailGeometry> railGeometries)
     {
         var result = new BveStructureModelLoadResult();
         if (source == null || !source.IsValid || source.Models == null)
@@ -133,12 +133,6 @@ public static class BveStructurePlacementSceneBuilder
             result.Diagnostics.Add("Structure.Put カタログがありません。");
             return result;
         }
-        if (referenceRail == null)
-        {
-            result.Diagnostics.Add("配置基準となる Rail 0 がありません。");
-            return result;
-        }
-
         GameObject root = null;
         try
         {
@@ -155,13 +149,34 @@ public static class BveStructurePlacementSceneBuilder
                     continue;
                 }
 
+                BveTrackRailGeometry referenceRail = null;
+                if (railGeometries != null)
+                {
+                    for (int railIndex = 0; railIndex < railGeometries.Count; railIndex++)
+                    {
+                        if (railGeometries[railIndex] != null &&
+                            railGeometries[railIndex].RailIndex == placement.RailIndex)
+                        {
+                            referenceRail = railGeometries[railIndex];
+                            break;
+                        }
+                    }
+                }
+                if (referenceRail == null)
+                {
+                    result.Diagnostics.Add("Structure.Put: Rail " +
+                        placement.RailIndex + " の geometry がありません。");
+                    continue;
+                }
+
                 BveRouteVector3 position, forward, up;
                 string diagnostic;
                 if (!BveStructurePlacementTransform.TryEvaluate(
                     referenceRail, placement, out position, out forward, out up, out diagnostic))
                 {
                     result.Diagnostics.Add("Structure.Put(" + placement.StructureIndex +
-                        ") @ " + placement.TrackPosition + "m: " + diagnostic);
+                        ") Rail " + placement.RailIndex + " @ " +
+                        placement.TrackPosition + "m: " + diagnostic);
                     continue;
                 }
 
