@@ -361,6 +361,19 @@ public sealed class BveWorldRuntime : MonoBehaviour
             return false;
         }
 
+        // Start with the complete estimated consist inside the sampled rail
+        // instead of placing its rear cars before the first available sample.
+        double trainStartTrackPosition = drivingRail.Samples[0].TrackPosition;
+        BveVehicleConsistLayout launchLayout;
+        string layoutDiagnostic;
+        if (loadResult.VehicleParameters != null &&
+            BveVehicleConsistLayout.TryCreate(
+                loadResult.VehicleParameters, out launchLayout, out layoutDiagnostic))
+        {
+            trainStartTrackPosition +=
+                launchLayout.CarLengthM * (launchLayout.Cars.Count - 1) * 0.5;
+        }
+
         GameObject train = new GameObject("BVE Player Train Preview");
         try
         {
@@ -379,7 +392,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             BveVehicleRuntimeController controller =
                 train.AddComponent<BveVehicleRuntimeController>();
             if (!controller.InitializeFromScenarioLoadResult(
-                train, drivingRail, drivingRail.Samples[0].TrackPosition,
+                train, drivingRail, trainStartTrackPosition,
                 loadResult, out diagnostic))
             {
                 UnityEngine.Object.Destroy(train);
