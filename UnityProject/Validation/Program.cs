@@ -14,6 +14,7 @@ internal static class Program
             TestScenarioReferenceSafety();
             TestIndependentRailGeometry();
             TestRouteTrackStateInterpreter();
+            TestRouteCommandSourceDiagnostics();
             TestBve5NamedTrackAndSemicolonArguments();
             TestSharedTextDecoder();
             TestSharedAssetReferenceResolver();
@@ -357,6 +358,24 @@ internal static class Program
             "geometry builder returned no samples for interpreted rail 1");
     }
 
+
+    private static void TestRouteCommandSourceDiagnostics()
+    {
+        BveRouteDocument included = BveRouteTextParser.Parse(
+            "Common/Included.map",
+            "BveTs Map 2.02:utf-8\\n0; .Rail(-1)\\n");
+        Assert(included.Commands.Count == 1 &&
+            included.Commands[0].SourcePath == "Common/Included.map",
+            "parsed route command did not retain its originating map path");
+
+        BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(included);
+        BveRouteTrackStateResult interpreted =
+            BveRouteTrackStateInterpreter.Interpret(timeline);
+        Assert(interpreted.Diagnostics.Count > 0 &&
+            interpreted.Diagnostics[0].Contains("Common/Included.map") &&
+            interpreted.Diagnostics[0].Contains("行 2"),
+            "route diagnostic did not include the originating map path and line");
+    }
 
     private static void TestBve5NamedTrackAndSemicolonArguments()
     {
