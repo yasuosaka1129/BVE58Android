@@ -626,8 +626,10 @@ internal static class Program
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             0, gradientRail, 25.0, out geometry) &&
             geometry.Samples[1].Position.Y > 0.0 &&
-            geometry.Samples[4].Position.Y > geometry.Samples[1].Position.Y,
-            "vertical-curve transition did not change elevation smoothly");
+            geometry.Samples[4].Position.Y > geometry.Samples[1].Position.Y &&
+            geometry.Samples[1].Tangent.Y > 0.0 &&
+            geometry.Samples[4].Tangent.Y > geometry.Samples[1].Tangent.Y,
+            "vertical-curve transition did not update elevation and sampled tangent smoothly");
 
         BveRouteDocument gradientInterpolateDocument = BveRouteTextParser.Parse(
             "gradient-interpolate.map",
@@ -647,8 +649,11 @@ internal static class Program
             0, gradientInterpolateRail, 25.0, out geometry) &&
             geometry.Samples[1].Position.Y > 0.0 &&
             geometry.Samples[2].Position.Y > geometry.Samples[1].Position.Y &&
-            Math.Abs(geometry.Samples[4].Position.Y) < 1e-6,
-            "Gradient.Interpolate did not produce the expected rise-and-fall elevation");
+            Math.Abs(geometry.Samples[4].Position.Y) < 1e-6 &&
+            geometry.Samples[1].Tangent.Y > 0.0 &&
+            Math.Abs(geometry.Samples[2].Tangent.Y) < 1e-9 &&
+            geometry.Samples[3].Tangent.Y < 0.0,
+            "Gradient.Interpolate did not produce matching rise-and-fall elevation and tangent");
 
         BveRouteDocument interpolateHoldDocument = BveRouteTextParser.Parse(
             "curve-interpolate-hold.map",
