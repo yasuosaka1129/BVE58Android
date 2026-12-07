@@ -471,6 +471,121 @@ public static class BveTrackBallastMeshBuilder
 }
 
 /// <summary>
+/// Creates a broad procedural ground strip beneath the primary route rail.
+/// This is a temporary route-following base surface, not a heightmap terrain
+/// importer; scenery and terrain assets remain separate BVE compatibility work.
+/// </summary>
+public static class BveRouteGroundMeshBuilder
+{
+    public static bool TryBuild(
+        BveTrackRailGeometry geometry,
+        float width,
+        float verticalOffset,
+        out Mesh mesh,
+        out string diagnostic)
+    {
+        mesh = null;
+        diagnostic = string.Empty;
+        if (geometry == null || geometry.Samples == null ||
+            geometry.Samples.Count < 2)
+        {
+            diagnostic = "地面を生成できる線路サンプルが2点以上ありません。";
+            return false;
+        }
+        if (!IsFinite(width) || width <= 0f ||
+            !IsFinite(verticalOffset) || verticalOffset < 0f)
+        {
+            diagnostic = "地面の幅または下方向オフセットが不正です。";
+            return false;
+        }
+        if (geometry.Samples.Count > 100000)
+        {
+            diagnostic = "地面のサンプル数が上限を超えています。";
+            return false;
+        }
+
+        var vertices = new List<Vector3>(geometry.Samples.Count * 2);
+        var triangles = new List<int>((geometry.Samples.Count - 1) * 6);
+        double previousDistance = double.NegativeInfinity;
+        for (int i = 0; i < geometry.Samples.Count; i++)
+        {
+            BveRailSample sample = geometry.Samples[i];
+            if (sample == null || !IsFinite(sample.TrackPosition) ||
+                sample.TrackPosition <= previousDistance ||
+                !IsValidVector(sample.Position) ||
+                !IsValidVector(sample.Normal) ||
+                !IsValidVector(sample.Binormal) ||
+                sample.Normal.Magnitude <= 1e-9 ||
+                sample.Binormal.Magnitude <= 1e-9)
+            {
+                diagnostic = "地面を配置する線路サンプルが不正です（項目 " + i + "）。";
+                return false;
+            }
+            previousDistance = sample.TrackPosition;
+
+            BveRouteVector3 normal = sample.Normal.Normalized;
+            BveRouteVector3 side = sample.Binormal.Normalized * (width * 0.5);
+            BveRouteVector3 center = sample.Position - normal * verticalOffset;
+            BveRouteVector3 left = center - side;
+            BveRouteVector3 right = center + side;
+            if (!FitsUnityFloat(left) || !FitsUnityFloat(right))
+            {
+                diagnostic = "地面の座標がUnityのfloat範囲外です（項目 " + i + "）。";
+                return false;
+            }
+            vertices.Add(new Vector3((float)left.X, (float)left.Y, (float)left.Z));
+            vertices.Add(new Vector3((float)right.X, (float)right.Y, (float)right.Z));
+
+            if (i > 0)
+            {
+                int previous = (i - 1) * 2;
+                int current = i * 2;
+                triangles.Add(previous);
+                triangles.Add(current);
+                triangles.Add(previous + 1);
+                triangles.Add(previous + 1);
+                triangles.Add(current);
+                triangles.Add(current + 1);
+            }
+        }
+
+        mesh = new Mesh();
+        mesh.name = "BVE Procedural Route Ground";
+        if (vertices.Count > 65535)
+            mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+        mesh.SetVertices(vertices);
+        mesh.subMeshCount = 1;
+        mesh.SetTriangles(triangles, 0, false);
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        return true;
+    }
+
+    private static bool IsValidVector(BveRouteVector3 value)
+    {
+        return IsFinite(value.X) && IsFinite(value.Y) && IsFinite(value.Z) &&
+            Math.Abs(value.X) <= float.MaxValue &&
+            Math.Abs(value.Y) <= float.MaxValue &&
+            Math.Abs(value.Z) <= float.MaxValue;
+    }
+
+    private static bool FitsUnityFloat(BveRouteVector3 value)
+    {
+        return IsValidVector(value);
+    }
+
+    private static bool IsFinite(float value)
+    {
+        return !float.IsNaN(value) && !float.IsInfinity(value);
+    }
+
+    private static bool IsFinite(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+}
+
+/// <summary>
 /// Runtime entry point for the Unity 3D world. It can render interpreted route
 /// geometry when the scenario/file-system adapter supplies a parsed document.
 /// Startup preview geometry is clearly synthetic and is not a loaded BVE route.
@@ -1000,6 +1115,15 @@ public sealed class BveWorldRuntime : MonoBehaviour
         var replacementMeshes = new List<Mesh>();
         var replacementMaterials = new List<Material>();
         bool anyCreated = false;
+        int groundRailGeometryIndex = 0;
+        for (int i = 0; i < geometries.Count; i++)
+        {
+            if (geometries[i] != null && geometries[i].RailIndex == 0)
+            {
+                groundRailGeometryIndex = i;
+                break;
+            }
+        }
         try
         {
             for (int i = 0; i < geometries.Count; i++)
@@ -1028,6 +1152,37 @@ public sealed class BveWorldRuntime : MonoBehaviour
                     renderer.sharedMaterial = material;
                 }
                 anyCreated = true;
+
+                if (i == groundRailGeometryIndex)
+                {
+                    Mesh groundMesh;
+                    string groundDiagnostic;
+                    if (BveRouteGroundMeshBuilder.TryBuild(
+                        geometries[i], 100f, 0.75f,
+                        out groundMesh, out groundDiagnostic))
+                    {
+                        replacementMeshes.Add(groundMesh);
+                        GameObject groundObject = new GameObject("BVE Route Ground Base");
+                        groundObject.transform.SetParent(replacementRoot.transform, false);
+                        groundObject.transform.SetAsFirstSibling();
+                        MeshFilter groundFilter = groundObject.AddComponent<MeshFilter>();
+                        groundFilter.sharedMesh = groundMesh;
+                        MeshRenderer groundRenderer = groundObject.AddComponent<MeshRenderer>();
+                        BveShadowRuntime.ConfigureRenderer(groundRenderer);
+                        Shader groundShader = Shader.Find("Standard");
+                        if (groundShader != null)
+                        {
+                            Material groundMaterial = new Material(groundShader);
+                            groundMaterial.color = new Color(0.24f, 0.30f, 0.20f, 1f);
+                            replacementMaterials.Add(groundMaterial);
+                            groundRenderer.sharedMaterial = groundMaterial;
+                        }
+                    }
+                    else
+                    {
+                        diagnostics.Add("地面ベース: " + groundDiagnostic);
+                    }
+                }
 
                     Mesh sleeperMesh;
                     string sleeperDiagnostic;
