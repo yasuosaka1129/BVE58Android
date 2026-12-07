@@ -15,6 +15,7 @@ internal static class Program
             TestRouteParseAndTimeline();
             TestScenarioReferenceSafety();
             TestScenarioDefaultVehicleSelection();
+            TestScenarioDefaultRouteSelection();
             TestScenarioListModel();
             TestIndependentRailGeometry();
             TestRouteTrackStateInterpreter();
@@ -414,6 +415,30 @@ internal static class Program
         Assert(resolved.Count == 1 && !resolved[0].Exists &&
             !string.IsNullOrEmpty(resolved[0].Diagnostic),
             "invalid scenario path was treated as the Scenarios root");
+    }
+
+    private static void TestScenarioDefaultRouteSelection()
+    {
+        var scenario = new BveScenarioInfo();
+        Assert(BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(scenario) == -1,
+            "scenario without Route candidates should not auto-launch");
+        scenario.ResolvedRoutes.Add(new BveResolvedReference
+        {
+            ResolvedPath = "Missing/Route.txt",
+            Exists = false,
+            Weight = 1f
+        });
+        scenario.ResolvedRoutes.Add(new BveResolvedReference
+        {
+            ResolvedPath = "Routes/Main.txt",
+            Exists = true,
+            Weight = 1f
+        });
+        Assert(BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(scenario) == 1,
+            "automatic Route selection did not skip a missing first candidate");
+        scenario.ResolvedRoutes[1].Weight = float.NaN;
+        Assert(BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(scenario) == -1,
+            "automatic Route selection accepted an invalid weight");
     }
 
     private static void TestScenarioDefaultVehicleSelection()
