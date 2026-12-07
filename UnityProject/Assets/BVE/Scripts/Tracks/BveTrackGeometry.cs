@@ -84,6 +84,11 @@ public sealed class BveRailState
     // Lateral rotation center for this rail's cant, in metres.
     public double CantCenter;
     public bool CantTransitionToNext;
+    // Last explicit Track[key].Cant.Interpolate target (omitted args reuse it).
+    public double LastCantInterpolationValue;
+    public bool HasLastCantInterpolationValue;
+    // 0 = half-sine, 1 = linear (Track[key].Cant.SetFunction).
+    public int CantInterpolationFunction;
     // Interpolate radius and cant toward the next state over this interval.
     public bool CurveTransitionToNext;
     // Other-track X/Y coordinates interpolate linearly to the next Track command.
@@ -256,6 +261,9 @@ public static class BveTrackGeometryBuilder
                     double curveProgress = linearProgress;
                     if (active.CurveInterpolationFunction == 0)
                         curveProgress = Math.Sin(curveProgress * Math.PI * 0.5);
+                    double cantProgress = linearProgress;
+                    if (active.CantInterpolationFunction == 0)
+                        cantProgress = Math.Sin(cantProgress * Math.PI * 0.5);
                     offsetState = new BveRailState
                     {
                         TrackPosition = distance,
@@ -273,13 +281,14 @@ public static class BveTrackGeometryBuilder
                             : active.CurveRadius,
                         Gradient = active.Gradient,
                         Cant = active.CantTransitionToNext
-                            ? active.Cant + (next.Cant - active.Cant) * linearProgress
+                            ? active.Cant + (next.Cant - active.Cant) * cantProgress
                             : (active.CurveTransitionToNext
                                 ? active.Cant + (next.Cant - active.Cant) * curveProgress
                                 : active.Cant),
                         Gauge = active.Gauge,
                         CantCenter = active.CantCenter,
                         CantTransitionToNext = false,
+                        CantInterpolationFunction = active.CantInterpolationFunction,
                         CurveTransitionToNext = false,
                         TrackPositionTransitionToNext = false,
                         TrackPositionInterpolationFunction = active.TrackPositionInterpolationFunction,
