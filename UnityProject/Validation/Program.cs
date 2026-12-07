@@ -348,6 +348,20 @@ internal static class Program
         Assert(Math.Abs(geometry.Samples[0].Normal.Magnitude - 1.0) < 1e-6 &&
             Math.Abs(geometry.Samples[0].Binormal.Magnitude - 1.0) < 1e-6,
             "banked rail frame axes are not normalized");
+        Assert(Math.Abs(geometry.Samples[0].Gauge - 1.0) < 1e-9 &&
+            Math.Abs(geometry.Samples[2].Gauge - 1.0) < 1e-9,
+            "rail gauge was not preserved in sampled geometry");
+
+        var gaugeChangeStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, Gauge = 1.0 },
+            new BveRailState { TrackPosition = 10.0, Gauge = 1.5 }
+        };
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            8, gaugeChangeStates, 5.0, out geometry) &&
+            Math.Abs(geometry.Samples[0].Gauge - 1.0) < 1e-9 &&
+            Math.Abs(geometry.Samples[2].Gauge - 1.5) < 1e-9,
+            "rail gauge changes were not retained along the route");
 
         var transitionStates = new List<BveRailState>
         {
