@@ -444,10 +444,25 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     {
         if (references == null || references.Count == 0 || references[0] == null)
             return missingLabel;
+
         BveResolvedReference reference = references[0];
-        if (!reference.Exists)
-            return "未検出: " + reference.ResolvedPath;
-        return reference.ResolvedPath;
+        string displayName = GetCompactPathName(reference.ResolvedPath);
+        if (string.IsNullOrWhiteSpace(displayName))
+            displayName = "不明なファイル";
+        return reference.Exists ? displayName : "未検出: " + displayName;
+    }
+
+    // Scenario cards have limited horizontal space. Show the file name here;
+    // the full relative path remains available in the detailed route/vehicle
+    // pickers and in load diagnostics.
+    private static string GetCompactPathName(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return string.Empty;
+
+        int separator = Math.Max(path.LastIndexOf('/'), path.LastIndexOf('\\'));
+        return separator >= 0 && separator < path.Length - 1
+            ? path.Substring(separator + 1) : path;
     }
 
     /// <summary>
