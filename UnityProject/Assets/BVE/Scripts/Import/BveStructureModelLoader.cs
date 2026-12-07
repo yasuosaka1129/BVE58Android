@@ -114,10 +114,11 @@ public static class BveStructureModelLoader
                     if (bytes == null)
                         throw new InvalidOperationException("モデルファイルの読み込み結果が null です。");
 
-                    // Text .x headers declare token width, not a character encoding.
-                    // Decode as UTF-8 for now; legacy non-ASCII model text still needs
-                    // a dedicated encoding policy and is reported by parser diagnostics.
-                    string modelText = BveTextEncodingDecoder.Decode(bytes, "utf-8");
+                    // DirectX text .x has no reliable encoding declaration.
+                    // Honor Unicode BOMs, prefer strict UTF-8, and fall back to
+                    // Windows-31J for legacy Japanese scenery and vehicle assets.
+                    string modelText = BveTextEncodingDecoder.DecodeAuto(
+                        bytes, "windows-31j");
                     BveXModel parsed = BveXModelParser.Parse(modelText);
                     if (parsed == null || !parsed.IsValid)
                     {
