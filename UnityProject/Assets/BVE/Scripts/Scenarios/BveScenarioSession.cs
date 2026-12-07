@@ -16,6 +16,8 @@ public sealed class BveScenarioSession
     private readonly List<BveScenarioInfo> scenarios = new List<BveScenarioInfo>();
     private readonly List<BveVehicleCatalogEntry> vehicleFiles =
         new List<BveVehicleCatalogEntry>();
+    private readonly List<string> scenarioCatalogDiagnostics =
+        new List<string>();
     private readonly List<string> vehicleCatalogDiagnostics =
         new List<string>();
     private readonly BveVehiclePickerModel vehiclePicker =
@@ -31,6 +33,11 @@ public sealed class BveScenarioSession
     public BveVehiclePickerModel VehiclePicker
     {
         get { return vehiclePicker; }
+    }
+
+    public IList<string> ScenarioCatalogDiagnostics
+    {
+        get { return scenarioCatalogDiagnostics.AsReadOnly(); }
     }
 
     public IList<string> VehicleCatalogDiagnostics
@@ -60,6 +67,7 @@ public sealed class BveScenarioSession
         scenarioTree = tree;
         scenarios.Clear();
         vehicleFiles.Clear();
+        scenarioCatalogDiagnostics.Clear();
         vehicleCatalogDiagnostics.Clear();
         vehiclePicker.SetEntries(null);
     }
@@ -165,7 +173,9 @@ public sealed class BveScenarioSession
         if (scenarioTree == null)
             throw new InvalidOperationException("Scenarios フォルダーが選択されていません。");
 
-        List<BveScenarioInfo> scanned = BveScenarioCatalog.Scan(scenarioTree);
+        scenarioCatalogDiagnostics.Clear();
+        List<BveScenarioInfo> scanned =
+            BveScenarioCatalog.Scan(scenarioTree, scenarioCatalogDiagnostics);
         scenarios.Clear();
         scenarios.AddRange(scanned);
         RefreshVehicleCatalog();
