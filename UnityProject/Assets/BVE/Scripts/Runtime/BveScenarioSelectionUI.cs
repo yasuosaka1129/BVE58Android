@@ -614,7 +614,9 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             // Scenarios without a usable preset vehicle stay on the selection
             // screen so the user can choose a Vehicle.txt from the catalog.
-            scenarioList.Select(FindScenarioIndex(scenario));
+            int visibleIndex = scenarioList.IndexOf(scenario);
+            if (visibleIndex >= 0)
+                scenarioList.Select(visibleIndex);
             selectedScenarioIndex = scenarioList.SelectedIndex;
             selectedVehicleIndex = session.VehiclePicker.SelectedIndex;
             selectedVehiclePath = session.VehiclePicker.SelectedEntry == null
@@ -764,7 +766,17 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         }
 
         BveScenarioWorldLoadResult loaded;
-        if (session.VehicleFiles.Count > 0)
+        int scenarioIndex = FindScenarioIndex(scenario);
+        int defaultVehicleIndex =
+            BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario);
+        if (defaultVehicleIndex >= 0)
+        {
+            // A scenario's declared Route/Vehicle pair always takes priority
+            // over the manual fallback catalog.
+            loaded = session.OpenScenario(
+                scenarioIndex, selectedRouteIndex, defaultVehicleIndex, world);
+        }
+        else if (session.VehicleFiles.Count > 0)
         {
             if (selectedVehicleIndex < 0 ||
                 selectedVehicleIndex >= session.VehicleFiles.Count)
@@ -773,13 +785,12 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 return;
             }
             loaded = session.OpenScenarioWithVehicleFile(
-                FindScenarioIndex(scenario), selectedRouteIndex,
-                selectedVehicleIndex, world);
+                scenarioIndex, selectedRouteIndex, selectedVehicleIndex, world);
         }
         else
         {
             loaded = session.OpenScenario(
-                FindScenarioIndex(scenario), selectedRouteIndex, -1, world);
+                scenarioIndex, selectedRouteIndex, -1, world);
         }
 
         if (loaded == null || !loaded.Success)
