@@ -102,10 +102,14 @@ internal static class Program
         Assert(model.VisibleScenarios.Count == 1 &&
             model.SelectedScenario == second,
             "scenario search did not preserve a matching selection");
+        Assert(model.IndexOf(second) == 0 && model.IndexOf(first) == -1,
+            "visible scenario lookup returned an index from the unfiltered catalog");
         model.SetFilter("no matching route");
         Assert(model.VisibleScenarios.Count == 0 &&
             model.SelectedScenario == null && !model.SelectNext(),
             "scenario search did not handle an empty result set");
+        Assert(model.IndexOf(second) == -1,
+            "scenario lookup returned an index for a filtered-out item");
         model.SetFilter(string.Empty);
         Assert(model.VisibleScenarios.Count == 2 &&
             model.SelectedScenario == first && model.SelectNext() &&
