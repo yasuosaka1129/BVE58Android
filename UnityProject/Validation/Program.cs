@@ -790,6 +790,22 @@ internal static class Program
                 Math.Sin(10.0 / 250.0)) < 1e-6,
             "relative RadiusH was not added to the player-rail curvature");
 
+        BveRouteDocument relativeHorizontalXInterpolateDocument = BveRouteTextParser.Parse(
+            "named-track-relative-horizontal-x-interpolate.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Curve.Begin(500); .Track['XOnly'].X.Interpolate(3, 500)\n" +
+            "100; .Track['XOnly'].X.Interpolate(3, 0)\n");
+        List<BveRailState> relativeHorizontalXInterpolateStates =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(relativeHorizontalXInterpolateDocument)).RailStates[1];
+        Assert(relativeHorizontalXInterpolateStates.Count == 2 &&
+            Math.Abs(relativeHorizontalXInterpolateStates[0].RelativeHorizontalRadius - 500.0) < 1e-9 &&
+            BveTrackGeometryBuilder.TryBuildRail(
+                1, relativeHorizontalXInterpolateStates, 10.0, out geometry) &&
+            Math.Abs(geometry.Samples[1].Tangent.X -
+                Math.Sin(10.0 / 250.0)) < 1e-6,
+            "Track[key].X.Interpolate radius did not contribute relative horizontal curvature");
+
         BveRouteDocument duplicateNamedTrackPositionDocument = BveRouteTextParser.Parse(
             "duplicate-named-track-position.map",
             "BveTs Map 2.02:utf-8\n" +
