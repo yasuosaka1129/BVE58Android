@@ -83,6 +83,8 @@ public sealed class BveRailState
     public double Gauge = 1.435;
     // Interpolate radius and cant toward the next state over this interval.
     public bool CurveTransitionToNext;
+    // Other-track X/Y coordinates interpolate linearly to the next Track command.
+    public bool TrackPositionTransitionToNext;
     // Vertical-curve interpolation from this state to the next state.
     public bool GradientTransitionToNext;
     // 0 = half-sine, 1 = linear (BVE Curve.SetFunction).
@@ -232,27 +234,37 @@ public static class BveTrackGeometryBuilder
                     return Fail(geometry, "Rail のサンプル数が上限を超えました。");
 
                 BveRailState offsetState = distance >= next.TrackPosition ? next : active;
-                if (offsetState == active && active.CurveTransitionToNext)
+                if (offsetState == active &&
+                    (active.CurveTransitionToNext || active.TrackPositionTransitionToNext))
                 {
-                    double progress = (distance - active.TrackPosition) /
+                    double linearProgress = (distance - active.TrackPosition) /
                         (next.TrackPosition - active.TrackPosition);
-                    progress = Math.Max(0.0, Math.Min(1.0, progress));
+                    linearProgress = Math.Max(0.0, Math.Min(1.0, linearProgress));
+                    double curveProgress = linearProgress;
                     if (active.CurveInterpolationFunction == 0)
-                        progress = Math.Sin(progress * Math.PI * 0.5);
+                        curveProgress = Math.Sin(curveProgress * Math.PI * 0.5);
                     offsetState = new BveRailState
                     {
                         TrackPosition = distance,
-                        LateralOffset = active.LateralOffset +
-                            (next.LateralOffset - active.LateralOffset) * progress,
-                        VerticalOffset = active.VerticalOffset +
-                            (next.VerticalOffset - active.VerticalOffset) * progress,
-                        CurveRadius = active.CurveRadius +
-                            (next.CurveRadius - active.CurveRadius) * progress,
-                        Gradient = active.Gradient +
-                            (next.Gradient - active.Gradient) * progress,
-                        Cant = active.Cant + (next.Cant - active.Cant) * progress,
+                        LateralOffset = active.TrackPositionTransitionToNext
+                            ? active.LateralOffset +
+                                (next.LateralOffset - active.LateralOffset) * linearProgress
+                            : active.LateralOffset,
+                        VerticalOffset = active.TrackPositionTransitionToNext
+                            ? active.VerticalOffset +
+                                (next.VerticalOffset - active.VerticalOffset) * linearProgress
+                            : active.VerticalOffset,
+                        CurveRadius = active.CurveTransitionToNext
+                            ? active.CurveRadius +
+                                (next.CurveRadius - active.CurveRadius) * curveProgress
+                            : active.CurveRadius,
+                        Gradient = active.Gradient,
+                        Cant = active.CurveTransitionToNext
+                            ? active.Cant + (next.Cant - active.Cant) * curveProgress
+                            : active.Cant,
                         Gauge = active.Gauge,
                         CurveTransitionToNext = false,
+                        TrackPositionTransitionToNext = false,
                         CurveInterpolationFunction = active.CurveInterpolationFunction
                     };
                 }
