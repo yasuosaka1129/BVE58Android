@@ -151,7 +151,23 @@ public static class BveXUnityMeshBuilder
                         result.Diagnostics.Add("面 " + faceIndex + " に不正な法線があります。");
                         return result;
                     }
-                    normals.Add(new Vector3(normal.X, normal.Y, normal.Z));
+                    double normalLength = Math.Sqrt(
+                        (double)normal.X * normal.X +
+                        (double)normal.Y * normal.Y +
+                        (double)normal.Z * normal.Z);
+                    if (!IsFinite(normalLength) || normalLength < 1e-12)
+                    {
+                        result.Diagnostics.Add("面 " + faceIndex +
+                            " に長さゼロの法線があります。");
+                        return result;
+                    }
+                    // DirectX exporters do not always normalize MeshNormals.
+                    // Unity lighting expects unit-length vertex normals.
+                    float inverseNormalLength = (float)(1.0 / normalLength);
+                    normals.Add(new Vector3(
+                        normal.X * inverseNormalLength,
+                        normal.Y * inverseNormalLength,
+                        normal.Z * inverseNormalLength));
                 }
             }
 
