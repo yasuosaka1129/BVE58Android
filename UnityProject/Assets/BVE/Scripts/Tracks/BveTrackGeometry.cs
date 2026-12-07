@@ -85,6 +85,8 @@ public sealed class BveRailState
     public bool CurveTransitionToNext;
     // Other-track X/Y coordinates interpolate linearly to the next Track command.
     public bool TrackPositionTransitionToNext;
+    // 0 = half-sine, 1 = linear (Track[key].SetFunction).
+    public int TrackPositionInterpolationFunction;
     // Vertical-curve interpolation from this state to the next state.
     public bool GradientTransitionToNext;
     // 0 = half-sine, 1 = linear (BVE Curve.SetFunction).
@@ -240,6 +242,9 @@ public static class BveTrackGeometryBuilder
                     double linearProgress = (distance - active.TrackPosition) /
                         (next.TrackPosition - active.TrackPosition);
                     linearProgress = Math.Max(0.0, Math.Min(1.0, linearProgress));
+                    double trackPositionProgress = linearProgress;
+                    if (active.TrackPositionInterpolationFunction == 0)
+                        trackPositionProgress = Math.Sin(trackPositionProgress * Math.PI * 0.5);
                     double curveProgress = linearProgress;
                     if (active.CurveInterpolationFunction == 0)
                         curveProgress = Math.Sin(curveProgress * Math.PI * 0.5);
@@ -248,11 +253,11 @@ public static class BveTrackGeometryBuilder
                         TrackPosition = distance,
                         LateralOffset = active.TrackPositionTransitionToNext
                             ? active.LateralOffset +
-                                (next.LateralOffset - active.LateralOffset) * linearProgress
+                                (next.LateralOffset - active.LateralOffset) * trackPositionProgress
                             : active.LateralOffset,
                         VerticalOffset = active.TrackPositionTransitionToNext
                             ? active.VerticalOffset +
-                                (next.VerticalOffset - active.VerticalOffset) * linearProgress
+                                (next.VerticalOffset - active.VerticalOffset) * trackPositionProgress
                             : active.VerticalOffset,
                         CurveRadius = active.CurveTransitionToNext
                             ? active.CurveRadius +
@@ -265,6 +270,7 @@ public static class BveTrackGeometryBuilder
                         Gauge = active.Gauge,
                         CurveTransitionToNext = false,
                         TrackPositionTransitionToNext = false,
+                        TrackPositionInterpolationFunction = active.TrackPositionInterpolationFunction,
                         CurveInterpolationFunction = active.CurveInterpolationFunction
                     };
                 }
