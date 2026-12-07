@@ -806,6 +806,19 @@ internal static class Program
                 Math.Sin(10.0 / 250.0)) < 1e-6,
             "Track[key].X.Interpolate radius did not contribute relative horizontal curvature");
 
+        BveRouteDocument relativeVerticalYInterpolateDocument = BveRouteTextParser.Parse(
+            "named-track-relative-vertical-y-interpolate.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track['VerticalOnly'].Y.Interpolate(2, 750)\n" +
+            "100; .Track['VerticalOnly'].Y.Interpolate(2, 0)\n");
+        List<BveRailState> relativeVerticalYInterpolateStates =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(relativeVerticalYInterpolateDocument)).RailStates[1];
+        Assert(relativeVerticalYInterpolateStates.Count == 2 &&
+            Math.Abs(relativeVerticalYInterpolateStates[0].RelativeVerticalRadius - 750.0) < 1e-9 &&
+            Math.Abs(relativeVerticalYInterpolateStates[0].RelativeHorizontalRadius) < 1e-9,
+            "Track[key].Y.Interpolate radius was not stored as relative vertical radius");
+
         BveRouteDocument duplicateNamedTrackPositionDocument = BveRouteTextParser.Parse(
             "duplicate-named-track-position.map",
             "BveTs Map 2.02:utf-8\n" +
