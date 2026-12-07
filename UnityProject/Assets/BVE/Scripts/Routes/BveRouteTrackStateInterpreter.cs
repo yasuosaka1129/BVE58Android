@@ -310,31 +310,67 @@ public static class BveRouteTrackStateInterpreter
                     continue;
                 }
 
+                if (string.Equals(name, "Gradient.BeginTransition",
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    MarkLastStateForGradientInterpolation(
+                        result, selectedRail, command.TrackPosition);
+                    BveRailState transitionState = GetOrCreateActiveState(
+                        activeStates, selectedRail, command.TrackPosition);
+                    transitionState.GradientTransitionToNext = true;
+                    AppendState(result, selectedRail, command.TrackPosition, transitionState);
+                    foreach (KeyValuePair<int, BveRailState> pair in activeStates)
+                    {
+                        if (pair.Key == selectedRail) continue;
+                        MarkLastStateForGradientInterpolation(
+                            result, pair.Key, command.TrackPosition);
+                        pair.Value.GradientTransitionToNext = true;
+                        AppendState(result, pair.Key, command.TrackPosition, pair.Value);
+                    }
+                    continue;
+                }
+
                 if (IsCommand(name, "Gradient", "Gradient.Begin",
                     "Gradient.BeginConst", "Gradient.Interpolate"))
                 {
+                    bool isInterpolate = string.Equals(
+                        name, "Gradient.Interpolate", StringComparison.OrdinalIgnoreCase);
                     double perMille;
-                    if (!TryReadFirstDouble(command, out perMille))
+                    BveRailState gradientState = GetOrCreateActiveState(
+                        activeStates, selectedRail, command.TrackPosition);
+                    double currentGradient = gradientState.Gradient;
+                    double gradient = currentGradient;
+                    bool hasTarget = command.Arguments != null &&
+                        command.Arguments.Count > 0;
+                    if ((!isInterpolate && !TryReadFirstDouble(command, out perMille)) ||
+                        (isInterpolate && command.Arguments != null &&
+                            command.Arguments.Count > 1))
                     {
                         AddDiagnostic(result, command,
-                            "Gradient は勾配値の数値引数が必要です。");
+                            "Gradient は1個の数値引数が必要です（Interpolate は省略可能）。");
                         continue;
                     }
-
-                    double gradient = perMille / 1000.0;
+                    if (hasTarget)
+                    {
+                        if (!TryReadArgument(command, 0, out perMille))
+                        {
+                            AddDiagnostic(result, command, "Gradient の値が不正です。");
+                            continue;
+                        }
+                        gradient = perMille / 1000.0;
+                    }
                     if (!IsFinite(gradient))
                     {
                         AddDiagnostic(result, command, "Gradient の値が範囲外です。");
                         continue;
                     }
-
-                    BveRailState gradientState = GetOrCreateActiveState(
-                        activeStates, selectedRail, command.TrackPosition);
+                    if (isInterpolate)
+                        MarkLastStateForGradientInterpolation(
+                            result, selectedRail, command.TrackPosition);
                     gradientState.Gradient = gradient;
+                    gradientState.GradientTransitionToNext = false;
                     AppendState(result, selectedRail, command.TrackPosition, gradientState);
-                    // BVE5 Gradient.Begin/BeginConst/Interpolate define the
-                    // base pitch for all rails. The legacy Gradient command
-                    // remains scoped to the currently selected Rail(index).
+                    // BVE5 gradient commands define the base pitch for all rails.
                     bool appliesToAllRails =
                         !string.Equals(name, "Gradient", StringComparison.OrdinalIgnoreCase);
                     if (appliesToAllRails)
@@ -342,28 +378,34 @@ public static class BveRouteTrackStateInterpreter
                         foreach (KeyValuePair<int, BveRailState> pair in activeStates)
                         {
                             if (pair.Key == selectedRail) continue;
+                            if (isInterpolate)
+                                MarkLastStateForGradientInterpolation(
+                                    result, pair.Key, command.TrackPosition);
                             pair.Value.Gradient = gradient;
+                            pair.Value.GradientTransitionToNext = false;
                             AppendState(result, pair.Key, command.TrackPosition, pair.Value);
                         }
                     }
-                    if (string.Equals(name, "Gradient.Interpolate",
-                        StringComparison.OrdinalIgnoreCase))
-                        AddDiagnostic(result, command,
-                            "Gradient.Interpolate は現段階では開始値を即時適用します。勾配補間は未実装です。");
                     continue;
                 }
 
                 if (string.Equals(name, "Gradient.End",
                     StringComparison.OrdinalIgnoreCase))
                 {
+                    MarkLastStateForGradientInterpolation(
+                        result, selectedRail, command.TrackPosition);
                     BveRailState gradientState = GetOrCreateActiveState(
                         activeStates, selectedRail, command.TrackPosition);
                     gradientState.Gradient = 0.0;
+                    gradientState.GradientTransitionToNext = false;
                     AppendState(result, selectedRail, command.TrackPosition, gradientState);
                     foreach (KeyValuePair<int, BveRailState> pair in activeStates)
                     {
                         if (pair.Key == selectedRail) continue;
+                        MarkLastStateForGradientInterpolation(
+                            result, pair.Key, command.TrackPosition);
                         pair.Value.Gradient = 0.0;
+                        pair.Value.GradientTransitionToNext = false;
                         AppendState(result, pair.Key, command.TrackPosition, pair.Value);
                     }
                     continue;
@@ -381,6 +423,20 @@ public static class BveRouteTrackStateInterpreter
             result.Diagnostics.Add("Rail/Curve/Gradient の有効な geometry 指定がありません。");
 
         return result;
+    }
+
+    private static void MarkLastStateForGradientInterpolation(
+        BveRouteTrackStateResult result, int railIndex, double destinationPosition)
+    {
+        List<BveRailState> states;
+        if (!result.RailStates.TryGetValue(railIndex, out states) ||
+            states == null || states.Count == 0)
+            return;
+
+        BveRailState previous = states[states.Count - 1];
+        if (previous != null &&
+            previous.TrackPosition < destinationPosition - 1e-9)
+            previous.GradientTransitionToNext = true;
     }
 
     private static void MarkLastStateForCurveInterpolation(
@@ -441,6 +497,7 @@ public static class BveRouteTrackStateInterpreter
             Cant = activeState.Cant,
             Gauge = activeState.Gauge,
             CurveTransitionToNext = activeState.CurveTransitionToNext,
+            GradientTransitionToNext = activeState.GradientTransitionToNext,
             CurveInterpolationFunction = activeState.CurveInterpolationFunction
         };
 
