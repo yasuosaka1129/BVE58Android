@@ -89,8 +89,16 @@ public static class BveRouteCommandChainTokenizer
         if (diagnostic == null && bracketDepth > 0)
             diagnostic = "コマンドの閉じ角括弧 ']' がありません。";
 
+        if (diagnostic != null)
+        {
+            // The chain is a single syntactic unit. Never expose a valid-looking
+            // prefix to callers when any later expression is malformed.
+            segments.Clear();
+            return false;
+        }
+
         AddSegment(segments, statement, segmentStart, statement.Length);
-        return diagnostic == null;
+        return true;
     }
 
     private static void AddSegment(
