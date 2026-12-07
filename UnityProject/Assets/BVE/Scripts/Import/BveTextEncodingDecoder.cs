@@ -62,10 +62,10 @@ public static class BveTextEncodingDecoder
 #else
         try
         {
-            // .NET does not register legacy code pages by default. Register
-            // the built-in provider so Windows-31J works in Editor/desktop
-            // validation as it already does through java.lang.String on Android.
-            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            // Unity's Editor runtime may not expose the optional .NET
+            // CodePagesEncodingProvider assembly. Request the legacy encoding
+            // directly; if this runtime does not support it, the exception below
+            // reports the missing encoding instead of preventing compilation.
             string normalized = name.Replace('_', '-').ToLowerInvariant();
             Encoding encoding =
                 normalized == "windows-31j" || normalized == "windows31j" ||
