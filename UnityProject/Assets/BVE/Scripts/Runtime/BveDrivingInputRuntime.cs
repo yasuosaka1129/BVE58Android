@@ -39,6 +39,17 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         get { return Screen.height > 0 && Screen.width / (float)Screen.height > (16f / 9f); }
     }
 
+    private bool UsesWideControlLayout
+    {
+        get { return IsWideControlLayout(Screen.width, Screen.height); }
+    }
+
+    internal static bool IsWideControlLayout(float screenWidth, float screenHeight)
+    {
+        return screenWidth > 0f && screenHeight > 0f &&
+            screenWidth / screenHeight >= (16f / 9f);
+    }
+
     private float GameplayViewportWidth
     {
         get { return UsesLetterboxedWideLayout ? Screen.height * (16f / 9f) : Screen.width; }
@@ -73,7 +84,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     private void HandleSideSlideInput()
     {
-        if (!UsesLetterboxedWideLayout)
+        if (!UsesWideControlLayout)
         {
             leftControlFingerId = -1;
             rightControlFingerId = -1;
@@ -81,8 +92,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             rightControlDragRemainder = 0f;
             return;
         }
-        float leftEdge = GameplayViewportLeft;
-        float rightEdge = leftEdge + GameplayViewportWidth;
+        float leftEdge = UsesLetterboxedWideLayout
+            ? GameplayViewportLeft : Screen.width * 0.18f;
+        float rightEdge = UsesLetterboxedWideLayout
+            ? leftEdge + GameplayViewportWidth : Screen.width - leftEdge;
         float notchDragDistance = Mathf.Max(24f, Screen.height * 0.045f);
 
         for (int i = 0; i < Input.touchCount; i++)
@@ -919,9 +932,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (controller == null || controller.MotionState == null)
             return;
 
-        bool wideLayout = UsesLetterboxedWideLayout;
-        float viewportLeft = wideLayout ? GameplayViewportLeft : 0f;
-        float viewportWidth = wideLayout ? GameplayViewportWidth : Screen.width;
+        bool wideLayout = UsesWideControlLayout;
+        float viewportLeft = UsesLetterboxedWideLayout ? GameplayViewportLeft : 0f;
+        float viewportWidth = UsesLetterboxedWideLayout ? GameplayViewportWidth : Screen.width;
         GUI.BeginGroup(new Rect(viewportLeft, 0f, viewportWidth, Screen.height));
 
         float headerWidth = viewportWidth < 520f ? 100f : 244f;
@@ -987,12 +1000,18 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
         if (wideLayout)
         {
-            float sideWidth = viewportLeft;
+            // Wider-than-16:9 screens use the letterbox gutters. At exactly
+            // 16:9 there are no gutters, so place translucent control panels
+            // over the left and right edge zones instead of disabling touch.
+            float sideWidth = UsesLetterboxedWideLayout
+                ? viewportLeft : viewportWidth * 0.18f;
+            float rightControlX = UsesLetterboxedWideLayout
+                ? viewportLeft + viewportWidth : Screen.width - sideWidth;
             DrawSideSlideControl(new Rect(0f, 0f, sideWidth, Screen.height),
                 "マスコン", powerNotch,
                 controller.MotionConfig == null ? 5 : controller.MotionConfig.PowerNotchCount,
                 true);
-            DrawSideSlideControl(new Rect(viewportLeft + viewportWidth, 0f,
+            DrawSideSlideControl(new Rect(rightControlX, 0f,
                 sideWidth, Screen.height),
                 "ブレーキ", brakeNotch,
                 controller.MotionConfig == null ? 8 : controller.MotionConfig.BrakeNotchCount,
