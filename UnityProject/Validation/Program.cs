@@ -827,9 +827,14 @@ internal static class Program
             "BveTs Map 2.02:utf-8\n" +
             "0; .Curve.Begin(500); .Track['Right'].Position(3, 0, 500, 750)\n" +
             "100; .Track['Right'].Position(3, 0, 0, 0)\n");
-        List<BveRailState> relativeHorizontalRadiusStates =
+        BveRouteTrackStateResult relativeHorizontalRadiusResult =
             BveRouteTrackStateInterpreter.Interpret(
-                BveRouteTimelineBuilder.Build(relativeHorizontalRadiusDocument)).RailStates[1];
+                BveRouteTimelineBuilder.Build(relativeHorizontalRadiusDocument));
+        List<BveRailState> relativeHorizontalRadiusStates =
+            relativeHorizontalRadiusResult.RailStates[1];
+        Assert(relativeHorizontalRadiusResult.Diagnostics.Exists(
+            diagnostic => diagnostic.Contains("RadiusV") && diagnostic.Contains("未対応")),
+            "Track[key].Position RadiusV was not reported as unsupported");
         Assert(relativeHorizontalRadiusStates.Count == 2 &&
             Math.Abs(relativeHorizontalRadiusStates[0].RelativeHorizontalRadius - 500.0) < 1e-9 &&
             Math.Abs(relativeHorizontalRadiusStates[0].RelativeVerticalRadius - 750.0) < 1e-9,
@@ -879,13 +884,18 @@ internal static class Program
             "BveTs Map 2.02:utf-8\n" +
             "0; .Track['VerticalOnly'].Y.Interpolate(2, 750)\n" +
             "100; .Track['VerticalOnly'].Y.Interpolate(2, 0)\n");
-        List<BveRailState> relativeVerticalYInterpolateStates =
+        BveRouteTrackStateResult relativeVerticalYInterpolateResult =
             BveRouteTrackStateInterpreter.Interpret(
-                BveRouteTimelineBuilder.Build(relativeVerticalYInterpolateDocument)).RailStates[1];
+                BveRouteTimelineBuilder.Build(relativeVerticalYInterpolateDocument));
+        List<BveRailState> relativeVerticalYInterpolateStates =
+            relativeVerticalYInterpolateResult.RailStates[1];
         Assert(relativeVerticalYInterpolateStates.Count == 2 &&
             Math.Abs(relativeVerticalYInterpolateStates[0].RelativeVerticalRadius - 750.0) < 1e-9 &&
             Math.Abs(relativeVerticalYInterpolateStates[0].RelativeHorizontalRadius) < 1e-9,
             "Track[key].Y.Interpolate radius was not stored as relative vertical radius");
+        Assert(relativeVerticalYInterpolateResult.Diagnostics.Exists(
+            diagnostic => diagnostic.Contains("相対縦曲線") && diagnostic.Contains("未対応")),
+            "Track[key].Y.Interpolate Radius was not reported as unsupported");
 
         BveRouteDocument duplicateNamedTrackPositionDocument = BveRouteTextParser.Parse(
             "duplicate-named-track-position.map",
