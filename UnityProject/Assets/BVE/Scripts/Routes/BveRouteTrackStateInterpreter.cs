@@ -301,10 +301,9 @@ public static class BveRouteTrackStateInterpreter
                         }
                         bool isXInterpolate = trackCommand.StartsWith(
                             "X.", StringComparison.OrdinalIgnoreCase);
-                        // X/Y.Interpolate() without a coordinate repeats the
-                        // previous coordinate instead of resetting it to zero.
-                        double offset = isXInterpolate
-                            ? namedState.LateralOffset : namedState.VerticalOffset;
+                        // The BVE5 Map reference defines an omitted X/Y
+                        // coordinate as zero. The other axis is retained.
+                        double offset = 0.0;
                         double relativeRadius = 0.0;
                         if ((command.Arguments.Count > 0 &&
                                 !TryReadArgument(command, 0, out offset)) ||
