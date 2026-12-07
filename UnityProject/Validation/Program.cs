@@ -1079,6 +1079,22 @@ internal static class Program
             "diffuse material name or RGBA values were not preserved");
         Assert(materialDiagnostics.Count == 0,
             "material builder reported a texture limitation now handled by the structure loader");
+
+        // DirectX diffuse alpha must activate Standard's transparent render
+        // path; merely copying Color.a leaves Unity's default Opaque mode.
+        parsed.Meshes[0].Materials[0].Alpha = 0.35f;
+        Assert(BveXUnityMaterialBuilder.TryBuild(
+            parsed.Meshes[0], out materials, out materialDiagnostics) &&
+            Math.Abs(materials[0].color.a - 0.35f) < 1e-6 &&
+            Math.Abs(materials[0].GetFloat("_Mode") - 3f) < 1e-6 &&
+            Math.Abs(materials[0].GetFloat("_SrcBlend") - 5f) < 1e-6 &&
+            Math.Abs(materials[0].GetFloat("_DstBlend") - 10f) < 1e-6 &&
+            Math.Abs(materials[0].GetFloat("_ZWrite")) < 1e-6 &&
+            materials[0].renderQueue == 3000 &&
+            materials[0].IsKeywordEnabled("_ALPHABLEND_ON"),
+            "DirectX diffuse alpha did not configure Unity Standard transparency");
+        parsed.Meshes[0].Materials[0].Alpha = 1f;
+
         Assert(Math.Abs(materials[0].GetFloat("_Glossiness") -
             BveXUnityMaterialBuilder.ConvertSpecularPowerToSmoothness(16f)) < 1e-6 &&
             materials[0].GetColor("_SpecColor").r == 0f &&
