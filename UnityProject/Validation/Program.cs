@@ -924,14 +924,18 @@ internal static class Program
             "Nagoya_Common/Structures/Platform.X", out info),
             "uppercase .X model extension was not recognized");
         Assert(info.Kind == BveAssetKind.Model &&
-            info.SupportLevel == BveAssetSupportLevel.ParsedData,
-            "text .x parser support was not reported accurately");
+            info.SupportLevel == BveAssetSupportLevel.RuntimePartial &&
+            info.Limitation.Contains("バイナリ形式") &&
+            info.Limitation.Contains("アニメーション"),
+            "text .x partial runtime support or limitations were not reported accurately");
 
         Assert(BveAssetFormatRegistry.TryGet("Textures/Platform.DDS", out info),
             "DDS texture extension was not recognized");
         Assert(info.Kind == BveAssetKind.Texture &&
-            info.SupportLevel == BveAssetSupportLevel.MetadataOnly,
-            "DDS metadata-only support level is incorrect");
+            info.SupportLevel == BveAssetSupportLevel.RuntimePartial &&
+            info.Limitation.Contains("DXT1/DXT3/DXT5") &&
+            info.Limitation.Contains("下位ミップ"),
+            "DDS partial runtime support or limitations are incorrect");
 
         Assert(BveAssetFormatRegistry.TryGet("Sounds/Horn.WAV", out info),
             "WAV audio extension was not recognized");
