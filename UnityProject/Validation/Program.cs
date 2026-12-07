@@ -335,6 +335,20 @@ internal static class Program
         Assert(Math.Abs(geometry.Samples[2].Position.Z - 20.0) < 1e-6,
             "straight rail longitudinal distance is incorrect");
 
+        var bankedStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, Cant = 0.10, Gauge = 1.0 },
+            new BveRailState { TrackPosition = 10.0, Cant = 0.10, Gauge = 1.0 }
+        };
+        Assert(BveTrackGeometryBuilder.TryBuildRail(6, bankedStates, 5.0, out geometry),
+            "valid banked rail geometry was rejected");
+        Assert(geometry.Samples[0].Normal.X < 0.0 &&
+            geometry.Samples[0].Binormal.Y > 0.0,
+            "positive cant did not roll the track frame");
+        Assert(Math.Abs(geometry.Samples[0].Normal.Magnitude - 1.0) < 1e-6 &&
+            Math.Abs(geometry.Samples[0].Binormal.Magnitude - 1.0) < 1e-6,
+            "banked rail frame axes are not normalized");
+
         var curvedStates = new List<BveRailState>
         {
             new BveRailState { TrackPosition = 0.0, CurveRadius = 100.0 },
@@ -359,9 +373,9 @@ internal static class Program
         BveRouteDocument document = BveRouteTextParser.Parse(
             "multi-rail.map",
             "BveTs Map 2.02:utf-8\n" +
-            "0; .Rail(0).Curve(500).Gradient(10)\n" +
-            "100; .Rail(1).Curve(-250).Gradient(-5)\n" +
-            "200; .Rail(0).Curve(0)\n");
+            "0; .Rail(0).Curve(500; 0.10).Gradient(10)\n" +
+            "100; .Rail(1).Curve(-250; -0.08).Gradient(-5)\n" +
+            "200; .Rail(0).Curve(0; 0)\n");
         BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
         BveRouteTrackStateResult interpreted =
             BveRouteTrackStateInterpreter.Interpret(timeline);
@@ -378,14 +392,20 @@ internal static class Program
         Assert(rail1.Count == 1, "rail 1 state transitions are incorrect");
         Assert(Math.Abs(rail0[0].CurveRadius - 500.0) < 1e-9,
             "rail 0 curve radius was not interpreted");
+        Assert(Math.Abs(rail0[0].Cant - 0.10) < 1e-9 &&
+            Math.Abs(rail0[0].Gauge - 1.435) < 1e-9,
+            "rail 0 cant or default gauge was not interpreted");
         Assert(Math.Abs(rail0[0].Gradient - 0.01) < 1e-9,
             "positive per-mille gradient was not converted to rise/run");
         Assert(Math.Abs(rail1[0].CurveRadius + 250.0) < 1e-9,
             "rail 1 curve radius was not interpreted");
+        Assert(Math.Abs(rail1[0].Cant + 0.08) < 1e-9,
+            "rail 1 signed cant was not interpreted");
         Assert(Math.Abs(rail1[0].Gradient + 0.005) < 1e-9,
             "negative per-mille gradient was not converted to rise/run");
         Assert(Math.Abs(rail0[1].TrackPosition - 200.0) < 1e-9 &&
-            Math.Abs(rail0[1].CurveRadius) < 1e-9,
+            Math.Abs(rail0[1].CurveRadius) < 1e-9 &&
+            Math.Abs(rail0[1].Cant) < 1e-9,
             "later state update for rail 0 was not retained");
         Assert(Math.Abs(rail0[1].Gradient - 0.01) < 1e-9,
             "switching to another rail changed rail 0's independent gradient state");
