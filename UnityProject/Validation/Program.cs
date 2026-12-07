@@ -768,7 +768,7 @@ internal static class Program
             "Track[key].SetFunction(1) did not select linear named-track interpolation");
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             1, interpolatedNamedTrack, 25.0, out geometry) &&
-            Math.Abs(geometry.Samples[2].Position.X - 5.5) < 1e-6 &&
+            Math.Abs(geometry.Samples[2].Position.X - 6.0) < 1e-6 &&
             Math.Abs(geometry.Samples[2].Position.Y - 2.0) < 1e-6,
             "named-track X/Y coordinates were not linearly interpolated between Track commands");
 
@@ -805,11 +805,12 @@ internal static class Program
             namedTrackCantStates[1].CantTransitionToNext &&
             Math.Abs(namedTrackCantStates[2].Cant) < 1e-9,
             "named-track cant gauge, center, begin transition or end was not interpreted");
+        double expectedLinearCantBank = Math.Sin(Math.Atan(0.05 / 1.067));
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             1, namedTrackCantStates, 25.0, out geometry) &&
-            geometry.Samples[2].Binormal.Y > 0.0 &&
-            geometry.Samples[2].Position.Y > 0.0,
-            "named-track cant transition or rotation-center offset was not reflected in geometry");
+            Math.Abs(geometry.Samples[2].Binormal.Y - expectedLinearCantBank) < 1e-6 &&
+            Math.Abs(geometry.Samples[2].Position.Y - expectedLinearCantBank) < 1e-6,
+            "named-track linear cant transition or rotation-center offset was not reflected in geometry");
 
         BveRouteDocument namedTrackCantInterpolateDocument = BveRouteTextParser.Parse(
             "named-track-cant-interpolate.map",
