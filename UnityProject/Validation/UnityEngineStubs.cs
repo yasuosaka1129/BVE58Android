@@ -209,12 +209,17 @@ namespace UnityEngine
         public string name;
         public Color color;
         public Texture mainTexture;
+        public int renderQueue = -1;
         public Material(Shader shader) { }
         public bool HasProperty(string propertyName)
         {
             return propertyName == "_Glossiness" ||
                 propertyName == "_SpecColor" ||
-                propertyName == "_EmissionColor";
+                propertyName == "_EmissionColor" ||
+                propertyName == "_Mode" ||
+                propertyName == "_SrcBlend" ||
+                propertyName == "_DstBlend" ||
+                propertyName == "_ZWrite";
         }
         public void SetFloat(string propertyName, float value)
         {
