@@ -809,9 +809,9 @@ internal static class Program
 
         BveRouteDocument independentNamedTrackCantDocument = BveRouteTextParser.Parse(
             "independent-named-track-cant.map",
-            "BveTs Map 2.02:utf-8\\n" +
+            "BveTs Map 2.02:utf-8\n" +
             "0; .Curve.Gauge(1.067); .Curve.Begin(500, 0.08); " +
-            ".Track['Outer'].Position(2, 0)\\n");
+            ".Track['Outer'].Position(2, 0)\n");
         BveRouteTrackStateResult independentNamedTrackCantResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(independentNamedTrackCantDocument));
