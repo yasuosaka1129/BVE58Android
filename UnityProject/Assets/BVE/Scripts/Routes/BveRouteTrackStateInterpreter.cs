@@ -74,6 +74,8 @@ public static class BveRouteTrackStateInterpreter
                     namedState.Gradient = playerState.Gradient;
                     namedState.Cant = playerState.Cant;
                     namedState.Gauge = playerState.Gauge;
+                    namedState.CurveTransitionToNext = playerState.CurveTransitionToNext;
+                    namedState.GradientTransitionToNext = playerState.GradientTransitionToNext;
                     namedState.CurveInterpolationFunction =
                         playerState.CurveInterpolationFunction;
 
@@ -174,7 +176,16 @@ public static class BveRouteTrackStateInterpreter
                         activeStates, selectedRail, command.TrackPosition);
                     if (selectedRail != 0)
                     {
+                        // Newly selected rails inherit the player's shared
+                        // alignment and transition state at this route position.
+                        selectedState.CurveRadius = playerRailState.CurveRadius;
+                        selectedState.Gradient = playerRailState.Gradient;
+                        selectedState.Cant = playerRailState.Cant;
                         selectedState.Gauge = playerRailState.Gauge;
+                        selectedState.CurveTransitionToNext =
+                            playerRailState.CurveTransitionToNext;
+                        selectedState.GradientTransitionToNext =
+                            playerRailState.GradientTransitionToNext;
                         selectedState.CurveInterpolationFunction =
                             playerRailState.CurveInterpolationFunction;
                     }
