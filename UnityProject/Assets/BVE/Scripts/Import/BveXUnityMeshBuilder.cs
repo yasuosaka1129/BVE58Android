@@ -343,4 +343,9 @@ public static class BveXUnityMeshBuilder
     {
         return !float.IsNaN(value) && !float.IsInfinity(value);
     }
+
+    private static bool IsFinite(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
 }
