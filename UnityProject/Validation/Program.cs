@@ -747,7 +747,7 @@ internal static class Program
         BveRouteDocument namedTrackInterpolationDocument = BveRouteTextParser.Parse(
             "named-track-position-interpolation.map",
             "BveTs Map 2.02:utf-8\n" +
-            "0; .Track['Platform'].Position(5, 2)\n" +
+            "0; .Track['Platform'].SetFunction(1); .Track['Platform'].Position(5, 2)\n" +
             "100; .Track['Platform'].Position()\n" +
             "200; .Track['Platform'].X.Interpolate()\n");
         BveRouteTrackStateResult namedTrackInterpolationResult =
@@ -761,8 +761,9 @@ internal static class Program
             Math.Abs(interpolatedNamedTrack[2].LateralOffset) < 1e-9 &&
             Math.Abs(interpolatedNamedTrack[2].VerticalOffset) < 1e-9,
             "omitted named-track coordinate arguments did not default to zero");
-        Assert(interpolatedNamedTrack[0].TrackPositionTransitionToNext,
-            "named-track Position commands did not mark a linear interpolation interval");
+        Assert(interpolatedNamedTrack[0].TrackPositionTransitionToNext &&
+            interpolatedNamedTrack[0].TrackPositionInterpolationFunction == 1,
+            "Track[key].SetFunction(1) did not select linear named-track interpolation");
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             1, interpolatedNamedTrack, 25.0, out geometry) &&
             Math.Abs(geometry.Samples[2].Position.X - 2.5) < 1e-6 &&
