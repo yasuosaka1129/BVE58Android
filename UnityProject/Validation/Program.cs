@@ -531,8 +531,9 @@ internal static class Program
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             0, gradientInterpolateRail, 25.0, out geometry) &&
             geometry.Samples[1].Position.Y > 0.0 &&
-            geometry.Samples[4].Position.Y > geometry.Samples[1].Position.Y,
-            "Gradient.Interpolate did not produce interpolated elevation");
+            geometry.Samples[2].Position.Y > geometry.Samples[1].Position.Y &&
+            Math.Abs(geometry.Samples[4].Position.Y) < 1e-6,
+            "Gradient.Interpolate did not produce the expected rise-and-fall elevation");
 
         BveRouteDocument interpolateHoldDocument = BveRouteTextParser.Parse(
             "curve-interpolate-hold.map",
