@@ -122,9 +122,10 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             scenarioList.SetScenarios(found);
             selectedScenarioIndex = scenarioList.SelectedIndex;
             selectedRouteIndex = 0;
-            selectedVehicleIndex = session.VehiclePicker.SelectedIndex;
             selectedVehiclePath = session.VehiclePicker.SelectedEntry == null
                 ? string.Empty : session.VehiclePicker.SelectedEntry.RelativePath;
+            selectedVehicleIndex = string.IsNullOrEmpty(selectedVehiclePath)
+                ? -1 : FindVehicleFileIndex(selectedVehiclePath);
             statusMessage = found.Count == 0
                 ? "BVE Scenario ファイルが見つかりません。"
                 : found.Count + " 件のシナリオを読み込みました。";
@@ -414,7 +415,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                     int vehicleCount = session.VehicleFiles.Count;
                     if (selectedVehicleIndex < 0 || selectedVehicleIndex >= vehicleCount)
                     {
-                        selectedVehicleIndex = session.VehiclePicker.SelectedIndex;
+                        selectedVehicleIndex = session.VehiclePicker.SelectedEntry == null
+                            ? -1 : FindVehicleFileIndex(session.VehiclePicker.SelectedEntry.RelativePath);
                         if (selectedVehicleIndex < 0 || selectedVehicleIndex >= vehicleCount)
                             selectedVehicleIndex = 0;
                     }
@@ -426,7 +428,6 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                         "車両を変更: " + chosenVehicle.RelativePath))
                     {
                         selectedVehicleIndex = (selectedVehicleIndex + 1) % vehicleCount;
-                        session.VehiclePicker.Select(selectedVehicleIndex);
                         selectedVehiclePath = session.VehicleFiles[selectedVehicleIndex].RelativePath;
                     }
                 }
