@@ -62,6 +62,10 @@ public static class BveTextEncodingDecoder
 #else
         try
         {
+            // .NET does not register legacy code pages by default. Register
+            // the built-in provider so Windows-31J works in Editor/desktop
+            // validation as it already does through java.lang.String on Android.
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             return Encoding.GetEncoding(name).GetString(bytes);
         }
         catch (Exception ex)
