@@ -26,6 +26,7 @@ internal static class Program
             TestTrackRibbonMeshBuilder();
         TestTrackSleeperMeshBuilder();
         TestTrackBallastMeshBuilder();
+            TestRouteGroundMeshBuilder();
             TestBveShadowRuntime();
             TestBveDayNightLightingRuntime();
             TestBveRouteTimetableParser();
@@ -1078,6 +1079,40 @@ internal static class Program
             geometry, 1.067f, -0.1f, 0.22f, out mesh, out diagnostic) &&
             mesh == null && !string.IsNullOrEmpty(diagnostic),
             "invalid ballast shoulder width was accepted");
+    }
+
+    private static void TestRouteGroundMeshBuilder()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, Gradient = 0.02 },
+            new BveRailState { TrackPosition = 20.0, Gradient = 0.02 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(0, states, 5.0, out geometry),
+            "route ground fixture geometry could not be built");
+
+        UnityEngine.Mesh mesh;
+        string diagnostic;
+        Assert(BveRouteGroundMeshBuilder.TryBuild(
+            geometry, 80f, 0.75f, out mesh, out diagnostic),
+            "valid route ground mesh was not generated: " + diagnostic);
+        Assert(mesh != null && mesh.Vertices.Count == geometry.Samples.Count * 2,
+            "route ground mesh does not contain two vertices per rail sample");
+        Assert(mesh.subMeshCount == 1 &&
+            mesh.SubmeshTriangles[0].Count == (geometry.Samples.Count - 1) * 6,
+            "route ground strip was not triangulated between adjacent samples");
+        Assert(mesh.Vertices[0].y < (float)geometry.Samples[0].Position.Y,
+            "route ground surface was not placed below the rail alignment");
+
+        Assert(!BveRouteGroundMeshBuilder.TryBuild(
+            geometry, 0f, 0.75f, out mesh, out diagnostic) &&
+            mesh == null && !string.IsNullOrEmpty(diagnostic),
+            "invalid route ground width was accepted");
+        Assert(!BveRouteGroundMeshBuilder.TryBuild(
+            geometry, 80f, -1f, out mesh, out diagnostic) &&
+            mesh == null && !string.IsNullOrEmpty(diagnostic),
+            "negative route ground offset was accepted");
     }
 
     private static void TestBveShadowRuntime()
