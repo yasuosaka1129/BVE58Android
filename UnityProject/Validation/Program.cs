@@ -326,6 +326,14 @@ internal static class Program
         Assert(invalidSelector.Commands.Count == 0 &&
             invalidSelector.Diagnostics.Count > 0,
             "route expression with an unmatched selector bracket was kept");
+
+        List<string> partialSegments;
+        string chainDiagnostic;
+        bool chainValid = BveRouteCommandChainTokenizer.TrySplit(
+            ".Rail(0).Curve(250", out partialSegments, out chainDiagnostic);
+        Assert(!chainValid && partialSegments.Count == 0 &&
+            !string.IsNullOrEmpty(chainDiagnostic),
+            "failed command-chain tokenization exposed a valid-looking prefix");
     }
 
     private static void TestScenarioReferenceSafety()
