@@ -75,6 +75,29 @@ public static class BveXUnityMaterialBuilder
             {
                 material.mainTexture = resolvedTexture;
             }
+            if (sourceMaterial != null)
+            {
+                // DirectX .x Material stores a Blinn-Phong specular exponent.
+                // Unity Standard uses perceptual smoothness, so convert rather
+                // than silently discarding the source highlight parameters.
+                if (material.HasProperty("_Glossiness"))
+                    material.SetFloat("_Glossiness",
+                        ConvertSpecularPowerToSmoothness(sourceMaterial.Power));
+                if (material.HasProperty("_SpecColor"))
+                    material.SetColor("_SpecColor", new Color(
+                        Mathf.Clamp01(sourceMaterial.SpecularRed),
+                        Mathf.Clamp01(sourceMaterial.SpecularGreen),
+                        Mathf.Clamp01(sourceMaterial.SpecularBlue), 1f));
+                if (material.HasProperty("_EmissionColor"))
+                    material.SetColor("_EmissionColor", new Color(
+                        Mathf.Clamp01(sourceMaterial.EmissiveRed),
+                        Mathf.Clamp01(sourceMaterial.EmissiveGreen),
+                        Mathf.Clamp01(sourceMaterial.EmissiveBlue), 1f));
+                if (sourceMaterial.EmissiveRed > 0f ||
+                    sourceMaterial.EmissiveGreen > 0f ||
+                    sourceMaterial.EmissiveBlue > 0f)
+                    material.EnableKeyword("_EMISSION");
+            }
             materials.Add(material);
 
             if (red < 0f || red > 1f || green < 0f || green > 1f ||
@@ -91,6 +114,16 @@ public static class BveXUnityMaterialBuilder
         for (int i = 0; i < materials.Count; i++)
             if (materials[i] != null)
                 UnityEngine.Object.Destroy(materials[i]);
+    }
+
+    public static float ConvertSpecularPowerToSmoothness(float power)
+    {
+        if (!IsFinite(power) || power <= 0f) return 0f;
+        // A bounded approximation of the DirectX exponent-to-Unity
+        // perceptual smoothness mapping. It preserves ordering and avoids
+        // NaN/Infinity for unusually large exporter values.
+        double converted = Math.Sqrt((double)power / ((double)power + 2.0));
+        return (float)Math.Max(0.0, Math.Min(1.0, converted));
     }
 
     private static bool IsFinite(float value)
