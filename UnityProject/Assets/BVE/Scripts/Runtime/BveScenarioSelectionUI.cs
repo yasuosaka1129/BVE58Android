@@ -499,17 +499,9 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             return;
         }
 
-        string driveDiagnostic;
-        if (!world.TryStartDriving(loaded, GetAttachedTree(), out driveDiagnostic))
-        {
-            statusMessage = "運転開始できません: " + driveDiagnostic;
-            return;
-        }
-
-        driving = true;
-        statusMessage = loaded.Plan != null && !loaded.Plan.HasVehicle
-            ? "運転開始しました（車両データなし・簡易車両で走行）。"
-            : "読み込み完了。運転を開始しました。";
+        // BveScenarioWorldLauncher.Open already initializes the train runtime.
+        // Do not call TryStartDriving here: doing so would create a second train.
+        CompleteLaunch(loaded);
     }
 
     private Texture2D GetScenarioPreview(BveScenarioInfo info)
@@ -654,15 +646,25 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             return;
         }
 
-        string driveDiagnostic;
-        if (!world.TryStartDriving(loaded, GetAttachedTree(), out driveDiagnostic))
+        // The launcher has already attempted to initialize the train runtime.
+        // Reusing its result prevents duplicate player-train GameObjects.
+        CompleteLaunch(loaded);
+    }
+
+    private void CompleteLaunch(BveScenarioWorldLoadResult loaded)
+    {
+        if (loaded == null || !loaded.VehicleRuntimeStarted)
         {
-            statusMessage = "運転開始できません: " + driveDiagnostic;
+            statusMessage = "運転準備に失敗しました: " +
+                (loaded == null ? "読み込み結果がありません。" :
+                    JoinDiagnostics(loaded.Diagnostics));
             return;
         }
 
         driving = true;
-        statusMessage = "運転を開始しました。";
+        statusMessage = loaded.Plan != null && !loaded.Plan.HasVehicle
+            ? "運転開始しました（車両データなし・簡易車両で走行）。"
+            : "読み込み完了。運転を開始しました。";
     }
 
     private int FindScenarioIndex(BveScenarioInfo selected)
