@@ -27,6 +27,12 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private Vector2 vehicleScrollPosition;
     private Vector2 portraitContentScrollPosition;
 
+    private void Awake()
+    {
+        // The simulator selection and driving interfaces are designed for landscape.
+        Screen.orientation = ScreenOrientation.LandscapeLeft;
+    }
+
     public BveScenarioSession Session { get { return session; } }
     public bool IsDriving { get { return driving; } }
     public string StatusMessage { get { return statusMessage; } }
