@@ -318,6 +318,120 @@ public static class BveTrackSleeperMeshBuilder
 }
 
 /// <summary>
+/// Builds a continuous procedural ballast bed beneath one rail alignment.
+/// The shape is a generic preview and does not replace BVE structure assets.
+/// </summary>
+public static class BveTrackBallastMeshBuilder
+{
+    public static bool TryBuild(
+        BveTrackRailGeometry geometry,
+        float gauge,
+        float shoulderWidth,
+        float topThickness,
+        out Mesh mesh,
+        out string diagnostic)
+    {
+        mesh = null;
+        diagnostic = string.Empty;
+        if (geometry == null || geometry.Samples == null || geometry.Samples.Count < 2)
+        {
+            diagnostic = "バラストを生成できる線路サンプルが2点以上ありません。";
+            return false;
+        }
+        if (!IsFinite(gauge) || gauge <= 0f ||
+            !IsFinite(shoulderWidth) || shoulderWidth <= 0f ||
+            !IsFinite(topThickness) || topThickness <= 0f)
+        {
+            diagnostic = "バラストの軌間・肩幅・厚さが不正です。";
+            return false;
+        }
+
+        var vertices = new List<Vector3>(geometry.Samples.Count * 4);
+        var triangles = new List<int>((geometry.Samples.Count - 1) * 24);
+        double previousDistance = double.NegativeInfinity;
+        for (int i = 0; i < geometry.Samples.Count; i++)
+        {
+            BveRailSample sample = geometry.Samples[i];
+            if (sample == null || !IsFinite(sample.TrackPosition) ||
+                sample.TrackPosition <= previousDistance ||
+                !IsFiniteVector(sample.Position) || !IsFiniteVector(sample.Normal) ||
+                !IsFiniteVector(sample.Binormal) ||
+                sample.Normal.Magnitude <= 1e-9 || sample.Binormal.Magnitude <= 1e-9)
+            {
+                diagnostic = "バラスト位置の線路サンプルが不正です（項目 " + i + "）。";
+                return false;
+            }
+            previousDistance = sample.TrackPosition;
+
+            BveRouteVector3 across = sample.Binormal.Normalized *
+                (gauge * 0.5 + shoulderWidth);
+            BveRouteVector3 normal = sample.Normal.Normalized;
+            BveRouteVector3 topCenter = sample.Position - normal * 0.20;
+            BveRouteVector3 bottomCenter = topCenter - normal * topThickness;
+            int b = vertices.Count;
+            AddVertex(vertices, topCenter - across);
+            AddVertex(vertices, topCenter + across);
+            AddVertex(vertices, bottomCenter - across);
+            AddVertex(vertices, bottomCenter + across);
+
+            if (i > 0)
+            {
+                int p = b - 4;
+                AddQuad(triangles, p, p + 1, b, b + 1);
+                AddQuad(triangles, p, p + 2, b, b + 2);
+                AddQuad(triangles, p + 1, p + 3, b + 1, b + 3);
+                AddQuad(triangles, p + 2, p + 3, b + 2, b + 3);
+            }
+        }
+
+        if (vertices.Count < 8)
+        {
+            diagnostic = "バラストの頂点が不足しています。";
+            return false;
+        }
+        mesh = new Mesh();
+        mesh.name = "BVE Procedural Ballast";
+        if (vertices.Count > 65535)
+            mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+        mesh.SetVertices(vertices);
+        mesh.subMeshCount = 1;
+        mesh.SetTriangles(triangles, 0, false);
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        return true;
+    }
+
+    private static void AddVertex(List<Vector3> vertices, BveRouteVector3 point)
+    {
+        vertices.Add(new Vector3((float)point.X, (float)point.Y, (float)point.Z));
+    }
+
+    private static void AddQuad(List<int> triangles, int a, int b, int c, int d)
+    {
+        triangles.Add(a); triangles.Add(c); triangles.Add(b);
+        triangles.Add(b); triangles.Add(c); triangles.Add(d);
+    }
+
+    private static bool IsFiniteVector(BveRouteVector3 value)
+    {
+        return IsFinite(value.X) && IsFinite(value.Y) && IsFinite(value.Z) &&
+            value.X <= float.MaxValue && value.X >= -float.MaxValue &&
+            value.Y <= float.MaxValue && value.Y >= -float.MaxValue &&
+            value.Z <= float.MaxValue && value.Z >= -float.MaxValue;
+    }
+
+    private static bool IsFinite(float value)
+    {
+        return !float.IsNaN(value) && !float.IsInfinity(value);
+    }
+
+    private static bool IsFinite(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+}
+
+/// <summary>
 /// Runtime entry point for the Unity 3D world. It can render interpreted route
 /// geometry when the scenario/file-system adapter supplies a parsed document.
 /// Startup preview geometry is clearly synthetic and is not a loaded BVE route.
@@ -903,6 +1017,33 @@ public sealed class BveWorldRuntime : MonoBehaviour
                     else
                     {
                         diagnostics.Add("枕木: " + sleeperDiagnostic);
+                    }
+
+                    Mesh ballastMesh;
+                    string ballastDiagnostic;
+                    if (BveTrackBallastMeshBuilder.TryBuild(
+                        geometries[i], 1.067f, 0.48f, 0.22f,
+                        out ballastMesh, out ballastDiagnostic))
+                    {
+                        replacementMeshes.Add(ballastMesh);
+                        GameObject ballastObject = new GameObject("BVE Procedural Ballast");
+                        ballastObject.transform.SetParent(replacementRoot.transform, false);
+                        MeshFilter ballastFilter = ballastObject.AddComponent<MeshFilter>();
+                        ballastFilter.sharedMesh = ballastMesh;
+                        MeshRenderer ballastRenderer = ballastObject.AddComponent<MeshRenderer>();
+                        BveShadowRuntime.ConfigureRenderer(ballastRenderer);
+                        Shader ballastShader = Shader.Find("Standard");
+                        if (ballastShader != null)
+                        {
+                            Material ballastMaterial = new Material(ballastShader);
+                            ballastMaterial.color = new Color(0.38f, 0.36f, 0.32f, 1f);
+                            replacementMaterials.Add(ballastMaterial);
+                            ballastRenderer.sharedMaterial = ballastMaterial;
+                        }
+                    }
+                    else
+                    {
+                        diagnostics.Add("バラスト: " + ballastDiagnostic);
                     }
                 }
             }
