@@ -874,6 +874,28 @@ internal static class Program
             Math.Abs(independentNamedTrackState.Gauge - 1.435) < 1e-9,
             "new named tracks did not inherit player alignment while retaining their own default cant and gauge");
 
+        BveRouteDocument delayedNamedTrackDocument = BveRouteTextParser.Parse(
+            "delayed-named-track.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Curve.BeginTransition()\n" +
+            "100; .Curve.Begin(500, 0.08)\n" +
+            "200; .Track['Delayed'].Position(5, 0)\n");
+        List<BveRailState> delayedNamedTrackStates =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(delayedNamedTrackDocument)).RailStates[1];
+        Assert(delayedNamedTrackStates.Count == 3 &&
+            Math.Abs(delayedNamedTrackStates[0].TrackPosition) < 1e-9 &&
+            delayedNamedTrackStates[0].CurveTransitionToNext &&
+            Math.Abs(delayedNamedTrackStates[1].TrackPosition - 100.0) < 1e-9 &&
+            Math.Abs(delayedNamedTrackStates[1].CurveRadius - 500.0) < 1e-9 &&
+            Math.Abs(delayedNamedTrackStates[2].TrackPosition - 200.0) < 1e-9 &&
+            Math.Abs(delayedNamedTrackStates[0].LateralOffset) < 1e-9,
+            "a named track first referenced after route start did not retain its origin and prior player alignment history");
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            1, delayedNamedTrackStates, 25.0, out geometry) &&
+            geometry.Samples.Count > 5,
+            "delayed named track did not produce geometry from the route origin");
+
     }
 
     private static void TestSharedTextDecoder()
