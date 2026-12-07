@@ -17,6 +17,7 @@ internal static class Program
             TestScenarioDefaultVehicleSelection();
             TestScenarioDefaultRouteSelection();
             TestScenarioListModel();
+            TestScenarioCatalogScanDiagnostics();
             TestIndependentRailGeometry();
             TestRouteTrackStateInterpreter();
             TestRouteCommandSourceDiagnostics();
@@ -116,6 +117,25 @@ internal static class Program
             model.SelectedScenario == first && model.SelectNext() &&
             model.SelectedScenario == second,
             "scenario list did not restore entries or keyboard-style navigation");
+    }
+
+    private static void TestScenarioCatalogScanDiagnostics()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Routes/route.txt", "BveTs Map 2.02:utf-8\\n0; .Curve(0)\\n");
+        tree.Add("Vehicles/Vehicle.txt", "BveTs Vehicle 2.02:utf-8\\n");
+        tree.Add("Scenarios/Main.txt",
+            "BveTs Scenario\\nTitle = Main Test\\nRoute = ../Routes/route.txt\\n");
+        tree.AddUnreadable("Vehicles/Unreadable.txt");
+
+        var diagnostics = new List<string>();
+        List<BveScenarioInfo> scenarios = BveScenarioCatalog.Scan(tree, diagnostics);
+        Assert(scenarios.Count == 1 &&
+            scenarios[0].Title == "Main Test",
+            "unreadable or unrelated text files were incorrectly shown as scenario cards");
+        Assert(diagnostics.Count == 1 &&
+            diagnostics[0].Contains("Vehicles/Unreadable.txt"),
+            "catalog scan did not report an unreadable text file separately");
     }
 
     private static void TestPanel2ConfigParser()
@@ -2482,10 +2502,19 @@ internal static class Program
     {
         private readonly Dictionary<string, byte[]> files =
             new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> unreadableFiles =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public void Add(string path, string text)
         {
             files[path] = System.Text.Encoding.UTF8.GetBytes(text);
+            unreadableFiles.Remove(path);
+        }
+
+        public void AddUnreadable(string path)
+        {
+            files[path] = new byte[0];
+            unreadableFiles.Add(path);
         }
 
         public IEnumerable<string> EnumerateFilesRecursively()
@@ -2495,6 +2524,8 @@ internal static class Program
 
         public byte[] ReadAllBytes(string relativePath)
         {
+            if (unreadableFiles.Contains(relativePath))
+                throw new IOException("Simulated read failure");
             byte[] bytes;
             if (!files.TryGetValue(relativePath, out bytes))
                 throw new InvalidOperationException("Missing test file: " + relativePath);
