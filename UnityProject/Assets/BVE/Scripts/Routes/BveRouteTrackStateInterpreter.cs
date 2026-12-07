@@ -484,6 +484,12 @@ public static class BveRouteTrackStateInterpreter
 
                 if (IsCommand(name, "Curve.End", "Curve.End()"))
                 {
+                    if (!HasNoArguments(command))
+                    {
+                        AddDiagnostic(result, command,
+                            "Curve.End は括弧付きの引数なしコマンドとして指定してください。");
+                        continue;
+                    }
                     BveRailState curveState = GetOrCreateActiveState(
                         activeStates, selectedRail, command.TrackPosition);
                     curveState.CurveTransitionToNext = false;
@@ -496,6 +502,12 @@ public static class BveRouteTrackStateInterpreter
                 if (string.Equals(name, "Curve.BeginTransition",
                     StringComparison.OrdinalIgnoreCase))
                 {
+                    if (!HasNoArguments(command))
+                    {
+                        AddDiagnostic(result, command,
+                            "Curve.BeginTransition は括弧付きの引数なしコマンドとして指定してください。");
+                        continue;
+                    }
                     BveRailState transitionState = GetOrCreateActiveState(
                         activeStates, selectedRail, command.TrackPosition);
                     transitionState.CurveTransitionToNext = true;
@@ -515,6 +527,12 @@ public static class BveRouteTrackStateInterpreter
                 if (string.Equals(name, "Gradient.BeginTransition",
                     StringComparison.OrdinalIgnoreCase))
                 {
+                    if (!HasNoArguments(command))
+                    {
+                        AddDiagnostic(result, command,
+                            "Gradient.BeginTransition は括弧付きの引数なしコマンドとして指定してください。");
+                        continue;
+                    }
                     MarkLastStateForGradientInterpolation(
                         result, selectedRail, command.TrackPosition);
                     BveRailState transitionState = GetOrCreateActiveState(
@@ -594,6 +612,12 @@ public static class BveRouteTrackStateInterpreter
                 if (string.Equals(name, "Gradient.End",
                     StringComparison.OrdinalIgnoreCase))
                 {
+                    if (!HasNoArguments(command))
+                    {
+                        AddDiagnostic(result, command,
+                            "Gradient.End は括弧付きの引数なしコマンドとして指定してください。");
+                        continue;
+                    }
                     MarkLastStateForGradientInterpolation(
                         result, selectedRail, command.TrackPosition);
                     BveRailState gradientState = GetOrCreateActiveState(
@@ -861,6 +885,12 @@ public static class BveRouteTrackStateInterpreter
             key = key.Substring(1, key.Length - 2);
         command = name.Substring(close + 2).Trim();
         return key.Length > 0 && command.Length > 0;
+    }
+
+    private static bool HasNoArguments(BveRouteCommand command)
+    {
+        return command != null && command.HasParentheses &&
+            command.Arguments != null && command.Arguments.Count == 0;
     }
 
     private static bool TryReadArgument(
