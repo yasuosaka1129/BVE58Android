@@ -41,6 +41,7 @@ public static class BveRouteTrackStateInterpreter
         var namedTrackIndexes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         int nextNamedTrackIndex = 1;
         bool railWasExplicitlySelected = false;
+        int curveInterpolationFunction = 0;
 
         for (int p = 0; p < timeline.Positions.Count; p++)
         {
@@ -73,6 +74,8 @@ public static class BveRouteTrackStateInterpreter
                     namedState.Gradient = playerState.Gradient;
                     namedState.Cant = playerState.Cant;
                     namedState.Gauge = playerState.Gauge;
+                    namedState.CurveInterpolationFunction =
+                        playerState.CurveInterpolationFunction;
 
                     if (string.Equals(trackCommand, "Position",
                         StringComparison.OrdinalIgnoreCase))
@@ -170,8 +173,35 @@ public static class BveRouteTrackStateInterpreter
                     BveRailState selectedState = GetOrCreateActiveState(
                         activeStates, selectedRail, command.TrackPosition);
                     if (selectedRail != 0)
+                    {
                         selectedState.Gauge = playerRailState.Gauge;
+                        selectedState.CurveInterpolationFunction =
+                            playerRailState.CurveInterpolationFunction;
+                    }
                     AppendState(result, selectedRail, command.TrackPosition, selectedState);
+                    continue;
+                }
+
+                if (string.Equals(name, "Curve.SetFunction",
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    int function;
+                    if (!TryReadSingleInt(command, out function) ||
+                        (function != 0 && function != 1))
+                    {
+                        AddDiagnostic(result, command,
+                            "Curve.SetFunction は 0（半正弦波）または 1（線形）が必要です。");
+                        continue;
+                    }
+                    curveInterpolationFunction = function;
+                    BveRailState playerFunctionState = GetOrCreateActiveState(
+                        activeStates, 0, command.TrackPosition);
+                    playerFunctionState.CurveInterpolationFunction = function;
+                    foreach (KeyValuePair<int, BveRailState> pair in activeStates)
+                    {
+                        pair.Value.CurveInterpolationFunction = function;
+                        AppendState(result, pair.Key, command.TrackPosition, pair.Value);
+                    }
                     continue;
                 }
 
@@ -219,6 +249,7 @@ public static class BveRouteTrackStateInterpreter
                         activeStates, selectedRail, command.TrackPosition);
                     curveState.CurveRadius = radius;
                     curveState.Cant = cant;
+                    curveState.CurveInterpolationFunction = curveInterpolationFunction;
                     curveState.CurveTransitionToNext = false;
                     if (selectedRail == 0)
                     {
