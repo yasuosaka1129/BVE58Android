@@ -145,6 +145,9 @@ public static class BveRouteTextParser
                         document.Diagnostics.Add("行 " +
                             (lineIndex + 1).ToString(CultureInfo.InvariantCulture) +
                             ": " + parsed.Diagnostic);
+                        // Tokenization errors invalidate this expression. Never
+                        // leave a partially parsed command in the executable stream.
+                        continue;
                     }
                     document.Commands.Add(command);
                 }
