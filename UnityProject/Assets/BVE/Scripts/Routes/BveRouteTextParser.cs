@@ -124,11 +124,19 @@ public static class BveRouteTextParser
                     continue;
                 }
 
+                var parsedCommands = new List<BveRouteCommand>();
+                string segmentDiagnostic = null;
                 for (int segmentIndex = 0; segmentIndex < chainSegments.Count; segmentIndex++)
                 {
                     string segment = chainSegments[segmentIndex];
                     BveRouteCommandArguments parsed =
                         BveRouteCommandTokenizer.Tokenize(segment);
+                    if (!string.IsNullOrEmpty(parsed.Diagnostic))
+                    {
+                        segmentDiagnostic = parsed.Diagnostic;
+                        break;
+                    }
+
                     var command = new BveRouteCommand
                     {
                         SourcePath = document.SourcePath,
@@ -140,17 +148,20 @@ public static class BveRouteTextParser
                         HasParentheses = parsed.HasParentheses
                     };
                     command.Arguments.AddRange(parsed.Values);
-                    if (!string.IsNullOrEmpty(parsed.Diagnostic))
-                    {
-                        document.Diagnostics.Add("行 " +
-                            (lineIndex + 1).ToString(CultureInfo.InvariantCulture) +
-                            ": " + parsed.Diagnostic);
-                        // Tokenization errors invalidate this expression. Never
-                        // leave a partially parsed command in the executable stream.
-                        continue;
-                    }
-                    document.Commands.Add(command);
+                    parsedCommands.Add(command);
                 }
+
+                if (segmentDiagnostic != null)
+                {
+                    document.Diagnostics.Add("行 " +
+                        (lineIndex + 1).ToString(CultureInfo.InvariantCulture) +
+                        ": " + segmentDiagnostic);
+                    // A statement containing a malformed segment is rejected
+                    // as a whole, rather than executing its valid neighbors.
+                    continue;
+                }
+
+                document.Commands.AddRange(parsedCommands);
             }
         }
 
