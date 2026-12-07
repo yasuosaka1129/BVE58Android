@@ -478,8 +478,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             return;
         }
         int routeIndex = 0;
-        int vehicleIndex = scenario.ResolvedVehicles != null &&
-            scenario.ResolvedVehicles.Count > 0 ? 0 : -1;
+        int vehicleIndex =
+            BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario);
         selectedRouteIndex = routeIndex;
         if (world == null) world = BveWorldRuntime.Active;
         if (world == null)
