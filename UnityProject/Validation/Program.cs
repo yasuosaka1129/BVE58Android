@@ -821,6 +821,7 @@ internal static class Program
     private static void TestXUnityTextureLoader()
     {
         UnityEngine.Texture2D texture;
+        UnityEngine.Color[] decodedPixels;
         string diagnostic;
         Assert(BveXUnityTextureLoader.TryLoad(
             "Textures/platform.PNG", new byte[] { 1, 2, 3 },
@@ -848,7 +849,7 @@ internal static class Program
                 texture.wrapMode == UnityEngine.TextureWrapMode.Repeat &&
                 texture.filterMode == UnityEngine.FilterMode.Bilinear,
                 supportedDdsFormats[i] + " DDS texture was not initialized correctly");
-            UnityEngine.Color[] decodedPixels = texture.GetPixels();
+            decodedPixels = texture.GetPixels();
             Assert(decodedPixels.Length == 16 &&
                 decodedPixels[0].r > 0.99f &&
                 decodedPixels[0].g < 0.01f &&
@@ -873,7 +874,7 @@ internal static class Program
 
         // DXT3 stores two explicit 4-bit alpha values per byte.
         byte[] explicitAlphaDxt3 = CreateDdsFixture("DXT3");
-        explicitAlphaDxt3[128] = 0x08;
+        explicitAlphaDxt3[128] = 0x80;
         Assert(BveXUnityTextureLoader.TryLoad(
             "Textures/explicit-alpha-dxt3.dds", explicitAlphaDxt3,
             out texture, out diagnostic), "DXT3 alpha fixture failed: " + diagnostic);
