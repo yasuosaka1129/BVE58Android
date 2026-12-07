@@ -784,6 +784,29 @@ internal static class Program
             duplicateNamedTrackPositionResult.Diagnostics.Count > 0,
             "multiple named-track positions at one distance did not retain the first coordinate");
 
+        BveRouteDocument positionDefaultsDocument = BveRouteTextParser.Parse(
+            "named-track-position-defaults.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track['Platform'].Position(6, 4)\n" +
+            "100; .Track['Platform'].Position()\n");
+        List<BveRailState> positionDefaults =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(positionDefaultsDocument)).RailStates[1];
+        Assert(positionDefaults.Count == 2 &&
+            Math.Abs(positionDefaults[1].LateralOffset) < 1e-9 &&
+            Math.Abs(positionDefaults[1].VerticalOffset) < 1e-9,
+            "Track[key].Position() did not reset omitted X/Y arguments to zero");
+
+        BveRouteDocument invalidNamedTrackCantDocument = BveRouteTextParser.Parse(
+            "invalid-named-track-cant.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track['Outer'].Cant.SetFunction(2); .Track['Outer'].Cant.Begin()\n");
+        BveRouteTrackStateResult invalidNamedTrackCantResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(invalidNamedTrackCantDocument));
+        Assert(invalidNamedTrackCantResult.Diagnostics.Count >= 2,
+            "invalid Cant.SetFunction or argument-less Cant.Begin was accepted");
+
         BveRouteDocument namedTrackCantDocument = BveRouteTextParser.Parse(
             "named-track-cant.map",
             "BveTs Map 2.02:utf-8\n" +
