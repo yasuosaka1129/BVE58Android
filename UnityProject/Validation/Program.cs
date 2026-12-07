@@ -2306,12 +2306,20 @@ internal static class Program
             Math.Abs(boundaryController.CurrentPose.TrackPosition - 200.0) < 1e-6,
             "vehicle could not remain stable after reaching the route boundary");
 
+        boundaryController.SetController(0, 0, -1);
+        Assert(boundaryController.Step(0.1, out diagnostic) &&
+            Math.Abs(boundaryController.CurrentPose.TrackPosition - 200.0) < 1e-6,
+            "direction selection at standstill moved the vehicle unexpectedly");
         boundaryController.SetController(5, 0, -1);
         Assert(boundaryController.Step(0.1, out diagnostic) &&
             boundaryController.CurrentPose.TrackPosition < 200.0 &&
             boundaryController.CurrentPose.TrackPosition >= 100.0 &&
             boundaryController.MotionState.TrackDistanceM > 0.0,
             "reversing at a route boundary did not re-anchor travel at the current position");
+        boundaryController.SetController(0, 8, -1);
+        Assert(boundaryController.Step(1.0, out diagnostic) &&
+            boundaryController.MotionState.SpeedMps < 1e-9,
+            "vehicle did not stop before changing direction again");
         double reversePosition = boundaryController.CurrentPose.TrackPosition;
         boundaryController.SetController(5, 0, 1);
         Assert(boundaryController.Step(0.1, out diagnostic) &&
