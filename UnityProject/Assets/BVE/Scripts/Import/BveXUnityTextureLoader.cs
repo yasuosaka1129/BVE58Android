@@ -125,26 +125,29 @@ public static class BveXUnityTextureLoader
 
         pixels = new Color[info.Width * info.Height];
         int offset = info.DataOffset;
+        // Reuse block work buffers; allocating arrays for every 4x4 block
+        // creates substantial garbage on large scenery textures.
+        Color[] colors = new Color[4];
+        byte[] alpha = new byte[16];
+        bool hasAlpha = info.FourCc != "DXT1";
         for (int blockY = 0; blockY < blocksHigh; blockY++)
         {
             for (int blockX = 0; blockX < blocksWide; blockX++)
             {
-                Color[] colors;
-                byte[] alpha = null;
                 uint colorIndices;
                 if (info.FourCc == "DXT1")
                 {
-                    DecodeColorBlock(bytes, offset, true, out colors, out colorIndices);
+                    DecodeColorBlock(bytes, offset, true, colors, out colorIndices);
                 }
                 else if (info.FourCc == "DXT3")
                 {
-                    alpha = DecodeDxt3Alpha(bytes, offset);
-                    DecodeColorBlock(bytes, offset + 8, false, out colors, out colorIndices);
+                    DecodeDxt3Alpha(bytes, offset, alpha);
+                    DecodeColorBlock(bytes, offset + 8, false, colors, out colorIndices);
                 }
                 else
                 {
-                    alpha = DecodeDxt5Alpha(bytes, offset);
-                    DecodeColorBlock(bytes, offset + 8, false, out colors, out colorIndices);
+                    DecodeDxt5Alpha(bytes, offset, alpha);
+                    DecodeColorBlock(bytes, offset + 8, false, colors, out colorIndices);
                 }
 
                 for (int localY = 0; localY < 4; localY++)
@@ -157,7 +160,7 @@ public static class BveXUnityTextureLoader
                         int pixelIndex = localY * 4 + localX;
                         int colorIndex = (int)((colorIndices >> (pixelIndex * 2)) & 3u);
                         Color color = colors[colorIndex];
-                        if (alpha != null) color.a = alpha[pixelIndex] / 255f;
+                        if (hasAlpha) color.a = alpha[pixelIndex] / 255f;
                         // DDS rows are top-down; Unity texture pixels are bottom-up.
                         pixels[(info.Height - 1 - y) * info.Width + x] = color;
                     }
@@ -170,14 +173,13 @@ public static class BveXUnityTextureLoader
 
     private static void DecodeColorBlock(
         byte[] bytes, int offset, bool allowTransparent,
-        out Color[] colors, out uint indices)
+        Color[] colors, out uint indices)
     {
         ushort color0 = ReadUInt16(bytes, offset);
         ushort color1 = ReadUInt16(bytes, offset + 2);
         indices = ReadUInt32(bytes, offset + 4);
         Color first = Decode565(color0);
         Color second = Decode565(color1);
-        colors = new Color[4];
         colors[0] = first;
         colors[1] = second;
         if (!allowTransparent || color0 > color1)
@@ -192,19 +194,17 @@ public static class BveXUnityTextureLoader
         }
     }
 
-    private static byte[] DecodeDxt3Alpha(byte[] bytes, int offset)
+    private static void DecodeDxt3Alpha(byte[] bytes, int offset, byte[] alpha)
     {
-        var alpha = new byte[16];
         for (int i = 0; i < 16; i++)
         {
             int packed = bytes[offset + (i >> 1)];
             int nibble = (i & 1) == 0 ? packed & 15 : (packed >> 4) & 15;
             alpha[i] = (byte)(nibble * 17);
         }
-        return alpha;
     }
 
-    private static byte[] DecodeDxt5Alpha(byte[] bytes, int offset)
+    private static void DecodeDxt5Alpha(byte[] bytes, int offset, byte[] alpha)
     {
         var table = new byte[8];
         int a0 = bytes[offset];
@@ -227,10 +227,8 @@ public static class BveXUnityTextureLoader
         ulong packed = 0;
         for (int i = 0; i < 6; i++)
             packed |= (ulong)bytes[offset + 2 + i] << (8 * i);
-        var alpha = new byte[16];
         for (int i = 0; i < 16; i++)
             alpha[i] = table[(int)((packed >> (3 * i)) & 7UL)];
-        return alpha;
     }
 
     private static Color Decode565(ushort value)
