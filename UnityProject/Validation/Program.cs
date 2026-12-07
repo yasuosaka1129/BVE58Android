@@ -442,9 +442,9 @@ internal static class Program
 
         BveRouteDocument transitionDocument = BveRouteTextParser.Parse(
             "cant-transition.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Curve(0; 0); .Curve.BeginTransition()\\n" +
-            "100; .Curve.Interpolate(200; 0.20)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Curve(0; 0); .Curve.BeginTransition()\n" +
+            "100; .Curve.Interpolate(200; 0.20)\n");
         BveRouteTrackStateResult transitionResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(transitionDocument));
