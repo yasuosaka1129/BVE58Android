@@ -399,6 +399,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             selectedScenarioIndex = index;
             selectedRouteIndex = 0;
             routeScrollPosition = Vector2.zero;
+            StartScenarioCard(info);
         }
 
         float padding = 7f;
@@ -427,9 +428,71 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         string author = string.IsNullOrWhiteSpace(info.Author) ? "作者情報なし" : info.Author;
         GUI.Label(new Rect(textX, lineY, textWidth, 18f), "作者: " + author);
         lineY += 18f;
+        string route = GetDefaultReferenceLabel(info.ResolvedRoutes, "Route 未指定");
+        string vehicle = GetDefaultReferenceLabel(info.ResolvedVehicles, "Vehicle 未指定");
+        GUI.Label(new Rect(textX, lineY, textWidth, 18f), "Route: " + route);
+        lineY += 18f;
+        GUI.Label(new Rect(textX, lineY, textWidth, 18f), "Vehicle: " + vehicle);
+        lineY += 18f;
         string detail = !string.IsNullOrWhiteSpace(info.Comment)
             ? info.Comment : info.SourceName;
         GUI.Label(new Rect(textX, lineY, textWidth, 18f), detail);
+    }
+
+    private static string GetDefaultReferenceLabel(
+        IList<BveResolvedReference> references, string missingLabel)
+    {
+        if (references == null || references.Count == 0 || references[0] == null)
+            return missingLabel;
+        BveResolvedReference reference = references[0];
+        if (!reference.Exists)
+            return "未検出: " + reference.ResolvedPath;
+        return reference.ResolvedPath;
+    }
+
+    /// <summary>
+    /// A scenario card represents the combination declared by the Scenario
+    /// file: its first configured Route and first configured Vehicle candidate.
+    /// Tapping the card immediately loads that pair and enters the world.
+    /// </summary>
+    private void StartScenarioCard(BveScenarioInfo scenario)
+    {
+        if (scenario == null)
+        {
+            statusMessage = "シナリオ情報がありません。";
+            return;
+        }
+        int routeIndex = 0;
+        int vehicleIndex = scenario.ResolvedVehicles != null &&
+            scenario.ResolvedVehicles.Count > 0 ? 0 : -1;
+        selectedRouteIndex = routeIndex;
+        if (world == null) world = BveWorldRuntime.Active;
+        if (world == null)
+        {
+            statusMessage = "3Dワールドがまだ初期化されていません。";
+            return;
+        }
+
+        statusMessage = "読み込み中: " +
+            (string.IsNullOrWhiteSpace(scenario.Title) ? scenario.SourceName : scenario.Title);
+        BveScenarioWorldLoadResult loaded = session.OpenScenario(
+            FindScenarioIndex(scenario), routeIndex, vehicleIndex, world);
+        if (loaded == null || !loaded.Success)
+        {
+            statusMessage = loaded == null ? "シナリオを読み込めませんでした。" :
+                JoinDiagnostics(loaded.Diagnostics);
+            return;
+        }
+
+        string driveDiagnostic;
+        if (!world.TryStartDriving(loaded, GetAttachedTree(), out driveDiagnostic))
+        {
+            statusMessage = "運転開始できません: " + driveDiagnostic;
+            return;
+        }
+
+        driving = true;
+        statusMessage = "読み込み完了。運転を開始しました。";
     }
 
     private Texture2D GetScenarioPreview(BveScenarioInfo info)
