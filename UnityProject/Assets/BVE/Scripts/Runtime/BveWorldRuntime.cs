@@ -923,7 +923,10 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
         // Start with the complete estimated consist inside the sampled rail
         // instead of placing its rear cars before the first available sample.
-        double trainStartTrackPosition = drivingRail.Samples[0].TrackPosition;
+        double routeStartTrackPosition = drivingRail.Samples[0].TrackPosition;
+        double routeEndTrackPosition =
+            drivingRail.Samples[drivingRail.Samples.Count - 1].TrackPosition;
+        double trainStartTrackPosition = routeStartTrackPosition;
         BveVehicleConsistLayout launchLayout;
         string layoutDiagnostic;
         if (loadResult.VehicleParameters != null &&
@@ -932,6 +935,15 @@ public sealed class BveWorldRuntime : MonoBehaviour
         {
             trainStartTrackPosition +=
                 launchLayout.CarLengthM * (launchLayout.Cars.Count - 1) * 0.5;
+            // Very short routes may not contain the estimated full consist
+            // offset. Keep the initial controller position inside the sampled
+            // rail range rather than failing Initialize() before the first frame.
+            if (trainStartTrackPosition > routeEndTrackPosition)
+            {
+                trainStartTrackPosition = routeEndTrackPosition;
+                loadResult.Diagnostics.Add(
+                    "路線長が編成長より短いため、仮車両の開始位置を線路終端に調整しました。");
+            }
         }
 
         GameObject train = new GameObject("BVE Player Train Preview");
