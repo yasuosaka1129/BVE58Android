@@ -76,20 +76,44 @@ namespace UnityEngine
     {
         public static readonly GUIContent none = new GUIContent();
     }
+    public enum TextAnchor { UpperLeft, MiddleCenter }
+    public enum FontStyle { Normal, Bold }
+    public enum ScaleMode { StretchToFill, ScaleAndCrop, ScaleToFit }
+    public sealed class GUIStyleState { public Color textColor; }
+    public sealed class GUIStyle
+    {
+        public GUIStyleState normal = new GUIStyleState();
+        public int fontSize;
+        public FontStyle fontStyle;
+        public TextAnchor alignment;
+        public bool wordWrap;
+        public GUIStyle() { }
+        public GUIStyle(GUIStyle other) { }
+    }
+    public sealed class GUISkin
+    {
+        public GUIStyle label = new GUIStyle();
+        public GUIStyle box = new GUIStyle();
+    }
     public static class GUI
     {
         public static Matrix4x4 matrix;
         public static Color color = new Color(1f, 1f, 1f, 1f);
+        public static bool enabled = true;
+        public static GUISkin skin = new GUISkin();
         public static bool Button(Rect position, string text) { return false; }
+        public static bool Button(Rect position, GUIContent content) { return false; }
         public static void BeginGroup(Rect position) { }
         public static void EndGroup() { }
         public static void Box(Rect position, string text) { }
         public static void Box(Rect position, GUIContent content) { }
         public static void Label(Rect position, string text) { }
+        public static void Label(Rect position, string text, GUIStyle style) { }
         public static string TextField(Rect position, string text) { return text; }
         public static Vector2 BeginScrollView(Rect position, Vector2 scrollPosition, Rect viewRect) { return scrollPosition; }
         public static void EndScrollView() { }
         public static void DrawTexture(Rect position, Texture texture) { }
+        public static void DrawTexture(Rect position, Texture texture, ScaleMode mode) { }
         public static void DrawTextureWithTexCoords(Rect position, Texture texture, Rect texCoords) { }
         public static float HorizontalSlider(Rect position, float value, float leftValue, float rightValue) { return value; }
     }
