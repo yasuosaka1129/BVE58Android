@@ -3,9 +3,10 @@ using System.Collections.Generic;
 using System.Globalization;
 
 /// <summary>
-/// Result of interpreting the geometry-related subset of a route timeline.
-/// Only Rail(index), Curve(radius), and Gradient(per-mille) are interpreted.
-/// Other commands are retained as diagnostics and are not executed.
+/// Result of interpreting the currently supported geometry-related subset
+/// of a route timeline: player-rail curve/gradient state and named-track
+/// position, interpolation, gauge and cant state. Unsupported commands are
+/// retained as diagnostics and are not executed.
 /// </summary>
 [Serializable]
 public sealed class BveRouteTrackStateResult
@@ -17,9 +18,10 @@ public sealed class BveRouteTrackStateResult
 }
 
 /// <summary>
-/// Converts a syntax-only route timeline into independent, piecewise-constant
-/// state streams for each selected rail. This is a deliberately limited
-/// interpreter, not a complete implementation of BVE route semantics.
+/// Converts a syntax-only route timeline into independent state streams
+/// for the player rail and supported named tracks. Position and cant transitions
+/// are retained for geometry sampling. This is not a complete implementation
+/// of BVE route semantics.
 /// </summary>
 public static class BveRouteTrackStateInterpreter
 {
