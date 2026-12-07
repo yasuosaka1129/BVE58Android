@@ -2364,6 +2364,22 @@ internal static class Program
             Math.Abs(lastCarPose.TrackPosition - 30.0) < 1e-6 &&
             firstCarPose.TrackPosition > lastCarPose.TrackPosition,
             "per-car positions were not distributed around the consist center");
+
+        var shortRouteVehicle = new UnityEngine.GameObject("Short Route Vehicle");
+        var shortRouteController = new BveVehicleRuntimeController();
+        Assert(shortRouteController.InitializeFromScenarioLoadResult(
+            shortRouteVehicle, geometry, 5.0, loadResult, out diagnostic),
+            "short-route consist controller initialization failed: " + diagnostic);
+        BveVehiclePose edgeCarPose;
+        Assert(shortRouteController.TryGetConsistCarPose(
+            2, out edgeCarPose, out diagnostic) &&
+            Math.Abs(edgeCarPose.TrackPosition - 0.0) < 1e-6,
+            "a consist car extending before the route start was not kept on the rail range");
+        Assert(shortRouteController.TryGetConsistCarFeaturePose(
+            2, -shortRouteController.ConsistLayout.CarLengthM * 0.5,
+            0.0, 0.0, out edgeCarPose, out diagnostic) &&
+            Math.Abs(edgeCarPose.TrackPosition - 0.0) < 1e-6,
+            "a rear coupler extending beyond the route start was not clamped to the rail range");
         Assert(!controller.TryGetConsistCarPose(
             3, out firstCarPose, out diagnostic),
             "out-of-range consist car index was accepted");
