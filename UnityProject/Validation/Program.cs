@@ -1117,6 +1117,46 @@ internal static class Program
         Assert(modelObject.Diagnostics.Count == 0,
             "Unity model factory retained an obsolete texture limitation diagnostic");
 
+        // A concave L-shaped face must be triangulated without the
+        // overlapping/outside triangles produced by a simple fan split.
+        var concave = new BveXMesh();
+        concave.Name = "Concave";
+        concave.Vertices.Add(new BveXVector3 { X = 0f, Y = 0f, Z = 0f });
+        concave.Vertices.Add(new BveXVector3 { X = 2f, Y = 0f, Z = 0f });
+        concave.Vertices.Add(new BveXVector3 { X = 2f, Y = 1f, Z = 0f });
+        concave.Vertices.Add(new BveXVector3 { X = 1f, Y = 0.5f, Z = 0f });
+        concave.Vertices.Add(new BveXVector3 { X = 0f, Y = 1f, Z = 0f });
+        concave.Faces.Add(new[] { 0, 1, 2, 3, 4 });
+        BveXUnityMeshResult concaveResult =
+            BveXUnityMeshBuilder.Build(concave, "Concave");
+        Assert(concaveResult.IsValid &&
+            concaveResult.Mesh.SubmeshTriangles[0].Count == 9,
+            "concave .x polygon was not split into three triangles");
+        double triangleArea = 0.0;
+        List<int> concaveIndices = concaveResult.Mesh.SubmeshTriangles[0];
+        for (int i = 0; i < concaveIndices.Count; i += 3)
+        {
+            UnityEngine.Vector3 a = concaveResult.Mesh.Vertices[concaveIndices[i]];
+            UnityEngine.Vector3 b = concaveResult.Mesh.Vertices[concaveIndices[i + 1]];
+            UnityEngine.Vector3 c = concaveResult.Mesh.Vertices[concaveIndices[i + 2]];
+            triangleArea += Math.Abs(((double)b.x - a.x) * (c.y - a.y) -
+                ((double)b.y - a.y) * (c.x - a.x)) * 0.5;
+        }
+        Assert(Math.Abs(triangleArea - 1.5) < 1e-6,
+            "concave polygon triangulation changed the source polygon area");
+        concave.Faces[0] = new[] { 4, 3, 2, 1, 0 };
+        BveXUnityMeshResult reversedConcave =
+            BveXUnityMeshBuilder.Build(concave, "Reversed Concave");
+        Assert(reversedConcave.IsValid &&
+            reversedConcave.Mesh.SubmeshTriangles[0].Count == 9,
+            "reversed-winding concave polygon could not be triangulated");
+        concave.Faces[0] = new[] { 0, 1, 2, 1, 4 };
+        BveXUnityMeshResult degenerateConcave =
+            BveXUnityMeshBuilder.Build(concave, "Invalid Concave");
+        Assert(!degenerateConcave.IsValid &&
+            degenerateConcave.Diagnostics.Count > 0,
+            "degenerate concave polygon was accepted");
+
         parsed.Meshes[0].Materials[0].Red = float.NaN;
         Assert(!BveXUnityMaterialBuilder.TryBuild(
             parsed.Meshes[0], out materials, out materialDiagnostics) &&
