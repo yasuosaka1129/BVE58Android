@@ -201,10 +201,41 @@ namespace UnityEngine
 
     public sealed class Material : Object
     {
+        private readonly Dictionary<string, float> floats =
+            new Dictionary<string, float>();
+        private readonly Dictionary<string, Color> colors =
+            new Dictionary<string, Color>();
+        private readonly HashSet<string> keywords = new HashSet<string>();
         public string name;
         public Color color;
         public Texture mainTexture;
         public Material(Shader shader) { }
+        public bool HasProperty(string propertyName)
+        {
+            return propertyName == "_Glossiness" ||
+                propertyName == "_SpecColor" ||
+                propertyName == "_EmissionColor";
+        }
+        public void SetFloat(string propertyName, float value)
+        {
+            floats[propertyName] = value;
+        }
+        public float GetFloat(string propertyName)
+        {
+            float value;
+            return floats.TryGetValue(propertyName, out value) ? value : 0f;
+        }
+        public void SetColor(string propertyName, Color value)
+        {
+            colors[propertyName] = value;
+        }
+        public Color GetColor(string propertyName)
+        {
+            Color value;
+            return colors.TryGetValue(propertyName, out value) ? value : new Color();
+        }
+        public void EnableKeyword(string keyword) { keywords.Add(keyword); }
+        public bool IsKeywordEnabled(string keyword) { return keywords.Contains(keyword); }
     }
 
 
