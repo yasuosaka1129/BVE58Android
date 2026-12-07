@@ -9,6 +9,7 @@ internal static class Program
     {
         try
         {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             TestCommandChainAndArguments();
             TestFreeObjParser();
             TestRouteParseAndTimeline();
