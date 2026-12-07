@@ -746,10 +746,10 @@ internal static class Program
 
         BveRouteDocument namedTrackInterpolationDocument = BveRouteTextParser.Parse(
             "named-track-position-interpolation.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Track['Platform'].Position(5, 2)\\n" +
-            "100; .Track['Platform'].Position()\\n" +
-            "200; .Track['Platform'].X.Interpolate()\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track['Platform'].Position(5, 2)\n" +
+            "100; .Track['Platform'].Position()\n" +
+            "200; .Track['Platform'].X.Interpolate()\n");
         BveRouteTrackStateResult namedTrackInterpolationResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(namedTrackInterpolationDocument));
@@ -771,8 +771,8 @@ internal static class Program
 
         BveRouteDocument duplicateNamedTrackPositionDocument = BveRouteTextParser.Parse(
             "duplicate-named-track-position.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Track['Right'].Position(3, 0); .Track['Right'].Position(8, 0)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track['Right'].Position(3, 0); .Track['Right'].Position(8, 0)\n");
         BveRouteTrackStateResult duplicateNamedTrackPositionResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(duplicateNamedTrackPositionDocument));
