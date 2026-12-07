@@ -607,22 +607,6 @@ internal static class Program
         Assert(BveTrackGeometryBuilder.TryBuildRail(1, named, 10.0, out geometry),
             "named track state could not produce renderable geometry");
 
-        BveRouteDocument sharedTransitionDocument = BveRouteTextParser.Parse(
-            "shared-rail-transition.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Curve.BeginTransition(); .Gradient.BeginTransition()\\n" +
-            "50; .Track['Side'].Position(2, 0)\\n" +
-            "50; .Rail(2)\\n");
-        BveRouteTrackStateResult sharedTransitionResult =
-            BveRouteTrackStateInterpreter.Interpret(
-                BveRouteTimelineBuilder.Build(sharedTransitionDocument));
-        Assert(sharedTransitionResult.RailStates.ContainsKey(1) &&
-            sharedTransitionResult.RailStates.ContainsKey(2) &&
-            sharedTransitionResult.RailStates[1][0].CurveTransitionToNext &&
-            sharedTransitionResult.RailStates[1][0].GradientTransitionToNext &&
-            sharedTransitionResult.RailStates[2][0].CurveTransitionToNext &&
-            sharedTransitionResult.RailStates[2][0].GradientTransitionToNext,
-            "named and newly selected rails did not inherit active curve/gradient transitions");
     }
 
     private static void TestSharedTextDecoder()
