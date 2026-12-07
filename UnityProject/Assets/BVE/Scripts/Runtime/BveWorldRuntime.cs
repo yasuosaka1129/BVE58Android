@@ -1164,7 +1164,6 @@ public sealed class BveWorldRuntime : MonoBehaviour
                         replacementMeshes.Add(groundMesh);
                         GameObject groundObject = new GameObject("BVE Route Ground Base");
                         groundObject.transform.SetParent(replacementRoot.transform, false);
-                        groundObject.transform.SetAsFirstSibling();
                         MeshFilter groundFilter = groundObject.AddComponent<MeshFilter>();
                         groundFilter.sharedMesh = groundMesh;
                         MeshRenderer groundRenderer = groundObject.AddComponent<MeshRenderer>();
