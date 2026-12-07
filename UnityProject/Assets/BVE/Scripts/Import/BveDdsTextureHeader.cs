@@ -14,6 +14,8 @@ public sealed class BveDdsTextureInfo
     public int MipMapCount;
     public string FourCc;
     public bool HasDx10Header;
+    public int DataOffset;
+    public long CompressedDataSize;
     public string Diagnostic;
 }
 
@@ -116,7 +118,9 @@ public static class BveDdsTextureHeader
         info.Height = (int)height;
         info.MipMapCount = (int)effectiveMipCount;
         info.FourCc = fourCc;
-        info.HasDx10Header = fourCc == "DX10";
+        info.HasDx10Header = false;
+        info.DataOffset = headerLength;
+        info.CompressedDataSize = requiredBytes;
         return true;
     }
 
