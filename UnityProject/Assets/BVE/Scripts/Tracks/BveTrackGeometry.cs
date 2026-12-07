@@ -66,7 +66,7 @@ public struct BveRouteVector3
 }
 
 /// <summary>
-/// Piecewise-constant rail state at a route distance.
+/// Rail state at a route distance, including intervals that interpolate to the next state.
 /// CurveRadius is signed metres; zero means straight. Gradient is rise/run.
 /// Offsets are measured in metres from the shared route reference alignment.
 /// </summary>
@@ -91,7 +91,7 @@ public sealed class BveRailState
     public int CantInterpolationFunction;
     // Interpolate radius and cant toward the next state over this interval.
     public bool CurveTransitionToNext;
-    // Other-track X/Y coordinates interpolate linearly to the next Track command.
+    // Other-track X/Y coordinates interpolate to the next Track command using SetFunction.
     public bool TrackPositionTransitionToNext;
     // True only after an explicit Track[key].Position/X/Y position command.
     public bool HasTrackPosition;
