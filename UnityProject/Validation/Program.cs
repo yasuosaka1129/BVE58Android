@@ -807,6 +807,21 @@ internal static class Program
             geometry.Samples[2].Position.Y > 0.0,
             "named-track cant transition or rotation-center offset was not reflected in geometry");
 
+        BveRouteDocument independentNamedTrackCantDocument = BveRouteTextParser.Parse(
+            "independent-named-track-cant.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Curve.Gauge(1.067); .Curve.Begin(500, 0.08); " +
+            ".Track['Outer'].Position(2, 0)\\n");
+        BveRouteTrackStateResult independentNamedTrackCantResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(independentNamedTrackCantDocument));
+        BveRailState independentNamedTrackState =
+            independentNamedTrackCantResult.RailStates[1][0];
+        Assert(Math.Abs(independentNamedTrackState.CurveRadius - 500.0) < 1e-9 &&
+            Math.Abs(independentNamedTrackState.Cant) < 1e-9 &&
+            Math.Abs(independentNamedTrackState.Gauge - 1.435) < 1e-9,
+            "new named tracks did not inherit player alignment while retaining their own default cant and gauge");
+
     }
 
     private static void TestSharedTextDecoder()
