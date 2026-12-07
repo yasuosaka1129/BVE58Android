@@ -11,6 +11,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 {
     private readonly BveScenarioSession session = new BveScenarioSession();
     private readonly BveScenarioListModel scenarioList = new BveScenarioListModel();
+    private readonly Dictionary<string, Texture2D> scenarioPreviewCache =
+        new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
     private BveWorldRuntime world;
     private int selectedScenarioIndex = -1;
     private int selectedRouteIndex;
@@ -185,11 +187,12 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             float contentTop = y;
             float viewportHeight = Math.Max(80f, buttonY - contentTop - 8f);
             BveScenarioInfo selected = scenarioList.SelectedScenario;
+            const float scenarioCardHeight = 112f;
             int scenarioRows = Math.Max(1, scenarioList.VisibleScenarios.Count);
             int routeRows = selected == null || selected.ResolvedRoutes == null
                 ? 1 : Math.Max(1, selected.ResolvedRoutes.Count);
             int vehicleRows = Math.Max(1, session.VehicleFiles.Count);
-            float contentHeight = 24f + scenarioRows * rowHeight +
+            float contentHeight = 24f + scenarioRows * scenarioCardHeight +
                 (selected == null ? 0f : 24f + routeRows * rowHeight +
                     58f + vehicleRows * rowHeight + 24f);
             portraitContentScrollPosition = GUI.BeginScrollView(
@@ -200,7 +203,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             float contentY = 0f;
             GUI.Label(new Rect(4f, contentY, width - 40f, 24f), "路線（シナリオ）");
             contentY += 24f;
-            DrawScenarioRows(4f, ref contentY, width - 40f, rowHeight);
+            DrawScenarioRows(4f, ref contentY, width - 40f, scenarioCardHeight);
 
             if (selected != null)
             {
@@ -281,7 +284,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         selectedScenarioIndex = scenarioList.SelectedIndex;
         IList<BveScenarioInfo> scenarios = scenarioList.VisibleScenarios;
         float scenarioViewportHeight = Math.Max(rowHeight, bottom - (top + 54f));
-        float scenarioContentHeight = Math.Max(scenarioViewportHeight, scenarios.Count * rowHeight);
+        const float scenarioCardHeight = 104f;
+        float scenarioContentHeight = Math.Max(scenarioViewportHeight, scenarios.Count * scenarioCardHeight);
         Rect scenarioViewport = new Rect(scenarioX + 4f, top + 54f,
             scenarioWidth - 8f, scenarioViewportHeight);
         scenarioScrollPosition = GUI.BeginScrollView(scenarioViewport,
@@ -291,15 +295,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             BveScenarioInfo info = scenarios[i];
             string title = string.IsNullOrWhiteSpace(info.Title) ? info.SourceName : info.Title;
-            if (GUI.Button(new Rect(0f, y, scenarioWidth - 28f, rowHeight - 2f),
-                (i == scenarioList.SelectedIndex ? "▶ " : "") + title))
-            {
-                scenarioList.Select(i);
-                selectedScenarioIndex = i;
-                selectedRouteIndex = 0;
-                routeScrollPosition = Vector2.zero;
-            }
-            y += rowHeight;
+            DrawScenarioCard(info, i, new Rect(0f, y, scenarioWidth - 28f, scenarioCardHeight - 5f));
+            y += scenarioCardHeight;
         }
         GUI.EndScrollView();
 
@@ -375,29 +372,107 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             StartSelectedRoute();
     }
 
-    private void DrawScenarioRows(float x, ref float y, float width, float rowHeight)
+    private void DrawScenarioRows(float x, ref float y, float width, float cardHeight)
     {
         IList<BveScenarioInfo> entries = scenarioList.VisibleScenarios;
-        int visible = entries.Count;
-        for (int i = 0; i < visible; i++)
+        for (int i = 0; i < entries.Count; i++)
         {
-            BveScenarioInfo info = entries[i];
-            string title = string.IsNullOrWhiteSpace(info.Title)
-                ? info.SourceName : info.Title;
-            if (GUI.Button(new Rect(x, y, width, rowHeight - 3f),
-                (i == scenarioList.SelectedIndex ? "▶ " : "") + title))
-            {
-                scenarioList.Select(i);
-                selectedScenarioIndex = i;
-                selectedRouteIndex = 0;
-            }
-            y += rowHeight;
+            DrawScenarioCard(entries[i], i,
+                new Rect(x, y, width, cardHeight - 5f));
+            y += cardHeight;
         }
         if (entries.Count == 0)
         {
             GUI.Label(new Rect(x, y, width, 28f), "該当するシナリオがありません。");
             y += 30f;
         }
+    }
+
+    /// <summary>Displays a BVE-style scenario tile with its preview and metadata.</summary>
+    private void DrawScenarioCard(BveScenarioInfo info, int index, Rect rect)
+    {
+        if (info == null) return;
+        bool selected = index == scenarioList.SelectedIndex;
+        if (GUI.Button(rect, GUIContent.none))
+        {
+            scenarioList.Select(index);
+            selectedScenarioIndex = index;
+            selectedRouteIndex = 0;
+            routeScrollPosition = Vector2.zero;
+        }
+
+        float padding = 7f;
+        float imageWidth = Mathf.Min(124f, rect.width * 0.34f);
+        Rect imageRect = new Rect(rect.x + padding, rect.y + padding,
+            Mathf.Max(48f, imageWidth), Mathf.Max(42f, rect.height - padding * 2f));
+        Texture2D preview = GetScenarioPreview(info);
+        if (preview != null)
+            GUI.DrawTexture(imageRect, preview, ScaleMode.ScaleToFit, true);
+        else
+            GUI.Box(imageRect, "BVE\nSCENARIO");
+
+        float textX = imageRect.xMax + 9f;
+        float textWidth = Mathf.Max(30f, rect.xMax - textX - padding);
+        float lineY = rect.y + padding;
+        string title = string.IsNullOrWhiteSpace(info.Title)
+            ? info.SourceName : info.Title;
+        GUI.Label(new Rect(textX, lineY, textWidth, 22f),
+            (selected ? "▶ " : "") + title);
+        lineY += 23f;
+        if (!string.IsNullOrWhiteSpace(info.RouteTitle))
+        {
+            GUI.Label(new Rect(textX, lineY, textWidth, 18f), "路線: " + info.RouteTitle);
+            lineY += 18f;
+        }
+        string author = string.IsNullOrWhiteSpace(info.Author) ? "作者情報なし" : info.Author;
+        GUI.Label(new Rect(textX, lineY, textWidth, 18f), "作者: " + author);
+        lineY += 18f;
+        string detail = !string.IsNullOrWhiteSpace(info.Comment)
+            ? info.Comment : info.SourceName;
+        GUI.Label(new Rect(textX, lineY, textWidth, 18f), detail);
+    }
+
+    private Texture2D GetScenarioPreview(BveScenarioInfo info)
+    {
+        if (info == null || string.IsNullOrWhiteSpace(info.ResolvedImagePath) ||
+            session.AttachedTree == null)
+            return null;
+
+        Texture2D cached;
+        if (scenarioPreviewCache.TryGetValue(info.ResolvedImagePath, out cached))
+            return cached;
+
+        try
+        {
+            byte[] bytes = session.AttachedTree.ReadAllBytes(info.ResolvedImagePath);
+            // Avoid allocating textures from unexpectedly large scenario image files.
+            if (bytes == null || bytes.Length == 0 || bytes.Length > 8 * 1024 * 1024)
+            {
+                scenarioPreviewCache[info.ResolvedImagePath] = null;
+                return null;
+            }
+
+            var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            if (!texture.LoadImage(bytes, true))
+            {
+                Destroy(texture);
+                texture = null;
+            }
+            scenarioPreviewCache[info.ResolvedImagePath] = texture;
+            return texture;
+        }
+        catch
+        {
+            scenarioPreviewCache[info.ResolvedImagePath] = null;
+            return null;
+        }
+    }
+
+    private void OnDestroy()
+    {
+        foreach (KeyValuePair<string, Texture2D> item in scenarioPreviewCache)
+            if (item.Value != null) Destroy(item.Value);
+        scenarioPreviewCache.Clear();
     }
 
     private void DrawRouteRows(
