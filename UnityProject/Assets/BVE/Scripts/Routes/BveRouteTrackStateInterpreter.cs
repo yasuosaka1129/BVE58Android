@@ -72,8 +72,6 @@ public static class BveRouteTrackStateInterpreter
                         activeStates, 0, command.TrackPosition);
                     namedState.CurveRadius = playerState.CurveRadius;
                     namedState.Gradient = playerState.Gradient;
-                    namedState.Cant = playerState.Cant;
-                    namedState.Gauge = playerState.Gauge;
                     namedState.CurveTransitionToNext = playerState.CurveTransitionToNext;
                     namedState.GradientTransitionToNext = playerState.GradientTransitionToNext;
                     namedState.CurveInterpolationFunction =
@@ -93,6 +91,81 @@ public static class BveRouteTrackStateInterpreter
                         MarkLastStateForTrackPositionInterpolation(
                             result, namedRailIndex, command.TrackPosition);
                         namedState.TrackPositionInterpolationFunction = function;
+                        AppendState(result, namedRailIndex, command.TrackPosition, namedState);
+                    }
+                    else if (string.Equals(trackCommand, "Cant.SetGauge",
+                        StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(trackCommand, "Gauge",
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        double gauge;
+                        if (!TryReadSingleDouble(command, out gauge) || gauge <= 0.0)
+                        {
+                            AddDiagnostic(result, command,
+                                "Track[key].Cant.SetGauge は正の軌間値（メートル）が必要です。");
+                            continue;
+                        }
+                        namedState.Gauge = gauge;
+                        AppendState(result, namedRailIndex, command.TrackPosition, namedState);
+                    }
+                    else if (string.Equals(trackCommand, "Cant.SetCenter",
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        double center;
+                        if (!TryReadSingleDouble(command, out center))
+                        {
+                            AddDiagnostic(result, command,
+                                "Track[key].Cant.SetCenter は有限の X 座標が必要です。");
+                            continue;
+                        }
+                        namedState.CantCenter = center;
+                        AppendState(result, namedRailIndex, command.TrackPosition, namedState);
+                    }
+                    else if (string.Equals(trackCommand, "Cant.BeginTransition",
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (!command.HasParentheses || command.Arguments == null ||
+                            command.Arguments.Count != 0)
+                        {
+                            AddDiagnostic(result, command,
+                                "Track[key].Cant.BeginTransition は引数なしで指定してください。");
+                            continue;
+                        }
+                        // The transition begins here; preserve the current cant
+                        // as a new anchor for the following Cant.Begin/Interpolate.
+                        AppendState(result, namedRailIndex, command.TrackPosition, namedState);
+                    }
+                    else if (string.Equals(trackCommand, "Cant.Begin",
+                        StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(trackCommand, "Cant.End",
+                            StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(trackCommand, "Cant.Interpolate",
+                            StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(trackCommand, "Cant",
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        bool isEnd = string.Equals(trackCommand, "Cant.End",
+                            StringComparison.OrdinalIgnoreCase);
+                        if (!command.HasParentheses || command.Arguments == null ||
+                            command.Arguments.Count > 1 ||
+                            (isEnd && command.Arguments.Count != 0))
+                        {
+                            AddDiagnostic(result, command,
+                                "Track[key].Cant.Begin/End/Interpolate は0～1個の数値引数が必要です。");
+                            continue;
+                        }
+                        double cant = isEnd ? 0.0 : namedState.Cant;
+                        if (command.Arguments.Count == 1 &&
+                            !TryReadArgument(command, 0, out cant))
+                        {
+                            AddDiagnostic(result, command,
+                                "Track[key].Cant の値が不正です。");
+                            continue;
+                        }
+                        MarkLastStateForCantInterpolation(
+                            result, namedRailIndex, command.TrackPosition);
+                        namedState.Cant = cant;
+                        namedState.CantTransitionToNext = false;
                         AppendState(result, namedRailIndex, command.TrackPosition, namedState);
                     }
                     else if (string.Equals(trackCommand, "Position",
@@ -503,6 +576,20 @@ public static class BveRouteTrackStateInterpreter
             previous.TrackPositionTransitionToNext = true;
     }
 
+    private static void MarkLastStateForCantInterpolation(
+        BveRouteTrackStateResult result, int railIndex, double destinationPosition)
+    {
+        List<BveRailState> states;
+        if (!result.RailStates.TryGetValue(railIndex, out states) ||
+            states == null || states.Count == 0)
+            return;
+
+        BveRailState previous = states[states.Count - 1];
+        if (previous != null &&
+            previous.TrackPosition < destinationPosition - 1e-9)
+            previous.CantTransitionToNext = true;
+    }
+
     private static void MarkLastStateForGradientInterpolation(
         BveRouteTrackStateResult result, int railIndex, double destinationPosition)
     {
@@ -574,6 +661,8 @@ public static class BveRouteTrackStateInterpreter
             Gradient = activeState.Gradient,
             Cant = activeState.Cant,
             Gauge = activeState.Gauge,
+            CantCenter = activeState.CantCenter,
+            CantTransitionToNext = activeState.CantTransitionToNext,
             CurveTransitionToNext = activeState.CurveTransitionToNext,
             TrackPositionTransitionToNext = activeState.TrackPositionTransitionToNext,
             HasTrackPosition = activeState.HasTrackPosition,
