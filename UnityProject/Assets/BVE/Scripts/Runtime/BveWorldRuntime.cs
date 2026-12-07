@@ -185,6 +185,29 @@ public static class BveTrackSleeperMeshBuilder
             return false;
         }
 
+        // Validate the complete sample stream before interpolation. A locally
+        // valid pair is not enough: an out-of-order point can otherwise make
+        // sleeper placement silently skip part of the route.
+        double previousDistance = double.NegativeInfinity;
+        for (int i = 0; i < geometry.Samples.Count; i++)
+        {
+            BveRailSample sample = geometry.Samples[i];
+            if (sample == null || !IsFinite(sample.TrackPosition) ||
+                sample.TrackPosition <= previousDistance ||
+                !IsUnityRepresentableVector(sample.Position) ||
+                !IsUnityRepresentableVector(sample.Tangent) ||
+                !IsUnityRepresentableVector(sample.Normal) ||
+                !IsUnityRepresentableVector(sample.Binormal) ||
+                sample.Tangent.Magnitude <= 1e-9 ||
+                sample.Normal.Magnitude <= 1e-9 ||
+                sample.Binormal.Magnitude <= 1e-9)
+            {
+                diagnostic = "枕木位置の線路サンプルが不正です（項目 " + i + "）。";
+                return false;
+            }
+            previousDistance = sample.TrackPosition;
+        }
+
         var vertices = new List<Vector3>();
         var triangles = new List<int>();
         double next = Math.Ceiling(start / spacing) * spacing;
@@ -304,6 +327,14 @@ public static class BveTrackSleeperMeshBuilder
     private static bool IsFiniteVector(BveRouteVector3 value)
     {
         return IsFinite(value.X) && IsFinite(value.Y) && IsFinite(value.Z);
+    }
+
+    private static bool IsUnityRepresentableVector(BveRouteVector3 value)
+    {
+        return IsFiniteVector(value) &&
+            value.X <= float.MaxValue && value.X >= -float.MaxValue &&
+            value.Y <= float.MaxValue && value.Y >= -float.MaxValue &&
+            value.Z <= float.MaxValue && value.Z >= -float.MaxValue;
     }
 
     private static bool IsFinite(float value)
