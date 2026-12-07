@@ -385,13 +385,19 @@ public static class BveTrackBallastMeshBuilder
         }
 
         var vertices = new List<Vector3>(geometry.Samples.Count * 4);
+        var uvs = new List<Vector2>(geometry.Samples.Count * 4);
         var triangles = new List<int>((geometry.Samples.Count - 1) * 24);
+        double firstDistance = geometry.Samples[0] == null
+            ? 0.0 : geometry.Samples[0].TrackPosition;
         double previousDistance = double.NegativeInfinity;
         for (int i = 0; i < geometry.Samples.Count; i++)
         {
             BveRailSample sample = geometry.Samples[i];
             if (sample == null || !IsFinite(sample.TrackPosition) ||
+                sample.TrackPosition < 0.0 ||
                 sample.TrackPosition <= previousDistance ||
+                !IsFinite((sample.TrackPosition - firstDistance) / 10.0) ||
+                Math.Abs((sample.TrackPosition - firstDistance) / 10.0) > float.MaxValue ||
                 !IsFiniteVector(sample.Position) || !IsFiniteVector(sample.Normal) ||
                 !IsFiniteVector(sample.Binormal) ||
                 sample.Normal.Magnitude <= 1e-9 || sample.Binormal.Magnitude <= 1e-9)
@@ -413,6 +419,11 @@ public static class BveTrackBallastMeshBuilder
             AddVertex(vertices, topCenter + across);
             AddVertex(vertices, bottomCenter - across);
             AddVertex(vertices, bottomCenter + across);
+            float longitudinalUv = (float)((sample.TrackPosition - firstDistance) / 10.0);
+            uvs.Add(new Vector2(0f, longitudinalUv));
+            uvs.Add(new Vector2(1f, longitudinalUv));
+            uvs.Add(new Vector2(0f, longitudinalUv));
+            uvs.Add(new Vector2(1f, longitudinalUv));
 
             if (i > 0)
             {
@@ -434,6 +445,7 @@ public static class BveTrackBallastMeshBuilder
         if (vertices.Count > 65535)
             mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
         mesh.SetVertices(vertices);
+        mesh.SetUVs(0, uvs);
         mesh.subMeshCount = 1;
         mesh.SetTriangles(triangles, 0, false);
         mesh.RecalculateNormals();
