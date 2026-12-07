@@ -83,6 +83,8 @@ public sealed class BveRailState
     public double Gauge = 1.435;
     // Interpolate radius and cant toward the next state over this interval.
     public bool CurveTransitionToNext;
+    // Vertical-curve interpolation from this state to the next state.
+    public bool GradientTransitionToNext;
     // 0 = half-sine, 1 = linear (BVE Curve.SetFunction).
     public int CurveInterpolationFunction;
 }
@@ -211,7 +213,15 @@ public static class BveTrackGeometryBuilder
                     x += step * Math.Sin(middleHeading);
                 }
 
-                y += step * active.Gradient;
+                double gradient = active.Gradient;
+                if (active.GradientTransitionToNext)
+                {
+                    double gradientProgress = (distance + step * 0.5 - active.TrackPosition) /
+                        (next.TrackPosition - active.TrackPosition);
+                    gradientProgress = Math.Max(0.0, Math.Min(1.0, gradientProgress));
+                    gradient += (next.Gradient - gradient) * gradientProgress;
+                }
+                y += step * gradient;
                 heading = nextHeading;
                 distance = targetDistance;
                 if (!IsFinite(x) || !IsFinite(y) || !IsFinite(z))
