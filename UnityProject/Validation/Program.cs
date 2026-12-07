@@ -775,14 +775,14 @@ internal static class Program
         BveRouteDocument relativeHorizontalRadiusDocument = BveRouteTextParser.Parse(
             "named-track-relative-horizontal-radius.map",
             "BveTs Map 2.02:utf-8\n" +
-            "0; .Curve.Begin(500); .Track['Right'].Position(3, 0, 500, 0)\n" +
+            "0; .Curve.Begin(500); .Track['Right'].Position(3, 0, 500, 750)\n" +
             "100; .Track['Right'].Position(3, 0, 0, 0)\n");
         List<BveRailState> relativeHorizontalRadiusStates =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(relativeHorizontalRadiusDocument)).RailStates[1];
         Assert(relativeHorizontalRadiusStates.Count == 2 &&
             Math.Abs(relativeHorizontalRadiusStates[0].RelativeHorizontalRadius - 500.0) < 1e-9 &&
-            Math.Abs(relativeHorizontalRadiusStates[0].RelativeVerticalRadius) < 1e-9,
+            Math.Abs(relativeHorizontalRadiusStates[0].RelativeVerticalRadius - 750.0) < 1e-9,
             "Track[key].Position did not retain RadiusH and RadiusV independently");
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             1, relativeHorizontalRadiusStates, 10.0, out geometry) &&
