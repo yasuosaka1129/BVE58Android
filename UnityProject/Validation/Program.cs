@@ -694,7 +694,7 @@ internal static class Program
 
     private static void TestDdsTextureHeader()
     {
-        byte[] dds = new byte[128 + 65536];
+        byte[] dds = new byte[128 + 87392];
         dds[0] = (byte)'D';
         dds[1] = (byte)'D';
         dds[2] = (byte)'S';
@@ -717,11 +717,11 @@ internal static class Program
             info.MipMapCount == 9 && info.FourCc == "DXT1",
             "DDS header metadata was read incorrectly");
 
-        byte[] truncated = new byte[128];
-        Array.Copy(dds, truncated, 128);
+        byte[] truncated = new byte[dds.Length - 1];
+        Array.Copy(dds, truncated, truncated.Length);
         Assert(!BveDdsTextureHeader.TryRead(truncated, out info) &&
             !string.IsNullOrEmpty(info.Diagnostic),
-            "DDS with a missing compressed pixel payload was accepted");
+            "DDS with a truncated mipmap payload was accepted");
 
         byte[] oversized = (byte[])dds.Clone();
         SetUInt32(oversized, 16, 20000);
