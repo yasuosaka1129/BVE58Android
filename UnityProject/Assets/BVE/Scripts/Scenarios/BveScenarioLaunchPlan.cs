@@ -46,6 +46,26 @@ public sealed class BveScenarioLaunchPlanResult
 /// </summary>
 public static class BveScenarioLaunchPlanBuilder
 {
+    /// <summary>
+    /// Returns the first usable Vehicle candidate for automatic scenario-card
+    /// launch. A missing or invalid first reference falls back to route-only
+    /// launch, allowing the runtime's generic preview train to be used.
+    /// </summary>
+    public static int GetDefaultVehicleIndex(BveScenarioInfo scenario)
+    {
+        if (scenario == null || scenario.ResolvedVehicles == null ||
+            scenario.ResolvedVehicles.Count == 0)
+            return -1;
+
+        BveResolvedReference vehicle = scenario.ResolvedVehicles[0];
+        if (vehicle == null || !vehicle.Exists ||
+            string.IsNullOrWhiteSpace(vehicle.ResolvedPath) ||
+            !IsValidWeight(vehicle.Weight))
+            return -1;
+
+        return 0;
+    }
+
     /// <param name="scenario">Scenario selected in the scenario list.</param>
     /// <param name="routeIndex">Selected route candidate index.</param>
     /// <param name="vehicleIndex">
