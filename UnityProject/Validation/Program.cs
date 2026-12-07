@@ -1074,6 +1074,12 @@ internal static class Program
         Assert(mesh.subMeshCount == 1 &&
             mesh.SubmeshTriangles[0].Count == (geometry.Samples.Count - 1) * 24,
             "ballast top, sides, and underside were not triangulated");
+        Assert(mesh.Uvs.Count == geometry.Samples.Count * 4,
+            "ballast mesh did not provide UVs for all cross-section vertices");
+        Assert(Math.Abs(mesh.Uvs[0].x) < 0.0001f &&
+            Math.Abs(mesh.Uvs[1].x - 1f) < 0.0001f &&
+            Math.Abs(mesh.Uvs[4].y - 1f) < 0.0001f,
+            "ballast UVs did not span the width or repeat once per ten metres");
 
         Assert(!BveTrackBallastMeshBuilder.TryBuild(
             geometry, 1.067f, -0.1f, 0.22f, out mesh, out diagnostic) &&
