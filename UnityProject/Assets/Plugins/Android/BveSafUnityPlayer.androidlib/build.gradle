@@ -10,8 +10,8 @@ android {
     buildToolsVersion getProperty("unity.buildToolsVersion")
 
     compileOptions {
-        sourceCompatibility JavaVersion.valueOf(getProperty("unity.javaCompatibilityVersion"))
-        targetCompatibility JavaVersion.valueOf(getProperty("unity.javaCompatibilityVersion"))
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
     }
 
     defaultConfig {
