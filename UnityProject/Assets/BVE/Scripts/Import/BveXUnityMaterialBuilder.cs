@@ -53,9 +53,18 @@ public static class BveXUnityMaterialBuilder
             float alpha = sourceMaterial != null ? sourceMaterial.Alpha : 1f;
 
             if (!IsFinite(red) || !IsFinite(green) ||
-                !IsFinite(blue) || !IsFinite(alpha))
+                !IsFinite(blue) || !IsFinite(alpha) ||
+                sourceMaterial != null &&
+                (!IsFinite(sourceMaterial.Power) ||
+                 !IsFinite(sourceMaterial.SpecularRed) ||
+                 !IsFinite(sourceMaterial.SpecularGreen) ||
+                 !IsFinite(sourceMaterial.SpecularBlue) ||
+                 !IsFinite(sourceMaterial.EmissiveRed) ||
+                 !IsFinite(sourceMaterial.EmissiveGreen) ||
+                 !IsFinite(sourceMaterial.EmissiveBlue)))
             {
-                diagnostics.Add("材質 " + i + " に有限でない色成分があります。");
+                diagnostics.Add("材質 " + i +
+                    " に有限でない色・光沢・反射・発光成分があります。");
                 DisposeCreated(materials);
                 materials.Clear();
                 return false;
