@@ -273,6 +273,13 @@ public static class BveStructurePlacementSceneBuilder
                     MeshRenderer renderer = instance.AddComponent<MeshRenderer>();
                     if (sourceRenderer != null)
                         renderer.sharedMaterials = sourceRenderer.sharedMaterials;
+
+                    // Each placed scenery mesh has its own world position, so
+                    // distance LOD can cull it independently of the route origin.
+                    BveDistanceLodController lod =
+                        instance.AddComponent<BveDistanceLodController>();
+                    lod.Configure(new Renderer[] { renderer });
+
                     if (!result.Models.ContainsKey(placement.StructureIndex))
                         result.Models[placement.StructureIndex] =
                             new System.Collections.Generic.List<GameObject>();
