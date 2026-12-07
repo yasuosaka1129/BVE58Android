@@ -782,6 +782,31 @@ internal static class Program
             duplicateNamedTrackPositionResult.Diagnostics.Count > 0,
             "multiple named-track positions at one distance did not retain the first coordinate");
 
+        BveRouteDocument namedTrackCantDocument = BveRouteTextParser.Parse(
+            "named-track-cant.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Track['Outer'].Position(2, 0); .Track['Outer'].Cant.SetGauge(1.067); " +
+            ".Track['Outer'].Cant.SetCenter(1); .Track['Outer'].Cant.BeginTransition()\\n" +
+            "100; .Track['Outer'].Cant.Begin(0.10)\\n" +
+            "200; .Track['Outer'].Cant.End()\\n");
+        BveRouteTrackStateResult namedTrackCantResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(namedTrackCantDocument));
+        List<BveRailState> namedTrackCantStates = namedTrackCantResult.RailStates[1];
+        Assert(namedTrackCantStates.Count == 3 &&
+            Math.Abs(namedTrackCantStates[0].Gauge - 1.067) < 1e-9 &&
+            Math.Abs(namedTrackCantStates[0].CantCenter - 1.0) < 1e-9 &&
+            namedTrackCantStates[0].CantTransitionToNext &&
+            Math.Abs(namedTrackCantStates[1].Cant - 0.10) < 1e-9 &&
+            namedTrackCantStates[1].CantTransitionToNext &&
+            Math.Abs(namedTrackCantStates[2].Cant) < 1e-9,
+            "named-track cant gauge, center, begin transition or end was not interpreted");
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            1, namedTrackCantStates, 25.0, out geometry) &&
+            geometry.Samples[2].Binormal.Y > 0.0 &&
+            geometry.Samples[2].Position.Y > 0.0,
+            "named-track cant transition or rotation-center offset was not reflected in geometry");
+
     }
 
     private static void TestSharedTextDecoder()
