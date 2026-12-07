@@ -289,6 +289,8 @@ public static class BveTrackGeometryBuilder
                             ? active.CurveRadius +
                                 (next.CurveRadius - active.CurveRadius) * curveProgress
                             : active.CurveRadius,
+                        RelativeHorizontalRadius = active.RelativeHorizontalRadius,
+                        RelativeVerticalRadius = active.RelativeVerticalRadius,
                         Gradient = active.Gradient,
                         Cant = active.CantTransitionToNext
                             ? active.Cant + (next.Cant - active.Cant) * cantProgress
