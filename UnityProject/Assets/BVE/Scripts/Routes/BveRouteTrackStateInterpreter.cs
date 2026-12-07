@@ -90,6 +90,8 @@ public static class BveRouteTrackStateInterpreter
                                 "Track[key].SetFunction は 0（半正弦波）または 1（線形）が必要です。");
                             continue;
                         }
+                        MarkLastStateForTrackPositionInterpolation(
+                            result, namedRailIndex, command.TrackPosition);
                         namedState.TrackPositionInterpolationFunction = function;
                         AppendState(result, namedRailIndex, command.TrackPosition, namedState);
                     }
@@ -130,6 +132,7 @@ public static class BveRouteTrackStateInterpreter
                             result, namedRailIndex, command.TrackPosition);
                         namedState.LateralOffset = x;
                         namedState.VerticalOffset = y;
+                        namedState.HasTrackPosition = true;
                         namedState.TrackPositionTransitionToNext = false;
                         if (Math.Abs(relativeRadius) > 1e-9 ||
                             Math.Abs(relativePitch) > 1e-9)
@@ -173,6 +176,7 @@ public static class BveRouteTrackStateInterpreter
                             namedState.LateralOffset = offset;
                         else
                             namedState.VerticalOffset = offset;
+                        namedState.HasTrackPosition = true;
                         namedState.TrackPositionTransitionToNext = false;
                         if (Math.Abs(relativeRadius) > 1e-9)
                             AddDiagnostic(result, command,
@@ -481,6 +485,7 @@ public static class BveRouteTrackStateInterpreter
         List<BveRailState> states;
         return result.RailStates.TryGetValue(railIndex, out states) &&
             states != null && states.Count > 0 &&
+            states[states.Count - 1].HasTrackPosition &&
             Math.Abs(states[states.Count - 1].TrackPosition - position) < 1e-9;
     }
 
@@ -571,6 +576,7 @@ public static class BveRouteTrackStateInterpreter
             Gauge = activeState.Gauge,
             CurveTransitionToNext = activeState.CurveTransitionToNext,
             TrackPositionTransitionToNext = activeState.TrackPositionTransitionToNext,
+            HasTrackPosition = activeState.HasTrackPosition,
             TrackPositionInterpolationFunction = activeState.TrackPositionInterpolationFunction,
             GradientTransitionToNext = activeState.GradientTransitionToNext,
             CurveInterpolationFunction = activeState.CurveInterpolationFunction
