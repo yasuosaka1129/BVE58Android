@@ -1099,6 +1099,12 @@ internal static class Program
             "valid route ground mesh was not generated: " + diagnostic);
         Assert(mesh != null && mesh.Vertices.Count == geometry.Samples.Count * 2,
             "route ground mesh does not contain two vertices per rail sample");
+        Assert(mesh.Uvs.Count == geometry.Samples.Count * 2,
+            "route ground mesh does not contain texture coordinates");
+        Assert(Math.Abs(mesh.Uvs[0].x) < 0.0001f &&
+            Math.Abs(mesh.Uvs[1].y - 1f) < 0.0001f &&
+            mesh.Uvs[2].x > mesh.Uvs[0].x,
+            "route ground texture coordinates do not repeat by distance and span width");
         Assert(mesh.subMeshCount == 1 &&
             mesh.SubmeshTriangles[0].Count == (geometry.Samples.Count - 1) * 6,
             "route ground strip was not triangulated between adjacent samples");
