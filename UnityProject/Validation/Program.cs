@@ -1087,6 +1087,47 @@ internal static class Program
             built.Mesh.SubmeshTriangles[0].Count == 6,
             "quad was not emitted as two triangles in its material submesh");
 
+        // A DirectX MeshMaterialList assigns each polygon to its own material.
+        // Verify parser order, Unity submesh order and renderer material order together.
+        string multiMaterialFixture =
+            "xof 0303txt 0032\\n" +
+            "Mesh MultiMaterial { " +
+            "6; 0;0;0;, 1;0;0;, 0;1;0;, 2;0;0;, 3;0;0;, 2;1;0;; " +
+            "2; 3; 0,1,2;, 3; 3,4,5;; " +
+            "MeshMaterialList { 2; 2; 0,1;; " +
+            "Material RedMat { 1;0;0;1;; 8; 0;0;0;; 0;0;0;; " +
+            "TextureFilename { \\"red.png\\"; } } " +
+            "Material BlueMat { 0;0;1;1;; 8; 0;0;0;; 0;0;0;; " +
+            "TextureFilename { \\"blue.png\\"; } } } }";
+        BveXModel multiMaterialModel =
+            BveXModelParser.Parse(multiMaterialFixture);
+        Assert(multiMaterialModel.IsValid &&
+            multiMaterialModel.Meshes[0].Materials.Count == 2 &&
+            multiMaterialModel.Meshes[0].FaceMaterialIndices.Count == 2 &&
+            multiMaterialModel.Meshes[0].FaceMaterialIndices[0] == 0 &&
+            multiMaterialModel.Meshes[0].FaceMaterialIndices[1] == 1 &&
+            multiMaterialModel.Meshes[0].Materials[0].TextureFilename == "red.png" &&
+            multiMaterialModel.Meshes[0].Materials[1].TextureFilename == "blue.png",
+            "two-material .x MeshMaterialList was not parsed in source order");
+        BveXUnityMeshResult multiMaterialMesh = BveXUnityMeshBuilder.Build(
+            multiMaterialModel.Meshes[0], "MultiMaterial");
+        Assert(multiMaterialMesh.IsValid &&
+            multiMaterialMesh.Mesh.subMeshCount == 2 &&
+            multiMaterialMesh.Mesh.SubmeshTriangles[0].Count == 3 &&
+            multiMaterialMesh.Mesh.SubmeshTriangles[1].Count == 3,
+            "faces were not assigned to their respective material submeshes");
+        BveXUnityModelResult multiMaterialObject =
+            BveXUnityModelFactory.Create(
+                multiMaterialModel.Meshes[0], "MultiMaterial Object");
+        MeshRenderer multiMaterialRenderer =
+            multiMaterialObject.GameObject.GetComponent<MeshRenderer>();
+        Assert(multiMaterialObject.IsValid &&
+            multiMaterialObject.Materials.Count == 2 &&
+            multiMaterialRenderer.sharedMaterials.Length == 2 &&
+            multiMaterialRenderer.sharedMaterials[0].name == "RedMat" &&
+            multiMaterialRenderer.sharedMaterials[1].name == "BlueMat",
+            "Unity renderer material slots did not preserve DirectX material order");
+
         List<UnityEngine.Material> materials;
         List<string> materialDiagnostics;
         Assert(BveXUnityMaterialBuilder.TryBuild(
