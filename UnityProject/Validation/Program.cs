@@ -638,6 +638,30 @@ internal static class Program
             unsupportedCommandResult.Diagnostics[0].Contains("未対応"),
             "unsupported route command was silently ignored by the geometry interpreter");
 
+        string[] malformedNoArgumentCommands =
+        {
+            ".Curve.End(1)",
+            ".Curve.BeginTransition(1)",
+            ".Gradient.BeginTransition(1)",
+            ".Gradient.End(1)",
+            ".Curve.End"
+        };
+        for (int i = 0; i < malformedNoArgumentCommands.Length; i++)
+        {
+            BveRouteDocument malformedNoArgumentDocument = BveRouteTextParser.Parse(
+                "malformed-no-argument-" + i + ".map",
+                "BveTs Map 2.02:utf-8\\n0; " +
+                    malformedNoArgumentCommands[i] + "\\n");
+            BveRouteTrackStateResult malformedNoArgumentResult =
+                BveRouteTrackStateInterpreter.Interpret(
+                    BveRouteTimelineBuilder.Build(malformedNoArgumentDocument));
+            Assert(malformedNoArgumentResult.Diagnostics.Count > 0 &&
+                malformedNoArgumentResult.Diagnostics[0].Contains("括弧付き") &&
+                malformedNoArgumentResult.RailStates.Count == 0,
+                "argument-free route command accepted invalid parentheses or arguments: " +
+                    malformedNoArgumentCommands[i]);
+        }
+
         BveRouteDocument document = BveRouteTextParser.Parse(
             "multi-rail.map",
             "BveTs Map 2.02:utf-8\n" +
