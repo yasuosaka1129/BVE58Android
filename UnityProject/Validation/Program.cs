@@ -801,6 +801,15 @@ internal static class Program
         SetUInt32(bytes, 80, 4);
         for (int i = 0; i < 4; i++)
             bytes[84 + i] = (byte)fourCc[i];
+        if (fourCc == "DXT3")
+        {
+            for (int i = 128; i < 136; i++) bytes[i] = 0xff;
+        }
+        else if (fourCc == "DXT5")
+        {
+            bytes[128] = 255;
+            bytes[129] = 0;
+        }
         int colorOffset = fourCc == "DXT1" ? 128 : 136;
         bytes[colorOffset] = 0x00;
         bytes[colorOffset + 1] = 0xf8;
@@ -839,6 +848,13 @@ internal static class Program
                 texture.wrapMode == UnityEngine.TextureWrapMode.Repeat &&
                 texture.filterMode == UnityEngine.FilterMode.Bilinear,
                 supportedDdsFormats[i] + " DDS texture was not initialized correctly");
+            UnityEngine.Color[] decodedPixels = texture.GetPixels();
+            Assert(decodedPixels.Length == 16 &&
+                decodedPixels[0].r > 0.99f &&
+                decodedPixels[0].g < 0.01f &&
+                decodedPixels[0].b < 0.01f &&
+                decodedPixels[0].a > 0.99f,
+                supportedDdsFormats[i] + " DDS block color or alpha was decoded incorrectly");
         }
 
         Assert(!BveXUnityTextureLoader.TryLoad(
