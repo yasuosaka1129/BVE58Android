@@ -116,6 +116,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
     public void RefreshCatalog()
     {
+        ClearScenarioPreviewCache();
         try
         {
             List<BveScenarioInfo> found = session.RefreshCatalog();
@@ -132,6 +133,13 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         }
         catch (Exception ex)
         {
+            // Do not leave cards from a previously selected folder visible
+            // after the new tree failed to enumerate.
+            scenarioList.SetScenarios(null);
+            selectedScenarioIndex = -1;
+            selectedRouteIndex = 0;
+            selectedVehicleIndex = -1;
+            selectedVehiclePath = string.Empty;
             statusMessage = "一覧を更新できません: " + ex.Message;
         }
     }
@@ -664,6 +672,13 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         CompleteLaunch(loaded);
     }
 
+    private void ClearScenarioPreviewCache()
+    {
+        foreach (KeyValuePair<string, Texture2D> item in scenarioPreviewCache)
+            if (item.Value != null) Destroy(item.Value);
+        scenarioPreviewCache.Clear();
+    }
+
     private Texture2D GetScenarioPreview(BveScenarioInfo info)
     {
         if (info == null || string.IsNullOrWhiteSpace(info.ResolvedImagePath) ||
@@ -702,9 +717,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
     private void OnDestroy()
     {
-        foreach (KeyValuePair<string, Texture2D> item in scenarioPreviewCache)
-            if (item.Value != null) Destroy(item.Value);
-        scenarioPreviewCache.Clear();
+        ClearScenarioPreviewCache();
     }
 
     private void DrawRouteRows(
