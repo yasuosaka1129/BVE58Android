@@ -2,22 +2,26 @@ package com.bve58android.unity;
 
 import android.content.Intent;
 import android.net.Uri;
-import android.os.Bundle;
 
-import com.unity3d.player.UnityPlayer;
-import com.unity3d.player.UnityPlayerActivity;
+import com.unity3d.player.UnityPlayerForGameActivity;
+import com.unity3d.player.UnityPlayerGameActivity;
 
 /**
- * Unity launcher activity that returns a persisted, read-only SAF tree URI
- * to the BVE scenario-selection MonoBehaviour.
+ * Custom Unity 6 GameActivity entry point.
+ *
+ * Unity 6 projects using the GameActivity application entry point must extend
+ * UnityPlayerGameActivity. Unity's GameActivity bridge is
+ * UnityPlayerForGameActivity (not the legacy UnityPlayer / UnityPlayerActivity).
  */
-public final class BveSafUnityPlayerActivity extends UnityPlayerActivity {
+public final class BveSafUnityPlayerActivity extends UnityPlayerGameActivity {
     private static final int REQUEST_SCENARIOS_TREE = 5841;
     private static final String UNITY_GAME_OBJECT = "BVE World Runtime";
 
     public static boolean openScenariosFolderPicker() {
-        final android.app.Activity activity = UnityPlayer.currentActivity;
+        final android.app.Activity activity =
+                UnityPlayerForGameActivity.currentActivity;
         if (activity == null) return false;
+
         activity.runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -37,7 +41,7 @@ public final class BveSafUnityPlayerActivity extends UnityPlayerActivity {
         if (requestCode != REQUEST_SCENARIOS_TREE) return;
 
         if (resultCode != RESULT_OK || data == null || data.getData() == null) {
-            UnityPlayer.UnitySendMessage(
+            UnityPlayerForGameActivity.UnitySendMessage(
                     UNITY_GAME_OBJECT, "OnSafFolderPickerCancelled", "");
             return;
         }
@@ -46,10 +50,10 @@ public final class BveSafUnityPlayerActivity extends UnityPlayerActivity {
         int grantedFlags = data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
         try {
             getContentResolver().takePersistableUriPermission(treeUri, grantedFlags);
-            UnityPlayer.UnitySendMessage(
+            UnityPlayerForGameActivity.UnitySendMessage(
                     UNITY_GAME_OBJECT, "OnSafFolderSelected", treeUri.toString());
         } catch (SecurityException exception) {
-            UnityPlayer.UnitySendMessage(
+            UnityPlayerForGameActivity.UnitySendMessage(
                     UNITY_GAME_OBJECT, "OnSafFolderPickerFailed",
                     "フォルダーの読み取り権限を保存できませんでした。もう一度選択してください。");
         }
