@@ -716,6 +716,8 @@ internal static class Program
         Assert(info.Width == 512 && info.Height == 256 &&
             info.MipMapCount == 9 && info.FourCc == "DXT1",
             "DDS header metadata was read incorrectly");
+        Assert(info.DataOffset == 128 && info.CompressedDataSize == 87392,
+            "DDS compressed payload offset or complete mipmap size was reported incorrectly");
 
         byte[] truncated = new byte[dds.Length - 1];
         Array.Copy(dds, truncated, truncated.Length);
