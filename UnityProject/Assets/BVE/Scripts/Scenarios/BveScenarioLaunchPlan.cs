@@ -46,6 +46,22 @@ public sealed class BveScenarioLaunchPlanResult
 /// </summary>
 public static class BveScenarioLaunchPlanBuilder
 {
+    /// <summary>Returns the first valid Route candidate for automatic launch.</summary>
+    public static int GetDefaultRouteIndex(BveScenarioInfo scenario)
+    {
+        if (scenario == null || scenario.ResolvedRoutes == null)
+            return -1;
+        for (int i = 0; i < scenario.ResolvedRoutes.Count; i++)
+        {
+            BveResolvedReference route = scenario.ResolvedRoutes[i];
+            if (route != null && route.Exists &&
+                !string.IsNullOrWhiteSpace(route.ResolvedPath) &&
+                IsValidWeight(route.Weight))
+                return i;
+        }
+        return -1;
+    }
+
     /// <summary>
     /// Returns the first usable Vehicle candidate for automatic scenario-card
     /// launch. A missing or invalid first reference falls back to route-only
