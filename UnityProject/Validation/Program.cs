@@ -744,6 +744,43 @@ internal static class Program
         Assert(BveTrackGeometryBuilder.TryBuildRail(1, named, 10.0, out geometry),
             "named track state could not produce renderable geometry");
 
+        BveRouteDocument namedTrackInterpolationDocument = BveRouteTextParser.Parse(
+            "named-track-position-interpolation.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Track['Platform'].Position(5, 2)\\n" +
+            "100; .Track['Platform'].Position()\\n" +
+            "200; .Track['Platform'].X.Interpolate()\\n");
+        BveRouteTrackStateResult namedTrackInterpolationResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(namedTrackInterpolationDocument));
+        List<BveRailState> interpolatedNamedTrack =
+            namedTrackInterpolationResult.RailStates[1];
+        Assert(interpolatedNamedTrack.Count == 3 &&
+            Math.Abs(interpolatedNamedTrack[1].LateralOffset) < 1e-9 &&
+            Math.Abs(interpolatedNamedTrack[1].VerticalOffset) < 1e-9 &&
+            Math.Abs(interpolatedNamedTrack[2].LateralOffset) < 1e-9 &&
+            Math.Abs(interpolatedNamedTrack[2].VerticalOffset) < 1e-9,
+            "omitted named-track coordinate arguments did not default to zero");
+        Assert(interpolatedNamedTrack[0].TrackPositionTransitionToNext,
+            "named-track Position commands did not mark a linear interpolation interval");
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            1, interpolatedNamedTrack, 25.0, out geometry) &&
+            Math.Abs(geometry.Samples[2].Position.X - 2.5) < 1e-6 &&
+            Math.Abs(geometry.Samples[2].Position.Y - 1.0) < 1e-6,
+            "named-track X/Y coordinates were not linearly interpolated between Position commands");
+
+        BveRouteDocument duplicateNamedTrackPositionDocument = BveRouteTextParser.Parse(
+            "duplicate-named-track-position.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Track['Right'].Position(3, 0); .Track['Right'].Position(8, 0)\\n");
+        BveRouteTrackStateResult duplicateNamedTrackPositionResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(duplicateNamedTrackPositionDocument));
+        Assert(duplicateNamedTrackPositionResult.RailStates[1].Count == 1 &&
+            Math.Abs(duplicateNamedTrackPositionResult.RailStates[1][0].LateralOffset - 3.0) < 1e-9 &&
+            duplicateNamedTrackPositionResult.Diagnostics.Count > 0,
+            "multiple named-track positions at one distance did not retain the first coordinate");
+
     }
 
     private static void TestSharedTextDecoder()
