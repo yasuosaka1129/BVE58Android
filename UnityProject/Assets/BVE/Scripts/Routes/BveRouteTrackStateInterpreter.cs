@@ -219,6 +219,7 @@ public static class BveRouteTrackStateInterpreter
                         activeStates, selectedRail, command.TrackPosition);
                     curveState.CurveRadius = radius;
                     curveState.Cant = cant;
+                    curveState.CurveTransitionToNext = false;
                     if (selectedRail == 0)
                     {
                         foreach (KeyValuePair<int, BveRailState> pair in activeStates)
@@ -229,10 +230,6 @@ public static class BveRouteTrackStateInterpreter
                         }
                     }
                     AppendState(result, selectedRail, command.TrackPosition, curveState);
-                    if (string.Equals(name, "Curve.Interpolate",
-                        StringComparison.OrdinalIgnoreCase))
-                        AddDiagnostic(result, command,
-                            "Curve.Interpolate は現段階では開始値を即時適用します。遷移曲線は未実装です。");
                     continue;
                 }
 
@@ -240,6 +237,7 @@ public static class BveRouteTrackStateInterpreter
                 {
                     BveRailState curveState = GetOrCreateActiveState(
                         activeStates, selectedRail, command.TrackPosition);
+                    curveState.CurveTransitionToNext = false;
                     curveState.CurveRadius = 0.0;
                     curveState.Cant = 0.0;
                     AppendState(result, selectedRail, command.TrackPosition, curveState);
@@ -249,8 +247,10 @@ public static class BveRouteTrackStateInterpreter
                 if (string.Equals(name, "Curve.BeginTransition",
                     StringComparison.OrdinalIgnoreCase))
                 {
-                    AddDiagnostic(result, command,
-                        "Curve.BeginTransition は遷移曲線の開始距離として記録しますが、補間描画は未実装です。");
+                    BveRailState transitionState = GetOrCreateActiveState(
+                        activeStates, selectedRail, command.TrackPosition);
+                    transitionState.CurveTransitionToNext = true;
+                    AppendState(result, selectedRail, command.TrackPosition, transitionState);
                     continue;
                 }
 
@@ -369,7 +369,8 @@ public static class BveRouteTrackStateInterpreter
             CurveRadius = activeState.CurveRadius,
             Gradient = activeState.Gradient,
             Cant = activeState.Cant,
-            Gauge = activeState.Gauge
+            Gauge = activeState.Gauge,
+            CurveTransitionToNext = activeState.CurveTransitionToNext
         };
 
         // Several commands can change the same rail at the same distance.
