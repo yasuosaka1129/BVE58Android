@@ -458,7 +458,17 @@ internal static class Program
 
         scenario.ResolvedVehicles[0].Exists = false;
         Assert(BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario) == -1,
-            "missing first Vehicle candidate should fall back to route-only launch");
+            "missing Vehicle candidates should fall back to route-only launch");
+
+        scenario.ResolvedVehicles.Add(new BveResolvedReference
+        {
+            ResolvedPath = "Train/BackupVehicle.txt",
+            Exists = true,
+            Weight = 0.5f
+        });
+        Assert(BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario) == 1,
+            "automatic Vehicle selection did not skip a missing first candidate");
+        scenario.ResolvedVehicles.RemoveAt(1);
 
         scenario.ResolvedVehicles[0].Exists = true;
         scenario.ResolvedVehicles[0].Weight = float.NaN;
