@@ -452,7 +452,7 @@ internal static class Program
         Assert(transitionRail.Count == 2 &&
             transitionRail[0].CurveTransitionToNext &&
             Math.Abs(transitionRail[1].Cant - 0.20) < 1e-9,
-            "Curve.BeginTransition/Interpolate did not create a transition interval");
+            "Curve.BeginTransition/Begin did not create a transition interval");
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             0, transitionRail, 25.0, out geometry) &&
             geometry.Samples[1].Binormal.Y > 0.0 &&
@@ -461,9 +461,9 @@ internal static class Program
 
         BveRouteDocument linearFunctionDocument = BveRouteTextParser.Parse(
             "curve-function.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Curve.SetFunction(1); .Curve.BeginTransition()\\n" +
-            "100; .Curve.Begin(200; 0.20)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Curve.SetFunction(1); .Curve.BeginTransition()\n" +
+            "100; .Curve.Begin(200; 0.20)\n");
         BveRouteTrackStateResult linearFunctionResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(linearFunctionDocument));
