@@ -20,6 +20,7 @@ public sealed class BveDdsTextureInfo
 public static class BveDdsTextureHeader
 {
     private const int MinimumHeaderLength = 128;
+    private const int MaximumDimension = 16384;
 
     public static bool TryRead(byte[] bytes, out BveDdsTextureInfo info)
     {
@@ -46,9 +47,9 @@ public static class BveDdsTextureHeader
 
         if (headerSize != 124 || pixelFormatSize != 32 ||
             width == 0 || height == 0 ||
-            width > int.MaxValue || height > int.MaxValue)
+            width > MaximumDimension || height > MaximumDimension)
         {
-            info.Diagnostic = "DDSヘッダーのサイズまたは画像寸法が不正です。";
+            info.Diagnostic = "DDSヘッダーのサイズまたは画像寸法が不正、もしくは上限を超えています。";
             return false;
         }
 
@@ -67,16 +68,45 @@ public static class BveDdsTextureHeader
             return false;
         }
 
-        if (fourCc == "DX10" && bytes.Length < MinimumHeaderLength + 20)
+        int headerLength = MinimumHeaderLength;
+        if (fourCc == "DX10")
         {
-            info.Diagnostic = "DDS DX10拡張ヘッダーが不足しています。";
+            if (bytes.Length < MinimumHeaderLength + 20)
+            {
+                info.Diagnostic = "DDS DX10拡張ヘッダーが不足しています。";
+                return false;
+            }
+            info.Diagnostic = "DX10拡張形式のピクセルデコードは未対応です。";
+            return false;
+        }
+
+        int maximumMipCount = 1;
+        uint largestDimension = Math.Max(width, height);
+        while (largestDimension > 1)
+        {
+            largestDimension >>= 1;
+            maximumMipCount++;
+        }
+        uint effectiveMipCount = mipMapCount == 0 ? 1 : mipMapCount;
+        if (effectiveMipCount > maximumMipCount)
+        {
+            info.Diagnostic = "DDSのミップマップ数が画像寸法に対して多すぎます。";
+            return false;
+        }
+
+        long blockBytes = fourCc == "DXT1" ? 8L : 16L;
+        long blocksWide = Math.Max(1L, ((long)width + 3L) / 4L);
+        long blocksHigh = Math.Max(1L, ((long)height + 3L) / 4L);
+        long requiredBytes = blocksWide * blocksHigh * blockBytes;
+        if (bytes.Length - headerLength < requiredBytes)
+        {
+            info.Diagnostic = "DDSの圧縮画像データが不足しています。";
             return false;
         }
 
         info.Width = (int)width;
         info.Height = (int)height;
-        info.MipMapCount = mipMapCount == 0 ? 1 :
-            (mipMapCount > int.MaxValue ? 0 : (int)mipMapCount);
+        info.MipMapCount = (int)effectiveMipCount;
         info.FourCc = fourCc;
         info.HasDx10Header = fourCc == "DX10";
         return true;
