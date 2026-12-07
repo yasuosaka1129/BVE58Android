@@ -758,9 +758,8 @@ internal static class Program
         List<BveRailState> interpolatedNamedTrack =
             namedTrackInterpolationResult.RailStates[1];
         Assert(interpolatedNamedTrack.Count == 5 &&
-            Math.Abs(interpolatedNamedTrack[2].LateralOffset - 7.0) < 1e-9 &&
-            Math.Abs(interpolatedNamedTrack[2].VerticalOffset - 2.0) < 1e-9 &&
             Math.Abs(interpolatedNamedTrack[2].LateralOffset - 0.0) < 1e-9 &&
+            Math.Abs(interpolatedNamedTrack[2].VerticalOffset - 2.0) < 1e-9 &&
             Math.Abs(interpolatedNamedTrack[2].VerticalOffset - 2.0) < 1e-9 &&
             Math.Abs(interpolatedNamedTrack[4].LateralOffset - 0.0) < 1e-9 &&
             Math.Abs(interpolatedNamedTrack[4].VerticalOffset - 0.0) < 1e-9,
