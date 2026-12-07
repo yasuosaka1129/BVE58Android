@@ -705,7 +705,7 @@ internal static class Program
             "root-level Nagoya_Common shared asset was not resolved");
         Assert(common.FormatInfo != null &&
             common.FormatInfo.Kind == BveAssetKind.Model &&
-            common.FormatInfo.SupportLevel == BveAssetSupportLevel.ParsedData,
+            common.FormatInfo.SupportLevel == BveAssetSupportLevel.RuntimePartial,
             "resolved Nagoya_Common model did not expose its current support level");
 
         BveAssetReferenceResult local = BveAssetReferenceResolver.Resolve(
