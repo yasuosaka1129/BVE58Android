@@ -12,6 +12,7 @@ internal static class Program
             TestFreeObjParser();
             TestRouteParseAndTimeline();
             TestScenarioReferenceSafety();
+            TestScenarioDefaultVehicleSelection();
             TestIndependentRailGeometry();
             TestRouteTrackStateInterpreter();
             TestRouteCommandSourceDiagnostics();
@@ -310,6 +311,31 @@ internal static class Program
         Assert(resolved.Count == 1 && !resolved[0].Exists &&
             !string.IsNullOrEmpty(resolved[0].Diagnostic),
             "invalid scenario path was treated as the Scenarios root");
+    }
+
+    private static void TestScenarioDefaultVehicleSelection()
+    {
+        var scenario = new BveScenarioInfo();
+        Assert(BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario) == -1,
+            "scenario without Vehicle candidates should use route-only launch");
+
+        scenario.ResolvedVehicles.Add(new BveResolvedReference
+        {
+            ResolvedPath = "Train/Vehicle.txt",
+            Exists = true,
+            Weight = 1f
+        });
+        Assert(BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario) == 0,
+            "valid first Vehicle candidate was not selected");
+
+        scenario.ResolvedVehicles[0].Exists = false;
+        Assert(BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario) == -1,
+            "missing first Vehicle candidate should fall back to route-only launch");
+
+        scenario.ResolvedVehicles[0].Exists = true;
+        scenario.ResolvedVehicles[0].Weight = float.NaN;
+        Assert(BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario) == -1,
+            "Vehicle candidate with invalid weight should not be auto-selected");
     }
 
     private static void TestIndependentRailGeometry()
