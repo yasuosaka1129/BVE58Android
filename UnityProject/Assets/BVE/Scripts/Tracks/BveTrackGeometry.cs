@@ -96,6 +96,7 @@ public sealed class BveRailState
 public sealed class BveRailSample
 {
     public double TrackPosition;
+    public double Gauge;
     public BveRouteVector3 Position;
     public BveRouteVector3 Tangent;
     public BveRouteVector3 Normal;
@@ -297,6 +298,7 @@ public static class BveTrackGeometryBuilder
         geometry.Samples.Add(new BveRailSample
         {
             TrackPosition = distance,
+            Gauge = state.Gauge,
             Position = position,
             Tangent = tangent,
             Normal = normal,
