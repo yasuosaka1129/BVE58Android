@@ -569,7 +569,17 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     }
 
     /// <summary>Displays a BVE-style scenario tile with its preview and metadata.</summary>
-    // Draw solid UI panels with a texture instead of IMGUI Box. Some Android\n    // player configurations can throw from GUI.Box while the Editor skin works.\n    private static void DrawSolidPanel(Rect rect, Color color)\n    {\n        Color previous = GUI.color;\n        GUI.color = color;\n        GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill);\n        GUI.color = previous;\n    }\n\n    private void DrawScenarioCard(BveScenarioInfo info, int index, Rect rect)
+    // Draw solid UI panels with a texture instead of IMGUI Box. Some Android
+    // player configurations can throw from GUI.Box while the Editor skin works.
+    private static void DrawSolidPanel(Rect rect, Color color)
+    {
+        Color previous = GUI.color;
+        GUI.color = color;
+        GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill);
+        GUI.color = previous;
+    }
+
+    private void DrawScenarioCard(BveScenarioInfo info, int index, Rect rect)
     {
         if (info == null) return;
         bool selected = index == scenarioList.SelectedIndex;
