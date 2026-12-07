@@ -128,9 +128,22 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 ? string.Empty : session.VehiclePicker.SelectedEntry.RelativePath;
             selectedVehicleIndex = string.IsNullOrEmpty(selectedVehiclePath)
                 ? -1 : FindVehicleFileIndex(selectedVehiclePath);
-            statusMessage = found.Count == 0
-                ? "BVE Scenario ファイルが見つかりません。"
-                : found.Count + " 件のシナリオを読み込みました。";
+            int scanErrorCount = session.ScenarioCatalogDiagnostics.Count;
+            if (found.Count == 0)
+            {
+                statusMessage = scanErrorCount == 0
+                    ? "BVE Scenario ファイルが見つかりません。"
+                    : "シナリオが見つかりません。読み込み不可ファイル: " +
+                        scanErrorCount + " 件。 " +
+                        session.ScenarioCatalogDiagnostics[0];
+            }
+            else
+            {
+                statusMessage = found.Count + " 件のシナリオを読み込みました。";
+                if (scanErrorCount > 0)
+                    statusMessage += " 読み込み不可ファイル: " + scanErrorCount +
+                        " 件（詳細はログを確認してください）。";
+            }
         }
         catch (Exception ex)
         {
