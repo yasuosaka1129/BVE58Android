@@ -1,14 +1,12 @@
 apply plugin: 'com.android.library'
 
 dependencies {
-    // This Android library extends UnityPlayerActivity and calls UnityPlayer.
-    // Unity's Android Library plugin must therefore depend on unityLibrary,
-    // not be compiled as a dependency of unityLibrary.
-    implementation project(':unityLibrary')
-    implementation fileTree(
-        dir: project(':unityLibrary').getProjectDir().toString() + '/libs',
-        include: ['*.jar']
-    )
+    // This Android library is nested inside unityLibrary in Unity's
+    // generated Gradle project. Do not depend on project(':unityLibrary'):
+    // that creates a circular task dependency.
+    // Unity's generated unity-classes.jar supplies UnityPlayer and
+    // UnityPlayerActivity at compile time; unityLibrary supplies them at runtime.
+    compileOnly files('../libs/unity-classes.jar')
     implementation fileTree(dir: 'libs', include: ['*.jar'])
 }
 
