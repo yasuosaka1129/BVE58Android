@@ -206,6 +206,13 @@ internal static class Program
 
     private static void TestDrivingSwipeDirectionMapping()
     {
+        Assert(BveDrivingInputRuntime.IsWideControlLayout(1920f, 1080f) &&
+            BveDrivingInputRuntime.IsWideControlLayout(2560f, 1080f) &&
+            BveDrivingInputRuntime.IsWideControlLayout(1280f, 720f),
+            "16:9 and wider landscape screens must enable side-slide controls");
+        Assert(!BveDrivingInputRuntime.IsWideControlLayout(1600f, 1200f) &&
+            !BveDrivingInputRuntime.IsWideControlLayout(1920f, 0f),
+            "portrait or invalid screen dimensions must not enable side-slide controls");
         Assert(BveDrivingInputRuntime.GetPowerNotchDeltaForSwipe(10f) == -1 &&
             BveDrivingInputRuntime.GetPowerNotchDeltaForSwipe(-10f) == 1 &&
             BveDrivingInputRuntime.GetPowerNotchDeltaForSwipe(0f) == 0,
