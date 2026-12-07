@@ -87,20 +87,26 @@ public static class BveAssetFormatRegistry
         var result = new Dictionary<string, BveAssetFormatInfo>(
             StringComparer.OrdinalIgnoreCase);
 
-        Add(result, BveAssetKind.Model, BveAssetSupportLevel.ParsedData,
-            "DirectXテキスト3Dモデル", "テキスト形式の .x から頂点・面・法線・UV・基本材質・テクスチャ名を解析できます。Unity Mesh生成、座標系変換、テクスチャ結合、描画は未実装です。",
+        Add(result, BveAssetKind.Model, BveAssetSupportLevel.RuntimePartial,
+            "DirectXテキスト3Dモデル", "テキスト形式の .x について、対応済みMesh・法線・UV・基本材質を解析しUnity Mesh生成と一部テクスチャ適用ができます。バイナリ形式、未対応テンプレート、全材質機能、アニメーション、BVE5.8との描画完全一致は未対応です。",
             ".x");
         Add(result, BveAssetKind.Model, BveAssetSupportLevel.RecognizedOnly,
             "その他の3Dモデル", "この形式のモデルパーサーと描画処理は未実装です。",
             ".obj", ".fbx", ".3ds", ".dae", ".gltf", ".glb", ".stl", ".b3d");
 
-        Add(result, BveAssetKind.Texture, BveAssetSupportLevel.MetadataOnly,
-            "テクスチャ", "DDSはヘッダー情報のみ解析します。画素デコードとUnity Texture生成は未実装です。",
-            ".dds", ".tga", ".ktx", ".ktx2");
+        Add(result, BveAssetKind.Texture, BveAssetSupportLevel.RuntimePartial,
+            "DDSテクスチャ", "DXT1/DXT3/DXT5の先頭ミップをCPU展開し、テキスト .x の材質テクスチャとして適用できます。DX10 DDS、非DXT圧縮、下位ミップの完全再現は未対応です。",
+            ".dds");
+        Add(result, BveAssetKind.Texture, BveAssetSupportLevel.RecognizedOnly,
+            "その他のテクスチャ", "拡張子の認識のみです。TGA/KTX/KTX2の画素デコードとUnity Texture生成は未実装です。",
+            ".tga", ".ktx", ".ktx2");
 
+        Add(result, BveAssetKind.Image, BveAssetSupportLevel.RuntimePartial,
+            "PNG/JPEG画像", "PNG/JPEGはテキスト .x の材質テクスチャとして読み込めます。汎用画像表示や全BVE画像用途には未対応です。",
+            ".png", ".jpg", ".jpeg");
         Add(result, BveAssetKind.Image, BveAssetSupportLevel.RecognizedOnly,
-            "画像", "画像の汎用読み込み・表示経路は未実装です。",
-            ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff", ".webp");
+            "その他の画像", "拡張子の認識のみです。BMP/GIF/TIFF/WebPのデコードは未実装です。",
+            ".bmp", ".gif", ".tif", ".tiff", ".webp");
 
         Add(result, BveAssetKind.Audio, BveAssetSupportLevel.RuntimePartial,
             "音声", "WAV/OGG/MP3/AIFFは車両のHorn/Motor/Runの限定的な再生処理があります。全音声コマンドには未対応です。",
