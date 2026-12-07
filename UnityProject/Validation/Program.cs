@@ -122,10 +122,10 @@ internal static class Program
     private static void TestScenarioCatalogScanDiagnostics()
     {
         var tree = new InMemoryScenarioTree();
-        tree.Add("Routes/route.txt", "BveTs Map 2.02:utf-8\\n0; .Curve(0)\\n");
-        tree.Add("Vehicles/Vehicle.txt", "BveTs Vehicle 2.02:utf-8\\n");
-        tree.Add("Scenarios/Main.txt",
-            "BveTs Scenario\\nTitle = Main Test\\nRoute = ../Routes/route.txt\\n");
+        tree.Add("Routes/route.txt", "BveTs Map 2.02:utf-8\n0; .Curve(0)\n");
+        tree.Add("Vehicles/Vehicle.txt", "BveTs Vehicle 2.02:utf-8\n");
+        tree.Add("Main.txt",
+            "BveTs Scenario\nTitle = Main Test\nRoute = Routes/route.txt\n");
         tree.AddUnreadable("Vehicles/Unreadable.txt");
 
         var diagnostics = new List<string>();
