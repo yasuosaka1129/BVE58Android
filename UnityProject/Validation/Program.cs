@@ -812,6 +812,23 @@ internal static class Program
             "zero rail binormal was accepted by the track mesh builder");
         geometry.Samples[0].Binormal = originalBinormal;
 
+        BveRouteVector3 originalPosition = geometry.Samples[0].Position;
+        geometry.Samples[0].Position = new BveRouteVector3(
+            1e100, originalPosition.Y, originalPosition.Z);
+        Assert(!BveTrackRibbonMeshBuilder.TryBuild(
+            geometry, 1.067f, 0.07f, out mesh, out diagnostic) &&
+            mesh == null && diagnostic.Contains("floatで表現できない"),
+            "out-of-range double rail position was accepted by Unity mesh builder");
+        geometry.Samples[0].Position = originalPosition;
+
+        double originalTrackPosition = geometry.Samples[0].TrackPosition;
+        geometry.Samples[0].TrackPosition = 1e100;
+        Assert(!BveTrackRibbonMeshBuilder.TryBuild(
+            geometry, 1.067f, 0.07f, out mesh, out diagnostic) &&
+            mesh == null && diagnostic.Contains("floatで表現できない"),
+            "out-of-range track distance was accepted for Unity UV conversion");
+        geometry.Samples[0].TrackPosition = originalTrackPosition;
+
         Assert(BveTrackRibbonMeshBuilder.TryBuild(
             geometry, 1.067f, 0.07f, out mesh, out diagnostic),
             "restored valid rail frame could not be rendered: " + diagnostic);
