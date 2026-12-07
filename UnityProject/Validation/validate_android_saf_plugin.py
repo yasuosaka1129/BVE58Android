@@ -5,11 +5,8 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
-PLUGIN = ROOT / "UnityProject/Assets/Plugins/Android/BveSafUnityPlayer.androidlib"
-JAVA = PLUGIN / "src/main/java/com/bve58android/unity/BveSafUnityPlayerActivity.java"
-LIB_MANIFEST = PLUGIN / "src/main/AndroidManifest.xml"
+JAVA = ROOT / "UnityProject/Assets/Plugins/Android/com/bve58android/unity/BveSafUnityPlayerActivity.java"
 MAIN_MANIFEST = ROOT / "UnityProject/Assets/Plugins/Android/AndroidManifest.xml"
-GRADLE = PLUGIN / "build.gradle"
 UI = ROOT / "UnityProject/Assets/BVE/Scripts/Runtime/BveScenarioSelectionUI.cs"
 LOOSE_JAVA = ROOT / "UnityProject/Assets/Plugins/Android/BveSafUnityPlayerActivity.java"
 STARTUP_SCENE = ROOT / "UnityProject/Assets/Scenes/BVEStartup.unity"
@@ -21,7 +18,7 @@ def require(condition, message):
         raise RuntimeError(message)
 
 def main():
-    for path in (JAVA, LIB_MANIFEST, MAIN_MANIFEST, GRADLE, UI):
+    for path in (JAVA, MAIN_MANIFEST, UI):
         require(path.is_file(), f"Missing required Android SAF integration file: {path.relative_to(ROOT)}")
     require(not LOOSE_JAVA.exists(), "Loose Java source still exists outside the .androidlib module")
     for path in (STARTUP_SCENE, STARTUP_SCENE_META, BUILD_SETTINGS):
@@ -40,16 +37,9 @@ def main():
     require("SceneRoots:" in scene_text and "m_Roots: []" in scene_text,
             "Unity 6 startup scene root metadata is missing")
 
-    gradle = GRADLE.read_text(encoding="utf-8")
-    require("com.android.library" in gradle, "Android plugin must use com.android.library")
-    require('namespace "com.bve58android.unity"' in gradle, "Android plugin namespace mismatch")
-    require("unity.compileSdkVersion" in gradle, "Android plugin must use Unity compile SDK setting")
-    require("implementation project(':unityLibrary')" not in gradle,
-            "SAF Android library must not depend on its parent unityLibrary (circular Gradle dependency)")
-    require("compileOnly files('../libs/unity-classes.jar')" in gradle,
-            "SAF Android library must compile against Unity's generated unity-classes.jar")
+    require(not (ROOT / "UnityProject/Assets/Plugins/Android/BveSafUnityPlayer.androidlib").exists(),
+            "Obsolete nested SAF Android library module must be removed")
 
-    ET.parse(LIB_MANIFEST)
     root = ET.parse(MAIN_MANIFEST).getroot()
     android = "{http://schemas.android.com/apk/res/android}"
     tools = "{http://schemas.android.com/tools}"
@@ -59,15 +49,20 @@ def main():
     require(len(custom) == 1, "Custom SAF Unity activity must be declared exactly once")
     activity = custom[0]
     require(activity.get(android + "exported") == "true", "Launcher activity must set android:exported=true")
+    require(activity.get(android + "theme") == "@style/BaseUnityGameActivityTheme",
+            "GameActivity launcher must use the GameActivity theme")
+    require(any(m.get(android + "name") == "android.app.lib_name" and
+                m.get(android + "value") == "game" for m in activity.findall("meta-data")),
+            "GameActivity launcher must declare native library name game")
     require(activity.get(android + "launchMode") == "singleTask", "Unexpected SAF activity launch mode")
     require(any(f.find("action").get(android + "name") == "android.intent.action.MAIN"
                 for f in activity.findall("intent-filter")), "SAF activity must be the launcher activity")
-    require(any(a.get(android + "name") == "com.unity3d.player.UnityPlayerActivity"
+    require(any(a.get(android + "name") == "com.unity3d.player.UnityPlayerGameActivity"
                 and a.get(tools + "node") == "remove" for a in activities),
             "Default Unity activity removal directive is missing")
 
     java = JAVA.read_text(encoding="utf-8")
-    for token in ("extends UnityPlayerActivity", "ACTION_OPEN_DOCUMENT_TREE",
+    for token in ("extends UnityPlayerGameActivity", "UnityPlayerForGameActivity", "ACTION_OPEN_DOCUMENT_TREE",
                   "takePersistableUriPermission", "OnSafFolderSelected",
                   "OnSafFolderPickerCancelled", "OnSafFolderPickerFailed"):
         require(token in java, f"SAF activity callback implementation missing: {token}")
