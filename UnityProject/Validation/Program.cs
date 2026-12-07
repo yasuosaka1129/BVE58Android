@@ -694,7 +694,7 @@ internal static class Program
 
     private static void TestDdsTextureHeader()
     {
-        byte[] dds = new byte[128];
+        byte[] dds = new byte[128 + 32768];
         dds[0] = (byte)'D';
         dds[1] = (byte)'D';
         dds[2] = (byte)'S';
@@ -716,6 +716,24 @@ internal static class Program
         Assert(info.Width == 512 && info.Height == 256 &&
             info.MipMapCount == 9 && info.FourCc == "DXT1",
             "DDS header metadata was read incorrectly");
+
+        byte[] truncated = new byte[128];
+        Array.Copy(dds, truncated, 128);
+        Assert(!BveDdsTextureHeader.TryRead(truncated, out info) &&
+            !string.IsNullOrEmpty(info.Diagnostic),
+            "DDS with a missing compressed pixel payload was accepted");
+
+        byte[] oversized = (byte[])dds.Clone();
+        SetUInt32(oversized, 16, 20000);
+        Assert(!BveDdsTextureHeader.TryRead(oversized, out info) &&
+            !string.IsNullOrEmpty(info.Diagnostic),
+            "DDS dimensions above the safety limit were accepted");
+
+        byte[] excessiveMipmaps = (byte[])dds.Clone();
+        SetUInt32(excessiveMipmaps, 28, 12);
+        Assert(!BveDdsTextureHeader.TryRead(excessiveMipmaps, out info) &&
+            !string.IsNullOrEmpty(info.Diagnostic),
+            "DDS mipmap count beyond the maximum chain was accepted");
 
         dds[0] = (byte)'X';
         Assert(!BveDdsTextureHeader.TryRead(dds, out info) &&
