@@ -81,6 +81,9 @@ public sealed class BveRailState
     // BVE map Curve cant and track gauge are expressed in metres.
     public double Cant;
     public double Gauge = 1.435;
+    // Lateral rotation center for this rail's cant, in metres.
+    public double CantCenter;
+    public bool CantTransitionToNext;
     // Interpolate radius and cant toward the next state over this interval.
     public bool CurveTransitionToNext;
     // Other-track X/Y coordinates interpolate linearly to the next Track command.
@@ -152,7 +155,8 @@ public static class BveTrackGeometryBuilder
                 return Fail(geometry, "null の Rail state があります（項目 " + i + "）。");
             if (!IsFinite(state.TrackPosition) || state.TrackPosition < 0.0 ||
                 !IsFinite(state.LateralOffset) || !IsFinite(state.VerticalOffset) ||
-                !IsFinite(state.CurveRadius) || !IsFinite(state.Gradient))
+                !IsFinite(state.CurveRadius) || !IsFinite(state.Gradient) ||
+                !IsFinite(state.CantCenter))
                 return Fail(geometry, "Rail state に不正な数値があります（項目 " + i + "）。");
             if (i > 0 && state.TrackPosition <= previousPosition)
                 return Fail(geometry, "Rail state の距離は厳密な昇順である必要があります。");
@@ -266,10 +270,14 @@ public static class BveTrackGeometryBuilder
                                 (next.CurveRadius - active.CurveRadius) * curveProgress
                             : active.CurveRadius,
                         Gradient = active.Gradient,
-                        Cant = active.CurveTransitionToNext
-                            ? active.Cant + (next.Cant - active.Cant) * curveProgress
-                            : active.Cant,
+                        Cant = active.CantTransitionToNext
+                            ? active.Cant + (next.Cant - active.Cant) * linearProgress
+                            : (active.CurveTransitionToNext
+                                ? active.Cant + (next.Cant - active.Cant) * curveProgress
+                                : active.Cant),
                         Gauge = active.Gauge,
+                        CantCenter = active.CantCenter,
+                        CantTransitionToNext = false,
                         CurveTransitionToNext = false,
                         TrackPositionTransitionToNext = false,
                         TrackPositionInterpolationFunction = active.TrackPositionInterpolationFunction,
@@ -307,8 +315,11 @@ public static class BveTrackGeometryBuilder
         normal = RotateAroundAxis(normal, tangent, bankAngle).Normalized;
         var binormal = BveRouteVector3.Cross(normal, tangent).Normalized;
         normal = BveRouteVector3.Cross(tangent, binormal).Normalized;
+        // Rotate the track around the configured cant center rather than
+        // around its own origin. A zero center preserves the usual rail frame.
         var position = new BveRouteVector3(x, y, z) +
-            binormal * state.LateralOffset +
+            lateral * state.CantCenter +
+            binormal * (state.LateralOffset - state.CantCenter) +
             normal * state.VerticalOffset;
 
         if (!IsFiniteVector(position) || !IsFiniteVector(tangent) ||
