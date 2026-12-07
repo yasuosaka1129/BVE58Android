@@ -81,6 +81,8 @@ public sealed class BveRailState
     // BVE map Curve cant and track gauge are expressed in metres.
     public double Cant;
     public double Gauge = 1.435;
+    // Interpolate radius and cant toward the next state over this interval.
+    public bool CurveTransitionToNext;
 }
 
 /// <summary>
@@ -168,9 +170,24 @@ public static class BveTrackGeometryBuilder
                     return Fail(geometry, "サンプリング距離を前進できません。");
 
                 double nextHeading = heading;
-                double curvature = active.CurveRadius == 0.0
-                    ? 0.0
-                    : 1.0 / active.CurveRadius;
+                double curvature;
+                if (active.CurveTransitionToNext)
+                {
+                    double progress = (distance + step * 0.5 - active.TrackPosition) /
+                        (next.TrackPosition - active.TrackPosition);
+                    progress = Math.Max(0.0, Math.Min(1.0, progress));
+                    double startCurvature = active.CurveRadius == 0.0
+                        ? 0.0 : 1.0 / active.CurveRadius;
+                    double endCurvature = next.CurveRadius == 0.0
+                        ? 0.0 : 1.0 / next.CurveRadius;
+                    curvature = startCurvature +
+                        (endCurvature - startCurvature) * progress;
+                }
+                else
+                {
+                    curvature = active.CurveRadius == 0.0
+                        ? 0.0 : 1.0 / active.CurveRadius;
+                }
                 if (!IsFinite(curvature))
                     return Fail(geometry, "曲線半径が小さすぎるため計算できません。");
 
@@ -200,6 +217,27 @@ public static class BveTrackGeometryBuilder
                     return Fail(geometry, "Rail のサンプル数が上限を超えました。");
 
                 BveRailState offsetState = distance >= next.TrackPosition ? next : active;
+                if (offsetState == active && active.CurveTransitionToNext)
+                {
+                    double progress = (distance - active.TrackPosition) /
+                        (next.TrackPosition - active.TrackPosition);
+                    progress = Math.Max(0.0, Math.Min(1.0, progress));
+                    offsetState = new BveRailState
+                    {
+                        TrackPosition = distance,
+                        LateralOffset = active.LateralOffset +
+                            (next.LateralOffset - active.LateralOffset) * progress,
+                        VerticalOffset = active.VerticalOffset +
+                            (next.VerticalOffset - active.VerticalOffset) * progress,
+                        CurveRadius = active.CurveRadius +
+                            (next.CurveRadius - active.CurveRadius) * progress,
+                        Gradient = active.Gradient +
+                            (next.Gradient - active.Gradient) * progress,
+                        Cant = active.Cant + (next.Cant - active.Cant) * progress,
+                        Gauge = active.Gauge,
+                        CurveTransitionToNext = false
+                    };
+                }
                 if (!AddSample(geometry, offsetState, distance, x, y, z, heading))
                     return Fail(geometry, "Rail の姿勢を計算できません（距離 " + distance + "）。");
             }
