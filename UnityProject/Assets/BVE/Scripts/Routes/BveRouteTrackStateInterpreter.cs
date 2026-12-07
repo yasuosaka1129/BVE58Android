@@ -83,44 +83,44 @@ public static class BveRouteTrackStateInterpreter
                         StringComparison.OrdinalIgnoreCase))
                     {
                         if (!command.HasParentheses || command.Arguments == null ||
-                            command.Arguments.Count < 1 || command.Arguments.Count > 4)
+                            command.Arguments.Count > 4)
                         {
                             AddDiagnostic(result, command,
-                                "Track[key].Position は X, Y, Radius, Pitch の1～4引数が必要です。");
+                                "Track[key].Position は X, Y, RadiusH, RadiusV の0～4引数が必要です。");
+                            continue;
+                        }
+                        if (HasNamedTrackPositionAt(result, namedRailIndex,
+                            command.TrackPosition))
+                        {
+                            AddDiagnostic(result, command,
+                                "同じ距離に複数の Track[key] 位置指定があります。BVE仕様に従い最初の指定を採用しました。");
                             continue;
                         }
 
-                        double x, y = namedState.VerticalOffset, relativeRadius = 0.0, relativePitch = 0.0;
-                        if (!TryReadArgument(command, 0, out x) ||
+                        double x = 0.0, y = 0.0, relativeRadius = 0.0, relativePitch = 0.0;
+                        if ((command.Arguments.Count > 0 &&
+                                !TryReadArgument(command, 0, out x)) ||
                             (command.Arguments.Count > 1 &&
-                                !TryReadArgument(command, 1, out y)))
+                                !TryReadArgument(command, 1, out y)) ||
+                            (command.Arguments.Count > 2 &&
+                                !TryReadArgument(command, 2, out relativeRadius)) ||
+                            (command.Arguments.Count > 3 &&
+                                !TryReadArgument(command, 3, out relativePitch)))
                         {
                             AddDiagnostic(result, command,
-                                "Track[key].Position の X/Y が不正です。");
-                            continue;
-                        }
-                        if (command.Arguments.Count <= 1) y = namedState.VerticalOffset;
-                        if (command.Arguments.Count > 2 &&
-                            !TryReadArgument(command, 2, out relativeRadius))
-                        {
-                            AddDiagnostic(result, command,
-                                "Track[key].Position の Radius が不正です。");
-                            continue;
-                        }
-                        if (command.Arguments.Count > 3 &&
-                            !TryReadArgument(command, 3, out relativePitch))
-                        {
-                            AddDiagnostic(result, command,
-                                "Track[key].Position の Pitch が不正です。");
+                                "Track[key].Position の引数が不正です。");
                             continue;
                         }
 
+                        MarkLastStateForTrackPositionInterpolation(
+                            result, namedRailIndex, command.TrackPosition);
                         namedState.LateralOffset = x;
                         namedState.VerticalOffset = y;
+                        namedState.TrackPositionTransitionToNext = false;
                         if (Math.Abs(relativeRadius) > 1e-9 ||
                             Math.Abs(relativePitch) > 1e-9)
                             AddDiagnostic(result, command,
-                                "Track[key].Position の相対曲率/ピッチは未対応です。X/Y位置を適用しました。");
+                                "Track[key].Position の相対曲率 RadiusH / 縦曲線 RadiusV は未対応です。X/Y位置は適用しました。");
                         AppendState(result, namedRailIndex, command.TrackPosition, namedState);
                     }
                     else if (string.Equals(trackCommand, "X.Interpolate",
@@ -129,26 +129,40 @@ public static class BveRouteTrackStateInterpreter
                         StringComparison.OrdinalIgnoreCase))
                     {
                         if (!command.HasParentheses || command.Arguments == null ||
-                            command.Arguments.Count < 1 || command.Arguments.Count > 2)
+                            command.Arguments.Count > 2)
                         {
                             AddDiagnostic(result, command,
-                                "Track[key].X/Y.Interpolate は1～2個の数値引数が必要です。");
+                                "Track[key].X/Y.Interpolate は位置と相対半径の0～2引数が必要です。");
                             continue;
                         }
-                        double offset;
-                        if (!TryReadArgument(command, 0, out offset))
+                        if (HasNamedTrackPositionAt(result, namedRailIndex,
+                            command.TrackPosition))
                         {
                             AddDiagnostic(result, command,
-                                "Track[key].X/Y.Interpolate の位置が不正です。");
+                                "同じ距離に複数の Track[key] 位置指定があります。BVE仕様に従い最初の指定を採用しました。");
                             continue;
                         }
+                        double offset = 0.0;
+                        double relativeRadius = 0.0;
+                        if ((command.Arguments.Count > 0 &&
+                                !TryReadArgument(command, 0, out offset)) ||
+                            (command.Arguments.Count > 1 &&
+                                !TryReadArgument(command, 1, out relativeRadius)))
+                        {
+                            AddDiagnostic(result, command,
+                                "Track[key].X/Y.Interpolate の引数が不正です。");
+                            continue;
+                        }
+                        MarkLastStateForTrackPositionInterpolation(
+                            result, namedRailIndex, command.TrackPosition);
                         if (trackCommand.StartsWith("X.", StringComparison.OrdinalIgnoreCase))
                             namedState.LateralOffset = offset;
                         else
                             namedState.VerticalOffset = offset;
-                        if (command.Arguments.Count > 1)
+                        namedState.TrackPositionTransitionToNext = false;
+                        if (Math.Abs(relativeRadius) > 1e-9)
                             AddDiagnostic(result, command,
-                                "Track[key] の相対曲率補間は未対応です。位置のみ適用しました。");
+                                "Track[key].X/Y.Interpolate の相対半径は未対応です。位置のみ適用しました。");
                         AppendState(result, namedRailIndex, command.TrackPosition, namedState);
                     }
                     else
@@ -447,6 +461,29 @@ public static class BveRouteTrackStateInterpreter
         return result;
     }
 
+    private static bool HasNamedTrackPositionAt(
+        BveRouteTrackStateResult result, int railIndex, double position)
+    {
+        List<BveRailState> states;
+        return result.RailStates.TryGetValue(railIndex, out states) &&
+            states != null && states.Count > 0 &&
+            Math.Abs(states[states.Count - 1].TrackPosition - position) < 1e-9;
+    }
+
+    private static void MarkLastStateForTrackPositionInterpolation(
+        BveRouteTrackStateResult result, int railIndex, double destinationPosition)
+    {
+        List<BveRailState> states;
+        if (!result.RailStates.TryGetValue(railIndex, out states) ||
+            states == null || states.Count == 0)
+            return;
+
+        BveRailState previous = states[states.Count - 1];
+        if (previous != null &&
+            previous.TrackPosition < destinationPosition - 1e-9)
+            previous.TrackPositionTransitionToNext = true;
+    }
+
     private static void MarkLastStateForGradientInterpolation(
         BveRouteTrackStateResult result, int railIndex, double destinationPosition)
     {
@@ -519,6 +556,7 @@ public static class BveRouteTrackStateInterpreter
             Cant = activeState.Cant,
             Gauge = activeState.Gauge,
             CurveTransitionToNext = activeState.CurveTransitionToNext,
+            TrackPositionTransitionToNext = activeState.TrackPositionTransitionToNext,
             GradientTransitionToNext = activeState.GradientTransitionToNext,
             CurveInterpolationFunction = activeState.CurveInterpolationFunction
         };
