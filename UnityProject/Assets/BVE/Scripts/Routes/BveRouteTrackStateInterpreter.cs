@@ -165,8 +165,12 @@ public static class BveRouteTrackStateInterpreter
 
                     selectedRail = rail;
                     railWasExplicitlySelected = true;
+                    BveRailState playerRailState = GetOrCreateActiveState(
+                        activeStates, 0, command.TrackPosition);
                     BveRailState selectedState = GetOrCreateActiveState(
                         activeStates, selectedRail, command.TrackPosition);
+                    if (selectedRail != 0)
+                        selectedState.Gauge = playerRailState.Gauge;
                     AppendState(result, selectedRail, command.TrackPosition, selectedState);
                     continue;
                 }
