@@ -2,11 +2,11 @@
     xmlns:tools="http://schemas.android.com/tools">
     <application>
         <activity
-            android:name="com.unity3d.player.UnityPlayerActivity"
+            android:name="com.unity3d.player.UnityPlayerGameActivity"
             tools:node="remove" />
         <activity
             android:name="com.bve58android.unity.BveSafUnityPlayerActivity"
-            android:theme="@style/UnityThemeSelector"
+            android:theme="@style/BaseUnityGameActivityTheme"
             android:screenOrientation="fullSensor"
             android:launchMode="singleTask"
             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|fontScale|layoutDirection|density"
@@ -16,7 +16,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <meta-data android:name="unityplayer.UnityActivity" android:value="true" />
+            <meta-data android:name="android.app.lib_name" android:value="game" />
         </activity>
     </application>
 </manifest>
