@@ -129,6 +129,7 @@ public static class BveXUnityTextureLoader
         // creates substantial garbage on large scenery textures.
         Color[] colors = new Color[4];
         byte[] alpha = new byte[16];
+        byte[] alphaTable = new byte[8];
         bool hasAlpha = info.FourCc != "DXT1";
         for (int blockY = 0; blockY < blocksHigh; blockY++)
         {
@@ -146,7 +147,7 @@ public static class BveXUnityTextureLoader
                 }
                 else
                 {
-                    DecodeDxt5Alpha(bytes, offset, alpha);
+                    DecodeDxt5Alpha(bytes, offset, alpha, alphaTable);
                     DecodeColorBlock(bytes, offset + 8, false, colors, out colorIndices);
                 }
 
@@ -204,9 +205,9 @@ public static class BveXUnityTextureLoader
         }
     }
 
-    private static void DecodeDxt5Alpha(byte[] bytes, int offset, byte[] alpha)
+    private static void DecodeDxt5Alpha(
+        byte[] bytes, int offset, byte[] alpha, byte[] table)
     {
-        var table = new byte[8];
         int a0 = bytes[offset];
         int a1 = bytes[offset + 1];
         table[0] = (byte)a0;
