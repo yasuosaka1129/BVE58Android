@@ -857,6 +857,53 @@ internal static class Program
                 supportedDdsFormats[i] + " DDS block color or alpha was decoded incorrectly");
         }
 
+        // DXT1 uses its transparent fourth color when color0 <= color1.
+        byte[] transparentDxt1 = CreateDdsFixture("DXT1");
+        transparentDxt1[128] = 0xe0;
+        transparentDxt1[129] = 0x07;
+        transparentDxt1[130] = 0x00;
+        transparentDxt1[131] = 0xf8;
+        for (int i = 132; i < 136; i++) transparentDxt1[i] = 0xff;
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/transparent-dxt1.dds", transparentDxt1,
+            out texture, out diagnostic), "transparent DXT1 fixture failed: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels[12].a < 0.001f,
+            "DXT1 transparent palette entry was not preserved");
+
+        // DXT3 stores two explicit 4-bit alpha values per byte.
+        byte[] explicitAlphaDxt3 = CreateDdsFixture("DXT3");
+        explicitAlphaDxt3[128] = 0x08;
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/explicit-alpha-dxt3.dds", explicitAlphaDxt3,
+            out texture, out diagnostic), "DXT3 alpha fixture failed: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels[12].a < 0.001f &&
+            Math.Abs(decodedPixels[13].a - (8f * 17f / 255f)) < 0.001f,
+            "DXT3 explicit alpha nibbles were decoded incorrectly");
+
+        // DXT5 index 2 selects the interpolated 6-step alpha value.
+        byte[] interpolatedAlphaDxt5 = CreateDdsFixture("DXT5");
+        interpolatedAlphaDxt5[130] = 0x02;
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/interpolated-alpha-dxt5.dds", interpolatedAlphaDxt5,
+            out texture, out diagnostic), "DXT5 alpha fixture failed: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(Math.Abs(decodedPixels[12].a - (218f / 255f)) < 0.001f,
+            "DXT5 interpolated alpha value was decoded incorrectly");
+
+        // When alpha0 <= alpha1, DXT5's final two entries are 0 and 255.
+        byte[] dxt5SixAlpha = CreateDdsFixture("DXT5");
+        dxt5SixAlpha[128] = 0;
+        dxt5SixAlpha[129] = 255;
+        dxt5SixAlpha[130] = 6;
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/six-alpha-dxt5.dds", dxt5SixAlpha,
+            out texture, out diagnostic), "DXT5 six-alpha fixture failed: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels[12].a < 0.001f,
+            "DXT5 six-alpha mode's index 6 was not decoded as transparent");
+
         Assert(!BveXUnityTextureLoader.TryLoad(
             "Textures/platform.dds", new byte[] { 1, 2, 3 },
             out texture, out diagnostic) &&
