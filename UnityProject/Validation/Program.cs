@@ -666,6 +666,32 @@ internal static class Program
         Assert(route.Commands.Count == 1,
             "shared UTF-8 route decoding did not preserve the route command");
 
+        // UTF-16 BOMs must be detected before attempting to read the ASCII
+        // route header, otherwise embedded NUL bytes hide the BveTs Map line.
+        string utf16RouteText =
+            "BveTs Map 2.02:utf-8\n0; .Rail(0)\n";
+        byte[] utf16Body = System.Text.Encoding.Unicode.GetBytes(utf16RouteText);
+        byte[] utf16Bytes = new byte[utf16Body.Length + 2];
+        utf16Bytes[0] = 0xFF;
+        utf16Bytes[1] = 0xFE;
+        Array.Copy(utf16Body, 0, utf16Bytes, 2, utf16Body.Length);
+        BveRouteDocument utf16Route =
+            BveRouteTextParser.ParseBytes("utf16.map", utf16Bytes);
+        Assert(utf16Route.Commands.Count == 1 &&
+            utf16Route.Header.StartsWith("BveTs Map", StringComparison.Ordinal),
+            "UTF-16LE BOM route header was not recognized");
+
+        byte[] utf16BeBody = System.Text.Encoding.BigEndianUnicode.GetBytes(
+            utf16RouteText);
+        byte[] utf16BeBytes = new byte[utf16BeBody.Length + 2];
+        utf16BeBytes[0] = 0xFE;
+        utf16BeBytes[1] = 0xFF;
+        Array.Copy(utf16BeBody, 0, utf16BeBytes, 2, utf16BeBody.Length);
+        BveRouteDocument utf16BeRoute =
+            BveRouteTextParser.ParseBytes("utf16be.map", utf16BeBytes);
+        Assert(utf16BeRoute.Commands.Count == 1,
+            "UTF-16BE BOM route header was not recognized");
+
         byte[] scenarioBytes = System.Text.Encoding.UTF8.GetBytes(
             "BveTs Scenario\nTitle = Decoder Test\nRoute = route.map\n");
         string scenarioText = BveTextEncodingDecoder.Decode(scenarioBytes, "UTF-8");
