@@ -498,6 +498,17 @@ internal static class Program
 
     private static void TestRouteTrackStateInterpreter()
     {
+        BveRouteDocument unsupportedCommandDocument = BveRouteTextParser.Parse(
+            "unsupported-route-command.map",
+            "BveTs Map 2.02:utf-8\\n0; .Background(1)\\n");
+        BveRouteTrackStateResult unsupportedCommandResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(unsupportedCommandDocument));
+        Assert(unsupportedCommandResult.Diagnostics.Count > 0 &&
+            unsupportedCommandResult.Diagnostics[0].Contains("Background") &&
+            unsupportedCommandResult.Diagnostics[0].Contains("未対応"),
+            "unsupported route command was silently ignored by the geometry interpreter");
+
         BveRouteDocument document = BveRouteTextParser.Parse(
             "multi-rail.map",
             "BveTs Map 2.02:utf-8\n" +
