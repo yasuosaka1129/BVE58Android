@@ -838,7 +838,7 @@ internal static class Program
         BveRouteDocument namedTrackCantInterpolateDocument = BveRouteTextParser.Parse(
             "named-track-cant-interpolate.map",
             "BveTs Map 2.02:utf-8\n" +
-            "0; .Track['Outer'].Cant.SetFunction(1); .Track['Outer'].Cant.Interpolate(0.02)\n" +
+            "0; .Track['Outer'].Cant.Interpolate(0.02)\n" +
             "100; .Track['Outer'].Cant.Interpolate(0.06)\n" +
             "200; .Track['Outer'].Cant.Interpolate()\n");
         List<BveRailState> namedTrackCantInterpolateStates =
