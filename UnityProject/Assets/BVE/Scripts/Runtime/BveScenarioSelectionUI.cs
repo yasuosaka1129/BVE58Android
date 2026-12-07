@@ -471,7 +471,21 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             bodyWidth * 0.68f, 18f * scale),
             "BVE 5.8 ANDROID  |  ROUTE & VEHICLE SELECTION", status);
         float buttonWidth = 220f * scale;
-        GUI.enabled = session.IsAttached && scenarioList.SelectedScenario != null;
+        BveScenarioInfo selected = scenarioList.SelectedScenario;
+        bool hasValidRoute = selected != null &&
+            selected.ResolvedRoutes != null &&
+            selectedRouteIndex >= 0 &&
+            selectedRouteIndex < selected.ResolvedRoutes.Count &&
+            selected.ResolvedRoutes[selectedRouteIndex] != null &&
+            selected.ResolvedRoutes[selectedRouteIndex].Exists;
+        bool needsManualVehicle =
+            selected != null &&
+            BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) < 0 &&
+            session.VehicleFiles.Count > 0;
+        bool hasManualVehicle = selectedVehicleIndex >= 0 &&
+            selectedVehicleIndex < session.VehicleFiles.Count;
+        GUI.enabled = session.IsAttached && hasValidRoute &&
+            (!needsManualVehicle || hasManualVehicle);
         if (GUI.Button(new Rect(Screen.width - margin - buttonWidth - 12f * scale,
             y + 10f * scale, buttonWidth, 38f * scale), "選択したシナリオで運転開始"))
             StartSelectedRoute();
@@ -618,9 +632,10 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             if (visibleIndex >= 0)
                 scenarioList.Select(visibleIndex);
             selectedScenarioIndex = scenarioList.SelectedIndex;
-            selectedVehicleIndex = session.VehiclePicker.SelectedIndex;
             selectedVehiclePath = session.VehiclePicker.SelectedEntry == null
                 ? string.Empty : session.VehiclePicker.SelectedEntry.RelativePath;
+            selectedVehicleIndex = string.IsNullOrEmpty(selectedVehiclePath)
+                ? -1 : FindVehicleFileIndex(selectedVehiclePath);
             statusMessage = session.VehicleFiles.Count > 0
                 ? "このシナリオには使用可能な車両指定がありません。右側で Vehicle.txt を選択してください。"
                 : "このシナリオには車両指定がありません。Vehicle.txt がないため簡易車両で運転できます。";
