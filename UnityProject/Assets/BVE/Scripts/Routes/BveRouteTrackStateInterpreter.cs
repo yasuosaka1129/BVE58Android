@@ -410,7 +410,8 @@ public static class BveRouteTrackStateInterpreter
             Gradient = activeState.Gradient,
             Cant = activeState.Cant,
             Gauge = activeState.Gauge,
-            CurveTransitionToNext = activeState.CurveTransitionToNext
+            CurveTransitionToNext = activeState.CurveTransitionToNext,
+            CurveInterpolationFunction = activeState.CurveInterpolationFunction
         };
 
         // Several commands can change the same rail at the same distance.
