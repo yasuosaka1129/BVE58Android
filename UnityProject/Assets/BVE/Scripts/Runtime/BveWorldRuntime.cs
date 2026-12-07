@@ -40,10 +40,22 @@ public static class BveTrackRibbonMeshBuilder
             BveRailSample sample = geometry.Samples[i];
             if (sample == null || !IsFinite(sample.Position.X) ||
                 !IsFinite(sample.Position.Y) || !IsFinite(sample.Position.Z) ||
+                !IsFinite(sample.Tangent.X) || !IsFinite(sample.Tangent.Y) ||
+                !IsFinite(sample.Tangent.Z) ||
+                !IsFinite(sample.Normal.X) || !IsFinite(sample.Normal.Y) ||
+                !IsFinite(sample.Normal.Z) ||
                 !IsFinite(sample.Binormal.X) || !IsFinite(sample.Binormal.Y) ||
                 !IsFinite(sample.Binormal.Z))
             {
-                diagnostic = "Rail sample に不正な座標があります（項目 " + i + "）。";
+                diagnostic = "Rail sample に不正な座標または方向ベクトルがあります（項目 " + i + "）。";
+                return false;
+            }
+
+            if (sample.Tangent.Magnitude <= 1e-9 ||
+                sample.Normal.Magnitude <= 1e-9 ||
+                sample.Binormal.Magnitude <= 1e-9)
+            {
+                diagnostic = "Rail sample の方向ベクトルがゼロです（項目 " + i + "）。";
                 return false;
             }
 
