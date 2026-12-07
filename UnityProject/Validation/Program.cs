@@ -1119,10 +1119,13 @@ internal static class Program
         BveXUnityModelResult multiMaterialObject =
             BveXUnityModelFactory.Create(
                 multiMaterialModel.Meshes[0], "MultiMaterial Object");
-        MeshRenderer multiMaterialRenderer =
-            multiMaterialObject.GameObject.GetComponent<MeshRenderer>();
         Assert(multiMaterialObject.IsValid &&
-            multiMaterialObject.Materials.Count == 2 &&
+            multiMaterialObject.GameObject != null &&
+            multiMaterialObject.Materials.Count == 2,
+            "two-material .x mesh did not create a Unity model object");
+        UnityEngine.MeshRenderer multiMaterialRenderer =
+            multiMaterialObject.GameObject.GetComponent<UnityEngine.MeshRenderer>();
+        Assert(multiMaterialRenderer != null &&
             multiMaterialRenderer.sharedMaterials.Length == 2 &&
             multiMaterialRenderer.sharedMaterials[0].name == "RedMat" &&
             multiMaterialRenderer.sharedMaterials[1].name == "BlueMat",
