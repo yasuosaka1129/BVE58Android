@@ -118,6 +118,10 @@ public static class BveRouteTextParser
                     document.Diagnostics.Add("行 " +
                         (lineIndex + 1).ToString(CultureInfo.InvariantCulture) +
                         ": " + chainDiagnostic);
+                    // A malformed chain is one invalid statement. Do not
+                    // execute a valid-looking prefix while silently dropping
+                    // the malformed remainder.
+                    continue;
                 }
 
                 for (int segmentIndex = 0; segmentIndex < chainSegments.Count; segmentIndex++)
