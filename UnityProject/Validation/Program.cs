@@ -673,6 +673,23 @@ internal static class Program
         Assert(scenario.Title == "Decoder Test" && scenario.Routes.Count == 1,
             "shared UTF-8 scenario decoding failed");
 
+        string bomText = BveTextEncodingDecoder.DecodeAuto(
+            new byte[] { 0xEF, 0xBB, 0xBF, 0x41, 0x42, 0x43 },
+            "windows-31j");
+        Assert(bomText == "ABC",
+            "UTF-8 BOM was not removed during automatic asset decoding");
+
+        // The Japanese filename is encoded as Windows-31J (CP932): 駅 = 89 76.
+        byte[] legacyAssetText = new byte[] {
+            0x54, 0x65, 0x78, 0x74, 0x75, 0x72, 0x65, 0x46, 0x69, 0x6C,
+            0x65, 0x6E, 0x61, 0x6D, 0x65, 0x20, 0x7B, 0x20, 0x22,
+            0x89, 0x76, 0x2E, 0x70, 0x6E, 0x67, 0x22, 0x3B, 0x20, 0x7D
+        };
+        string legacyDecoded = BveTextEncodingDecoder.DecodeAuto(
+            legacyAssetText, "windows-31j");
+        Assert(legacyDecoded.Contains("駅.png"),
+            "legacy Windows-31J model texture filename was not decoded");
+
         bool rejectedUnknownEncoding = false;
         try
         {
