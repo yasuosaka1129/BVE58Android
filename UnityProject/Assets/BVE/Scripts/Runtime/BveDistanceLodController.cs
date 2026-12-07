@@ -41,6 +41,30 @@ public sealed class BveDistanceLodController : MonoBehaviour
 
     public int RegisteredRendererCount { get { return entries.Count; } }
 
+    /// <summary>
+    /// Restore every renderer's authored state when this manager is disabled.
+    /// This prevents a temporarily disabled or removed LOD component from
+    /// leaving scenery hidden or permanently stripped of its shadows.
+    /// </summary>
+    public void RestoreAll()
+    {
+        for (int i = entries.Count - 1; i >= 0; i--)
+        {
+            Entry entry = entries[i];
+            if (entry.Renderer == null) continue;
+            entry.Renderer.enabled = entry.OriginalEnabled;
+            entry.Renderer.shadowCastingMode = entry.OriginalShadowMode;
+            entry.Renderer.receiveShadows = entry.OriginalReceiveShadows;
+            entry.CurrentLevel = LodLevel.Near;
+        }
+        elapsed = 0f;
+    }
+
+    private void OnDisable()
+    {
+        RestoreAll();
+    }
+
     /// <summary>Register one placed scenery renderer with this shared manager.</summary>
     public void Register(Transform target, Renderer renderer)
     {
