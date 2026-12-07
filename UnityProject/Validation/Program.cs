@@ -296,6 +296,22 @@ internal static class Program
         Assert(timeline.CommandCount == 3, "timeline command count is incorrect");
         Assert(timeline.Positions[0].Commands[0].CommandName == "Rail",
             "same-position command order changed");
+
+        BveRouteDocument malformedChain = BveRouteTextParser.Parse(
+            "malformed-chain.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Rail(0).Curve(250).Gradient(10\n");
+        Assert(malformedChain.Commands.Count == 0 &&
+            malformedChain.Diagnostics.Count > 0,
+            "malformed chained command partially entered the executable route stream");
+
+        BveRouteDocument malformedQuote = BveRouteTextParser.Parse(
+            "malformed-quote.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Rail(0).Track['Broken].Position(1, 0)\n");
+        Assert(malformedQuote.Commands.Count == 0 &&
+            malformedQuote.Diagnostics.Count > 0,
+            "unclosed quote in a chained command was not rejected atomically");
     }
 
     private static void TestScenarioReferenceSafety()
