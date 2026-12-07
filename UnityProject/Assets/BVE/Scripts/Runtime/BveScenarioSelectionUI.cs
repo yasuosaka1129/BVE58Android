@@ -312,7 +312,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         GUI.color = Color.white;
 
         GUI.color = new Color(0.055f, 0.09f, 0.14f, 1f);
-        GUI.Box(new Rect(margin, margin, bodyWidth, headerHeight), GUIContent.none);
+        DrawSolidPanel(new Rect(margin, margin, bodyWidth, headerHeight), GUI.color);
         GUI.color = Color.white;
         GUIStyle logo = new GUIStyle(GUI.skin.label);
         logo.fontSize = Mathf.RoundToInt(titleSize);
@@ -337,8 +337,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             RefreshCatalog();
 
         GUI.color = new Color(0.075f, 0.105f, 0.15f, 1f);
-        GUI.Box(new Rect(margin, bodyTop, leftWidth, bodyHeight), GUIContent.none);
-        GUI.Box(new Rect(rightX, bodyTop, rightWidth, bodyHeight), GUIContent.none);
+        DrawSolidPanel(new Rect(margin, bodyTop, leftWidth, bodyHeight), GUI.color);
+        DrawSolidPanel(new Rect(rightX, bodyTop, rightWidth, bodyHeight), GUI.color);
         GUI.color = Color.white;
 
         GUIStyle section = new GUIStyle(GUI.skin.label);
@@ -409,7 +409,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         float previewHeight = bodyHeight * 0.48f;
         Rect previewRect = new Rect(detailX, previewY, detailWidth, previewHeight);
         GUI.color = new Color(0.025f, 0.04f, 0.06f, 1f);
-        GUI.Box(previewRect, GUIContent.none);
+        DrawSolidPanel(previewRect, GUI.color);
         GUI.color = Color.white;
         Texture2D preview = selected == null ? null : GetScenarioPreview(selected);
         if (preview != null)
@@ -520,7 +520,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     {
         float y = Screen.height - margin - footerHeight;
         GUI.color = new Color(0.055f, 0.09f, 0.14f, 1f);
-        GUI.Box(new Rect(margin, y, bodyWidth, footerHeight), GUIContent.none);
+        DrawSolidPanel(new Rect(margin, y, bodyWidth, footerHeight), GUI.color);
         GUI.color = Color.white;
         GUIStyle status = new GUIStyle(GUI.skin.label);
         status.fontSize = Mathf.RoundToInt(12f * scale);
@@ -569,18 +569,18 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     }
 
     /// <summary>Displays a BVE-style scenario tile with its preview and metadata.</summary>
-    private void DrawScenarioCard(BveScenarioInfo info, int index, Rect rect)
+    // Draw solid UI panels with a texture instead of IMGUI Box. Some Android\n    // player configurations can throw from GUI.Box while the Editor skin works.\n    private static void DrawSolidPanel(Rect rect, Color color)\n    {\n        Color previous = GUI.color;\n        GUI.color = color;\n        GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill);\n        GUI.color = previous;\n    }\n\n    private void DrawScenarioCard(BveScenarioInfo info, int index, Rect rect)
     {
         if (info == null) return;
         bool selected = index == scenarioList.SelectedIndex;
         GUI.color = selected
             ? new Color(0.10f, 0.29f, 0.40f, 1f)
             : new Color(0.10f, 0.14f, 0.19f, 1f);
-        GUI.Box(rect, GUIContent.none);
+        DrawSolidPanel(rect, GUI.color);
         GUI.color = Color.white;
 
         // Keep the existing one-tap launch behavior for preset scenario pairs.
-        if (GUI.Button(rect, GUIContent.none))
+        if (GUI.Button(rect, string.Empty))
         {
             scenarioList.Select(index);
             selectedScenarioIndex = index;
@@ -600,7 +600,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         else
         {
             GUI.color = new Color(0.035f, 0.065f, 0.09f, 1f);
-            GUI.Box(imageRect, GUIContent.none);
+            DrawSolidPanel(imageRect, GUI.color);
             GUI.color = Color.white;
             GUIStyle noImage = new GUIStyle(GUI.skin.label);
             noImage.alignment = TextAnchor.MiddleCenter;
