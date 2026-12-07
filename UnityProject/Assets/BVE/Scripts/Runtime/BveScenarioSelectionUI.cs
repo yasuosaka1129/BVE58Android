@@ -122,7 +122,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             List<BveScenarioInfo> found = session.RefreshCatalog();
             scenarioList.SetScenarios(found);
             selectedScenarioIndex = scenarioList.SelectedIndex;
-            selectedRouteIndex = 0;
+            selectedRouteIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(
+                scenarioList.SelectedScenario);
             selectedVehiclePath = session.VehiclePicker.SelectedEntry == null
                 ? string.Empty : session.VehiclePicker.SelectedEntry.RelativePath;
             selectedVehicleIndex = string.IsNullOrEmpty(selectedVehiclePath)
@@ -194,7 +195,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 searchText = nextSearch;
                 scenarioList.SetFilter(searchText);
                 selectedScenarioIndex = scenarioList.SelectedIndex;
-                selectedRouteIndex = 0;
+                selectedRouteIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(
+                    scenarioList.SelectedScenario);
             }
             y += 38f;
 
@@ -323,6 +325,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             searchText = nextSearch;
             scenarioList.SetFilter(searchText);
             selectedScenarioIndex = scenarioList.SelectedIndex;
+            selectedRouteIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(
+                scenarioList.SelectedScenario);
         }
 
         if (!session.IsAttached)
@@ -532,7 +536,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             scenarioList.Select(index);
             selectedScenarioIndex = index;
-            selectedRouteIndex = 0;
+            selectedRouteIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(info);
             routeScrollPosition = Vector2.zero;
             StartScenarioCard(info);
         }
@@ -628,10 +632,15 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             statusMessage = "シナリオ情報がありません。";
             return;
         }
-        int routeIndex = 0;
+        int routeIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(scenario);
         int vehicleIndex =
             BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario);
         selectedRouteIndex = routeIndex;
+        if (routeIndex < 0)
+        {
+            statusMessage = "このシナリオには読み込み可能な Route がありません。Route ファイルの参照先を確認してください。";
+            return;
+        }
         if (vehicleIndex < 0)
         {
             // Scenarios without a usable preset vehicle stay on the selection
