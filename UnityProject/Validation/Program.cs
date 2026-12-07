@@ -312,6 +312,20 @@ internal static class Program
         Assert(malformedQuote.Commands.Count == 0 &&
             malformedQuote.Diagnostics.Count > 0,
             "unclosed quote in a chained command was not rejected atomically");
+
+        BveRouteDocument invalidSuffix = BveRouteTextParser.Parse(
+            "invalid-suffix.map",
+            "BveTs Map 2.02:utf-8\n0; .Rail(0)unexpected\n");
+        Assert(invalidSuffix.Commands.Count == 0 &&
+            invalidSuffix.Diagnostics.Count > 0,
+            "route expression with trailing garbage was kept as executable");
+
+        BveRouteDocument invalidSelector = BveRouteTextParser.Parse(
+            "invalid-selector.map",
+            "BveTs Map 2.02:utf-8\n0; .Track['Left']].Position(1, 0)\n");
+        Assert(invalidSelector.Commands.Count == 0 &&
+            invalidSelector.Diagnostics.Count > 0,
+            "route expression with an unmatched selector bracket was kept");
     }
 
     private static void TestScenarioReferenceSafety()
