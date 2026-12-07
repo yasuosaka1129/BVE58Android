@@ -187,7 +187,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             float contentTop = y;
             float viewportHeight = Math.Max(80f, buttonY - contentTop - 8f);
             BveScenarioInfo selected = scenarioList.SelectedScenario;
-            const float scenarioCardHeight = 112f;
+            const float scenarioCardHeight = 146f;
             int scenarioRows = Math.Max(1, scenarioList.VisibleScenarios.Count);
             int routeRows = selected == null || selected.ResolvedRoutes == null
                 ? 1 : Math.Max(1, selected.ResolvedRoutes.Count);
@@ -284,7 +284,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         selectedScenarioIndex = scenarioList.SelectedIndex;
         IList<BveScenarioInfo> scenarios = scenarioList.VisibleScenarios;
         float scenarioViewportHeight = Math.Max(rowHeight, bottom - (top + 54f));
-        const float scenarioCardHeight = 104f;
+        const float scenarioCardHeight = 136f;
         float scenarioContentHeight = Math.Max(scenarioViewportHeight, scenarios.Count * scenarioCardHeight);
         Rect scenarioViewport = new Rect(scenarioX + 4f, top + 54f,
             scenarioWidth - 8f, scenarioViewportHeight);
