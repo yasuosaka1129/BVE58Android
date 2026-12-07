@@ -334,6 +334,15 @@ internal static class Program
         Assert(!chainValid && partialSegments.Count == 0 &&
             !string.IsNullOrEmpty(chainDiagnostic),
             "failed command-chain tokenization exposed a valid-looking prefix");
+
+        List<string> dottedSelectorSegments;
+        bool dottedSelectorValid = BveRouteCommandChainTokenizer.TrySplit(
+            ".Track['Right.Side'].Position(1, 0).X.Interpolate(2)",
+            out dottedSelectorSegments, out chainDiagnostic);
+        Assert(dottedSelectorValid && dottedSelectorSegments.Count == 2 &&
+            dottedSelectorSegments[0].StartsWith(".Track['Right.Side']",
+                StringComparison.Ordinal),
+            "period inside a quoted Track selector was split as a command chain");
     }
 
     private static void TestScenarioReferenceSafety()
