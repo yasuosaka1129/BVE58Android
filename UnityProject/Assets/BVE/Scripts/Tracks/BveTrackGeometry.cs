@@ -83,6 +83,8 @@ public sealed class BveRailState
     public double Gauge = 1.435;
     // Interpolate radius and cant toward the next state over this interval.
     public bool CurveTransitionToNext;
+    // 0 = half-sine, 1 = linear (BVE Curve.SetFunction).
+    public int CurveInterpolationFunction;
 }
 
 /// <summary>
@@ -176,6 +178,8 @@ public static class BveTrackGeometryBuilder
                     double progress = (distance + step * 0.5 - active.TrackPosition) /
                         (next.TrackPosition - active.TrackPosition);
                     progress = Math.Max(0.0, Math.Min(1.0, progress));
+                    if (active.CurveInterpolationFunction == 0)
+                        progress = Math.Sin(progress * Math.PI * 0.5);
                     double startCurvature = active.CurveRadius == 0.0
                         ? 0.0 : 1.0 / active.CurveRadius;
                     double endCurvature = next.CurveRadius == 0.0
@@ -222,6 +226,8 @@ public static class BveTrackGeometryBuilder
                     double progress = (distance - active.TrackPosition) /
                         (next.TrackPosition - active.TrackPosition);
                     progress = Math.Max(0.0, Math.Min(1.0, progress));
+                    if (active.CurveInterpolationFunction == 0)
+                        progress = Math.Sin(progress * Math.PI * 0.5);
                     offsetState = new BveRailState
                     {
                         TrackPosition = distance,
@@ -235,7 +241,8 @@ public static class BveTrackGeometryBuilder
                             (next.Gradient - active.Gradient) * progress,
                         Cant = active.Cant + (next.Cant - active.Cant) * progress,
                         Gauge = active.Gauge,
-                        CurveTransitionToNext = false
+                        CurveTransitionToNext = false,
+                        CurveInterpolationFunction = active.CurveInterpolationFunction
                     };
                 }
                 if (!AddSample(geometry, offsetState, distance, x, y, z, heading))
