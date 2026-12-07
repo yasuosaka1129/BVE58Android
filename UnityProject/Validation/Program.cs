@@ -1079,6 +1079,35 @@ internal static class Program
             "diffuse material name or RGBA values were not preserved");
         Assert(materialDiagnostics.Count == 0,
             "material builder reported a texture limitation now handled by the structure loader");
+        Assert(Math.Abs(materials[0].GetFloat("_Glossiness") -
+            BveXUnityMaterialBuilder.ConvertSpecularPowerToSmoothness(16f)) < 1e-6 &&
+            materials[0].GetColor("_SpecColor").r == 0f &&
+            materials[0].GetColor("_EmissionColor").r == 0f,
+            "DirectX specular power or color channels were not mapped to Unity material properties");
+        Assert(BveXUnityMaterialBuilder.ConvertSpecularPowerToSmoothness(0f) == 0f &&
+            BveXUnityMaterialBuilder.ConvertSpecularPowerToSmoothness(float.NaN) == 0f &&
+            BveXUnityMaterialBuilder.ConvertSpecularPowerToSmoothness(float.PositiveInfinity) == 0f &&
+            BveXUnityMaterialBuilder.ConvertSpecularPowerToSmoothness(float.MaxValue) <= 1f,
+            "specular power conversion did not safely clamp invalid or extreme values");
+
+        parsed.Meshes[0].Materials[0].SpecularRed = 0.25f;
+        parsed.Meshes[0].Materials[0].SpecularGreen = 0.5f;
+        parsed.Meshes[0].Materials[0].SpecularBlue = 0.75f;
+        parsed.Meshes[0].Materials[0].EmissiveRed = 0.1f;
+        parsed.Meshes[0].Materials[0].EmissiveGreen = 0.2f;
+        parsed.Meshes[0].Materials[0].EmissiveBlue = 0.3f;
+        Assert(BveXUnityMaterialBuilder.TryBuild(
+            parsed.Meshes[0], out materials, out materialDiagnostics) &&
+            Math.Abs(materials[0].GetColor("_SpecColor").g - 0.5f) < 1e-6 &&
+            Math.Abs(materials[0].GetColor("_EmissionColor").b - 0.3f) < 1e-6 &&
+            materials[0].IsKeywordEnabled("_EMISSION"),
+            "DirectX specular color or emissive color was not applied to Unity material");
+        parsed.Meshes[0].Materials[0].SpecularRed = 0f;
+        parsed.Meshes[0].Materials[0].SpecularGreen = 0f;
+        parsed.Meshes[0].Materials[0].SpecularBlue = 0f;
+        parsed.Meshes[0].Materials[0].EmissiveRed = 0f;
+        parsed.Meshes[0].Materials[0].EmissiveGreen = 0f;
+        parsed.Meshes[0].Materials[0].EmissiveBlue = 0f;
 
         BveXUnityModelResult modelObject = BveXUnityModelFactory.Create(
             parsed.Meshes[0], "Platform Object");
