@@ -69,7 +69,8 @@ namespace UnityEngine
         public static bool GetKeyDown(KeyCode key) { return false; }
     }
 
-    public static class Screen { public static int width = 800; public static int height = 480; }
+    public enum ScreenOrientation { Portrait, LandscapeLeft, LandscapeRight, AutoRotation }
+    public static class Screen { public static int width = 800; public static int height = 480; public static ScreenOrientation orientation; }
 
     public sealed class GUIContent
     {
