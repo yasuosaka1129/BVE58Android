@@ -487,6 +487,39 @@ internal static class Program
         Assert(geometry.Samples[2].Position.X > 0.0,
             "positive curve radius did not curve toward the positive lateral axis");
 
+        var combinedCurveGradeStates = new List<BveRailState>
+        {
+            new BveRailState
+            {
+                TrackPosition = 0.0, CurveRadius = 100.0, Gradient = 0.10,
+                Cant = 0.08, Gauge = 1.435
+            },
+            new BveRailState
+            {
+                TrackPosition = 20.0, CurveRadius = 100.0, Gradient = 0.10,
+                Cant = 0.08, Gauge = 1.435
+            }
+        };
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            9, combinedCurveGradeStates, 5.0, out geometry),
+            "combined horizontal-curve and gradient geometry was rejected");
+        BveRailSample combinedSample = geometry.Samples[2];
+        Assert(combinedSample.Position.X > 0.0 &&
+            combinedSample.Position.Y > 0.0 &&
+            combinedSample.Tangent.X > 0.0 &&
+            combinedSample.Tangent.Y > 0.0,
+            "combined curve and gradient did not affect 3D position and tangent");
+        Assert(Math.Abs(combinedSample.Tangent.Magnitude - 1.0) < 1e-6 &&
+            Math.Abs(combinedSample.Normal.Magnitude - 1.0) < 1e-6 &&
+            Math.Abs(combinedSample.Binormal.Magnitude - 1.0) < 1e-6 &&
+            Math.Abs(combinedSample.Tangent.X * combinedSample.Normal.X +
+                combinedSample.Tangent.Y * combinedSample.Normal.Y +
+                combinedSample.Tangent.Z * combinedSample.Normal.Z) < 1e-6 &&
+            Math.Abs(combinedSample.Tangent.X * combinedSample.Binormal.X +
+                combinedSample.Tangent.Y * combinedSample.Binormal.Y +
+                combinedSample.Tangent.Z * combinedSample.Binormal.Z) < 1e-6,
+            "combined curve and gradient produced a non-orthonormal track frame");
+
         var invalidStates = new List<BveRailState>
         {
             new BveRailState { TrackPosition = 10.0 },
