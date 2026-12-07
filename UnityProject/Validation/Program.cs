@@ -1085,8 +1085,16 @@ internal static class Program
     {
         var states = new List<BveRailState>
         {
-            new BveRailState { TrackPosition = 0.0, Gradient = 0.02 },
-            new BveRailState { TrackPosition = 20.0, Gradient = 0.02 }
+            new BveRailState
+            {
+                TrackPosition = 0.0, Gradient = 0.02,
+                CurveRadius = 500.0, Cant = 0.12
+            },
+            new BveRailState
+            {
+                TrackPosition = 20.0, Gradient = 0.02,
+                CurveRadius = 500.0, Cant = 0.12
+            }
         };
         BveTrackRailGeometry geometry;
         Assert(BveTrackGeometryBuilder.TryBuildRail(0, states, 5.0, out geometry),
@@ -1110,6 +1118,20 @@ internal static class Program
             "route ground strip was not triangulated between adjacent samples");
         Assert(mesh.Vertices[0].y < (float)geometry.Samples[0].Position.Y,
             "route ground surface was not placed below the rail alignment");
+        BveRailSample firstGroundSample = geometry.Samples[0];
+        float groundCenterX = (mesh.Vertices[0].x + mesh.Vertices[1].x) * 0.5f;
+        float groundCenterY = (mesh.Vertices[0].y + mesh.Vertices[1].y) * 0.5f;
+        float groundCenterZ = (mesh.Vertices[0].z + mesh.Vertices[1].z) * 0.5f;
+        BveRouteVector3 groundDisplacement = new BveRouteVector3(
+            groundCenterX - firstGroundSample.Position.X,
+            groundCenterY - firstGroundSample.Position.Y,
+            groundCenterZ - firstGroundSample.Position.Z);
+        BveRouteVector3 groundNormal = firstGroundSample.Normal.Normalized;
+        double normalOffset = groundDisplacement.X * groundNormal.X +
+            groundDisplacement.Y * groundNormal.Y +
+            groundDisplacement.Z * groundNormal.Z;
+        Assert(Math.Abs(normalOffset + 0.75) < 0.001,
+            "route ground offset was not applied along the banked track normal");
         Assert(Math.Abs(mesh.Uvs[mesh.Uvs.Count - 2].x - 2f) < 0.0001f,
             "route ground longitudinal UV did not reach two repeats at 20 metres");
         float groundWidthX = mesh.Vertices[1].x - mesh.Vertices[0].x;
