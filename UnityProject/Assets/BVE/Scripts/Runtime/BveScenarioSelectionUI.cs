@@ -307,10 +307,14 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             leftWidth - 30f * scale, 24f * scale), "シナリオ一覧  /  SCENARIOS", section);
 
         float searchY = bodyTop + 42f * scale;
-        searchText = GUI.TextField(new Rect(margin + 14f * scale, searchY,
+        string nextSearch = GUI.TextField(new Rect(margin + 14f * scale, searchY,
             leftWidth - 28f * scale, 30f * scale), searchText);
-        scenarioList.SetFilter(searchText);
-        selectedScenarioIndex = scenarioList.SelectedIndex;
+        if (!string.Equals(nextSearch, searchText, StringComparison.Ordinal))
+        {
+            searchText = nextSearch;
+            scenarioList.SetFilter(searchText);
+            selectedScenarioIndex = scenarioList.SelectedIndex;
+        }
 
         if (!session.IsAttached)
         {
