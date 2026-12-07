@@ -470,6 +470,40 @@ internal static class Program
         Assert(linearFunctionResult.RailStates.ContainsKey(0) &&
             linearFunctionResult.RailStates[0][0].CurveInterpolationFunction == 1,
             "Curve.SetFunction(1) did not select linear interpolation");
+
+        BveRouteDocument interpolateDocument = BveRouteTextParser.Parse(
+            "curve-interpolate.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Curve(0; 0)\n" +
+            "100; .Curve.Interpolate(200; 0.20)\n");
+        BveRouteTrackStateResult interpolateResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(interpolateDocument));
+        List<BveRailState> interpolateRail = interpolateResult.RailStates[0];
+        Assert(interpolateRail.Count == 2 &&
+            interpolateRail[0].CurveTransitionToNext &&
+            Math.Abs(interpolateRail[1].CurveRadius - 200.0) < 1e-9 &&
+            Math.Abs(interpolateRail[1].Cant - 0.20) < 1e-9,
+            "Curve.Interpolate did not mark the preceding state and retain its target");
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, interpolateRail, 25.0, out geometry) &&
+            geometry.Samples[1].Binormal.Y > 0.0 &&
+            geometry.Samples[4].Binormal.Y > geometry.Samples[1].Binormal.Y,
+            "Curve.Interpolate did not produce gradual cant geometry");
+
+        BveRouteDocument interpolateHoldDocument = BveRouteTextParser.Parse(
+            "curve-interpolate-hold.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Curve(300; 0.12)\n" +
+            "100; .Curve.Interpolate()\n");
+        BveRouteTrackStateResult interpolateHoldResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(interpolateHoldDocument));
+        Assert(interpolateHoldResult.RailStates[0].Count == 2 &&
+            interpolateHoldResult.RailStates[0][0].CurveTransitionToNext &&
+            Math.Abs(interpolateHoldResult.RailStates[0][1].CurveRadius - 300.0) < 1e-9 &&
+            Math.Abs(interpolateHoldResult.RailStates[0][1].Cant - 0.12) < 1e-9,
+            "argument-free Curve.Interpolate did not retain the previous curve and cant");
     }
 
 
