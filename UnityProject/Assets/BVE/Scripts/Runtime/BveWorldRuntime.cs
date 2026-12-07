@@ -1021,8 +1021,6 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 }
                 anyCreated = true;
 
-                if (geometries[i].RailIndex == 0)
-                {
                     Mesh sleeperMesh;
                     string sleeperDiagnostic;
                     if (BveTrackSleeperMeshBuilder.TryBuild(
@@ -1030,7 +1028,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
                         out sleeperMesh, out sleeperDiagnostic))
                     {
                         replacementMeshes.Add(sleeperMesh);
-                        GameObject sleeperObject = new GameObject("BVE Procedural Sleepers");
+                        GameObject sleeperObject = new GameObject("BVE Procedural Sleepers Rail " + geometries[i].RailIndex);
                         sleeperObject.transform.SetParent(replacementRoot.transform, false);
                         MeshFilter sleeperFilter = sleeperObject.AddComponent<MeshFilter>();
                         sleeperFilter.sharedMesh = sleeperMesh;
@@ -1057,7 +1055,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
                         out ballastMesh, out ballastDiagnostic))
                     {
                         replacementMeshes.Add(ballastMesh);
-                        GameObject ballastObject = new GameObject("BVE Procedural Ballast");
+                        GameObject ballastObject = new GameObject("BVE Procedural Ballast Rail " + geometries[i].RailIndex);
                         ballastObject.transform.SetParent(replacementRoot.transform, false);
                         MeshFilter ballastFilter = ballastObject.AddComponent<MeshFilter>();
                         ballastFilter.sharedMesh = ballastMesh;
@@ -1076,7 +1074,6 @@ public sealed class BveWorldRuntime : MonoBehaviour
                     {
                         diagnostics.Add("バラスト: " + ballastDiagnostic);
                     }
-                }
             }
 
             if (!anyCreated)
