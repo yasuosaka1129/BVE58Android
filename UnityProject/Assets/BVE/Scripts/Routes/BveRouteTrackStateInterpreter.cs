@@ -433,7 +433,11 @@ public static class BveRouteTrackStateInterpreter
                 {
                     AddDiagnostic(result, command,
                         "RailStart は開始位置・接続 semantics が未実装のため保留しました。");
+                    continue;
                 }
+
+                AddDiagnostic(result, command,
+                    "路線コマンド '" + name + "' は geometry interpreter で未対応のため実行していません。");
             }
         }
 
