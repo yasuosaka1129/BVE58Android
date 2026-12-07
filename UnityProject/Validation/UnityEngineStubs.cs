@@ -314,10 +314,11 @@ namespace UnityEngine
     public struct Color
     {
         public float r, g, b, a;
-        public Color(float r, float g, float b, float a)
+        public Color(float r, float g, float b, float a = 1f)
         {
             this.r = r; this.g = g; this.b = b; this.a = a;
         }
+        public static Color white { get { return new Color(1f, 1f, 1f, 1f); } }
     }
 
     public struct Vector2
@@ -403,6 +404,7 @@ namespace UnityEngine
     {
         public static float Max(float a, float b) { return Math.Max(a, b); }
         public static int Max(int a, int b) { return Math.Max(a, b); }
+        public static int RoundToInt(float value) { return (int)Math.Round(value); }
         public static float Clamp01(float value) { return Math.Max(0f, Math.Min(1f, value)); }
         public static float Clamp(float value, float min, float max)
         {
