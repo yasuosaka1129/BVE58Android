@@ -24,6 +24,7 @@ internal static class Program
             TestTextXModelParser();
             TestXModelUnityMeshBuilder();
             TestTrackRibbonMeshBuilder();
+        TestTrackSleeperMeshBuilder();
             TestBveShadowRuntime();
             TestBveDayNightLightingRuntime();
             TestBveRouteTimetableParser();
@@ -834,6 +835,35 @@ internal static class Program
             "restored valid rail frame could not be rendered: " + diagnostic);
     }
 
+
+    private static void TestTrackSleeperMeshBuilder()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 12.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(0, states, 2.0, out geometry),
+            "sleeper fixture rail geometry could not be built");
+
+        UnityEngine.Mesh mesh;
+        string diagnostic;
+        Assert(BveTrackSleeperMeshBuilder.TryBuild(
+            geometry, 0.6f, 1.067f, 0.24f, 0.14f, out mesh, out diagnostic),
+            "valid sleeper mesh was not generated: " + diagnostic);
+        Assert(mesh != null && mesh.Vertices.Count > 0 &&
+            mesh.Vertices.Count % 8 == 0,
+            "sleeper mesh does not contain complete eight-corner blocks");
+        Assert(mesh.subMeshCount == 1 &&
+            mesh.SubmeshTriangles[0].Count == mesh.Vertices.Count / 8 * 36,
+            "sleeper mesh box faces were not fully triangulated");
+
+        Assert(!BveTrackSleeperMeshBuilder.TryBuild(
+            geometry, 0f, 1.067f, 0.24f, 0.14f, out mesh, out diagnostic) &&
+            mesh == null && !string.IsNullOrEmpty(diagnostic),
+            "invalid sleeper spacing was accepted");
+    }
 
     private static void TestBveShadowRuntime()
     {
