@@ -68,6 +68,29 @@ public static class BveXUnityMaterialBuilder
             material.color = new Color(
                 Mathf.Clamp01(red), Mathf.Clamp01(green),
                 Mathf.Clamp01(blue), Mathf.Clamp01(alpha));
+            if (alpha < 1f)
+            {
+                // DirectX .x diffuse alpha is per-material opacity. Unity's
+                // Standard shader ignores color alpha while in Opaque mode,
+                // so explicitly select its alpha-blended rendering path.
+                if (material.HasProperty("_Mode") &&
+                    material.HasProperty("_SrcBlend") &&
+                    material.HasProperty("_DstBlend") &&
+                    material.HasProperty("_ZWrite"))
+                {
+                    material.SetFloat("_Mode", 3f); // Transparent
+                    material.SetFloat("_SrcBlend", 5f); // SrcAlpha
+                    material.SetFloat("_DstBlend", 10f); // OneMinusSrcAlpha
+                    material.SetFloat("_ZWrite", 0f);
+                    material.EnableKeyword("_ALPHABLEND_ON");
+                    material.renderQueue = 3000;
+                }
+                else
+                {
+                    diagnostics.Add("材質 " + i +
+                        " は透過アルファを持ちますが、選択シェーダーが透過設定に対応していません。");
+                }
+            }
             Texture2D resolvedTexture;
             if (sourceMaterial != null && resolvedTextures != null &&
                 resolvedTextures.TryGetValue(sourceMaterial, out resolvedTexture) &&
