@@ -694,7 +694,7 @@ internal static class Program
 
     private static void TestDdsTextureHeader()
     {
-        byte[] dds = new byte[128 + 32768];
+        byte[] dds = new byte[128 + 65536];
         dds[0] = (byte)'D';
         dds[1] = (byte)'D';
         dds[2] = (byte)'S';
