@@ -1128,7 +1128,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
         var replacementMeshes = new List<Mesh>();
         var replacementMaterials = new List<Material>();
         bool anyCreated = false;
-        int groundRailGeometryIndex = 0;
+        int groundRailGeometryIndex = -1;
         for (int i = 0; i < geometries.Count; i++)
         {
             if (geometries[i] != null && geometries[i].RailIndex == 0)
@@ -1137,6 +1137,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 break;
             }
         }
+        if (groundRailGeometryIndex < 0)
+            diagnostics.Add("Rail(0) がないため、路線全体の地面ベースは生成しません。");
         try
         {
             for (int i = 0; i < geometries.Count; i++)
