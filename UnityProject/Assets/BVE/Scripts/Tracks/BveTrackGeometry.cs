@@ -85,6 +85,8 @@ public sealed class BveRailState
     public bool CurveTransitionToNext;
     // Other-track X/Y coordinates interpolate linearly to the next Track command.
     public bool TrackPositionTransitionToNext;
+    // True only after an explicit Track[key].Position/X/Y position command.
+    public bool HasTrackPosition;
     // 0 = half-sine, 1 = linear (Track[key].SetFunction).
     public int TrackPositionInterpolationFunction;
     // Vertical-curve interpolation from this state to the next state.
