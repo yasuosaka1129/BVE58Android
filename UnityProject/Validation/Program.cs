@@ -349,6 +349,30 @@ internal static class Program
             Math.Abs(geometry.Samples[0].Binormal.Magnitude - 1.0) < 1e-6,
             "banked rail frame axes are not normalized");
 
+        var transitionStates = new List<BveRailState>
+        {
+            new BveRailState
+            {
+                TrackPosition = 0.0, CurveRadius = 0.0, Cant = 0.0,
+                Gauge = 1.0, CurveTransitionToNext = true
+            },
+            new BveRailState
+            {
+                TrackPosition = 20.0, CurveRadius = 200.0, Cant = 0.20,
+                Gauge = 1.0
+            }
+        };
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            7, transitionStates, 5.0, out geometry),
+            "valid cant transition geometry was rejected");
+        Assert(Math.Abs(geometry.Samples[1].Binormal.Y) > 1e-4 &&
+            Math.Abs(geometry.Samples[1].Binormal.Y) <
+                Math.Abs(geometry.Samples[4].Binormal.Y),
+            "cant transition did not gradually increase the bank angle");
+        Assert(Math.Abs(geometry.Samples[4].Binormal.Y -
+            Math.Sin(Math.Atan(0.20))) < 1e-5,
+            "cant transition did not reach the target cant");
+
         var curvedStates = new List<BveRailState>
         {
             new BveRailState { TrackPosition = 0.0, CurveRadius = 100.0 },
