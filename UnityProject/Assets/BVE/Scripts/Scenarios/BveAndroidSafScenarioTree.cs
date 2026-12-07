@@ -79,11 +79,23 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
                 {
                     int count = stream.Call<int>("read", buffer);
                     if (count < 0) break;
-                    if (count == 0) continue;
-                    total += count;
+                    if (count == 0)
+                    {
+                        // A few document providers can return a zero-length
+                        // read for a non-empty buffer. Fall back to a single
+                        // byte read so the loop cannot spin forever.
+                        int singleByte = stream.Call<int>("read");
+                        if (singleByte < 0) break;
+                        output.WriteByte((byte)singleByte);
+                        total++;
+                    }
+                    else
+                    {
+                        output.Write(buffer, 0, count);
+                        total += count;
+                    }
                     if (total > 536870912)
                         throw new IOException("ファイルが512MBの上限を超えています: " + normalized);
-                    output.Write(buffer, 0, count);
                 }
                 return output.ToArray();
             }
