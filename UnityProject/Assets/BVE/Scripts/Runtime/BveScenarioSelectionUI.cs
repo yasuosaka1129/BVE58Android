@@ -393,7 +393,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     {
         if (info == null) return;
         bool selected = index == scenarioList.SelectedIndex;
-        if (GUI.Button(rect, GUIContent.none))
+        if (GUI.Button(rect, string.Empty))
         {
             scenarioList.Select(index);
             selectedScenarioIndex = index;
@@ -403,17 +403,17 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         }
 
         float padding = 7f;
-        float imageWidth = Mathf.Min(124f, rect.width * 0.34f);
+        float imageWidth = (float)Math.Min(124f, rect.width * 0.34f);
         Rect imageRect = new Rect(rect.x + padding, rect.y + padding,
             Mathf.Max(48f, imageWidth), Mathf.Max(42f, rect.height - padding * 2f));
         Texture2D preview = GetScenarioPreview(info);
         if (preview != null)
-            GUI.DrawTexture(imageRect, preview, ScaleMode.ScaleToFit, true);
+            GUI.DrawTexture(imageRect, preview);
         else
             GUI.Box(imageRect, "BVE\nSCENARIO");
 
-        float textX = imageRect.xMax + 9f;
-        float textWidth = Mathf.Max(30f, rect.xMax - textX - padding);
+        float textX = imageRect.x + imageRect.width + 9f;
+        float textWidth = Mathf.Max(30f, rect.x + rect.width - textX - padding);
         float lineY = rect.y + padding;
         string title = string.IsNullOrWhiteSpace(info.Title)
             ? info.SourceName : info.Title;
@@ -516,7 +516,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             }
 
             var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            if (!texture.LoadImage(bytes, true))
+            if (!ImageConversion.LoadImage(texture, bytes, true))
             {
                 Destroy(texture);
                 texture = null;
