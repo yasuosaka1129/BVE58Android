@@ -8,7 +8,7 @@ namespace UnityEngine
     [AttributeUsage(AttributeTargets.Class)]
     public sealed class DisallowMultipleComponent : Attribute { }
 
-    public enum RuntimeInitializeLoadType { AfterSceneLoad }
+    public enum RuntimeInitializeLoadType { BeforeSceneLoad, AfterSceneLoad }
     [AttributeUsage(AttributeTargets.Method)]
     public sealed class RuntimeInitializeOnLoadMethodAttribute : Attribute
     {
