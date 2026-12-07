@@ -282,6 +282,7 @@ namespace UnityEngine
 
     public sealed class Texture2D : Texture
     {
+        public static Texture2D whiteTexture { get { return new Texture2D(1, 1, TextureFormat.RGBA32, false); } }
         public int width;
         public int height;
         private Color[] pixels;
