@@ -28,6 +28,7 @@ internal static class Program
         TestTrackBallastMeshBuilder();
             TestRouteGroundMeshBuilder();
             TestBveShadowRuntime();
+            TestDistanceLodLevels();
             TestBveDayNightLightingRuntime();
             TestBveRouteTimetableParser();
             TestWorldRuntimeRoutePipeline();
@@ -1227,6 +1228,27 @@ internal static class Program
             mesh == null && !string.IsNullOrEmpty(diagnostic),
             "non-finite route sample coordinates were accepted");
         geometry.Samples[1].Position = originalPosition;
+    }
+
+    private static void TestDistanceLodLevels()
+    {
+        Assert(BveDistanceLodController.EvaluateLevel(0f) ==
+            BveDistanceLodController.LodLevel.Near &&
+            BveDistanceLodController.EvaluateLevel(64.9f) ==
+            BveDistanceLodController.LodLevel.Near,
+            "distance LOD did not keep close scenery at full quality");
+        Assert(BveDistanceLodController.EvaluateLevel(65f) ==
+            BveDistanceLodController.LodLevel.Middle &&
+            BveDistanceLodController.EvaluateLevel(179.9f) ==
+            BveDistanceLodController.LodLevel.Middle,
+            "distance LOD did not select the middle-distance level");
+        Assert(BveDistanceLodController.EvaluateLevel(180f) ==
+            BveDistanceLodController.LodLevel.Far &&
+            BveDistanceLodController.EvaluateLevel(float.NaN) ==
+            BveDistanceLodController.LodLevel.Near &&
+            BveDistanceLodController.EvaluateLevel(-1f) ==
+            BveDistanceLodController.LodLevel.Near,
+            "distance LOD far threshold or invalid-distance fallback failed");
     }
 
     private static void TestBveShadowRuntime()
