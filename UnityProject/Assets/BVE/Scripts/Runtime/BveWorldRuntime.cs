@@ -38,16 +38,24 @@ public static class BveTrackRibbonMeshBuilder
         for (int i = 0; i < geometry.Samples.Count; i++)
         {
             BveRailSample sample = geometry.Samples[i];
-            if (sample == null || !IsFinite(sample.Position.X) ||
-                !IsFinite(sample.Position.Y) || !IsFinite(sample.Position.Z) ||
+            if (sample == null || !IsFinite(sample.TrackPosition) ||
+                !IsFinite(sample.Position.X) || !IsFinite(sample.Position.Y) ||
+                !IsFinite(sample.Position.Z) ||
                 !IsFinite(sample.Tangent.X) || !IsFinite(sample.Tangent.Y) ||
                 !IsFinite(sample.Tangent.Z) ||
                 !IsFinite(sample.Normal.X) || !IsFinite(sample.Normal.Y) ||
                 !IsFinite(sample.Normal.Z) ||
                 !IsFinite(sample.Binormal.X) || !IsFinite(sample.Binormal.Y) ||
-                !IsFinite(sample.Binormal.Z))
+                !IsFinite(sample.Binormal.Z) ||
+                !FitsUnityFloat(sample.TrackPosition) ||
+                !FitsUnityFloat(sample.Position.X) ||
+                !FitsUnityFloat(sample.Position.Y) ||
+                !FitsUnityFloat(sample.Position.Z) ||
+                !FitsUnityFloat(sample.Binormal.X) ||
+                !FitsUnityFloat(sample.Binormal.Y) ||
+                !FitsUnityFloat(sample.Binormal.Z))
             {
-                diagnostic = "Rail sample に不正な座標または方向ベクトルがあります（項目 " + i + "）。";
+                diagnostic = "Rail sample にUnityのfloatで表現できない座標・距離・方向ベクトルがあります（項目 " + i + "）。";
                 return false;
             }
 
@@ -119,6 +127,11 @@ public static class BveTrackRibbonMeshBuilder
     private static Vector3 ToUnity(BveRouteVector3 value)
     {
         return new Vector3((float)value.X, (float)value.Y, (float)value.Z);
+    }
+
+    private static bool FitsUnityFloat(double value)
+    {
+        return IsFinite(value) && value <= float.MaxValue && value >= -float.MaxValue;
     }
 
     private static bool IsFinite(float value)
