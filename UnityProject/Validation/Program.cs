@@ -320,6 +320,14 @@ internal static class Program
             invalidSuffix.Diagnostics.Count > 0,
             "route expression with trailing garbage was kept as executable");
 
+        BveRouteDocument malformedMiddleSegment = BveRouteTextParser.Parse(
+            "malformed-middle-segment.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Rail(0)unexpected.Curve(250)\n");
+        Assert(malformedMiddleSegment.Commands.Count == 0 &&
+            malformedMiddleSegment.Diagnostics.Count > 0,
+            "valid commands surrounding a malformed chain segment were partially retained");
+
         BveRouteDocument invalidSelector = BveRouteTextParser.Parse(
             "invalid-selector.map",
             "BveTs Map 2.02:utf-8\n0; .Track['Left']].Position(1, 0)\n");
