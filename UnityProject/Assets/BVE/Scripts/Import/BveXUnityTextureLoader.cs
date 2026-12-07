@@ -9,7 +9,7 @@ using UnityEngine;
 public static class BveXUnityTextureLoader
 {
     private const int MaxEncodedBytes = 32 * 1024 * 1024;
-    private const long MaxDecodedPixels = 16777216L;
+    // Keep CPU-side Color[] expansion bounded for Android memory budgets.\n    private const long MaxDecodedPixels = 4194304L;
 
     public static bool TryLoad(string relativePath, byte[] bytes,
         out Texture2D texture, out string diagnostic)
