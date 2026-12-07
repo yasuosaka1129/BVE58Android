@@ -229,24 +229,40 @@ public static class BveRouteTrackStateInterpreter
                 if (IsCommand(name, "Curve", "Curve.Begin", "Curve.Change",
                     "Curve.Interpolate", "Legacy.Curve"))
                 {
-                    double radius;
-                    if (!TryReadFirstDouble(command, out radius))
-                    {
-                        AddDiagnostic(result, command,
-                            "Curve は半径を含む数値引数が必要です。");
-                        continue;
-                    }
-
-                    double cant = 0.0;
-                    if (command.Arguments.Count > 1 &&
-                        !TryReadArgument(command, 1, out cant))
-                    {
-                        AddDiagnostic(result, command, "Curve のカント値が不正です。");
-                        continue;
-                    }
-
+                    bool isInterpolate = string.Equals(
+                        name, "Curve.Interpolate", StringComparison.OrdinalIgnoreCase);
                     BveRailState curveState = GetOrCreateActiveState(
                         activeStates, selectedRail, command.TrackPosition);
+                    double radius = curveState.CurveRadius;
+                    double cant = curveState.Cant;
+                    bool hasTarget = command.Arguments != null &&
+                        command.Arguments.Count > 0;
+
+                    if ((!isInterpolate && !TryReadFirstDouble(command, out radius)) ||
+                        (isInterpolate && command.Arguments != null &&
+                            command.Arguments.Count > 2))
+                    {
+                        AddDiagnostic(result, command,
+                            "Curve は半径・カントの0～2引数（Interpolate以外は半径必須）が必要です。");
+                        continue;
+                    }
+                    if (hasTarget &&
+                        (!TryReadArgument(command, 0, out radius) ||
+                         (command.Arguments.Count > 1 &&
+                            !TryReadArgument(command, 1, out cant))))
+                    {
+                        AddDiagnostic(result, command, "Curve の半径またはカント値が不正です。");
+                        continue;
+                    }
+
+                    // Curve.Interpolate is a destination command: it marks the
+                    // preceding curve state as the start of the interpolation.
+                    // This is separate from BeginTransition(), which marks the
+                    // current state before a later Begin/Change command.
+                    if (isInterpolate)
+                        MarkLastStateForCurveInterpolation(
+                            result, selectedRail, command.TrackPosition);
+
                     curveState.CurveRadius = radius;
                     curveState.Cant = cant;
                     curveState.CurveInterpolationFunction = curveInterpolationFunction;
@@ -365,6 +381,20 @@ public static class BveRouteTrackStateInterpreter
             result.Diagnostics.Add("Rail/Curve/Gradient の有効な geometry 指定がありません。");
 
         return result;
+    }
+
+    private static void MarkLastStateForCurveInterpolation(
+        BveRouteTrackStateResult result, int railIndex, double destinationPosition)
+    {
+        List<BveRailState> states;
+        if (!result.RailStates.TryGetValue(railIndex, out states) ||
+            states == null || states.Count == 0)
+            return;
+
+        BveRailState previous = states[states.Count - 1];
+        if (previous != null &&
+            previous.TrackPosition < destinationPosition - 1e-9)
+            previous.CurveTransitionToNext = true;
     }
 
     private static BveRailState GetOrCreateActiveState(
