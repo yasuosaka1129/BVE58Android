@@ -1358,10 +1358,17 @@ public sealed class BveWorldRuntime : MonoBehaviour
         if (activeInstance != null)
             return;
 
+        // Create the persistent root before any scene objects. The startup
+        // scene is intentionally minimal, so the runtime must survive the
+        // scene transition and own every object needed to display the picker.
+        GameObject worldObject = new GameObject("BVE World Runtime");
+        UnityEngine.Object.DontDestroyOnLoad(worldObject);
+
         if (Camera.main == null)
         {
             GameObject cameraObject = new GameObject("BVE World Camera");
             cameraObject.tag = "MainCamera";
+            cameraObject.transform.SetParent(worldObject.transform, false);
             Camera camera = cameraObject.AddComponent<Camera>();
             camera.fieldOfView = 60f;
             camera.transform.position = new Vector3(0f, 18f, -24f);
@@ -1369,13 +1376,9 @@ public sealed class BveWorldRuntime : MonoBehaviour
         }
 
         GameObject lightObject = new GameObject("BVE World Light");
+        lightObject.transform.SetParent(worldObject.transform, false);
         Light light = lightObject.AddComponent<Light>();
         BveShadowRuntime.ConfigureLight(light);
-
-        GameObject worldObject = new GameObject("BVE World Runtime");
-        // The directional light belongs to this world instance; otherwise
-        // recreating the runtime would leave an orphaned sun in the scene.
-        lightObject.transform.SetParent(worldObject.transform, false);
         activeInstance = worldObject.AddComponent<BveWorldRuntime>();
         activeInstance.SelectionUI = worldObject.AddComponent<BveScenarioSelectionUI>();
         BveDayNightLightingRuntime dayNight =
@@ -1383,6 +1386,15 @@ public sealed class BveWorldRuntime : MonoBehaviour
         dayNight.ConfigureLight(light);
         worldObject.AddComponent<BveGraphicsSettingsRuntime>();
         activeInstance.ShowStartupPreview();
+    }
+
+    // Build the launcher before the first scene is activated. This avoids
+    // depending on a scene-authored camera or Canvas in the minimal startup
+    // scene. The persistent root is checked again after scene loading.
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    private static void OnBeforeSceneLoad()
+    {
+        CreateWorldIfNeeded();
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
