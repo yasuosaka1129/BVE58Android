@@ -146,6 +146,178 @@ public static class BveTrackRibbonMeshBuilder
 }
 
 /// <summary>
+/// Creates simple, evenly spaced sleeper blocks along the primary route rail.
+/// This is procedural preview scenery; BVE sleeper definitions/materials are
+/// not yet interpreted.
+/// </summary>
+public static class BveTrackSleeperMeshBuilder
+{
+    public static bool TryBuild(
+        BveTrackRailGeometry geometry,
+        float spacing,
+        float gauge,
+        float sleeperLength,
+        float sleeperThickness,
+        out Mesh mesh,
+        out string diagnostic)
+    {
+        mesh = null;
+        diagnostic = string.Empty;
+        if (geometry == null || geometry.Samples == null || geometry.Samples.Count < 2)
+        {
+            diagnostic = "枕木を配置できる線路サンプルが2点以上ありません。";
+            return false;
+        }
+        if (!IsFinite(spacing) || spacing <= 0f ||
+            !IsFinite(gauge) || gauge <= 0f ||
+            !IsFinite(sleeperLength) || sleeperLength <= 0f ||
+            !IsFinite(sleeperThickness) || sleeperThickness <= 0f)
+        {
+            diagnostic = "枕木の間隔・幅・厚さが不正です。";
+            return false;
+        }
+
+        double start = geometry.Samples[0].TrackPosition;
+        double end = geometry.Samples[geometry.Samples.Count - 1].TrackPosition;
+        if (!IsFinite(start) || !IsFinite(end) || end <= start)
+        {
+            diagnostic = "枕木を配置する線路距離が不正です。";
+            return false;
+        }
+
+        var vertices = new List<Vector3>();
+        var triangles = new List<int>();
+        double next = Math.Ceiling(start / spacing) * spacing;
+        int sleeperCount = 0;
+        while (next <= end + 1e-6)
+        {
+            BveRailSample sample;
+            if (!TrySampleAt(geometry.Samples, next, out sample))
+            {
+                diagnostic = "枕木位置の線路姿勢を補間できません。";
+                return false;
+            }
+            if (!IsFiniteVector(sample.Position) || !IsFiniteVector(sample.Tangent) ||
+                !IsFiniteVector(sample.Normal) || !IsFiniteVector(sample.Binormal) ||
+                sample.Tangent.Magnitude <= 1e-9 ||
+                sample.Normal.Magnitude <= 1e-9 ||
+                sample.Binormal.Magnitude <= 1e-9)
+            {
+                diagnostic = "枕木位置に不正な線路姿勢があります。";
+                return false;
+            }
+
+            BveRouteVector3 across = sample.Binormal.Normalized * (gauge * 0.5f + 0.28f);
+            BveRouteVector3 along = sample.Tangent.Normalized * (sleeperLength * 0.5f);
+            BveRouteVector3 vertical = sample.Normal.Normalized * (sleeperThickness * 0.5f);
+            BveRouteVector3 center = sample.Position - sample.Normal.Normalized * 0.12;
+            int baseIndex = vertices.Count;
+            AddCorner(vertices, center, across, along, vertical, -1, -1, -1);
+            AddCorner(vertices, center, across, along, vertical, -1, -1, 1);
+            AddCorner(vertices, center, across, along, vertical, -1, 1, -1);
+            AddCorner(vertices, center, across, along, vertical, -1, 1, 1);
+            AddCorner(vertices, center, across, along, vertical, 1, -1, -1);
+            AddCorner(vertices, center, across, along, vertical, 1, -1, 1);
+            AddCorner(vertices, center, across, along, vertical, 1, 1, -1);
+            AddCorner(vertices, center, across, along, vertical, 1, 1, 1);
+            AddBoxTriangles(triangles, baseIndex);
+            sleeperCount++;
+            if (sleeperCount > 100000)
+            {
+                diagnostic = "枕木の生成数が上限を超えました。";
+                return false;
+            }
+            next += spacing;
+        }
+
+        if (sleeperCount == 0)
+        {
+            diagnostic = "指定範囲に枕木を配置できませんでした。";
+            return false;
+        }
+        mesh = new Mesh();
+        mesh.name = "BVE Procedural Sleepers";
+        if (vertices.Count > 65535)
+            mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+        mesh.SetVertices(vertices);
+        mesh.subMeshCount = 1;
+        mesh.SetTriangles(triangles, 0, false);
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        return true;
+    }
+
+    private static bool TrySampleAt(
+        IList<BveRailSample> samples, double distance, out BveRailSample result)
+    {
+        result = null;
+        for (int i = 0; i < samples.Count - 1; i++)
+        {
+            BveRailSample a = samples[i];
+            BveRailSample b = samples[i + 1];
+            if (a == null || b == null) return false;
+            if (distance < a.TrackPosition - 1e-6 ||
+                distance > b.TrackPosition + 1e-6) continue;
+            double span = b.TrackPosition - a.TrackPosition;
+            if (!IsFinite(span) || span <= 0.0) return false;
+            double t = Math.Max(0.0, Math.Min(1.0,
+                (distance - a.TrackPosition) / span));
+            result = new BveRailSample
+            {
+                TrackPosition = distance,
+                Position = Lerp(a.Position, b.Position, t),
+                Tangent = Lerp(a.Tangent, b.Tangent, t).Normalized,
+                Normal = Lerp(a.Normal, b.Normal, t).Normalized,
+                Binormal = Lerp(a.Binormal, b.Binormal, t).Normalized
+            };
+            return true;
+        }
+        return false;
+    }
+
+    private static BveRouteVector3 Lerp(BveRouteVector3 a, BveRouteVector3 b, double t)
+    {
+        return a + (b - a) * t;
+    }
+
+    private static void AddCorner(
+        List<Vector3> vertices, BveRouteVector3 center,
+        BveRouteVector3 across, BveRouteVector3 along,
+        BveRouteVector3 vertical, int acrossSign, int alongSign, int verticalSign)
+    {
+        BveRouteVector3 point = center + across * acrossSign +
+            along * alongSign + vertical * verticalSign;
+        vertices.Add(new Vector3((float)point.X, (float)point.Y, (float)point.Z));
+    }
+
+    private static void AddBoxTriangles(List<int> triangles, int b)
+    {
+        int[] faces = {
+            0,2,3, 0,3,1, 4,5,7, 4,7,6,
+            0,1,5, 0,5,4, 2,6,7, 2,7,3,
+            0,4,6, 0,6,2, 1,3,7, 1,7,5
+        };
+        for (int i = 0; i < faces.Length; i++)
+            triangles.Add(b + faces[i]);
+    }
+
+    private static bool IsFiniteVector(BveRouteVector3 value)
+    {
+        return IsFinite(value.X) && IsFinite(value.Y) && IsFinite(value.Z);
+    }
+
+    private static bool IsFinite(float value)
+    {
+        return !float.IsNaN(value) && !float.IsInfinity(value);
+    }
+
+    private static bool IsFinite(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+}
+
+/// <summary>
 /// Runtime entry point for the Unity 3D world. It can render interpreted route
 /// geometry when the scenario/file-system adapter supplies a parsed document.
 /// Startup preview geometry is clearly synthetic and is not a loaded BVE route.
@@ -703,6 +875,36 @@ public sealed class BveWorldRuntime : MonoBehaviour
                     renderer.sharedMaterial = material;
                 }
                 anyCreated = true;
+
+                if (geometries[i].RailIndex == 0)
+                {
+                    Mesh sleeperMesh;
+                    string sleeperDiagnostic;
+                    if (BveTrackSleeperMeshBuilder.TryBuild(
+                        geometries[i], 0.60f, 1.067f, 0.24f, 0.14f,
+                        out sleeperMesh, out sleeperDiagnostic))
+                    {
+                        replacementMeshes.Add(sleeperMesh);
+                        GameObject sleeperObject = new GameObject("BVE Procedural Sleepers");
+                        sleeperObject.transform.SetParent(replacementRoot.transform, false);
+                        MeshFilter sleeperFilter = sleeperObject.AddComponent<MeshFilter>();
+                        sleeperFilter.sharedMesh = sleeperMesh;
+                        MeshRenderer sleeperRenderer = sleeperObject.AddComponent<MeshRenderer>();
+                        BveShadowRuntime.ConfigureRenderer(sleeperRenderer);
+                        Shader sleeperShader = Shader.Find("Standard");
+                        if (sleeperShader != null)
+                        {
+                            Material sleeperMaterial = new Material(sleeperShader);
+                            sleeperMaterial.color = new Color(0.34f, 0.25f, 0.16f, 1f);
+                            replacementMaterials.Add(sleeperMaterial);
+                            sleeperRenderer.sharedMaterial = sleeperMaterial;
+                        }
+                    }
+                    else
+                    {
+                        diagnostics.Add("枕木: " + sleeperDiagnostic);
+                    }
+                }
             }
 
             if (!anyCreated)
