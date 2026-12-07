@@ -78,6 +78,9 @@ public sealed class BveRailState
     public double VerticalOffset;
     public double CurveRadius;
     public double Gradient;
+    // BVE map Curve cant and track gauge are expressed in metres.
+    public double Cant;
+    public double Gauge = 1.435;
 }
 
 /// <summary>
@@ -214,13 +217,22 @@ public static class BveTrackGeometryBuilder
         double z,
         double heading)
     {
+        if (!IsFinite(state.Cant) || !IsFinite(state.Gauge) || state.Gauge <= 0.0)
+            return false;
+
         var tangent = new BveRouteVector3(
             Math.Sin(heading), state.Gradient, Math.Cos(heading)).Normalized;
         var lateral = new BveRouteVector3(Math.Cos(heading), 0.0, -Math.Sin(heading));
         var normal = BveRouteVector3.Cross(tangent, lateral).Normalized;
+
+        // BVE cant and gauge are both metres. Roll the local frame by
+        // atan(cant / gauge) so signed cant raises the corresponding side.
+        double bankAngle = Math.Atan(state.Cant / state.Gauge);
+        normal = RotateAroundAxis(normal, tangent, bankAngle).Normalized;
         var binormal = BveRouteVector3.Cross(normal, tangent).Normalized;
+        normal = BveRouteVector3.Cross(tangent, binormal).Normalized;
         var position = new BveRouteVector3(x, y, z) +
-            lateral * state.LateralOffset +
+            binormal * state.LateralOffset +
             normal * state.VerticalOffset;
 
         if (!IsFiniteVector(position) || !IsFiniteVector(tangent) ||
@@ -236,6 +248,21 @@ public static class BveTrackGeometryBuilder
             Binormal = binormal
         });
         return true;
+    }
+
+    private static BveRouteVector3 RotateAroundAxis(
+        BveRouteVector3 value, BveRouteVector3 axis, double angle)
+    {
+        double cosine = Math.Cos(angle);
+        double sine = Math.Sin(angle);
+        return value * cosine +
+            BveRouteVector3.Cross(axis, value) * sine +
+            axis * (Dot(axis, value) * (1.0 - cosine));
+    }
+
+    private static double Dot(BveRouteVector3 a, BveRouteVector3 b)
+    {
+        return a.X * b.X + a.Y * b.Y + a.Z * b.Z;
     }
 
     private static bool IsFiniteVector(BveRouteVector3 value)
