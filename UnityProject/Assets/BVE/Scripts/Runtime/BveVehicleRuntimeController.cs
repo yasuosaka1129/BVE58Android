@@ -420,9 +420,29 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     {
         PowerNotch = powerNotch;
         BrakeNotch = brakeNotch;
-        Direction = direction;
-        if (direction == -1 || direction == 1)
+        if (direction == 0)
+        {
+            Direction = 0;
+            return;
+        }
+        if (direction != -1 && direction != 1)
+            return;
+
+        // Direction changes are only accepted at standstill. Re-anchor the
+        // distance accumulator at the train's current absolute track position;
+        // otherwise reversing would measure backwards from the original spawn
+        // point and could teleport the train outside the route.
+        if (direction != LastTravelDirection)
+        {
+            if (MotionState == null || MotionState.SpeedMps >= 0.05)
+                return;
+            if (CurrentPose != null)
+                RouteStartTrackPosition = CurrentPose.TrackPosition;
+            if (MotionState != null)
+                MotionState.TrackDistanceM = 0.0;
             LastTravelDirection = direction;
+        }
+        Direction = direction;
     }
 
     /// <summary>Advances motion and updates the visible vehicle transform atomically.</summary>
