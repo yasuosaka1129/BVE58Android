@@ -20,7 +20,7 @@ def require(condition, message):
 def main():
     for path in (JAVA, MAIN_MANIFEST, UI):
         require(path.is_file(), f"Missing required Android SAF integration file: {path.relative_to(ROOT)}")
-    require(not LOOSE_JAVA.exists(), "Loose Java source still exists outside the .androidlib module")
+    require(not LOOSE_JAVA.exists(), "Obsolete root-level SAF Java source must not be present")
     for path in (STARTUP_SCENE, STARTUP_SCENE_META, BUILD_SETTINGS):
         require(path.is_file(), f"Missing Unity Android startup scene/build setting: {path.relative_to(ROOT)}")
     scene_meta = STARTUP_SCENE_META.read_text(encoding="utf-8")
