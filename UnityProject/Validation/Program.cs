@@ -1090,15 +1090,15 @@ internal static class Program
         // A DirectX MeshMaterialList assigns each polygon to its own material.
         // Verify parser order, Unity submesh order and renderer material order together.
         string multiMaterialFixture =
-            "xof 0303txt 0032\\n" +
+            "xof 0303txt 0032\n" +
             "Mesh MultiMaterial { " +
             "6; 0;0;0;, 1;0;0;, 0;1;0;, 2;0;0;, 3;0;0;, 2;1;0;; " +
             "2; 3; 0,1,2;, 3; 3,4,5;; " +
             "MeshMaterialList { 2; 2; 0,1;; " +
             "Material RedMat { 1;0;0;1;; 8; 0;0;0;; 0;0;0;; " +
-            "TextureFilename { \\"red.png\\"; } } " +
+            "TextureFilename { \"red.png\"; } } " +
             "Material BlueMat { 0;0;1;1;; 8; 0;0;0;; 0;0;0;; " +
-            "TextureFilename { \\"blue.png\\"; } } } }";
+            "TextureFilename { \"blue.png\"; } } } }";
         BveXModel multiMaterialModel =
             BveXModelParser.Parse(multiMaterialFixture);
         Assert(multiMaterialModel.IsValid &&
