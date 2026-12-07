@@ -107,7 +107,7 @@ public static class BveVehicleConsistModelAssetLoader
             string modelText;
             try
             {
-                modelText = BveTextEncodingDecoder.Decode(modelBytes, "utf-8");
+                modelText = BveTextEncodingDecoder.DecodeAuto(modelBytes, "windows-31j");
             }
             catch (Exception ex)
             {
