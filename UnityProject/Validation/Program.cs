@@ -784,11 +784,11 @@ internal static class Program
 
         BveRouteDocument namedTrackCantDocument = BveRouteTextParser.Parse(
             "named-track-cant.map",
-            "BveTs Map 2.02:utf-8\\n" +
+            "BveTs Map 2.02:utf-8\n" +
             "0; .Track['Outer'].Position(2, 0); .Track['Outer'].Cant.SetGauge(1.067); " +
-            ".Track['Outer'].Cant.SetCenter(1); .Track['Outer'].Cant.BeginTransition()\\n" +
-            "100; .Track['Outer'].Cant.Begin(0.10)\\n" +
-            "200; .Track['Outer'].Cant.End()\\n");
+            ".Track['Outer'].Cant.SetCenter(1); .Track['Outer'].Cant.BeginTransition()\n" +
+            "100; .Track['Outer'].Cant.Begin(0.10)\n" +
+            "200; .Track['Outer'].Cant.End()\n");
         BveRouteTrackStateResult namedTrackCantResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(namedTrackCantDocument));
