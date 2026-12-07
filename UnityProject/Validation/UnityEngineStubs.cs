@@ -403,6 +403,7 @@ namespace UnityEngine
     public static class Mathf
     {
         public static float Max(float a, float b) { return Math.Max(a, b); }
+        public static float Min(float a, float b) { return Math.Min(a, b); }
         public static int Max(int a, int b) { return Math.Max(a, b); }
         public static int RoundToInt(float value) { return (int)Math.Round(value); }
         public static float Clamp01(float value) { return Math.Max(0f, Math.Min(1f, value)); }
