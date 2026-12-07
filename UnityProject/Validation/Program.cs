@@ -500,7 +500,7 @@ internal static class Program
     {
         BveRouteDocument unsupportedCommandDocument = BveRouteTextParser.Parse(
             "unsupported-route-command.map",
-            "BveTs Map 2.02:utf-8\\n0; .Background(1)\\n");
+            "BveTs Map 2.02:utf-8\n0; .Background(1)\n");
         BveRouteTrackStateResult unsupportedCommandResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(unsupportedCommandDocument));
@@ -720,8 +720,8 @@ internal static class Program
 
         BveRouteDocument malformedNamedTrack = BveRouteTextParser.Parse(
             "malformed-named-track.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Track[].Position(1, 0)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track[].Position(1, 0)\n");
         BveRouteTrackStateResult malformedNamedTrackResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(malformedNamedTrack));
@@ -731,8 +731,8 @@ internal static class Program
 
         BveRouteDocument malformedNamedTrackSeparator = BveRouteTextParser.Parse(
             "malformed-named-track-separator.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Track['Right']Position(1, 0)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track['Right']Position(1, 0)\n");
         BveRouteTrackStateResult malformedNamedTrackSeparatorResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(malformedNamedTrackSeparator));
