@@ -491,6 +491,49 @@ internal static class Program
             geometry.Samples[4].Binormal.Y > geometry.Samples[1].Binormal.Y,
             "Curve.Interpolate did not produce gradual cant geometry");
 
+        BveRouteDocument gradientTransitionDocument = BveRouteTextParser.Parse(
+            "gradient-transition.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Gradient.BeginTransition()\\n" +
+            "100; .Gradient.BeginConst(10)\\n" +
+            "200; .Gradient.BeginTransition()\\n" +
+            "300; .Gradient.End()\\n");
+        BveRouteTrackStateResult gradientTransitionResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(gradientTransitionDocument));
+        List<BveRailState> gradientRail = gradientTransitionResult.RailStates[0];
+        Assert(gradientRail.Count == 4 &&
+            gradientRail[0].GradientTransitionToNext &&
+            Math.Abs(gradientRail[1].Gradient - 0.01) < 1e-9 &&
+            gradientRail[2].GradientTransitionToNext &&
+            Math.Abs(gradientRail[3].Gradient) < 1e-9,
+            "Gradient.BeginTransition/BeginConst/End did not define vertical curves");
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, gradientRail, 25.0, out geometry) &&
+            geometry.Samples[1].Position.Y > 0.0 &&
+            geometry.Samples[4].Position.Y > geometry.Samples[1].Position.Y,
+            "vertical-curve transition did not change elevation smoothly");
+
+        BveRouteDocument gradientInterpolateDocument = BveRouteTextParser.Parse(
+            "gradient-interpolate.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Gradient.Interpolate(10)\\n" +
+            "100; .Gradient.Interpolate(-10)\\n");
+        BveRouteTrackStateResult gradientInterpolateResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(gradientInterpolateDocument));
+        List<BveRailState> gradientInterpolateRail =
+            gradientInterpolateResult.RailStates[0];
+        Assert(gradientInterpolateRail.Count == 2 &&
+            gradientInterpolateRail[0].GradientTransitionToNext &&
+            Math.Abs(gradientInterpolateRail[1].Gradient + 0.01) < 1e-9,
+            "Gradient.Interpolate did not linearly interpolate between target gradients");
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, gradientInterpolateRail, 25.0, out geometry) &&
+            geometry.Samples[1].Position.Y > 0.0 &&
+            geometry.Samples[4].Position.Y > geometry.Samples[1].Position.Y,
+            "Gradient.Interpolate did not produce interpolated elevation");
+
         BveRouteDocument interpolateHoldDocument = BveRouteTextParser.Parse(
             "curve-interpolate-hold.map",
             "BveTs Map 2.02:utf-8\n" +
