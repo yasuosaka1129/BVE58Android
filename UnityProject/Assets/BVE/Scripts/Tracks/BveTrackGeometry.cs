@@ -260,7 +260,8 @@ public static class BveTrackGeometryBuilder
                 if (offsetState == active &&
                     (active.CurveTransitionToNext ||
                      active.TrackPositionTransitionToNext ||
-                     active.CantTransitionToNext))
+                     active.CantTransitionToNext ||
+                     active.GradientTransitionToNext))
                 {
                     double linearProgress = (distance - active.TrackPosition) /
                         (next.TrackPosition - active.TrackPosition);
@@ -291,7 +292,11 @@ public static class BveTrackGeometryBuilder
                             : active.CurveRadius,
                         RelativeHorizontalRadius = active.RelativeHorizontalRadius,
                         RelativeVerticalRadius = active.RelativeVerticalRadius,
-                        Gradient = active.Gradient,
+                        Gradient = active.GradientTransitionToNext
+                            ? active.Gradient +
+                                (next.Gradient - active.Gradient) * linearProgress
+                            : active.Gradient,
+                        GradientTransitionToNext = false,
                         Cant = active.CantTransitionToNext
                             ? active.Cant + (next.Cant - active.Cant) * cantProgress
                             : (active.CurveTransitionToNext
