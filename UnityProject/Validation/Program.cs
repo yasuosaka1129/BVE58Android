@@ -1249,6 +1249,27 @@ internal static class Program
             BveDistanceLodController.EvaluateLevel(-1f) ==
             BveDistanceLodController.LodLevel.Near,
             "distance LOD far threshold or invalid-distance fallback failed");
+
+        var manager = new BveDistanceLodController();
+        var target = new UnityEngine.Transform();
+        var renderer = new UnityEngine.MeshRenderer
+        {
+            enabled = true,
+            shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.TwoSided,
+            receiveShadows = true
+        };
+        manager.Register(target, renderer);
+        Assert(manager.RegisteredRendererCount == 1,
+            "distance LOD manager did not register a renderer");
+        renderer.enabled = false;
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
+        manager.RestoreAll();
+        Assert(renderer.enabled &&
+            renderer.shadowCastingMode ==
+                UnityEngine.Rendering.ShadowCastingMode.TwoSided &&
+            renderer.receiveShadows,
+            "distance LOD cleanup did not restore the renderer's original state");
     }
 
     private static void TestBveShadowRuntime()
