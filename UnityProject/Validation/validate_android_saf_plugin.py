@@ -44,6 +44,10 @@ def main():
     require("com.android.library" in gradle, "Android plugin must use com.android.library")
     require('namespace "com.bve58android.unity"' in gradle, "Android plugin namespace mismatch")
     require("unity.compileSdkVersion" in gradle, "Android plugin must use Unity compile SDK setting")
+    require("implementation project(':unityLibrary')" in gradle,
+            "SAF Android library must depend on unityLibrary to resolve UnityPlayer classes")
+    require("getProjectDir().toString() + '/libs'" in gradle,
+            "SAF Android library must include Unity runtime Java archives")
 
     ET.parse(LIB_MANIFEST)
     root = ET.parse(MAIN_MANIFEST).getroot()
