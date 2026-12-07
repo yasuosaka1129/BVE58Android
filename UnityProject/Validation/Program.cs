@@ -877,8 +877,8 @@ internal static class Program
         BveRouteDocument delayedNamedTrackDocument = BveRouteTextParser.Parse(
             "delayed-named-track.map",
             "BveTs Map 2.02:utf-8\n" +
-            "0; .Curve.BeginTransition()\n" +
-            "100; .Curve.Begin(500, 0.08)\n" +
+            "0; .Curve.BeginTransition(); .Gradient.BeginTransition()\n" +
+            "100; .Curve.Begin(500, 0.08); .Gradient.Begin(10)\n" +
             "200; .Track['Delayed'].Position(5, 0)\n");
         List<BveRailState> delayedNamedTrackStates =
             BveRouteTrackStateInterpreter.Interpret(
@@ -886,8 +886,10 @@ internal static class Program
         Assert(delayedNamedTrackStates.Count == 3 &&
             Math.Abs(delayedNamedTrackStates[0].TrackPosition) < 1e-9 &&
             delayedNamedTrackStates[0].CurveTransitionToNext &&
+            delayedNamedTrackStates[0].GradientTransitionToNext &&
             Math.Abs(delayedNamedTrackStates[1].TrackPosition - 100.0) < 1e-9 &&
             Math.Abs(delayedNamedTrackStates[1].CurveRadius - 500.0) < 1e-9 &&
+            Math.Abs(delayedNamedTrackStates[1].Gradient - 0.01) < 1e-9 &&
             Math.Abs(delayedNamedTrackStates[2].TrackPosition - 200.0) < 1e-9 &&
             Math.Abs(delayedNamedTrackStates[0].LateralOffset) < 1e-9,
             "a named track first referenced after route start did not retain its origin and prior player alignment history");
