@@ -251,6 +251,15 @@ public static class BveRouteTrackStateInterpreter
                         activeStates, selectedRail, command.TrackPosition);
                     transitionState.CurveTransitionToNext = true;
                     AppendState(result, selectedRail, command.TrackPosition, transitionState);
+                    if (selectedRail == 0)
+                    {
+                        foreach (KeyValuePair<int, BveRailState> pair in activeStates)
+                        {
+                            if (pair.Key == 0) continue;
+                            pair.Value.CurveTransitionToNext = true;
+                            AppendState(result, pair.Key, command.TrackPosition, pair.Value);
+                        }
+                    }
                     continue;
                 }
 
