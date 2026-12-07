@@ -230,9 +230,13 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
                 GUI.Label(new Rect(4f, contentY, width - 40f, 24f), "Vehicle.txt（車両）");
                 contentY += 24f;
-                vehicleSearchText = GUI.TextField(
+                string nextVehicleSearch = GUI.TextField(
                     new Rect(4f, contentY, width - 40f, 30f), vehicleSearchText);
-                session.VehiclePicker.SetFilter(vehicleSearchText);
+                if (!string.Equals(nextVehicleSearch, vehicleSearchText, StringComparison.Ordinal))
+                {
+                    vehicleSearchText = nextVehicleSearch;
+                    session.VehiclePicker.SetFilter(vehicleSearchText);
+                }
                 BveVehicleCatalogEntry filteredSelection = session.VehiclePicker.SelectedEntry;
                 if (filteredSelection != null)
                 {
@@ -424,23 +428,40 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             {
                 if (session.VehicleFiles.Count > 0)
                 {
-                    int vehicleCount = session.VehicleFiles.Count;
-                    if (selectedVehicleIndex < 0 || selectedVehicleIndex >= vehicleCount)
-                    {
-                        selectedVehicleIndex = session.VehiclePicker.SelectedEntry == null
-                            ? -1 : FindVehicleFileIndex(session.VehiclePicker.SelectedEntry.RelativePath);
-                        if (selectedVehicleIndex < 0 || selectedVehicleIndex >= vehicleCount)
-                            selectedVehicleIndex = 0;
-                    }
-                    BveVehicleCatalogEntry chosenVehicle = session.VehicleFiles[selectedVehicleIndex];
                     GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
-                        "車両データが未指定です。使用する Vehicle.txt を選択してください。", details);
+                        "車両データが未指定です。Vehicle.txt を検索・選択してください。", details);
                     infoY += 23f * scale;
-                    if (GUI.Button(new Rect(detailX, infoY, detailWidth, 30f * scale),
-                        "車両を変更: " + chosenVehicle.RelativePath))
+                    string nextVehicleSearch = GUI.TextField(
+                        new Rect(detailX, infoY, detailWidth, 28f * scale), vehicleSearchText);
+                    if (!string.Equals(nextVehicleSearch, vehicleSearchText, StringComparison.Ordinal))
                     {
-                        selectedVehicleIndex = (selectedVehicleIndex + 1) % vehicleCount;
-                        selectedVehiclePath = session.VehicleFiles[selectedVehicleIndex].RelativePath;
+                        vehicleSearchText = nextVehicleSearch;
+                        session.VehiclePicker.SetFilter(vehicleSearchText);
+                    }
+                    infoY += 31f * scale;
+
+                    BveVehicleCatalogEntry chosenVehicle = session.VehiclePicker.SelectedEntry;
+                    if (chosenVehicle != null)
+                    {
+                        selectedVehiclePath = chosenVehicle.RelativePath;
+                        selectedVehicleIndex = FindVehicleFileIndex(selectedVehiclePath);
+                        if (GUI.Button(new Rect(detailX, infoY, detailWidth, 30f * scale),
+                            "選択中: " + chosenVehicle.RelativePath + "  （次の候補へ）"))
+                        {
+                            session.VehiclePicker.SelectNext();
+                            chosenVehicle = session.VehiclePicker.SelectedEntry;
+                            selectedVehiclePath = chosenVehicle == null
+                                ? string.Empty : chosenVehicle.RelativePath;
+                            selectedVehicleIndex = string.IsNullOrEmpty(selectedVehiclePath)
+                                ? -1 : FindVehicleFileIndex(selectedVehiclePath);
+                        }
+                    }
+                    else
+                    {
+                        selectedVehiclePath = string.Empty;
+                        selectedVehicleIndex = -1;
+                        GUI.Label(new Rect(detailX, infoY, detailWidth, 26f * scale),
+                            session.VehiclePicker.EmptyMessage, details);
                     }
                 }
                 else
