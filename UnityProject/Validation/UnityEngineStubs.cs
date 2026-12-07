@@ -223,13 +223,22 @@ namespace UnityEngine
     {
         public int width;
         public int height;
+        private Color[] pixels;
         public Texture2D(int width, int height, TextureFormat format, bool mipChain)
         {
             this.width = width;
             this.height = height;
         }
-        public Color[] GetPixels() { return new Color[Math.Max(0, width * height)]; }
-        public void SetPixels(Color[] colors) { }
+        public Color[] GetPixels()
+        {
+            return pixels == null
+                ? new Color[Math.Max(0, width * height)]
+                : (Color[])pixels.Clone();
+        }
+        public void SetPixels(Color[] colors)
+        {
+            pixels = colors == null ? null : (Color[])colors.Clone();
+        }
         public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
     }
 
