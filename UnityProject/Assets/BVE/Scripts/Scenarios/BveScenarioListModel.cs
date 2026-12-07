@@ -31,6 +31,16 @@ public sealed class BveScenarioListModel
     public int SelectedIndex { get { return selectedIndex; } }
     public string FilterText { get { return filterText; } }
 
+    /// <summary>Returns the visible-list index for an exact scenario instance.</summary>
+    public int IndexOf(BveScenarioInfo scenario)
+    {
+        if (scenario == null) return -1;
+        for (int i = 0; i < visibleScenarios.Count; i++)
+            if (object.ReferenceEquals(visibleScenarios[i], scenario))
+                return i;
+        return -1;
+    }
+
     public void SetScenarios(IEnumerable<BveScenarioInfo> scenarios)
     {
         allScenarios.Clear();
