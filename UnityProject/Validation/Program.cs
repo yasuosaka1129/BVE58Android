@@ -896,6 +896,20 @@ internal static class Program
             geometry.Samples.Count > 5,
             "delayed named track did not produce geometry from the route origin");
 
+        BveRouteDocument mixedRailAndNamedTrackDocument = BveRouteTextParser.Parse(
+            "mixed-rail-and-named-track.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Rail(1)\n" +
+            "50; .Track['Side'].Position(4, 0)\n");
+        BveRouteTrackStateResult mixedRailAndNamedTrackResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(mixedRailAndNamedTrackDocument));
+        Assert(mixedRailAndNamedTrackResult.RailStates.ContainsKey(1) &&
+            mixedRailAndNamedTrackResult.RailStates.ContainsKey(2) &&
+            Math.Abs(mixedRailAndNamedTrackResult.RailStates[1][0].LateralOffset) < 1e-9 &&
+            Math.Abs(mixedRailAndNamedTrackResult.RailStates[2][1].LateralOffset - 4.0) < 1e-9,
+            "named Track[key] index collided with explicit Rail(1) state");
+
     }
 
     private static void TestSharedTextDecoder()
