@@ -1813,6 +1813,27 @@ internal static class Program
             Math.Abs(frameDotUpLateral) < 1e-6,
             "curved/graded rail placement frame is not orthonormal");
 
+        var bankedStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, CurveRadius = 160.0,
+                Gradient = 0.02, Cant = 0.12, Gauge = 1.067 },
+            new BveRailState { TrackPosition = 100.0, CurveRadius = 160.0,
+                Gradient = 0.02, Cant = 0.12, Gauge = 1.067 }
+        };
+        BveTrackRailGeometry bankedGeometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            5, bankedStates, 5.0, out bankedGeometry),
+            "banked rail geometry for Structure.Put was rejected");
+        placement.RailIndex = 5;
+        placement.TrackPosition = 50.0;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            bankedGeometry, placement, out position, out forward, out up, out diagnostic),
+            "banked Structure.Put pose failed: " + diagnostic);
+        Assert(up.X < -0.01 && up.Y > 0.99 &&
+            Math.Abs(forward.X * up.X + forward.Y * up.Y +
+                forward.Z * up.Z) < 1e-6,
+            "Structure.Put did not inherit the rail cant orientation");
+
         placement.TrackPosition = 120.0;
         Assert(!BveStructurePlacementTransform.TryEvaluate(
             geometry, placement, out position, out forward, out up, out diagnostic) &&
