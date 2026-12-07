@@ -41,7 +41,33 @@ public static class BveRouteTrackStateInterpreter
         int selectedRail = 0;
         var activeStates = new Dictionary<int, BveRailState>();
         var namedTrackIndexes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        int nextNamedTrackIndex = 1;
+        // Reserve every explicit legacy Rail(index) before assigning internal
+        // indexes to Track[key] streams, regardless of command order.
+        int maximumExplicitRailIndex = 0;
+        for (int positionIndex = 0; positionIndex < timeline.Positions.Count; positionIndex++)
+        {
+            BveRoutePositionGroup positionGroup = timeline.Positions[positionIndex];
+            if (positionGroup == null || positionGroup.Commands == null)
+                continue;
+            for (int commandIndex = 0; commandIndex < positionGroup.Commands.Count; commandIndex++)
+            {
+                BveRouteCommand candidate = positionGroup.Commands[commandIndex];
+                int explicitRail;
+                if (candidate != null &&
+                    string.Equals(candidate.CommandName, "Rail",
+                        StringComparison.OrdinalIgnoreCase) &&
+                    TryReadSingleInt(candidate, out explicitRail) &&
+                    explicitRail >= 0)
+                    maximumExplicitRailIndex = Math.Max(
+                        maximumExplicitRailIndex, explicitRail);
+            }
+        }
+        if (maximumExplicitRailIndex == int.MaxValue)
+        {
+            result.Diagnostics.Add("Rail 番号が大きすぎるため Track[key] の内部番号を割り当てられません。");
+            return result;
+        }
+        int nextNamedTrackIndex = maximumExplicitRailIndex + 1;
         bool railWasExplicitlySelected = false;
         int curveInterpolationFunction = 0;
 
