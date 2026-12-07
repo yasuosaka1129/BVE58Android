@@ -651,7 +651,7 @@ internal static class Program
             BveRouteDocument malformedNoArgumentDocument = BveRouteTextParser.Parse(
                 "malformed-no-argument-" + i + ".map",
                 "BveTs Map 2.02:utf-8\n0; " +
-                    malformedNoArgumentCommands[i] + "\\n");
+                    malformedNoArgumentCommands[i] + "\n");
             BveRouteTrackStateResult malformedNoArgumentResult =
                 BveRouteTrackStateInterpreter.Interpret(
                     BveRouteTimelineBuilder.Build(malformedNoArgumentDocument));
