@@ -464,7 +464,14 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     {
         if (info == null) return;
         bool selected = index == scenarioList.SelectedIndex;
-        if (GUI.Button(rect, string.Empty))
+        GUI.color = selected
+            ? new Color(0.10f, 0.29f, 0.40f, 1f)
+            : new Color(0.10f, 0.14f, 0.19f, 1f);
+        GUI.Box(rect, GUIContent.none);
+        GUI.color = Color.white;
+
+        // Keep the existing one-tap launch behavior for preset scenario pairs.
+        if (GUI.Button(rect, GUIContent.none))
         {
             scenarioList.Select(index);
             selectedScenarioIndex = index;
@@ -473,41 +480,57 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             StartScenarioCard(info);
         }
 
-        float padding = 7f;
-        float imageWidth = (float)Math.Min(124f, rect.width * 0.34f);
+        float scale = Mathf.Clamp(rect.height / 118f, 0.8f, 1.6f);
+        float padding = 7f * scale;
+        float imageWidth = Mathf.Min(116f * scale, rect.width * 0.34f);
         Rect imageRect = new Rect(rect.x + padding, rect.y + padding,
             Mathf.Max(48f, imageWidth), Mathf.Max(42f, rect.height - padding * 2f));
         Texture2D preview = GetScenarioPreview(info);
         if (preview != null)
-            GUI.DrawTexture(imageRect, preview);
+            GUI.DrawTexture(imageRect, preview, ScaleMode.ScaleAndCrop);
         else
-            GUI.Box(imageRect, "BVE\nSCENARIO");
+        {
+            GUI.color = new Color(0.035f, 0.065f, 0.09f, 1f);
+            GUI.Box(imageRect, GUIContent.none);
+            GUI.color = Color.white;
+            GUIStyle noImage = new GUIStyle(GUI.skin.label);
+            noImage.alignment = TextAnchor.MiddleCenter;
+            noImage.fontSize = Mathf.RoundToInt(12f * scale);
+            noImage.fontStyle = FontStyle.Bold;
+            noImage.normal.textColor = new Color(0.38f, 0.67f, 0.78f);
+            GUI.Label(imageRect, "ROUTE\nPREVIEW", noImage);
+        }
 
-        float textX = imageRect.x + imageRect.width + 9f;
+        float textX = imageRect.x + imageRect.width + 9f * scale;
         float textWidth = Mathf.Max(30f, rect.x + rect.width - textX - padding);
-        float lineY = rect.y + padding;
+        float lineY = rect.y + 5f * scale;
         string title = string.IsNullOrWhiteSpace(info.Title)
             ? info.SourceName : info.Title;
-        GUI.Label(new Rect(textX, lineY, textWidth, 22f),
-            (selected ? "▶ " : "") + title);
-        lineY += 23f;
+        GUIStyle titleStyle = new GUIStyle(GUI.skin.label);
+        titleStyle.fontSize = Mathf.RoundToInt(16f * scale);
+        titleStyle.fontStyle = FontStyle.Bold;
+        titleStyle.normal.textColor = selected ? new Color(0.98f, 0.91f, 0.62f) : Color.white;
+        GUI.Label(new Rect(textX, lineY, textWidth, 22f * scale),
+            (selected ? "▶  " : "") + title, titleStyle);
+        lineY += 23f * scale;
+
+        GUIStyle detailStyle = new GUIStyle(GUI.skin.label);
+        detailStyle.fontSize = Mathf.RoundToInt(11f * scale);
+        detailStyle.normal.textColor = new Color(0.76f, 0.83f, 0.88f);
         if (!string.IsNullOrWhiteSpace(info.RouteTitle))
         {
-            GUI.Label(new Rect(textX, lineY, textWidth, 18f), "路線: " + info.RouteTitle);
-            lineY += 18f;
+            GUI.Label(new Rect(textX, lineY, textWidth, 17f * scale),
+                "路線: " + info.RouteTitle, detailStyle);
+            lineY += 17f * scale;
         }
-        string author = string.IsNullOrWhiteSpace(info.Author) ? "作者情報なし" : info.Author;
-        GUI.Label(new Rect(textX, lineY, textWidth, 18f), "作者: " + author);
-        lineY += 18f;
-        string route = GetDefaultReferenceLabel(info.ResolvedRoutes, "Route 未指定");
-        string vehicle = GetDefaultReferenceLabel(info.ResolvedVehicles, "Vehicle 未指定");
-        GUI.Label(new Rect(textX, lineY, textWidth, 18f), "Route: " + route);
-        lineY += 18f;
-        GUI.Label(new Rect(textX, lineY, textWidth, 18f), "Vehicle: " + vehicle);
-        lineY += 18f;
-        string detail = !string.IsNullOrWhiteSpace(info.Comment)
-            ? info.Comment : info.SourceName;
-        GUI.Label(new Rect(textX, lineY, textWidth, 18f), detail);
+        GUI.Label(new Rect(textX, lineY, textWidth, 17f * scale),
+            "作者: " + (string.IsNullOrWhiteSpace(info.Author) ? "情報なし" : info.Author), detailStyle);
+        lineY += 17f * scale;
+        GUI.Label(new Rect(textX, lineY, textWidth, 17f * scale),
+            "Route: " + GetDefaultReferenceLabel(info.ResolvedRoutes, "未指定"), detailStyle);
+        lineY += 17f * scale;
+        GUI.Label(new Rect(textX, lineY, textWidth, 17f * scale),
+            "Vehicle: " + GetDefaultReferenceLabel(info.ResolvedVehicles, "未指定"), detailStyle);
     }
 
     private static string GetDefaultReferenceLabel(
