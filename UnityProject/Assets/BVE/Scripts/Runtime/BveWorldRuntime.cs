@@ -32,7 +32,6 @@ public static class BveTrackRibbonMeshBuilder
         var vertices = new List<Vector3>(geometry.Samples.Count * 4);
         var uvs = new List<Vector2>(geometry.Samples.Count * 4);
         var triangles = new List<int>((geometry.Samples.Count - 1) * 12);
-        float halfGauge = gauge * 0.5f;
         float halfRail = railTopWidth * 0.5f;
 
         for (int i = 0; i < geometry.Samples.Count; i++)
@@ -67,11 +66,14 @@ public static class BveTrackRibbonMeshBuilder
                 return false;
             }
 
+            float sampleGauge = IsFinite(sample.Gauge) && sample.Gauge > 0.0
+                ? (float)sample.Gauge : gauge;
+            float sampleHalfGauge = sampleGauge * 0.5f;
             BveRouteVector3 side = sample.Binormal.Normalized;
             BveRouteVector3 center = sample.Position + sample.Normal * 0.16;
-            AddRailPair(vertices, uvs, center, side, -halfGauge, halfRail,
+            AddRailPair(vertices, uvs, center, side, -sampleHalfGauge, halfRail,
                 (float)sample.TrackPosition);
-            AddRailPair(vertices, uvs, center, side, halfGauge, halfRail,
+            AddRailPair(vertices, uvs, center, side, sampleHalfGauge, halfRail,
                 (float)sample.TrackPosition);
 
             if (i > 0)
@@ -230,7 +232,9 @@ public static class BveTrackSleeperMeshBuilder
                 return false;
             }
 
-            BveRouteVector3 across = sample.Binormal.Normalized * (gauge * 0.5f + 0.28f);
+            float sampleGauge = IsFinite(sample.Gauge) && sample.Gauge > 0.0
+                ? (float)sample.Gauge : gauge;
+            BveRouteVector3 across = sample.Binormal.Normalized * (sampleGauge * 0.5f + 0.28f);
             BveRouteVector3 along = sample.Tangent.Normalized * (sleeperLength * 0.5f);
             BveRouteVector3 vertical = sample.Normal.Normalized * (sleeperThickness * 0.5f);
             BveRouteVector3 center = sample.Position - sample.Normal.Normalized * 0.12;
@@ -291,7 +295,9 @@ public static class BveTrackSleeperMeshBuilder
                 Position = Lerp(a.Position, b.Position, t),
                 Tangent = Lerp(a.Tangent, b.Tangent, t).Normalized,
                 Normal = Lerp(a.Normal, b.Normal, t).Normalized,
-                Binormal = Lerp(a.Binormal, b.Binormal, t).Normalized
+                Binormal = Lerp(a.Binormal, b.Binormal, t).Normalized,
+                Gauge = a.Gauge > 0.0 && b.Gauge > 0.0
+                    ? a.Gauge + (b.Gauge - a.Gauge) * t : 0.0
             };
             return true;
         }
@@ -394,8 +400,10 @@ public static class BveTrackBallastMeshBuilder
             }
             previousDistance = sample.TrackPosition;
 
+            double sampleGauge = IsFinite(sample.Gauge) && sample.Gauge > 0.0
+                ? sample.Gauge : gauge;
             BveRouteVector3 across = sample.Binormal.Normalized *
-                (gauge * 0.5 + shoulderWidth);
+                (sampleGauge * 0.5 + shoulderWidth);
             BveRouteVector3 normal = sample.Normal.Normalized;
             BveRouteVector3 topCenter = sample.Position - normal * 0.20;
             BveRouteVector3 bottomCenter = topCenter - normal * topThickness;
