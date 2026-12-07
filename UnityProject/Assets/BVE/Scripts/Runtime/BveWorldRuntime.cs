@@ -195,6 +195,7 @@ public static class BveTrackSleeperMeshBuilder
         {
             BveRailSample sample = geometry.Samples[i];
             if (sample == null || !IsFinite(sample.TrackPosition) ||
+                sample.TrackPosition < 0.0 ||
                 sample.TrackPosition <= previousDistance ||
                 !IsUnityRepresentableVector(sample.Position) ||
                 !IsUnityRepresentableVector(sample.Tangent) ||
