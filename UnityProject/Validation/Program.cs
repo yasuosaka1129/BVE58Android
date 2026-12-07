@@ -493,11 +493,11 @@ internal static class Program
 
         BveRouteDocument gradientTransitionDocument = BveRouteTextParser.Parse(
             "gradient-transition.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Gradient.BeginTransition()\\n" +
-            "100; .Gradient.BeginConst(10)\\n" +
-            "200; .Gradient.BeginTransition()\\n" +
-            "300; .Gradient.End()\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Gradient.BeginTransition()\n" +
+            "100; .Gradient.BeginConst(10)\n" +
+            "200; .Gradient.BeginTransition()\n" +
+            "300; .Gradient.End()\n");
         BveRouteTrackStateResult gradientTransitionResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(gradientTransitionDocument));
@@ -516,9 +516,9 @@ internal static class Program
 
         BveRouteDocument gradientInterpolateDocument = BveRouteTextParser.Parse(
             "gradient-interpolate.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Gradient.Interpolate(10)\\n" +
-            "100; .Gradient.Interpolate(-10)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Gradient.Interpolate(10)\n" +
+            "100; .Gradient.Interpolate(-10)\n");
         BveRouteTrackStateResult gradientInterpolateResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(gradientInterpolateDocument));
@@ -2043,7 +2043,7 @@ internal static class Program
             Route = new BveRouteLoadResult
             {
                 Document = BveRouteTextParser.Parse(
-                    "route.map", "BveTs Map 2.02:utf-8\\n0; .Rail(0)\\n100; .Rail(0)\\n")
+                    "route.map", "BveTs Map 2.02:utf-8\n0; .Rail(0)\n100; .Rail(0)\n")
             },
             WorldRendered = true,
             VehicleParameters = parameters,
