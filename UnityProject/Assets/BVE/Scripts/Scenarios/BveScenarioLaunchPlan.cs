@@ -64,8 +64,8 @@ public static class BveScenarioLaunchPlanBuilder
 
     /// <summary>
     /// Returns the first usable Vehicle candidate for automatic scenario-card
-    /// launch. A missing or invalid first reference falls back to route-only
-    /// launch, allowing the runtime's generic preview train to be used.
+    /// launch, skipping missing or invalid candidates. Returns -1 only when
+    /// no usable candidate exists, allowing manual selection or route-only launch.
     /// </summary>
     public static int GetDefaultVehicleIndex(BveScenarioInfo scenario)
     {
