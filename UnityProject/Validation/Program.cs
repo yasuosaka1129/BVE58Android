@@ -1128,6 +1128,21 @@ internal static class Program
             "non-increasing route sample distances were accepted");
         geometry.Samples[1].TrackPosition = originalSecondDistance;
 
+        geometry.Samples[0].TrackPosition = -1.0;
+        Assert(!BveRouteGroundMeshBuilder.TryBuild(
+            geometry, 80f, 0.75f, out mesh, out diagnostic) &&
+            mesh == null && !string.IsNullOrEmpty(diagnostic),
+            "negative route sample distances were accepted");
+        geometry.Samples[0].TrackPosition = 0.0;
+
+        BveRailSample originalFirstSample = geometry.Samples[0];
+        geometry.Samples[0] = null;
+        Assert(!BveRouteGroundMeshBuilder.TryBuild(
+            geometry, 80f, 0.75f, out mesh, out diagnostic) &&
+            mesh == null && !string.IsNullOrEmpty(diagnostic),
+            "null route samples were accepted");
+        geometry.Samples[0] = originalFirstSample;
+
         BveRouteVector3 originalPosition = geometry.Samples[1].Position;
         geometry.Samples[1].Position = new BveRouteVector3(
             double.NaN, originalPosition.Y, originalPosition.Z);
