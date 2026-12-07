@@ -655,6 +655,18 @@ internal static class Program
             geometry.Samples[3].Tangent.Y < 0.0,
             "Gradient.Interpolate did not produce matching rise-and-fall elevation and tangent");
 
+        BveTrackRailGeometry unevenGradientGeometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, gradientInterpolateRail, 37.0, out unevenGradientGeometry) &&
+            unevenGradientGeometry.Samples.Count == 4 &&
+            Math.Abs(unevenGradientGeometry.Samples[3].TrackPosition - 100.0) < 1e-9 &&
+            unevenGradientGeometry.Samples[1].Position.Y > 0.0 &&
+            unevenGradientGeometry.Samples[2].Position.Y > 0.0 &&
+            Math.Abs(unevenGradientGeometry.Samples[3].Position.Y) < 1e-6 &&
+            unevenGradientGeometry.Samples[1].Tangent.Y > 0.0 &&
+            unevenGradientGeometry.Samples[2].Tangent.Y < 0.0,
+            "linear vertical curve changed its endpoint or tangent when the sample interval did not divide the transition length");
+
         BveRouteDocument interpolateHoldDocument = BveRouteTextParser.Parse(
             "curve-interpolate-hold.map",
             "BveTs Map 2.02:utf-8\n" +
