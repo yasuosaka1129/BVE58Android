@@ -835,6 +835,16 @@ internal static class Program
         Assert(relativeHorizontalRadiusResult.Diagnostics.Exists(
             diagnostic => diagnostic.Contains("RadiusV") && diagnostic.Contains("未対応")),
             "Track[key].Position RadiusV was not reported as unsupported");
+        BveRouteDocument tinyRelativeVerticalPositionDocument = BveRouteTextParser.Parse(
+            "named-track-tiny-relative-vertical-position.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Track['TinyVertical'].Position(0, 0, 0, 0.0000000001)\\n");
+        BveRouteTrackStateResult tinyRelativeVerticalPositionResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(tinyRelativeVerticalPositionDocument));
+        Assert(tinyRelativeVerticalPositionResult.Diagnostics.Exists(
+            diagnostic => diagnostic.Contains("RadiusV") && diagnostic.Contains("未対応")),
+            "small nonzero Track[key].Position RadiusV was not reported as unsupported");
         Assert(relativeHorizontalRadiusStates.Count == 2 &&
             Math.Abs(relativeHorizontalRadiusStates[0].RelativeHorizontalRadius - 500.0) < 1e-9 &&
             Math.Abs(relativeHorizontalRadiusStates[0].RelativeVerticalRadius - 750.0) < 1e-9,
@@ -896,6 +906,16 @@ internal static class Program
         Assert(relativeVerticalYInterpolateResult.Diagnostics.Exists(
             diagnostic => diagnostic.Contains("相対縦曲線") && diagnostic.Contains("未対応")),
             "Track[key].Y.Interpolate Radius was not reported as unsupported");
+        BveRouteDocument tinyRelativeVerticalYInterpolateDocument = BveRouteTextParser.Parse(
+            "named-track-tiny-relative-vertical-y-interpolate.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Track['TinyVertical'].Y.Interpolate(0, 0.0000000001)\\n");
+        BveRouteTrackStateResult tinyRelativeVerticalYInterpolateResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(tinyRelativeVerticalYInterpolateDocument));
+        Assert(tinyRelativeVerticalYInterpolateResult.Diagnostics.Exists(
+            diagnostic => diagnostic.Contains("相対縦曲線") && diagnostic.Contains("未対応")),
+            "small nonzero Track[key].Y.Interpolate Radius was not reported as unsupported");
 
         BveRouteDocument duplicateNamedTrackPositionDocument = BveRouteTextParser.Parse(
             "duplicate-named-track-position.map",
