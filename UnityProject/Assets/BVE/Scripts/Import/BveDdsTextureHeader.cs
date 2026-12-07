@@ -95,12 +95,20 @@ public static class BveDdsTextureHeader
         }
 
         long blockBytes = fourCc == "DXT1" ? 8L : 16L;
-        long blocksWide = Math.Max(1L, ((long)width + 3L) / 4L);
-        long blocksHigh = Math.Max(1L, ((long)height + 3L) / 4L);
-        long requiredBytes = blocksWide * blocksHigh * blockBytes;
+        long requiredBytes = 0L;
+        uint mipWidth = width;
+        uint mipHeight = height;
+        for (uint level = 0; level < effectiveMipCount; level++)
+        {
+            long blocksWide = Math.Max(1L, ((long)mipWidth + 3L) / 4L);
+            long blocksHigh = Math.Max(1L, ((long)mipHeight + 3L) / 4L);
+            requiredBytes += blocksWide * blocksHigh * blockBytes;
+            mipWidth = Math.Max(1u, mipWidth / 2u);
+            mipHeight = Math.Max(1u, mipHeight / 2u);
+        }
         if (bytes.Length - headerLength < requiredBytes)
         {
-            info.Diagnostic = "DDSの圧縮画像データが不足しています。";
+            info.Diagnostic = "DDSの圧縮画像データまたはミップマップデータが不足しています。";
             return false;
         }
 
