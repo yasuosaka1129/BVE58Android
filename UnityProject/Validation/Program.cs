@@ -707,6 +707,28 @@ internal static class Program
             Math.Abs(named[0].Gradient - 0.01) < 1e-9,
             "named track did not inherit player-rail curve and gradient");
 
+        BveRouteDocument malformedNamedTrack = BveRouteTextParser.Parse(
+            "malformed-named-track.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Track[].Position(1, 0)\\n");
+        BveRouteTrackStateResult malformedNamedTrackResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(malformedNamedTrack));
+        Assert(malformedNamedTrackResult.Diagnostics.Count > 0 &&
+            malformedNamedTrackResult.Diagnostics[0].Contains("Track[key]"),
+            "empty Track[key] selector was silently ignored without a diagnostic");
+
+        BveRouteDocument malformedNamedTrackSeparator = BveRouteTextParser.Parse(
+            "malformed-named-track-separator.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Track['Right']Position(1, 0)\\n");
+        BveRouteTrackStateResult malformedNamedTrackSeparatorResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(malformedNamedTrackSeparator));
+        Assert(malformedNamedTrackSeparatorResult.Diagnostics.Count > 0 &&
+            malformedNamedTrackSeparatorResult.Diagnostics[0].Contains("Track[key]"),
+            "Track[key] selector without a command separator was silently ignored");
+
         BveTrackRailGeometry geometry;
         Assert(BveTrackGeometryBuilder.TryBuildRail(1, named, 10.0, out geometry),
             "named track state could not produce renderable geometry");
