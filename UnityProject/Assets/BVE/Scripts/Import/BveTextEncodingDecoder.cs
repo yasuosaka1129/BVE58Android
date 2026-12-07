@@ -66,7 +66,13 @@ public static class BveTextEncodingDecoder
             // the built-in provider so Windows-31J works in Editor/desktop
             // validation as it already does through java.lang.String on Android.
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-            return Encoding.GetEncoding(name).GetString(bytes);
+            string normalized = name.Replace('_', '-').ToLowerInvariant();
+            Encoding encoding =
+                normalized == "windows-31j" || normalized == "windows31j" ||
+                normalized == "cp932" || normalized == "ms-kanji"
+                    ? Encoding.GetEncoding(932)
+                    : Encoding.GetEncoding(name);
+            return encoding.GetString(bytes);
         }
         catch (Exception ex)
         {
