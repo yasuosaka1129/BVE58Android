@@ -164,6 +164,7 @@ public sealed class BveScenarioSession
         scenarioTree = null;
         scenarios.Clear();
         vehicleFiles.Clear();
+        scenarioCatalogDiagnostics.Clear();
         vehicleCatalogDiagnostics.Clear();
         vehiclePicker.SetEntries(null);
     }
