@@ -243,7 +243,9 @@ public static class BveTrackGeometryBuilder
 
                 BveRailState offsetState = distance >= next.TrackPosition ? next : active;
                 if (offsetState == active &&
-                    (active.CurveTransitionToNext || active.TrackPositionTransitionToNext))
+                    (active.CurveTransitionToNext ||
+                     active.TrackPositionTransitionToNext ||
+                     active.CantTransitionToNext))
                 {
                     double linearProgress = (distance - active.TrackPosition) /
                         (next.TrackPosition - active.TrackPosition);
