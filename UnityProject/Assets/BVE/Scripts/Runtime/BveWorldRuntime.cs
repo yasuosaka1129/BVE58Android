@@ -515,6 +515,7 @@ public static class BveRouteGroundMeshBuilder
         {
             BveRailSample sample = geometry.Samples[i];
             if (sample == null || !IsFinite(sample.TrackPosition) ||
+                sample.TrackPosition < 0.0 ||
                 sample.TrackPosition <= previousDistance ||
                 !IsValidVector(sample.Position) ||
                 !IsValidVector(sample.Normal) ||
