@@ -155,12 +155,24 @@ public static class BveXUnityMeshBuilder
                 }
             }
 
-            List<int> triangles = trianglesByMaterial[materialIndex];
-            for (int corner = 1; corner + 1 < face.Length; corner++)
+            List<int[]> faceTriangles;
+            string triangulationDiagnostic;
+            if (!TryTriangulateFace(face, source.Vertices,
+                out faceTriangles, out triangulationDiagnostic))
             {
-                triangles.Add(firstVertex);
-                triangles.Add(firstVertex + corner);
-                triangles.Add(firstVertex + corner + 1);
+                result.Diagnostics.Add("面 " + faceIndex +
+                    " を三角形分割できません: " + triangulationDiagnostic);
+                return result;
+            }
+
+            List<int> triangles = trianglesByMaterial[materialIndex];
+            for (int triangleIndex = 0;
+                triangleIndex < faceTriangles.Count; triangleIndex++)
+            {
+                int[] triangle = faceTriangles[triangleIndex];
+                triangles.Add(firstVertex + triangle[0]);
+                triangles.Add(firstVertex + triangle[1]);
+                triangles.Add(firstVertex + triangle[2]);
             }
         }
 
@@ -192,6 +204,139 @@ public static class BveXUnityMeshBuilder
             result.Diagnostics.Add("法線がないためUnityで自動計算しました。");
         result.IsValid = true;
         return result;
+    }
+
+    private static bool TryTriangulateFace(
+        int[] face,
+        List<BveXVector3> sourceVertices,
+        out List<int[]> triangles,
+        out string diagnostic)
+    {
+        triangles = new List<int[]>();
+        diagnostic = string.Empty;
+        if (face == null || face.Length < 3)
+        {
+            diagnostic = "面の頂点数が不足しています。";
+            return false;
+        }
+        if (face.Length == 3)
+        {
+            triangles.Add(new[] { 0, 1, 2 });
+            return true;
+        }
+
+        // Newell's method finds a stable polygon normal without assuming
+        // that the face is aligned to a particular world axis.
+        double nx = 0.0, ny = 0.0, nz = 0.0;
+        for (int i = 0; i < face.Length; i++)
+        {
+            BveXVector3 a = sourceVertices[face[i]];
+            BveXVector3 b = sourceVertices[face[(i + 1) % face.Length]];
+            nx += ((double)a.Y - b.Y) * ((double)a.Z + b.Z);
+            ny += ((double)a.Z - b.Z) * ((double)a.X + b.X);
+            nz += ((double)a.X - b.X) * ((double)a.Y + b.Y);
+        }
+        if (!IsFinite(nx) || !IsFinite(ny) || !IsFinite(nz) ||
+            nx * nx + ny * ny + nz * nz < 1e-20)
+        {
+            diagnostic = "面の法線または面積がゼロです。";
+            return false;
+        }
+
+        int dropAxis = Math.Abs(nx) >= Math.Abs(ny) &&
+            Math.Abs(nx) >= Math.Abs(nz) ? 0 :
+            (Math.Abs(ny) >= Math.Abs(nz) ? 1 : 2);
+        var points = new List<Vector2>(face.Length);
+        for (int i = 0; i < face.Length; i++)
+        {
+            BveXVector3 v = sourceVertices[face[i]];
+            if (dropAxis == 0) points.Add(new Vector2(v.Y, v.Z));
+            else if (dropAxis == 1) points.Add(new Vector2(v.X, v.Z));
+            else points.Add(new Vector2(v.X, v.Y));
+        }
+
+        double signedAreaTwice = 0.0;
+        for (int i = 0; i < points.Count; i++)
+        {
+            Vector2 a = points[i], b = points[(i + 1) % points.Count];
+            signedAreaTwice += (double)a.x * b.y - (double)b.x * a.y;
+        }
+        if (!IsFinite(signedAreaTwice) || Math.Abs(signedAreaTwice) < 1e-10)
+        {
+            diagnostic = "投影した面の面積がゼロです。";
+            return false;
+        }
+        double winding = signedAreaTwice > 0.0 ? 1.0 : -1.0;
+        var remaining = new List<int>(face.Length);
+        for (int i = 0; i < face.Length; i++) remaining.Add(i);
+
+        int attempts = 0;
+        while (remaining.Count > 3 && attempts < face.Length * face.Length)
+        {
+            bool clipped = false;
+            for (int i = 0; i < remaining.Count; i++)
+            {
+                int previous = remaining[(i + remaining.Count - 1) % remaining.Count];
+                int current = remaining[i];
+                int next = remaining[(i + 1) % remaining.Count];
+                if (Cross2D(points[previous], points[current], points[next]) *
+                    winding <= 1e-10)
+                    continue;
+
+                bool containsVertex = false;
+                for (int j = 0; j < remaining.Count; j++)
+                {
+                    int candidate = remaining[j];
+                    if (candidate == previous || candidate == current ||
+                        candidate == next) continue;
+                    if (PointInTriangle(points[candidate], points[previous],
+                        points[current], points[next], winding))
+                    {
+                        containsVertex = true;
+                        break;
+                    }
+                }
+                if (containsVertex) continue;
+
+                triangles.Add(new[] { previous, current, next });
+                remaining.RemoveAt(i);
+                clipped = true;
+                break;
+            }
+            if (!clipped)
+            {
+                diagnostic = "自己交差、重複頂点、または退化した輪郭を検出しました。";
+                triangles.Clear();
+                return false;
+            }
+            attempts++;
+        }
+
+        if (remaining.Count != 3 ||
+            Math.Abs(Cross2D(points[remaining[0]], points[remaining[1]],
+                points[remaining[2]])) <= 1e-10)
+        {
+            diagnostic = "最後の三角形が退化しています。";
+            triangles.Clear();
+            return false;
+        }
+        triangles.Add(new[] { remaining[0], remaining[1], remaining[2] });
+        return true;
+    }
+
+    private static double Cross2D(Vector2 a, Vector2 b, Vector2 c)
+    {
+        return ((double)b.x - a.x) * ((double)c.y - a.y) -
+            ((double)b.y - a.y) * ((double)c.x - a.x);
+    }
+
+    private static bool PointInTriangle(
+        Vector2 point, Vector2 a, Vector2 b, Vector2 c, double winding)
+    {
+        const double epsilon = 1e-10;
+        return Cross2D(a, b, point) * winding >= -epsilon &&
+            Cross2D(b, c, point) * winding >= -epsilon &&
+            Cross2D(c, a, point) * winding >= -epsilon;
     }
 
     private static bool IsFinite(float value)
