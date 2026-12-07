@@ -1078,7 +1078,7 @@ internal static class Program
             "ballast mesh did not provide UVs for all cross-section vertices");
         Assert(Math.Abs(mesh.Uvs[0].x) < 0.0001f &&
             Math.Abs(mesh.Uvs[1].x - 1f) < 0.0001f &&
-            Math.Abs(mesh.Uvs[4].y - 1f) < 0.0001f,
+            Math.Abs(mesh.Uvs[(geometry.Samples.Count - 1) * 4].y - 1f) < 0.0001f,
             "ballast UVs did not span the width or repeat once per ten metres");
 
         Assert(!BveTrackBallastMeshBuilder.TryBuild(
