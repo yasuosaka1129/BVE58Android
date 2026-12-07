@@ -794,6 +794,27 @@ internal static class Program
             geometry, 0f, 0.07f, out mesh, out diagnostic) &&
             mesh == null && !string.IsNullOrEmpty(diagnostic),
             "invalid gauge was accepted by the track mesh builder");
+
+        BveRouteVector3 originalNormal = geometry.Samples[0].Normal;
+        geometry.Samples[0].Normal = new BveRouteVector3(
+            double.NaN, originalNormal.Y, originalNormal.Z);
+        Assert(!BveTrackRibbonMeshBuilder.TryBuild(
+            geometry, 1.067f, 0.07f, out mesh, out diagnostic) &&
+            mesh == null && diagnostic.Contains("方向ベクトル"),
+            "non-finite rail normal was accepted by the track mesh builder");
+        geometry.Samples[0].Normal = originalNormal;
+
+        BveRouteVector3 originalBinormal = geometry.Samples[0].Binormal;
+        geometry.Samples[0].Binormal = new BveRouteVector3(0.0, 0.0, 0.0);
+        Assert(!BveTrackRibbonMeshBuilder.TryBuild(
+            geometry, 1.067f, 0.07f, out mesh, out diagnostic) &&
+            mesh == null && diagnostic.Contains("ゼロ"),
+            "zero rail binormal was accepted by the track mesh builder");
+        geometry.Samples[0].Binormal = originalBinormal;
+
+        Assert(BveTrackRibbonMeshBuilder.TryBuild(
+            geometry, 1.067f, 0.07f, out mesh, out diagnostic),
+            "restored valid rail frame could not be rendered: " + diagnostic);
     }
 
 
