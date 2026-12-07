@@ -373,7 +373,7 @@ internal static class Program
         BveRouteDocument document = BveRouteTextParser.Parse(
             "multi-rail.map",
             "BveTs Map 2.02:utf-8\n" +
-            "0; .Rail(0).Curve(500; 0.10).Gradient(10)\n" +
+            "0; .Curve.Gauge(1.067); .Rail(0).Curve(500; 0.10).Gradient(10)\n" +
             "100; .Rail(1).Curve(-250; -0.08).Gradient(-5)\n" +
             "200; .Rail(0).Curve(0; 0)\n");
         BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
@@ -393,8 +393,8 @@ internal static class Program
         Assert(Math.Abs(rail0[0].CurveRadius - 500.0) < 1e-9,
             "rail 0 curve radius was not interpreted");
         Assert(Math.Abs(rail0[0].Cant - 0.10) < 1e-9 &&
-            Math.Abs(rail0[0].Gauge - 1.435) < 1e-9,
-            "rail 0 cant or default gauge was not interpreted");
+            Math.Abs(rail0[0].Gauge - 1.067) < 1e-9,
+            "rail 0 cant or Curve.Gauge value was not interpreted");
         Assert(Math.Abs(rail0[0].Gradient - 0.01) < 1e-9,
             "positive per-mille gradient was not converted to rise/run");
         Assert(Math.Abs(rail1[0].CurveRadius + 250.0) < 1e-9,
