@@ -90,6 +90,7 @@ public static class BveTrackRibbonMeshBuilder
         if (vertices.Count > 65535)
             mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
         mesh.SetVertices(vertices);
+        mesh.SetUVs(0, uvs);
         mesh.subMeshCount = 1;
         mesh.SetTriangles(triangles, 0, false);
         mesh.RecalculateNormals();
@@ -266,7 +267,6 @@ public static class BveTrackSleeperMeshBuilder
         if (vertices.Count > 65535)
             mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
         mesh.SetVertices(vertices);
-        mesh.SetUVs(0, uvs);
         mesh.subMeshCount = 1;
         mesh.SetTriangles(triangles, 0, false);
         mesh.RecalculateNormals();
