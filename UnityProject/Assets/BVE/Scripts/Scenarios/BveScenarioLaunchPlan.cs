@@ -69,17 +69,18 @@ public static class BveScenarioLaunchPlanBuilder
     /// </summary>
     public static int GetDefaultVehicleIndex(BveScenarioInfo scenario)
     {
-        if (scenario == null || scenario.ResolvedVehicles == null ||
-            scenario.ResolvedVehicles.Count == 0)
+        if (scenario == null || scenario.ResolvedVehicles == null)
             return -1;
 
-        BveResolvedReference vehicle = scenario.ResolvedVehicles[0];
-        if (vehicle == null || !vehicle.Exists ||
-            string.IsNullOrWhiteSpace(vehicle.ResolvedPath) ||
-            !IsValidWeight(vehicle.Weight))
-            return -1;
-
-        return 0;
+        for (int i = 0; i < scenario.ResolvedVehicles.Count; i++)
+        {
+            BveResolvedReference vehicle = scenario.ResolvedVehicles[i];
+            if (vehicle != null && vehicle.Exists &&
+                !string.IsNullOrWhiteSpace(vehicle.ResolvedPath) &&
+                IsValidWeight(vehicle.Weight))
+                return i;
+        }
+        return -1;
     }
 
     /// <param name="scenario">Scenario selected in the scenario list.</param>
