@@ -26,6 +26,7 @@ public static class BveRouteCommandChainTokenizer
 
         int segmentStart = 0;
         int depth = 0;
+        int bracketDepth = 0;
         char quote = '\0';
         bool closedTopLevelExpression = false;
 
@@ -45,7 +46,20 @@ public static class BveRouteCommandChainTokenizer
             }
 
             if (quote != '\0') continue;
-            if (c == '(')
+            if (c == '[')
+            {
+                bracketDepth++;
+            }
+            else if (c == ']')
+            {
+                if (bracketDepth == 0)
+                {
+                    diagnostic = "対応する '[' がない閉じ角括弧 ']' があります。";
+                    break;
+                }
+                bracketDepth--;
+            }
+            else if (c == '(')
             {
                 depth++;
                 closedTopLevelExpression = false;
@@ -60,7 +74,7 @@ public static class BveRouteCommandChainTokenizer
                 depth--;
                 if (depth == 0) closedTopLevelExpression = true;
             }
-            else if (c == '.' && depth == 0 && closedTopLevelExpression)
+            else if (c == '.' && depth == 0 && bracketDepth == 0 && closedTopLevelExpression)
             {
                 AddSegment(segments, statement, segmentStart, i);
                 segmentStart = i;
@@ -72,6 +86,8 @@ public static class BveRouteCommandChainTokenizer
             diagnostic = "コマンド文字列の引用符が閉じていません。";
         if (diagnostic == null && depth > 0)
             diagnostic = "コマンドの閉じ括弧 ')' がありません。";
+        if (diagnostic == null && bracketDepth > 0)
+            diagnostic = "コマンドの閉じ角括弧 ']' がありません。";
 
         AddSegment(segments, statement, segmentStart, statement.Length);
         return diagnostic == null;
