@@ -1103,8 +1103,8 @@ internal static class Program
             "route ground mesh does not contain texture coordinates");
         Assert(Math.Abs(mesh.Uvs[0].x) < 0.0001f &&
             Math.Abs(mesh.Uvs[1].y - 1f) < 0.0001f &&
-            mesh.Uvs[2].x > mesh.Uvs[0].x,
-            "route ground texture coordinates do not repeat by distance and span width");
+            Math.Abs(mesh.Uvs[2].x - 0.5f) < 0.0001f,
+            "route ground UVs do not repeat once per ten metres or span the width");
         Assert(mesh.subMeshCount == 1 &&
             mesh.SubmeshTriangles[0].Count == (geometry.Samples.Count - 1) * 6,
             "route ground strip was not triangulated between adjacent samples");
@@ -1119,6 +1119,23 @@ internal static class Program
             geometry, 80f, -1f, out mesh, out diagnostic) &&
             mesh == null && !string.IsNullOrEmpty(diagnostic),
             "negative route ground offset was accepted");
+
+        double originalSecondDistance = geometry.Samples[1].TrackPosition;
+        geometry.Samples[1].TrackPosition = geometry.Samples[0].TrackPosition;
+        Assert(!BveRouteGroundMeshBuilder.TryBuild(
+            geometry, 80f, 0.75f, out mesh, out diagnostic) &&
+            mesh == null && !string.IsNullOrEmpty(diagnostic),
+            "non-increasing route sample distances were accepted");
+        geometry.Samples[1].TrackPosition = originalSecondDistance;
+
+        BveRouteVector3 originalPosition = geometry.Samples[1].Position;
+        geometry.Samples[1].Position = new BveRouteVector3(
+            double.NaN, originalPosition.Y, originalPosition.Z);
+        Assert(!BveRouteGroundMeshBuilder.TryBuild(
+            geometry, 80f, 0.75f, out mesh, out diagnostic) &&
+            mesh == null && !string.IsNullOrEmpty(diagnostic),
+            "non-finite route sample coordinates were accepted");
+        geometry.Samples[1].Position = originalPosition;
     }
 
     private static void TestBveShadowRuntime()
