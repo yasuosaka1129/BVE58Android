@@ -21,6 +21,17 @@ public static class BveScenarioCatalog
 {
     public static List<BveScenarioInfo> Scan(IBveScenarioTree tree)
     {
+        return Scan(tree, null);
+    }
+
+    /// <summary>
+    /// Scans the selected tree and reports unreadable non-scenario files
+    /// separately, so unrelated Route/Vehicle text files do not appear as
+    /// broken scenario cards.
+    /// </summary>
+    public static List<BveScenarioInfo> Scan(
+        IBveScenarioTree tree, IList<string> scanDiagnostics)
+    {
         if (tree == null) throw new ArgumentNullException(nameof(tree));
 
         var scenarios = new List<BveScenarioInfo>();
@@ -50,17 +61,17 @@ public static class BveScenarioCatalog
             }
             catch (Exception ex)
             {
-                var failed = new BveScenarioInfo { SourceName = relativePath };
-                failed.Diagnostics.Add("ファイルを読み込めません: " + ex.Message);
-                scenarios.Add(failed);
+                if (scanDiagnostics != null)
+                    scanDiagnostics.Add(relativePath +
+                        ": ファイルを読み込めません: " + ex.Message);
                 continue;
             }
 
             if (bytes == null)
             {
-                var failed = new BveScenarioInfo { SourceName = relativePath };
-                failed.Diagnostics.Add("ファイルの読み込み結果が null です。");
-                scenarios.Add(failed);
+                if (scanDiagnostics != null)
+                    scanDiagnostics.Add(relativePath +
+                        ": ファイルの読み込み結果が null です。");
                 continue;
             }
 
@@ -75,9 +86,9 @@ public static class BveScenarioCatalog
             }
             catch (Exception ex)
             {
-                var failed = new BveScenarioInfo { SourceName = relativePath };
-                failed.Diagnostics.Add("文字コードを判定・変換できません: " + ex.Message);
-                scenarios.Add(failed);
+                if (scanDiagnostics != null)
+                    scanDiagnostics.Add(relativePath +
+                        ": 文字コードを判定・変換できません: " + ex.Message);
                 continue;
             }
 
