@@ -279,7 +279,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
 
     private static AndroidJavaObject GetActivity()
     {
-        using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+        using (var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayerForGameActivity"))
             return unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
     }
 #endif
