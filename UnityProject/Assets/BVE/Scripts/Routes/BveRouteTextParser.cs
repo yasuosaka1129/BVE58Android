@@ -169,16 +169,36 @@ public static class BveRouteTextParser
             return failed;
         }
 
-        int headerOffset = bytes.Length >= 3 &&
-            bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
-        string asciiHeader = Encoding.ASCII.GetString(bytes, headerOffset,
-            Math.Min(bytes.Length - headerOffset, 256));
-        string firstLine = FirstNonEmptyLine(asciiHeader);
-        string encodingName = ReadEncodingName(firstLine);
+        bool hasUtf8Bom = bytes.Length >= 3 &&
+            bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+        bool hasUtf16Bom = bytes.Length >= 2 &&
+            ((bytes[0] == 0xFF && bytes[1] == 0xFE) ||
+             (bytes[0] == 0xFE && bytes[1] == 0xFF));
+
+        string firstLine;
+        string encodingName;
+        if (hasUtf8Bom || hasUtf16Bom)
+        {
+            // ASCII decoding corrupts UTF-16 headers with embedded NULs.
+            // Decode the BOM-marked header first, then let the BOM select
+            // the actual decoder regardless of the header's declared charset.
+            string bomText = BveTextEncodingDecoder.DecodeAuto(bytes, "utf-8");
+            firstLine = FirstNonEmptyLine(bomText);
+            encodingName = ReadEncodingName(firstLine);
+        }
+        else
+        {
+            string asciiHeader = Encoding.ASCII.GetString(
+                bytes, 0, Math.Min(bytes.Length, 256));
+            firstLine = FirstNonEmptyLine(asciiHeader);
+            encodingName = ReadEncodingName(firstLine);
+        }
 
         try
         {
-            string decoded = BveTextEncodingDecoder.Decode(bytes, encodingName);
+            string decoded = hasUtf8Bom || hasUtf16Bom
+                ? BveTextEncodingDecoder.DecodeAuto(bytes, encodingName)
+                : BveTextEncodingDecoder.Decode(bytes, encodingName);
             return Parse(sourcePath, decoded);
         }
         catch (Exception ex)
