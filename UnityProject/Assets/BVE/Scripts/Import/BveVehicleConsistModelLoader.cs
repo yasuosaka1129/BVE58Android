@@ -88,8 +88,8 @@ public static class BveVehicleConsistModelLoader
             string text;
             try
             {
-                // Match the current scenery .x pipeline: UTF-8 text only.
-                text = BveTextEncodingDecoder.Decode(bytes, "utf-8");
+                // DirectX text .x may contain legacy Japanese filenames.
+                text = BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
             }
             catch (Exception ex)
             {
