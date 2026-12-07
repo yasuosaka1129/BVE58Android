@@ -55,6 +55,8 @@ def main():
                 m.get(android + "value") == "game" for m in activity.findall("meta-data")),
             "GameActivity launcher must declare native library name game")
     require(activity.get(android + "launchMode") == "singleTask", "Unexpected SAF activity launch mode")
+    require(activity.get(android + "screenOrientation") == "landscape",
+            "BVE Android launcher must force landscape orientation")
     require(any(f.find("action").get(android + "name") == "android.intent.action.MAIN"
                 for f in activity.findall("intent-filter")), "SAF activity must be the launcher activity")
     require(any(a.get(android + "name") == "com.unity3d.player.UnityPlayerGameActivity"
