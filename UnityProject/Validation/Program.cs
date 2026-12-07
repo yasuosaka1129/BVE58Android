@@ -458,6 +458,18 @@ internal static class Program
             geometry.Samples[1].Binormal.Y > 0.0 &&
             geometry.Samples[4].Binormal.Y > geometry.Samples[1].Binormal.Y,
             "parsed curve transition did not produce gradually increasing cant");
+
+        BveRouteDocument linearFunctionDocument = BveRouteTextParser.Parse(
+            "curve-function.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Curve.SetFunction(1); .Curve.BeginTransition()\\n" +
+            "100; .Curve.Begin(200; 0.20)\\n");
+        BveRouteTrackStateResult linearFunctionResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(linearFunctionDocument));
+        Assert(linearFunctionResult.RailStates.ContainsKey(0) &&
+            linearFunctionResult.RailStates[0][0].CurveInterpolationFunction == 1,
+            "Curve.SetFunction(1) did not select linear interpolation");
     }
 
 
