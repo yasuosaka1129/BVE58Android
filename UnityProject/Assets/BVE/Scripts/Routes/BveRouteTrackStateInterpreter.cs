@@ -159,6 +159,13 @@ public static class BveRouteTrackStateInterpreter
                     continue;
                 }
 
+                if (name.StartsWith("Track[", StringComparison.OrdinalIgnoreCase))
+                {
+                    AddDiagnostic(result, command,
+                        "Track[key] のセレクター形式が不正です。閉じ括弧 ']' と命令区切り '.'、空でないキーを確認してください。");
+                    continue;
+                }
+
                 if (string.Equals(name, "Rail", StringComparison.OrdinalIgnoreCase))
                 {
                     int rail;
