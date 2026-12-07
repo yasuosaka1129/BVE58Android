@@ -248,134 +248,199 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
     private void DrawLandscapePicker()
     {
-        float margin = 12f;
-        float gap = 10f;
-        float contentWidth = Screen.width - margin * 2f;
-        float top = 48f;
-        float bottom = Screen.height - 76f;
-        float listHeight = Math.Max(40f, bottom - top);
-        float scenarioWidth = contentWidth * 0.36f;
-        float routeWidth = contentWidth * 0.27f;
-        float vehicleWidth = contentWidth - scenarioWidth - routeWidth - gap * 2f;
-        float scenarioX = margin;
-        float routeX = scenarioX + scenarioWidth + gap;
-        float vehicleX = routeX + routeWidth + gap;
-        float rowHeight = Math.Max(28f, Math.Min(38f, Screen.height * 0.095f));
+        // Original arcade-railway presentation: dark control-room palette,
+        // large route preview, readable scenario list and a clear launch action.
+        float scale = Mathf.Clamp(Screen.height / 720f, 0.8f, 1.65f);
+        float margin = 18f * scale;
+        float headerHeight = 62f * scale;
+        float footerHeight = 58f * scale;
+        float gap = 14f * scale;
+        float bodyTop = margin + headerHeight + 10f * scale;
+        float bodyBottom = Screen.height - margin - footerHeight;
+        float bodyHeight = Math.Max(120f, bodyBottom - bodyTop);
+        float bodyWidth = Screen.width - margin * 2f;
+        float leftWidth = bodyWidth * 0.39f;
+        float rightWidth = bodyWidth - leftWidth - gap;
+        float rightX = margin + leftWidth + gap;
+        float titleSize = 22f * scale;
+        float textSize = 15f * scale;
 
-        GUI.Box(new Rect(margin, margin, contentWidth, Screen.height - margin * 2f),
-            "BVE 5.8 Android  |  路線・車両選択");
-        GUI.Label(new Rect(margin + 10f, margin + 27f, contentWidth - 190f, 20f),
-            "Scenarios: " + (session.IsAttached ? "接続済み" : "未接続") +
-            "   " + statusMessage);
-        if (GUI.Button(
-            new Rect(Screen.width - margin - 154f, margin + 24f, 144f, 28f),
-            "フォルダー選択・変更"))
+        GUI.color = new Color(0.035f, 0.055f, 0.085f, 1f);
+        GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+
+        GUI.color = new Color(0.055f, 0.09f, 0.14f, 1f);
+        GUI.Box(new Rect(margin, margin, bodyWidth, headerHeight), GUIContent.none);
+        GUI.color = Color.white;
+        GUIStyle logo = new GUIStyle(GUI.skin.label);
+        logo.fontSize = Mathf.RoundToInt(titleSize);
+        logo.fontStyle = FontStyle.Bold;
+        logo.normal.textColor = new Color(0.94f, 0.97f, 1f);
+        GUI.Label(new Rect(margin + 18f * scale, margin + 7f * scale,
+            bodyWidth * 0.55f, 30f * scale), "BVE 5.8  |  ROUTE SELECT", logo);
+        GUIStyle subtitle = new GUIStyle(GUI.skin.label);
+        subtitle.fontSize = Mathf.RoundToInt(11f * scale);
+        subtitle.normal.textColor = new Color(0.48f, 0.72f, 0.86f);
+        GUI.Label(new Rect(margin + 20f * scale, margin + 36f * scale,
+            bodyWidth * 0.6f, 18f * scale), "SCENARIO TERMINAL  /  運転する路線を選択", subtitle);
+
+        float buttonWidth = 142f * scale;
+        if (GUI.Button(new Rect(Screen.width - margin - buttonWidth,
+            margin + 15f * scale, buttonWidth, 32f * scale),
+            session.IsAttached ? "フォルダー変更" : "フォルダー選択"))
             OpenScenariosFolderPicker();
-        if (session.IsAttached && GUI.Button(
-            new Rect(Screen.width - margin - 310f, margin + 24f, 146f, 28f),
-            "一覧を再読み込み"))
+        if (session.IsAttached && GUI.Button(new Rect(
+            Screen.width - margin - buttonWidth * 2f - 8f * scale,
+            margin + 15f * scale, buttonWidth, 32f * scale), "一覧を更新"))
             RefreshCatalog();
+
+        GUI.color = new Color(0.075f, 0.105f, 0.15f, 1f);
+        GUI.Box(new Rect(margin, bodyTop, leftWidth, bodyHeight), GUIContent.none);
+        GUI.Box(new Rect(rightX, bodyTop, rightWidth, bodyHeight), GUIContent.none);
+        GUI.color = Color.white;
+
+        GUIStyle section = new GUIStyle(GUI.skin.label);
+        section.fontSize = Mathf.RoundToInt(16f * scale);
+        section.fontStyle = FontStyle.Bold;
+        section.normal.textColor = new Color(0.45f, 0.82f, 0.96f);
+        GUI.Label(new Rect(margin + 16f * scale, bodyTop + 12f * scale,
+            leftWidth - 30f * scale, 24f * scale), "シナリオ一覧  /  SCENARIOS", section);
+
+        float searchY = bodyTop + 42f * scale;
+        searchText = GUI.TextField(new Rect(margin + 14f * scale, searchY,
+            leftWidth - 28f * scale, 30f * scale), searchText);
+        scenarioList.SetFilter(searchText);
+        selectedScenarioIndex = scenarioList.SelectedIndex;
 
         if (!session.IsAttached)
         {
-            GUI.Label(new Rect(margin + 12f, top + 10f, contentWidth - 24f, 60f),
-                "Scenarios フォルダーを選択すると、路線とVehicle.txtを読み込みます。");
+            GUIStyle prompt = new GUIStyle(GUI.skin.label);
+            prompt.fontSize = Mathf.RoundToInt(textSize);
+            prompt.wordWrap = true;
+            prompt.normal.textColor = new Color(0.85f, 0.88f, 0.92f);
+            GUI.Label(new Rect(margin + 20f * scale, searchY + 52f * scale,
+                leftWidth - 40f * scale, 90f * scale),
+                "Scenarios フォルダーを選択すると、登録されている路線がここに表示されます。", prompt);
+            DrawSelectionFooter(margin, bodyWidth, footerHeight, scale);
             return;
         }
 
-        GUI.Label(new Rect(scenarioX + 4f, top, scenarioWidth - 8f, 22f), "シナリオ");
-        searchText = GUI.TextField(
-            new Rect(scenarioX + 4f, top + 22f, scenarioWidth - 8f, 28f), searchText);
-        scenarioList.SetFilter(searchText);
-        selectedScenarioIndex = scenarioList.SelectedIndex;
         IList<BveScenarioInfo> scenarios = scenarioList.VisibleScenarios;
-        float scenarioViewportHeight = Math.Max(rowHeight, bottom - (top + 54f));
-        const float scenarioCardHeight = 136f;
-        float scenarioContentHeight = Math.Max(scenarioViewportHeight, scenarios.Count * scenarioCardHeight);
-        Rect scenarioViewport = new Rect(scenarioX + 4f, top + 54f,
-            scenarioWidth - 8f, scenarioViewportHeight);
-        scenarioScrollPosition = GUI.BeginScrollView(scenarioViewport,
-            scenarioScrollPosition, new Rect(0f, 0f, scenarioWidth - 26f, scenarioContentHeight));
-        float y = 0f;
+        float listTop = searchY + 40f * scale;
+        float listHeight = Math.Max(60f, bodyTop + bodyHeight - listTop - 12f * scale);
+        float cardHeight = 118f * scale;
+        float cardGap = 7f * scale;
+        float totalListHeight = Math.Max(listHeight, scenarios.Count * (cardHeight + cardGap));
+        scenarioScrollPosition = GUI.BeginScrollView(
+            new Rect(margin + 8f * scale, listTop, leftWidth - 16f * scale, listHeight),
+            scenarioScrollPosition,
+            new Rect(0f, 0f, leftWidth - 38f * scale, totalListHeight));
+        float cardY = 0f;
         for (int i = 0; i < scenarios.Count; i++)
         {
-            BveScenarioInfo info = scenarios[i];
-            string title = string.IsNullOrWhiteSpace(info.Title) ? info.SourceName : info.Title;
-            DrawScenarioCard(info, i, new Rect(0f, y, scenarioWidth - 28f, scenarioCardHeight - 5f));
-            y += scenarioCardHeight;
+            DrawScenarioCard(scenarios[i], i,
+                new Rect(0f, cardY, leftWidth - 42f * scale, cardHeight));
+            cardY += cardHeight + cardGap;
+        }
+        if (scenarios.Count == 0)
+        {
+            GUIStyle empty = new GUIStyle(GUI.skin.label);
+            empty.fontSize = Mathf.RoundToInt(textSize);
+            empty.normal.textColor = new Color(0.8f, 0.82f, 0.86f);
+            GUI.Label(new Rect(8f, 8f, leftWidth - 60f * scale, 56f * scale),
+                "シナリオが見つかりません。BVE Scenario形式の .txt があるか確認してください。", empty);
         }
         GUI.EndScrollView();
 
         BveScenarioInfo selected = scenarioList.SelectedScenario;
-        GUI.Label(new Rect(routeX + 4f, top, routeWidth - 8f, 22f), "Route");
-        IList<BveResolvedReference> routes = selected == null
-            ? null : selected.ResolvedRoutes;
-        int routeCount = routes == null ? 0 : routes.Count;
-        float routeViewportHeight = Math.Max(rowHeight, bottom - (top + 26f));
-        routeScrollPosition = GUI.BeginScrollView(
-            new Rect(routeX + 4f, top + 26f, routeWidth - 8f, routeViewportHeight),
-            routeScrollPosition,
-            new Rect(0f, 0f, routeWidth - 26f, Math.Max(routeViewportHeight, routeCount * rowHeight)));
-        y = 0f;
-        for (int i = 0; i < routeCount; i++)
+        float detailX = rightX + 18f * scale;
+        float detailWidth = rightWidth - 36f * scale;
+        GUI.Label(new Rect(detailX, bodyTop + 12f * scale,
+            detailWidth, 24f * scale), "SELECTED ROUTE  /  選択中のシナリオ", section);
+        float previewY = bodyTop + 44f * scale;
+        float previewHeight = bodyHeight * 0.48f;
+        Rect previewRect = new Rect(detailX, previewY, detailWidth, previewHeight);
+        GUI.color = new Color(0.025f, 0.04f, 0.06f, 1f);
+        GUI.Box(previewRect, GUIContent.none);
+        GUI.color = Color.white;
+        Texture2D preview = selected == null ? null : GetScenarioPreview(selected);
+        if (preview != null)
+            GUI.DrawTexture(new Rect(previewRect.x + 2f, previewRect.y + 2f,
+                previewRect.width - 4f, previewRect.height - 4f), preview, ScaleMode.ScaleToFit);
+        else
         {
-            BveResolvedReference route = routes[i];
-            string label = route == null ? "不明" :
-                route.ResolvedPath + (route.Exists ? "" : "（未検出）");
-            if (GUI.Button(new Rect(0f, y, routeWidth - 28f, rowHeight - 2f),
-                (i == selectedRouteIndex ? "▶ " : "") + label))
-                selectedRouteIndex = i;
-            y += rowHeight;
+            GUIStyle previewPlaceholder = new GUIStyle(GUI.skin.label);
+            previewPlaceholder.alignment = TextAnchor.MiddleCenter;
+            previewPlaceholder.fontSize = Mathf.RoundToInt(18f * scale);
+            previewPlaceholder.fontStyle = FontStyle.Bold;
+            previewPlaceholder.normal.textColor = new Color(0.3f, 0.52f, 0.65f);
+            GUI.Label(previewRect, "ROUTE PREVIEW\nシナリオ画像は未設定です", previewPlaceholder);
         }
-        GUI.EndScrollView();
 
-        GUI.Label(new Rect(vehicleX + 4f, top, vehicleWidth - 8f, 22f), "車両 Vehicle.txt");
-        vehicleSearchText = GUI.TextField(
-            new Rect(vehicleX + 4f, top + 22f, vehicleWidth - 8f, 28f),
-            vehicleSearchText);
-        session.VehiclePicker.SetFilter(vehicleSearchText);
-        BveVehicleCatalogEntry activeVehicle = session.VehiclePicker.SelectedEntry;
-        if (activeVehicle != null)
+        float infoY = previewY + previewHeight + 12f * scale;
+        if (selected != null)
         {
-            selectedVehiclePath = activeVehicle.RelativePath;
-            selectedVehicleIndex = FindVehicleFileIndex(selectedVehiclePath);
+            GUIStyle selectedTitle = new GUIStyle(GUI.skin.label);
+            selectedTitle.fontSize = Mathf.RoundToInt(20f * scale);
+            selectedTitle.fontStyle = FontStyle.Bold;
+            selectedTitle.normal.textColor = Color.white;
+            string title = string.IsNullOrWhiteSpace(selected.Title)
+                ? selected.SourceName : selected.Title;
+            GUI.Label(new Rect(detailX, infoY, detailWidth, 30f * scale), title, selectedTitle);
+            infoY += 32f * scale;
+            GUIStyle details = new GUIStyle(GUI.skin.label);
+            details.fontSize = Mathf.RoundToInt(textSize);
+            details.normal.textColor = new Color(0.78f, 0.84f, 0.9f);
+            GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
+                "路線: " + (string.IsNullOrWhiteSpace(selected.RouteTitle) ? "名称未設定" : selected.RouteTitle), details);
+            infoY += 23f * scale;
+            GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
+                "作者: " + (string.IsNullOrWhiteSpace(selected.Author) ? "不明" : selected.Author), details);
+            infoY += 23f * scale;
+            GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
+                "Route: " + GetDefaultReferenceLabel(selected.ResolvedRoutes, "未指定"), details);
+            infoY += 23f * scale;
+            GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
+                "Vehicle: " + GetDefaultReferenceLabel(selected.ResolvedVehicles, "未指定"), details);
+            if (!string.IsNullOrWhiteSpace(selected.Comment))
+            {
+                infoY += 22f * scale;
+                GUI.Label(new Rect(detailX, infoY, detailWidth, 36f * scale),
+                    selected.Comment, details);
+            }
         }
         else
         {
-            selectedVehiclePath = string.Empty;
-            selectedVehicleIndex = -1;
+            GUIStyle hint = new GUIStyle(GUI.skin.label);
+            hint.fontSize = Mathf.RoundToInt(textSize);
+            hint.normal.textColor = new Color(0.78f, 0.84f, 0.9f);
+            GUI.Label(new Rect(detailX, infoY, detailWidth, 44f * scale),
+                "左の一覧からシナリオを選択してください。", hint);
         }
 
-        IList<BveVehicleCatalogEntry> vehicles = session.VehiclePicker.VisibleEntries;
-        float vehicleViewportHeight = Math.Max(rowHeight, bottom - (top + 54f));
-        vehicleScrollPosition = GUI.BeginScrollView(
-            new Rect(vehicleX + 4f, top + 54f, vehicleWidth - 8f, vehicleViewportHeight),
-            vehicleScrollPosition,
-            new Rect(0f, 0f, vehicleWidth - 26f,
-                Math.Max(vehicleViewportHeight, vehicles.Count * rowHeight)));
-        y = 0f;
-        for (int i = 0; i < vehicles.Count; i++)
-        {
-            BveVehicleCatalogEntry entry = vehicles[i];
-            string label = entry.DisplayName + " [" + entry.ReadinessLabel + "]";
-            if (GUI.Button(new Rect(0f, y, vehicleWidth - 28f, rowHeight - 2f),
-                (entry.RelativePath == selectedVehiclePath ? "▶ " : "") + label))
-            {
-                session.VehiclePicker.Select(i);
-                selectedVehiclePath = entry.RelativePath;
-                selectedVehicleIndex = FindVehicleFileIndex(selectedVehiclePath);
-            }
-            y += rowHeight;
-        }
-        if (vehicles.Count == 0)
-            GUI.Label(new Rect(0f, 0f, vehicleWidth - 28f, 40f),
-                session.VehicleFiles.Count == 0
-                    ? "車両なし：簡易車両で走行" : "検索結果なし");
-        GUI.EndScrollView();
+        DrawSelectionFooter(margin, bodyWidth, footerHeight, scale);
+    }
 
-        if (GUI.Button(new Rect(Screen.width - margin - 250f,
-            Screen.height - margin - 42f, 238f, 34f), "選択した路線で運転開始"))
+    private void DrawSelectionFooter(float margin, float bodyWidth, float footerHeight, float scale)
+    {
+        float y = Screen.height - margin - footerHeight;
+        GUI.color = new Color(0.055f, 0.09f, 0.14f, 1f);
+        GUI.Box(new Rect(margin, y, bodyWidth, footerHeight), GUIContent.none);
+        GUI.color = Color.white;
+        GUIStyle status = new GUIStyle(GUI.skin.label);
+        status.fontSize = Mathf.RoundToInt(12f * scale);
+        status.normal.textColor = new Color(0.65f, 0.78f, 0.86f);
+        GUI.Label(new Rect(margin + 14f * scale, y + 8f * scale,
+            bodyWidth * 0.68f, 22f * scale), statusMessage, status);
+        GUI.Label(new Rect(margin + 14f * scale, y + 30f * scale,
+            bodyWidth * 0.68f, 18f * scale),
+            "BVE 5.8 ANDROID  |  ROUTE & VEHICLE SELECTION", status);
+        float buttonWidth = 220f * scale;
+        GUI.enabled = session.IsAttached && scenarioList.SelectedScenario != null;
+        if (GUI.Button(new Rect(Screen.width - margin - buttonWidth - 12f * scale,
+            y + 10f * scale, buttonWidth, 38f * scale), "選択したシナリオで運転開始"))
             StartSelectedRoute();
+        GUI.enabled = true;
     }
 
     private void DrawScenarioRows(float x, ref float y, float width, float cardHeight)
