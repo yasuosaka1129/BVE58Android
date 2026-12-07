@@ -25,6 +25,7 @@ internal static class Program
             TestXModelUnityMeshBuilder();
             TestTrackRibbonMeshBuilder();
         TestTrackSleeperMeshBuilder();
+        TestTrackBallastMeshBuilder();
             TestBveShadowRuntime();
             TestBveDayNightLightingRuntime();
             TestBveRouteTimetableParser();
@@ -863,6 +864,34 @@ internal static class Program
             geometry, 0f, 1.067f, 0.24f, 0.14f, out mesh, out diagnostic) &&
             mesh == null && !string.IsNullOrEmpty(diagnostic),
             "invalid sleeper spacing was accepted");
+    }
+
+    private static void TestTrackBallastMeshBuilder()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 10.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(0, states, 2.0, out geometry),
+            "ballast fixture rail geometry could not be built");
+
+        UnityEngine.Mesh mesh;
+        string diagnostic;
+        Assert(BveTrackBallastMeshBuilder.TryBuild(
+            geometry, 1.067f, 0.48f, 0.22f, out mesh, out diagnostic),
+            "valid ballast mesh was not generated: " + diagnostic);
+        Assert(mesh != null && mesh.Vertices.Count == geometry.Samples.Count * 4,
+            "ballast mesh does not have four cross-section vertices per sample");
+        Assert(mesh.subMeshCount == 1 &&
+            mesh.SubmeshTriangles[0].Count == (geometry.Samples.Count - 1) * 24,
+            "ballast top, sides, and underside were not triangulated");
+
+        Assert(!BveTrackBallastMeshBuilder.TryBuild(
+            geometry, 1.067f, -0.1f, 0.22f, out mesh, out diagnostic) &&
+            mesh == null && !string.IsNullOrEmpty(diagnostic),
+            "invalid ballast shoulder width was accepted");
     }
 
     private static void TestBveShadowRuntime()
