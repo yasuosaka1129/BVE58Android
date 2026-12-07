@@ -267,6 +267,7 @@ public static class BveTrackSleeperMeshBuilder
         if (vertices.Count > 65535)
             mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
         mesh.SetVertices(vertices);
+        mesh.SetUVs(0, uvs);
         mesh.subMeshCount = 1;
         mesh.SetTriangles(triangles, 0, false);
         mesh.RecalculateNormals();
@@ -505,7 +506,10 @@ public static class BveRouteGroundMeshBuilder
         }
 
         var vertices = new List<Vector3>(geometry.Samples.Count * 2);
+        var uvs = new List<Vector2>(geometry.Samples.Count * 2);
         var triangles = new List<int>((geometry.Samples.Count - 1) * 6);
+        double firstDistance = geometry.Samples[0] == null
+            ? 0.0 : geometry.Samples[0].TrackPosition;
         double previousDistance = double.NegativeInfinity;
         for (int i = 0; i < geometry.Samples.Count; i++)
         {
@@ -533,8 +537,17 @@ public static class BveRouteGroundMeshBuilder
                 diagnostic = "地面の座標がUnityのfloat範囲外です（項目 " + i + "）。";
                 return false;
             }
+            double longitudinalUv = (sample.TrackPosition - firstDistance) / 10.0;
+            if (!IsFinite(longitudinalUv) || longitudinalUv > float.MaxValue)
+            {
+                diagnostic = "地面テクスチャ座標がUnityのfloat範囲外です（項目 " + i + "）。";
+                return false;
+            }
             vertices.Add(new Vector3((float)left.X, (float)left.Y, (float)left.Z));
             vertices.Add(new Vector3((float)right.X, (float)right.Y, (float)right.Z));
+            // One U repeat per 10 metres; V spans the full ground width.
+            uvs.Add(new Vector2((float)longitudinalUv, 0f));
+            uvs.Add(new Vector2((float)longitudinalUv, 1f));
 
             if (i > 0)
             {
