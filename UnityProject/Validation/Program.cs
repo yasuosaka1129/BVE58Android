@@ -1063,6 +1063,26 @@ internal static class Program
             "Unity mesh did not preserve the exact source texture coordinates");
         Assert(built.Mesh.Normals.Count == 4,
             "Unity mesh did not preserve per-corner normals");
+
+        // Imported DirectX normals may not be unit length. Normalize them
+        // before passing them to Unity's lighting pipeline.
+        parsed.Meshes[0].Normals[0].Z = 2f;
+        BveXUnityMeshResult normalizedNormals =
+            BveXUnityMeshBuilder.Build(parsed.Meshes[0], "Normalized Normals");
+        Assert(normalizedNormals.IsValid &&
+            Math.Abs(normalizedNormals.Mesh.Normals[0].z - 1f) < 1e-6,
+            "non-unit DirectX vertex normal was not normalized");
+        parsed.Meshes[0].Normals[0].Z = 1f;
+        parsed.Meshes[0].Normals[0].X = 0f;
+        parsed.Meshes[0].Normals[0].Y = 0f;
+        parsed.Meshes[0].Normals[0].Z = 0f;
+        BveXUnityMeshResult zeroNormal =
+            BveXUnityMeshBuilder.Build(parsed.Meshes[0], "Zero Normal");
+        Assert(!zeroNormal.IsValid &&
+            zeroNormal.Diagnostics.Exists(d => d.Contains("長さゼロ")),
+            "zero-length DirectX vertex normal was silently accepted");
+        parsed.Meshes[0].Normals[0].Z = 1f;
+
         Assert(built.Mesh.subMeshCount == 1 &&
             built.Mesh.SubmeshTriangles[0].Count == 6,
             "quad was not emitted as two triangles in its material submesh");
