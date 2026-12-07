@@ -154,12 +154,11 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         double carTrackPosition = CurrentPose.TrackPosition +
             (ConsistLayout.Cars[carIndex].CenterOffsetFromConsistCenterM +
             longitudinalOffsetFromCarCenterM) * LastTravelDirection;
-        if (carTrackPosition < RailGeometry.Samples[0].TrackPosition ||
-            carTrackPosition > RailGeometry.Samples[RailGeometry.Samples.Count - 1].TrackPosition)
-        {
-            diagnostic = "車両部品の位置が読み込み済み線路の範囲外です。";
-            return false;
-        }
+        // Keep the full consist and its optional running gear on the loaded
+        // rail range. Short routes may not have enough room for every car.
+        double routeStart = RailGeometry.Samples[0].TrackPosition;
+        double routeEnd = RailGeometry.Samples[RailGeometry.Samples.Count - 1].TrackPosition;
+        carTrackPosition = Math.Max(routeStart, Math.Min(routeEnd, carTrackPosition));
 
         var placement = new BveStructurePlacement
         {
@@ -501,6 +500,19 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             MotionConfig, MotionState, PowerNotch, BrakeNotch,
             Direction, deltaTimeSeconds, out nextState, out diagnostic))
             return false;
+
+        // Stop at the end of the sampled route instead of letting the
+        // accumulated travel distance move the train beyond available geometry.
+        double routeMinimum = RailGeometry.Samples[0].TrackPosition;
+        double routeMaximum = RailGeometry.Samples[RailGeometry.Samples.Count - 1].TrackPosition;
+        double maximumTravel = LastTravelDirection > 0
+            ? routeMaximum - RouteStartTrackPosition
+            : RouteStartTrackPosition - routeMinimum;
+        if (nextState.TrackDistanceM >= maximumTravel)
+        {
+            nextState.TrackDistanceM = Math.Max(0.0, maximumTravel);
+            nextState.SpeedMps = 0.0;
+        }
 
         BveVehiclePose nextPose;
         if (!BveVehicleTrackPose.TryEvaluate(
