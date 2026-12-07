@@ -648,9 +648,9 @@ public sealed class BveWorldRuntime : MonoBehaviour
     }
 
     /// <summary>
-    /// Loads the declared text-.x scenery models from an already attached
-    /// Scenarios tree. Placement coordinates are retained separately until
-    /// track-distance-to-world transformation is available.
+    /// Loads declared text-.x scenery models from an attached Scenarios tree,
+    /// places them against the generated rail geometry, and configures their
+    /// renderers for the active shadow runtime.
     /// </summary>
     public bool LoadStructureModels(IBveScenarioTree scenarioTree,
         out List<string> diagnostics)
