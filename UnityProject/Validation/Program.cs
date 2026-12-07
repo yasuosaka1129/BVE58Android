@@ -864,6 +864,24 @@ internal static class Program
             geometry, 0f, 1.067f, 0.24f, 0.14f, out mesh, out diagnostic) &&
             mesh == null && !string.IsNullOrEmpty(diagnostic),
             "invalid sleeper spacing was accepted");
+
+        double originalSecondPosition = geometry.Samples[1].TrackPosition;
+        geometry.Samples[1].TrackPosition = geometry.Samples[0].TrackPosition;
+        Assert(!BveTrackSleeperMeshBuilder.TryBuild(
+            geometry, 0.6f, 1.067f, 0.24f, 0.14f, out mesh, out diagnostic) &&
+            mesh == null && !string.IsNullOrEmpty(diagnostic),
+            "out-of-order sleeper rail samples were accepted");
+        geometry.Samples[1].TrackPosition = originalSecondPosition;
+
+        double originalX = geometry.Samples[1].Position.X;
+        geometry.Samples[1].Position = new BveRouteVector3(double.MaxValue,
+            geometry.Samples[1].Position.Y, geometry.Samples[1].Position.Z);
+        Assert(!BveTrackSleeperMeshBuilder.TryBuild(
+            geometry, 0.6f, 1.067f, 0.24f, 0.14f, out mesh, out diagnostic) &&
+            mesh == null && !string.IsNullOrEmpty(diagnostic),
+            "sleeper coordinates outside Unity float range were accepted");
+        geometry.Samples[1].Position = new BveRouteVector3(originalX,
+            geometry.Samples[1].Position.Y, geometry.Samples[1].Position.Z);
     }
 
     private static void TestTrackBallastMeshBuilder()
