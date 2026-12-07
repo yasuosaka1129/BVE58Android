@@ -68,6 +68,8 @@ public static class BveRouteTrackStateInterpreter
                         namedTrackIndexes.Add(trackKey, namedRailIndex);
                     }
 
+                    EnsureNamedTrackInitialized(
+                        result, activeStates, namedRailIndex, command.TrackPosition);
                     BveRailState namedState = GetOrCreateActiveState(
                         activeStates, namedRailIndex, command.TrackPosition);
                     BveRailState playerState = GetOrCreateActiveState(
@@ -660,6 +662,80 @@ public static class BveRouteTrackStateInterpreter
         if (previous != null &&
             previous.TrackPosition < destinationPosition - 1e-9)
             previous.CurveTransitionToNext = true;
+    }
+
+    private static void EnsureNamedTrackInitialized(
+        BveRouteTrackStateResult result,
+        Dictionary<int, BveRailState> activeStates,
+        int railIndex,
+        double firstUsePosition)
+    {
+        if (activeStates.ContainsKey(railIndex))
+            return;
+
+        // A BVE named track exists from route distance zero even when its
+        // first explicit Track[key] command occurs much later.
+        AppendState(result, railIndex, 0.0, new BveRailState
+        {
+            TrackPosition = 0.0,
+            CurveRadius = 0.0,
+            Gradient = 0.0,
+            Cant = 0.0,
+            Gauge = 1.435
+        });
+
+        List<BveRailState> playerHistory;
+        if (result.RailStates.TryGetValue(0, out playerHistory) &&
+            playerHistory != null)
+        {
+            for (int i = 0; i < playerHistory.Count; i++)
+            {
+                BveRailState playerSnapshot = playerHistory[i];
+                if (playerSnapshot == null ||
+                    playerSnapshot.TrackPosition > firstUsePosition + 1e-9)
+                    continue;
+
+                AppendState(result, railIndex, playerSnapshot.TrackPosition,
+                    CreateNamedTrackAlignmentState(
+                        playerSnapshot, playerSnapshot.TrackPosition));
+            }
+        }
+
+        BveRailState currentPlayer = GetOrCreateActiveState(
+            activeStates, 0, firstUsePosition);
+        activeStates.Add(railIndex,
+            CreateNamedTrackAlignmentState(currentPlayer, firstUsePosition));
+    }
+
+    private static BveRailState CreateNamedTrackAlignmentState(
+        BveRailState playerState, double position)
+    {
+        return new BveRailState
+        {
+            TrackPosition = position,
+            // Named tracks follow the player's horizontal and vertical
+            // alignment, but own their position, cant, and gauge settings.
+            CurveRadius = playerState != null ? playerState.CurveRadius : 0.0,
+            Gradient = playerState != null ? playerState.Gradient : 0.0,
+            CurveTransitionToNext = playerState != null &&
+                playerState.CurveTransitionToNext,
+            GradientTransitionToNext = playerState != null &&
+                playerState.GradientTransitionToNext,
+            CurveInterpolationFunction = playerState != null
+                ? playerState.CurveInterpolationFunction : 0,
+            Cant = 0.0,
+            Gauge = 1.435,
+            CantCenter = 0.0,
+            CantTransitionToNext = false,
+            CantInterpolationFunction = 0,
+            LastCantInterpolationValue = 0.0,
+            HasLastCantInterpolationValue = false,
+            LateralOffset = 0.0,
+            VerticalOffset = 0.0,
+            HasTrackPosition = false,
+            TrackPositionTransitionToNext = false,
+            TrackPositionInterpolationFunction = 0
+        };
     }
 
     private static BveRailState GetOrCreateActiveState(
