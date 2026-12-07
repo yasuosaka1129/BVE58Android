@@ -72,6 +72,15 @@ def main():
     for token in ("openScenariosFolderPicker", "OnSafFolderSelected",
                   "OnSafFolderPickerCancelled", "OnSafFolderPickerFailed"):
         require(token in ui, f"Unity UI bridge method missing: {token}")
+    require("Screen.orientation = ScreenOrientation.LandscapeLeft" in ui,
+            "Scenario selection UI must request landscape orientation")
+    require("車両データが未指定です。" in ui and
+            "BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) < 0" in ui,
+            "Scenario cards without a usable default vehicle must offer manual vehicle selection")
+
+    saf_tree = (ROOT / "UnityProject/Assets/BVE/Scripts/Scenarios/BveAndroidSafScenarioTree.cs").read_text(encoding="utf-8")
+    require("Scenarios のフォルダー内容を Android のファイル管理機能から取得できませんでした。" in saf_tree,
+            "SAF null-cursor enumeration must report a useful error")
 
     print("Android SAF plugin packaging and startup scene checks passed.")
 
