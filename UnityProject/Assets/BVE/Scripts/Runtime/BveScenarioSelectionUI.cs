@@ -48,6 +48,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     {
         try
         {
+            ResetFolderSelectionState();
             session.AttachTree(tree);
             RefreshCatalog();
         }
@@ -65,6 +66,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     {
         try
         {
+            ResetFolderSelectionState();
             session.AttachPersistedAndroidTreeUri(treeUri);
             RefreshCatalog();
         }
@@ -72,6 +74,18 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             statusMessage = "Scenarios フォルダーを接続できません: " + ex.Message;
         }
+    }
+
+    private void ResetFolderSelectionState()
+    {
+        searchText = string.Empty;
+        vehicleSearchText = string.Empty;
+        selectedScenarioIndex = -1;
+        selectedRouteIndex = 0;
+        selectedVehicleIndex = -1;
+        selectedVehiclePath = string.Empty;
+        scenarioList.SetFilter(string.Empty);
+        session.VehiclePicker.SetFilter(string.Empty);
     }
 
     /// <summary>Receives the result from the Android SAF picker activity.</summary>
