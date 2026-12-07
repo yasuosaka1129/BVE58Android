@@ -1110,6 +1110,25 @@ internal static class Program
             "route ground strip was not triangulated between adjacent samples");
         Assert(mesh.Vertices[0].y < (float)geometry.Samples[0].Position.Y,
             "route ground surface was not placed below the rail alignment");
+        Assert(Math.Abs(mesh.Uvs[mesh.Uvs.Count - 2].x - 2f) < 0.0001f,
+            "route ground longitudinal UV did not reach two repeats at 20 metres");
+        float groundWidthX = mesh.Vertices[1].x - mesh.Vertices[0].x;
+        float groundWidthY = mesh.Vertices[1].y - mesh.Vertices[0].y;
+        float groundWidthZ = mesh.Vertices[1].z - mesh.Vertices[0].z;
+        float measuredGroundWidth = (float)Math.Sqrt(
+            groundWidthX * groundWidthX +
+            groundWidthY * groundWidthY +
+            groundWidthZ * groundWidthZ);
+        Assert(Math.Abs(measuredGroundWidth - 80f) < 0.01f,
+            "route ground width does not match its requested 80 metres");
+        for (int triangleIndex = 0;
+            triangleIndex < mesh.SubmeshTriangles[0].Count;
+            triangleIndex++)
+        {
+            int vertexIndex = mesh.SubmeshTriangles[0][triangleIndex];
+            Assert(vertexIndex >= 0 && vertexIndex < mesh.Vertices.Count,
+                "route ground triangle references a vertex outside the mesh");
+        }
 
         Assert(!BveRouteGroundMeshBuilder.TryBuild(
             geometry, 0f, 0.75f, out mesh, out diagnostic) &&
