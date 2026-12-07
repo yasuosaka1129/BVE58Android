@@ -71,6 +71,8 @@ public static class BveRouteTrackStateInterpreter
                         activeStates, 0, command.TrackPosition);
                     namedState.CurveRadius = playerState.CurveRadius;
                     namedState.Gradient = playerState.Gradient;
+                    namedState.Cant = playerState.Cant;
+                    namedState.Gauge = playerState.Gauge;
 
                     if (string.Equals(trackCommand, "Position",
                         StringComparison.OrdinalIgnoreCase))
@@ -180,18 +182,28 @@ public static class BveRouteTrackStateInterpreter
                         continue;
                     }
 
+                    double cant = 0.0;
+                    if (command.Arguments.Count > 1 &&
+                        !TryReadArgument(command, 1, out cant))
+                    {
+                        AddDiagnostic(result, command, "Curve のカント値が不正です。");
+                        continue;
+                    }
+
                     BveRailState curveState = GetOrCreateActiveState(
                         activeStates, selectedRail, command.TrackPosition);
                     curveState.CurveRadius = radius;
+                    curveState.Cant = cant;
                     if (selectedRail == 0)
                     {
                         foreach (KeyValuePair<int, BveRailState> pair in activeStates)
-                            if (pair.Key != 0) pair.Value.CurveRadius = radius;
+                        {
+                            if (pair.Key == 0) continue;
+                            pair.Value.CurveRadius = radius;
+                            pair.Value.Cant = cant;
+                        }
                     }
                     AppendState(result, selectedRail, command.TrackPosition, curveState);
-                    if (command.Arguments.Count > 1)
-                        AddDiagnostic(result, command,
-                            "Curve のカント値は読み取りましたが、線路の傾斜描画は未実装です。");
                     if (string.Equals(name, "Curve.Interpolate",
                         StringComparison.OrdinalIgnoreCase))
                         AddDiagnostic(result, command,
@@ -204,6 +216,7 @@ public static class BveRouteTrackStateInterpreter
                     BveRailState curveState = GetOrCreateActiveState(
                         activeStates, selectedRail, command.TrackPosition);
                     curveState.CurveRadius = 0.0;
+                    curveState.Cant = 0.0;
                     AppendState(result, selectedRail, command.TrackPosition, curveState);
                     continue;
                 }
@@ -301,7 +314,9 @@ public static class BveRouteTrackStateInterpreter
             {
                 TrackPosition = position,
                 CurveRadius = 0.0,
-                Gradient = 0.0
+                Gradient = 0.0,
+                Cant = 0.0,
+                Gauge = 1.435
             };
             activeStates.Add(railIndex, state);
         }
@@ -327,7 +342,9 @@ public static class BveRouteTrackStateInterpreter
             LateralOffset = activeState.LateralOffset,
             VerticalOffset = activeState.VerticalOffset,
             CurveRadius = activeState.CurveRadius,
-            Gradient = activeState.Gradient
+            Gradient = activeState.Gradient,
+            Cant = activeState.Cant,
+            Gauge = activeState.Gauge
         };
 
         // Several commands can change the same rail at the same distance.
