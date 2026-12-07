@@ -1,11 +1,13 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// Distance-based visibility and shadow LOD for an individual placed scenery object.
-/// Near objects retain their original renderer settings; middle-distance objects
-/// stop casting/receiving shadows; far objects are culled entirely.
+/// Centralized distance-based visibility and shadow LOD for placed scenery.
+/// One manager services all registered renderers, avoiding one Update callback
+/// per scenery object. Near objects retain original settings, middle-distance
+/// objects stop casting/receiving shadows, and far objects are culled.
 /// </summary>
 public sealed class BveDistanceLodController : MonoBehaviour
 {
@@ -22,54 +24,72 @@ public sealed class BveDistanceLodController : MonoBehaviour
     private const float NearExitDistance = 72f;
     private const float FarEnterDistance = 190f;
     private const float FarExitDistance = 170f;
+    private const float UpdateInterval = 0.2f;
 
-    private Renderer[] renderers = new Renderer[0];
-    private bool[] originalEnabled = new bool[0];
-    private ShadowCastingMode[] originalShadowModes = new ShadowCastingMode[0];
-    private bool[] originalReceiveShadows = new bool[0];
-    private LodLevel currentLevel = LodLevel.Near;
-    private bool configured;
-
-    public LodLevel CurrentLevel { get { return currentLevel; } }
-
-    /// <summary>Attach the renderers belonging to one placed object.</summary>
-    public void Configure(Renderer[] targetRenderers)
+    private sealed class Entry
     {
-        renderers = targetRenderers ?? new Renderer[0];
-        originalEnabled = new bool[renderers.Length];
-        originalShadowModes = new ShadowCastingMode[renderers.Length];
-        originalReceiveShadows = new bool[renderers.Length];
-        for (int i = 0; i < renderers.Length; i++)
+        public Transform Target;
+        public Renderer Renderer;
+        public bool OriginalEnabled;
+        public ShadowCastingMode OriginalShadowMode;
+        public bool OriginalReceiveShadows;
+        public LodLevel CurrentLevel;
+    }
+
+    private readonly List<Entry> entries = new List<Entry>();
+    private float elapsed;
+
+    public int RegisteredRendererCount { get { return entries.Count; } }
+
+    /// <summary>Register one placed scenery renderer with this shared manager.</summary>
+    public void Register(Transform target, Renderer renderer)
+    {
+        if (target == null || renderer == null) return;
+        for (int i = 0; i < entries.Count; i++)
+            if (entries[i].Renderer == renderer) return;
+
+        entries.Add(new Entry
         {
-            Renderer renderer = renderers[i];
-            if (renderer == null) continue;
-            originalEnabled[i] = renderer.enabled;
-            originalShadowModes[i] = renderer.shadowCastingMode;
-            originalReceiveShadows[i] = renderer.receiveShadows;
-        }
-        configured = true;
-        ApplyLevel(LodLevel.Near);
+            Target = target,
+            Renderer = renderer,
+            OriginalEnabled = renderer.enabled,
+            OriginalShadowMode = renderer.shadowCastingMode,
+            OriginalReceiveShadows = renderer.receiveShadows,
+            CurrentLevel = LodLevel.Near
+        });
     }
 
     private void Update()
     {
-        if (!configured || renderers.Length == 0) return;
+        elapsed += Time.unscaledDeltaTime;
+        if (elapsed < UpdateInterval) return;
+        elapsed = 0f;
+
         Camera camera = Camera.main;
         if (camera == null) return;
-
         Vector3 cameraPosition = camera.transform.position;
-        Vector3 objectPosition = transform.position;
-        float dx = objectPosition.x - cameraPosition.x;
-        float dy = objectPosition.y - cameraPosition.y;
-        float dz = objectPosition.z - cameraPosition.z;
-        float distanceSquared = dx * dx + dy * dy + dz * dz;
-        if (float.IsNaN(distanceSquared) || float.IsInfinity(distanceSquared)) return;
 
-        LodLevel next = EvaluateWithHysteresis(currentLevel, distanceSquared);
-        if (next != currentLevel)
+        for (int i = entries.Count - 1; i >= 0; i--)
         {
-            currentLevel = next;
-            ApplyLevel(currentLevel);
+            Entry entry = entries[i];
+            if (entry.Target == null || entry.Renderer == null)
+            {
+                entries.RemoveAt(i);
+                continue;
+            }
+
+            Vector3 objectPosition = entry.Target.position;
+            float dx = objectPosition.x - cameraPosition.x;
+            float dy = objectPosition.y - cameraPosition.y;
+            float dz = objectPosition.z - cameraPosition.z;
+            float distanceSquared = dx * dx + dy * dy + dz * dz;
+            if (float.IsNaN(distanceSquared) || float.IsInfinity(distanceSquared))
+                continue;
+
+            LodLevel next = EvaluateWithHysteresis(entry.CurrentLevel, distanceSquared);
+            if (next == entry.CurrentLevel) continue;
+            entry.CurrentLevel = next;
+            ApplyLevel(entry, next);
         }
     }
 
@@ -106,30 +126,25 @@ public sealed class BveDistanceLodController : MonoBehaviour
         return LodLevel.Middle;
     }
 
-    private void ApplyLevel(LodLevel level)
+    private static void ApplyLevel(Entry entry, LodLevel level)
     {
-        for (int i = 0; i < renderers.Length; i++)
+        Renderer renderer = entry.Renderer;
+        if (level == LodLevel.Far)
         {
-            Renderer renderer = renderers[i];
-            if (renderer == null) continue;
+            renderer.enabled = false;
+            return;
+        }
 
-            if (level == LodLevel.Far)
-            {
-                renderer.enabled = false;
-                continue;
-            }
-
-            renderer.enabled = originalEnabled[i];
-            if (level == LodLevel.Middle)
-            {
-                renderer.shadowCastingMode = ShadowCastingMode.Off;
-                renderer.receiveShadows = false;
-            }
-            else
-            {
-                renderer.shadowCastingMode = originalShadowModes[i];
-                renderer.receiveShadows = originalReceiveShadows[i];
-            }
+        renderer.enabled = entry.OriginalEnabled;
+        if (level == LodLevel.Middle)
+        {
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+        }
+        else
+        {
+            renderer.shadowCastingMode = entry.OriginalShadowMode;
+            renderer.receiveShadows = entry.OriginalReceiveShadows;
         }
     }
 }
