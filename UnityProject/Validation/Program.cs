@@ -760,9 +760,11 @@ internal static class Program
         Assert(interpolatedNamedTrack.Count == 5 &&
             Math.Abs(interpolatedNamedTrack[2].LateralOffset - 7.0) < 1e-9 &&
             Math.Abs(interpolatedNamedTrack[2].VerticalOffset - 2.0) < 1e-9 &&
-            Math.Abs(interpolatedNamedTrack[4].LateralOffset - 7.0) < 1e-9 &&
-            Math.Abs(interpolatedNamedTrack[4].VerticalOffset - 9.0) < 1e-9,
-            "omitted X/Y.Interpolate coordinates did not retain their previous values");
+            Math.Abs(interpolatedNamedTrack[2].LateralOffset - 0.0) < 1e-9 &&
+            Math.Abs(interpolatedNamedTrack[2].VerticalOffset - 2.0) < 1e-9 &&
+            Math.Abs(interpolatedNamedTrack[4].LateralOffset - 0.0) < 1e-9 &&
+            Math.Abs(interpolatedNamedTrack[4].VerticalOffset - 0.0) < 1e-9,
+            "omitted X/Y.Interpolate coordinates did not default to zero while retaining the other axis");
         Assert(interpolatedNamedTrack[0].TrackPositionTransitionToNext &&
             interpolatedNamedTrack[0].TrackPositionInterpolationFunction == 1,
             "Track[key].SetFunction(1) did not select linear named-track interpolation");
