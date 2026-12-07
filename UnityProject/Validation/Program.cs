@@ -806,6 +806,24 @@ internal static class Program
                 Math.Sin(10.0 / 250.0)) < 1e-6,
             "Track[key].X.Interpolate radius did not contribute relative horizontal curvature");
 
+        BveRouteDocument signedRelativeHorizontalRadiusDocument = BveRouteTextParser.Parse(
+            "named-track-signed-relative-horizontal-radius.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track['Negative'].Position(0, 0, -500, 0)\n" +
+            "10; .Track['Negative'].Position(0, 0, 0, 0)\n" +
+            "20; .Track['Negative'].Position(0, 0, 0, 0)\n");
+        List<BveRailState> signedRelativeHorizontalRadiusStates =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(signedRelativeHorizontalRadiusDocument)).RailStates[1];
+        Assert(signedRelativeHorizontalRadiusStates.Count == 3 &&
+            BveTrackGeometryBuilder.TryBuildRail(
+                1, signedRelativeHorizontalRadiusStates, 10.0, out geometry) &&
+            geometry.Samples.Count == 3 &&
+            geometry.Samples[1].Tangent.X < 0.0 &&
+            Math.Abs(geometry.Samples[2].Tangent.X -
+                geometry.Samples[1].Tangent.X) < 1e-9,
+            "negative relative RadiusH sign or zero-radius reset was not preserved");
+
         BveRouteDocument relativeVerticalYInterpolateDocument = BveRouteTextParser.Parse(
             "named-track-relative-vertical-y-interpolate.map",
             "BveTs Map 2.02:utf-8\n" +
