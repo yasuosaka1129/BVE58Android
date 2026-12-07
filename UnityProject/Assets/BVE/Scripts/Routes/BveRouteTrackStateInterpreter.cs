@@ -171,6 +171,27 @@ public static class BveRouteTrackStateInterpreter
                     continue;
                 }
 
+                if (IsCommand(name, "Curve.Gauge", "Curve.SetGauge"))
+                {
+                    double gauge;
+                    if (!TryReadSingleDouble(command, out gauge) || gauge <= 0.0)
+                    {
+                        AddDiagnostic(result, command, "Curve.Gauge は正の軌間値（メートル）が必要です。");
+                        continue;
+                    }
+
+                    foreach (KeyValuePair<int, BveRailState> pair in activeStates)
+                    {
+                        pair.Value.Gauge = gauge;
+                        AppendState(result, pair.Key, command.TrackPosition, pair.Value);
+                    }
+                    BveRailState playerGaugeState = GetOrCreateActiveState(
+                        activeStates, 0, command.TrackPosition);
+                    playerGaugeState.Gauge = gauge;
+                    AppendState(result, 0, command.TrackPosition, playerGaugeState);
+                    continue;
+                }
+
                 if (IsCommand(name, "Curve", "Curve.Begin", "Curve.Change",
                     "Curve.Interpolate", "Legacy.Curve"))
                 {
