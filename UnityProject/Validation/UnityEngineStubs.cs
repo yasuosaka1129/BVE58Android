@@ -18,6 +18,7 @@ namespace UnityEngine
     public class Object
     {
         public static void Destroy(Object value) { }
+        public static void DontDestroyOnLoad(Object target) { }
     }
 
     public sealed class Coroutine { }
