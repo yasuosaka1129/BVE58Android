@@ -692,6 +692,12 @@ internal static class Program
         Assert(utf16BeRoute.Commands.Count == 1,
             "UTF-16BE BOM route header was not recognized");
 
+        BveRouteDocument malformedUtf16Route = BveRouteTextParser.ParseBytes(
+            "malformed-utf16.map", new byte[] { 0xFF, 0xFE, 0x42, 0x00, 0x76 });
+        Assert(malformedUtf16Route.Commands.Count == 0 &&
+            malformedUtf16Route.Diagnostics.Count > 0,
+            "malformed UTF-16 route data was not returned as a diagnostic");
+
         byte[] scenarioBytes = System.Text.Encoding.UTF8.GetBytes(
             "BveTs Scenario\nTitle = Decoder Test\nRoute = route.map\n");
         string scenarioText = BveTextEncodingDecoder.Decode(scenarioBytes, "UTF-8");
