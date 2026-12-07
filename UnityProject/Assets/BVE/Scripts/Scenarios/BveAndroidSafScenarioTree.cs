@@ -211,7 +211,8 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
             };
             cursor = resolver.Call<AndroidJavaObject>(
                 "query", childrenUri, projection, null, null, null);
-            if (cursor == null) return;
+            if (cursor == null)
+                throw new IOException("Scenarios のフォルダー内容を Android のファイル管理機能から取得できませんでした。別のファイル管理アプリでフォルダーを選び直してください。");
 
             int idColumn = cursor.Call<int>("getColumnIndex", "document_id");
             int nameColumn = cursor.Call<int>("getColumnIndex", "display_name");
