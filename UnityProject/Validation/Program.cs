@@ -2284,6 +2284,20 @@ internal static class Program
             controller.LastBrakeSample != null &&
             Math.Abs(controller.LastBrakeSample.TractiveOrBrakeForceN - 60000.0) < 1e-6,
             "runtime controller did not apply the selected BVE Brake.Force value");
+
+        var boundaryVehicle = new UnityEngine.GameObject("Route End Vehicle");
+        var boundaryController = new BveVehicleRuntimeController();
+        Assert(boundaryController.Initialize(
+            boundaryVehicle, geometry, 199.9, config),
+            "route-end controller initialization failed");
+        boundaryController.SetController(5, 0, 1);
+        Assert(boundaryController.Step(1.0, out diagnostic) &&
+            Math.Abs(boundaryController.CurrentPose.TrackPosition - 200.0) < 1e-6 &&
+            Math.Abs(boundaryController.MotionState.SpeedMps) < 1e-9,
+            "vehicle did not stop cleanly at the end of sampled route geometry");
+        Assert(boundaryController.Step(0.1, out diagnostic) &&
+            Math.Abs(boundaryController.CurrentPose.TrackPosition - 200.0) < 1e-6,
+            "vehicle could not remain stable after reaching the route boundary");
     }
 
     private static void TestScenarioVehicleRuntimeInitialization()
