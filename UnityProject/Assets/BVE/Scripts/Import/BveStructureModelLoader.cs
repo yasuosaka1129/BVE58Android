@@ -5,8 +5,10 @@ using UnityEngine;
 
 /// <summary>
 /// Resolves Structure.Load declarations against the selected Scenarios tree,
-/// parses text-mode .x files, creates Unity model objects and applies supported
-/// PNG/JPEG material textures. Route placement is a separate stage.
+/// parses supported text-mode .x files, creates Unity model objects and applies
+/// supported PNG/JPEG/DXT1-DXT3-DXT5 DDS material textures. Route placement is
+/// a separate stage; binary .x and full DirectX material/animation parity are not
+/// implemented by this loader.
 /// </summary>
 public sealed class BveStructureModelLoadResult
 {
