@@ -748,27 +748,29 @@ internal static class Program
             "named-track-position-interpolation.map",
             "BveTs Map 2.02:utf-8\n" +
             "0; .Track['Platform'].SetFunction(1); .Track['Platform'].Position(5, 2)\n" +
-            "100; .Track['Platform'].Position()\n" +
-            "200; .Track['Platform'].X.Interpolate()\n");
+            "100; .Track['Platform'].X.Interpolate(7)\n" +
+            "200; .Track['Platform'].X.Interpolate()\n" +
+            "300; .Track['Platform'].Y.Interpolate(9)\n" +
+            "400; .Track['Platform'].Y.Interpolate()\n");
         BveRouteTrackStateResult namedTrackInterpolationResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(namedTrackInterpolationDocument));
         List<BveRailState> interpolatedNamedTrack =
             namedTrackInterpolationResult.RailStates[1];
-        Assert(interpolatedNamedTrack.Count == 3 &&
-            Math.Abs(interpolatedNamedTrack[1].LateralOffset) < 1e-9 &&
-            Math.Abs(interpolatedNamedTrack[1].VerticalOffset) < 1e-9 &&
-            Math.Abs(interpolatedNamedTrack[2].LateralOffset) < 1e-9 &&
-            Math.Abs(interpolatedNamedTrack[2].VerticalOffset) < 1e-9,
-            "omitted named-track coordinate arguments did not default to zero");
+        Assert(interpolatedNamedTrack.Count == 5 &&
+            Math.Abs(interpolatedNamedTrack[2].LateralOffset - 7.0) < 1e-9 &&
+            Math.Abs(interpolatedNamedTrack[2].VerticalOffset - 2.0) < 1e-9 &&
+            Math.Abs(interpolatedNamedTrack[4].LateralOffset - 7.0) < 1e-9 &&
+            Math.Abs(interpolatedNamedTrack[4].VerticalOffset - 9.0) < 1e-9,
+            "omitted X/Y.Interpolate coordinates did not retain their previous values");
         Assert(interpolatedNamedTrack[0].TrackPositionTransitionToNext &&
             interpolatedNamedTrack[0].TrackPositionInterpolationFunction == 1,
             "Track[key].SetFunction(1) did not select linear named-track interpolation");
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             1, interpolatedNamedTrack, 25.0, out geometry) &&
-            Math.Abs(geometry.Samples[2].Position.X - 2.5) < 1e-6 &&
-            Math.Abs(geometry.Samples[2].Position.Y - 1.0) < 1e-6,
-            "named-track X/Y coordinates were not linearly interpolated between Position commands");
+            Math.Abs(geometry.Samples[2].Position.X - 5.5) < 1e-6 &&
+            Math.Abs(geometry.Samples[2].Position.Y - 2.0) < 1e-6,
+            "named-track X/Y coordinates were not linearly interpolated between Track commands");
 
         BveRouteDocument duplicateNamedTrackPositionDocument = BveRouteTextParser.Parse(
             "duplicate-named-track-position.map",
@@ -786,7 +788,8 @@ internal static class Program
             "named-track-cant.map",
             "BveTs Map 2.02:utf-8\n" +
             "0; .Track['Outer'].Position(2, 0); .Track['Outer'].Cant.SetGauge(1.067); " +
-            ".Track['Outer'].Cant.SetCenter(1); .Track['Outer'].Cant.BeginTransition()\n" +
+            ".Track['Outer'].Cant.SetCenter(1); .Track['Outer'].Cant.SetFunction(1); " +
+            ".Track['Outer'].Cant.BeginTransition()\n" +
             "100; .Track['Outer'].Cant.Begin(0.10)\n" +
             "200; .Track['Outer'].Cant.End()\n");
         BveRouteTrackStateResult namedTrackCantResult =
@@ -796,6 +799,7 @@ internal static class Program
         Assert(namedTrackCantStates.Count == 3 &&
             Math.Abs(namedTrackCantStates[0].Gauge - 1.067) < 1e-9 &&
             Math.Abs(namedTrackCantStates[0].CantCenter - 1.0) < 1e-9 &&
+            namedTrackCantStates[0].CantInterpolationFunction == 1 &&
             namedTrackCantStates[0].CantTransitionToNext &&
             Math.Abs(namedTrackCantStates[1].Cant - 0.10) < 1e-9 &&
             namedTrackCantStates[1].CantTransitionToNext &&
@@ -806,6 +810,20 @@ internal static class Program
             geometry.Samples[2].Binormal.Y > 0.0 &&
             geometry.Samples[2].Position.Y > 0.0,
             "named-track cant transition or rotation-center offset was not reflected in geometry");
+
+        BveRouteDocument namedTrackCantInterpolateDocument = BveRouteTextParser.Parse(
+            "named-track-cant-interpolate.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track['Outer'].Cant.SetFunction(1); .Track['Outer'].Cant.Interpolate(0.02)\n" +
+            "100; .Track['Outer'].Cant.Interpolate(0.06)\n" +
+            "200; .Track['Outer'].Cant.Interpolate()\n");
+        List<BveRailState> namedTrackCantInterpolateStates =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(namedTrackCantInterpolateDocument)).RailStates[1];
+        Assert(namedTrackCantInterpolateStates.Count == 3 &&
+            Math.Abs(namedTrackCantInterpolateStates[2].Cant - 0.06) < 1e-9 &&
+            Math.Abs(namedTrackCantInterpolateStates[2].LastCantInterpolationValue - 0.06) < 1e-9,
+            "Cant.Interpolate() did not reuse the previous interpolation target");
 
         BveRouteDocument independentNamedTrackCantDocument = BveRouteTextParser.Parse(
             "independent-named-track-cant.map",
