@@ -439,6 +439,25 @@ internal static class Program
             "interpreted rail 1 states could not be passed to the geometry builder");
         Assert(geometry.Samples.Count > 0,
             "geometry builder returned no samples for interpreted rail 1");
+
+        BveRouteDocument transitionDocument = BveRouteTextParser.Parse(
+            "cant-transition.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Curve(0; 0); .Curve.BeginTransition()\\n" +
+            "100; .Curve.Interpolate(200; 0.20)\\n");
+        BveRouteTrackStateResult transitionResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(transitionDocument));
+        List<BveRailState> transitionRail = transitionResult.RailStates[0];
+        Assert(transitionRail.Count == 2 &&
+            transitionRail[0].CurveTransitionToNext &&
+            Math.Abs(transitionRail[1].Cant - 0.20) < 1e-9,
+            "Curve.BeginTransition/Interpolate did not create a transition interval");
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, transitionRail, 25.0, out geometry) &&
+            geometry.Samples[1].Binormal.Y > 0.0 &&
+            geometry.Samples[4].Binormal.Y > geometry.Samples[1].Binormal.Y,
+            "parsed curve transition did not produce gradually increasing cant");
     }
 
 
