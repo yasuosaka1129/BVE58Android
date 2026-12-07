@@ -95,6 +95,20 @@ public static class BveRouteTrackStateInterpreter
                         namedState.TrackPositionInterpolationFunction = function;
                         AppendState(result, namedRailIndex, command.TrackPosition, namedState);
                     }
+                    else if (string.Equals(trackCommand, "Cant.SetFunction",
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        int function;
+                        if (!TryReadSingleInt(command, out function) ||
+                            (function != 0 && function != 1))
+                        {
+                            AddDiagnostic(result, command,
+                                "Track[key].Cant.SetFunction は 0（半正弦波）または 1（線形）が必要です。");
+                            continue;
+                        }
+                        namedState.CantInterpolationFunction = function;
+                        AppendState(result, namedRailIndex, command.TrackPosition, namedState);
+                    }
                     else if (string.Equals(trackCommand, "Cant.SetGauge",
                         StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(trackCommand, "Gauge",
@@ -146,28 +160,51 @@ public static class BveRouteTrackStateInterpreter
                         string.Equals(trackCommand, "Cant",
                             StringComparison.OrdinalIgnoreCase))
                     {
+                        bool isBegin = string.Equals(trackCommand, "Cant.Begin",
+                            StringComparison.OrdinalIgnoreCase);
                         bool isEnd = string.Equals(trackCommand, "Cant.End",
+                            StringComparison.OrdinalIgnoreCase);
+                        bool isInterpolate = string.Equals(trackCommand, "Cant.Interpolate",
+                            StringComparison.OrdinalIgnoreCase);
+                        bool isLegacyCant = string.Equals(trackCommand, "Cant",
                             StringComparison.OrdinalIgnoreCase);
                         if (!command.HasParentheses || command.Arguments == null ||
                             command.Arguments.Count > 1 ||
-                            (isEnd && command.Arguments.Count != 0))
+                            (isBegin && command.Arguments.Count != 1) ||
+                            (isEnd && command.Arguments.Count != 0) ||
+                            (isLegacyCant && command.Arguments.Count != 1))
                         {
                             AddDiagnostic(result, command,
-                                "Track[key].Cant.Begin/End/Interpolate は0～1個の数値引数が必要です。");
+                                "Cant.Begin と旧 Cant は1個、Cant.End は0個、Cant.Interpolate は0～1個の引数が必要です。");
                             continue;
                         }
+
                         double cant = isEnd ? 0.0 : namedState.Cant;
-                        if (command.Arguments.Count == 1 &&
-                            !TryReadArgument(command, 0, out cant))
+                        if (isBegin || isLegacyCant ||
+                            (isInterpolate && command.Arguments.Count == 1))
                         {
-                            AddDiagnostic(result, command,
-                                "Track[key].Cant の値が不正です。");
-                            continue;
+                            if (!TryReadArgument(command, 0, out cant))
+                            {
+                                AddDiagnostic(result, command,
+                                    "Track[key].Cant の値が不正です。");
+                                continue;
+                            }
                         }
+                        else if (isInterpolate && command.Arguments.Count == 0)
+                        {
+                            cant = namedState.HasLastCantInterpolationValue
+                                ? namedState.LastCantInterpolationValue : 0.0;
+                        }
+
                         MarkLastStateForCantInterpolation(
                             result, namedRailIndex, command.TrackPosition);
                         namedState.Cant = cant;
                         namedState.CantTransitionToNext = false;
+                        if (isInterpolate)
+                        {
+                            namedState.LastCantInterpolationValue = cant;
+                            namedState.HasLastCantInterpolationValue = true;
+                        }
                         AppendState(result, namedRailIndex, command.TrackPosition, namedState);
                     }
                     else if (string.Equals(trackCommand, "Position",
@@ -234,7 +271,12 @@ public static class BveRouteTrackStateInterpreter
                                 "同じ距離に複数の Track[key] 位置指定があります。BVE仕様に従い最初の指定を採用しました。");
                             continue;
                         }
-                        double offset = 0.0;
+                        bool isXInterpolate = trackCommand.StartsWith(
+                            "X.", StringComparison.OrdinalIgnoreCase);
+                        // X/Y.Interpolate() without a coordinate repeats the
+                        // previous coordinate instead of resetting it to zero.
+                        double offset = isXInterpolate
+                            ? namedState.LateralOffset : namedState.VerticalOffset;
                         double relativeRadius = 0.0;
                         if ((command.Arguments.Count > 0 &&
                                 !TryReadArgument(command, 0, out offset)) ||
@@ -247,7 +289,7 @@ public static class BveRouteTrackStateInterpreter
                         }
                         MarkLastStateForTrackPositionInterpolation(
                             result, namedRailIndex, command.TrackPosition);
-                        if (trackCommand.StartsWith("X.", StringComparison.OrdinalIgnoreCase))
+                        if (isXInterpolate)
                             namedState.LateralOffset = offset;
                         else
                             namedState.VerticalOffset = offset;
@@ -665,6 +707,9 @@ public static class BveRouteTrackStateInterpreter
             Gauge = activeState.Gauge,
             CantCenter = activeState.CantCenter,
             CantTransitionToNext = activeState.CantTransitionToNext,
+            LastCantInterpolationValue = activeState.LastCantInterpolationValue,
+            HasLastCantInterpolationValue = activeState.HasLastCantInterpolationValue,
+            CantInterpolationFunction = activeState.CantInterpolationFunction,
             CurveTransitionToNext = activeState.CurveTransitionToNext,
             TrackPositionTransitionToNext = activeState.TrackPositionTransitionToNext,
             HasTrackPosition = activeState.HasTrackPosition,
