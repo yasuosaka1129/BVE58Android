@@ -77,6 +77,10 @@ public sealed class BveRailState
     public double LateralOffset;
     public double VerticalOffset;
     public double CurveRadius;
+    // Relative planar curvature radius from the player rail (0 = same curvature).
+    public double RelativeHorizontalRadius;
+    // Relative vertical curve radius from the player rail (0 = same vertical curve).
+    public double RelativeVerticalRadius;
     public double Gradient;
     // BVE map Curve cant and track gauge are expressed in metres.
     public double Cant;
@@ -160,8 +164,10 @@ public static class BveTrackGeometryBuilder
                 return Fail(geometry, "null の Rail state があります（項目 " + i + "）。");
             if (!IsFinite(state.TrackPosition) || state.TrackPosition < 0.0 ||
                 !IsFinite(state.LateralOffset) || !IsFinite(state.VerticalOffset) ||
-                !IsFinite(state.CurveRadius) || !IsFinite(state.Gradient) ||
-                !IsFinite(state.CantCenter))
+                !IsFinite(state.CurveRadius) ||
+                !IsFinite(state.RelativeHorizontalRadius) ||
+                !IsFinite(state.RelativeVerticalRadius) ||
+                !IsFinite(state.Gradient) || !IsFinite(state.CantCenter))
                 return Fail(geometry, "Rail state に不正な数値があります（項目 " + i + "）。");
             if (i > 0 && state.TrackPosition <= previousPosition)
                 return Fail(geometry, "Rail state の距離は厳密な昇順である必要があります。");
@@ -210,6 +216,10 @@ public static class BveTrackGeometryBuilder
                     curvature = active.CurveRadius == 0.0
                         ? 0.0 : 1.0 / active.CurveRadius;
                 }
+                // BVE other-track RadiusH is relative curvature: its
+                // reciprocal is added to the player's rail curvature.
+                if (active.RelativeHorizontalRadius != 0.0)
+                    curvature += 1.0 / active.RelativeHorizontalRadius;
                 if (!IsFinite(curvature))
                     return Fail(geometry, "曲線半径が小さすぎるため計算できません。");
 
