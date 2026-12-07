@@ -849,6 +849,16 @@ internal static class Program
             Math.Abs(namedTrackCantInterpolateStates[2].LastCantInterpolationValue - 0.06) < 1e-9,
             "Cant.Interpolate() did not reuse the previous interpolation target");
 
+        Assert(namedTrackCantInterpolateStates[0].CantInterpolationFunction == 0,
+            "named-track cant interpolation did not default to the half-sine function");
+        double halfSineCantAtMidpoint = 0.02 +
+            (0.06 - 0.02) * Math.Sin(Math.PI * 0.25);
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            1, namedTrackCantInterpolateStates, 25.0, out geometry) &&
+            Math.Abs(geometry.Samples[2].Binormal.Y -
+                Math.Sin(Math.Atan(halfSineCantAtMidpoint / 1.435))) < 1e-6,
+            "default half-sine named-track cant interpolation did not produce the expected midpoint bank");
+
         BveRouteDocument independentNamedTrackCantDocument = BveRouteTextParser.Parse(
             "independent-named-track-cant.map",
             "BveTs Map 2.02:utf-8\n" +
