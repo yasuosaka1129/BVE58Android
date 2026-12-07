@@ -786,6 +786,29 @@ internal static class Program
     }
 
 
+    private static byte[] CreateDdsFixture(string fourCc)
+    {
+        int blockBytes = fourCc == "DXT1" ? 8 : 16;
+        byte[] bytes = new byte[128 + blockBytes];
+        bytes[0] = (byte)'D';
+        bytes[1] = (byte)'D';
+        bytes[2] = (byte)'S';
+        bytes[3] = (byte)' ';
+        SetUInt32(bytes, 4, 124);
+        SetUInt32(bytes, 12, 4);
+        SetUInt32(bytes, 16, 4);
+        SetUInt32(bytes, 76, 32);
+        SetUInt32(bytes, 80, 4);
+        for (int i = 0; i < 4; i++)
+            bytes[84 + i] = (byte)fourCc[i];
+        int colorOffset = fourCc == "DXT1" ? 128 : 136;
+        bytes[colorOffset] = 0x00;
+        bytes[colorOffset + 1] = 0xf8;
+        bytes[colorOffset + 2] = 0xe0;
+        bytes[colorOffset + 3] = 0x07;
+        return bytes;
+    }
+
     private static void TestXUnityTextureLoader()
     {
         UnityEngine.Texture2D texture;
@@ -804,11 +827,25 @@ internal static class Program
             out texture, out diagnostic),
             "JPEG texture was not accepted by the texture loader");
 
+        string[] supportedDdsFormats = { "DXT1", "DXT3", "DXT5" };
+        for (int i = 0; i < supportedDdsFormats.Length; i++)
+        {
+            byte[] dds = CreateDdsFixture(supportedDdsFormats[i]);
+            Assert(BveXUnityTextureLoader.TryLoad(
+                "Textures/texture-" + supportedDdsFormats[i] + ".dds",
+                dds, out texture, out diagnostic),
+                supportedDdsFormats[i] + " DDS texture failed to decode: " + diagnostic);
+            Assert(texture != null && texture.width == 4 && texture.height == 4 &&
+                texture.wrapMode == UnityEngine.TextureWrapMode.Repeat &&
+                texture.filterMode == UnityEngine.FilterMode.Bilinear,
+                supportedDdsFormats[i] + " DDS texture was not initialized correctly");
+        }
+
         Assert(!BveXUnityTextureLoader.TryLoad(
             "Textures/platform.dds", new byte[] { 1, 2, 3 },
             out texture, out diagnostic) &&
             texture == null && !string.IsNullOrEmpty(diagnostic),
-            "unsupported DDS texture was silently accepted");
+            "invalid DDS texture was silently accepted");
 
         Assert(!BveXUnityTextureLoader.TryLoad(
             "Textures/empty.png", new byte[0],
