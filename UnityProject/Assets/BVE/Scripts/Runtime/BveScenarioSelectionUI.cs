@@ -507,7 +507,9 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         }
 
         driving = true;
-        statusMessage = "読み込み完了。運転を開始しました。";
+        statusMessage = loaded.Plan != null && !loaded.Plan.HasVehicle
+            ? "運転開始しました（車両データなし・簡易車両で走行）。"
+            : "読み込み完了。運転を開始しました。";
     }
 
     private Texture2D GetScenarioPreview(BveScenarioInfo info)
