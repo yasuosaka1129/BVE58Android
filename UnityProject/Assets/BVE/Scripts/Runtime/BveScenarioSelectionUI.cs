@@ -406,6 +406,36 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             infoY += 23f * scale;
             GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
                 "Vehicle: " + GetDefaultReferenceLabel(selected.ResolvedVehicles, "未指定"), details);
+            infoY += 25f * scale;
+            if (BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) < 0)
+            {
+                if (session.VehicleFiles.Count > 0)
+                {
+                    int vehicleCount = session.VehicleFiles.Count;
+                    if (selectedVehicleIndex < 0 || selectedVehicleIndex >= vehicleCount)
+                    {
+                        selectedVehicleIndex = session.VehiclePicker.SelectedIndex;
+                        if (selectedVehicleIndex < 0 || selectedVehicleIndex >= vehicleCount)
+                            selectedVehicleIndex = 0;
+                    }
+                    BveVehicleCatalogEntry chosenVehicle = session.VehicleFiles[selectedVehicleIndex];
+                    GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
+                        "車両データが未指定です。使用する Vehicle.txt を選択してください。", details);
+                    infoY += 23f * scale;
+                    if (GUI.Button(new Rect(detailX, infoY, detailWidth, 30f * scale),
+                        "車両を変更: " + chosenVehicle.RelativePath))
+                    {
+                        selectedVehicleIndex = (selectedVehicleIndex + 1) % vehicleCount;
+                        session.VehiclePicker.Select(selectedVehicleIndex);
+                        selectedVehiclePath = session.VehicleFiles[selectedVehicleIndex].RelativePath;
+                    }
+                }
+                else
+                {
+                    GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
+                        "Vehicle.txt が見つかりません。簡易車両での運転が可能です。", details);
+                }
+            }
             if (!string.IsNullOrWhiteSpace(selected.Comment))
             {
                 infoY += 22f * scale;
@@ -579,6 +609,20 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         int vehicleIndex =
             BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario);
         selectedRouteIndex = routeIndex;
+        if (vehicleIndex < 0)
+        {
+            // Scenarios without a usable preset vehicle stay on the selection
+            // screen so the user can choose a Vehicle.txt from the catalog.
+            scenarioList.Select(FindScenarioIndex(scenario));
+            selectedScenarioIndex = scenarioList.SelectedIndex;
+            selectedVehicleIndex = session.VehiclePicker.SelectedIndex;
+            selectedVehiclePath = session.VehiclePicker.SelectedEntry == null
+                ? string.Empty : session.VehiclePicker.SelectedEntry.RelativePath;
+            statusMessage = session.VehicleFiles.Count > 0
+                ? "このシナリオには使用可能な車両指定がありません。右側で Vehicle.txt を選択してください。"
+                : "このシナリオには車両指定がありません。Vehicle.txt がないため簡易車両で運転できます。";
+            return;
+        }
         if (world == null) world = BveWorldRuntime.Active;
         if (world == null)
         {
