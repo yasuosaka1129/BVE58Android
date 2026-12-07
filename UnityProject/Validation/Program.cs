@@ -1244,6 +1244,37 @@ internal static class Program
             "non-finite diffuse material value was accepted");
         parsed.Meshes[0].Materials[0].Red = 1f;
 
+        // Reject non-finite lighting values as well as diffuse color values:
+        // otherwise NaN can reach Unity shader properties and diverge by device.
+        float[] invalidLightingValues = {
+            float.NaN, float.PositiveInfinity, float.NegativeInfinity
+        };
+        for (int invalidIndex = 0;
+            invalidIndex < invalidLightingValues.Length; invalidIndex++)
+        {
+            float invalidValue = invalidLightingValues[invalidIndex];
+            parsed.Meshes[0].Materials[0].Power = invalidValue;
+            Assert(!BveXUnityMaterialBuilder.TryBuild(
+                parsed.Meshes[0], out materials, out materialDiagnostics) &&
+                materials.Count == 0,
+                "non-finite DirectX specular power was accepted");
+            parsed.Meshes[0].Materials[0].Power = 16f;
+
+            parsed.Meshes[0].Materials[0].SpecularGreen = invalidValue;
+            Assert(!BveXUnityMaterialBuilder.TryBuild(
+                parsed.Meshes[0], out materials, out materialDiagnostics) &&
+                materials.Count == 0,
+                "non-finite DirectX specular color was accepted");
+            parsed.Meshes[0].Materials[0].SpecularGreen = 0f;
+
+            parsed.Meshes[0].Materials[0].EmissiveBlue = invalidValue;
+            Assert(!BveXUnityMaterialBuilder.TryBuild(
+                parsed.Meshes[0], out materials, out materialDiagnostics) &&
+                materials.Count == 0,
+                "non-finite DirectX emissive color was accepted");
+            parsed.Meshes[0].Materials[0].EmissiveBlue = 0f;
+        }
+
         parsed.Meshes[0].FaceMaterialIndices[0] = 4;
         BveXUnityMeshResult invalid = BveXUnityMeshBuilder.Build(
             parsed.Meshes[0], "Invalid");
