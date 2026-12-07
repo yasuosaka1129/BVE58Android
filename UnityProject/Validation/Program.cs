@@ -893,6 +893,15 @@ internal static class Program
             built.Mesh.Vertices.Count == 4 &&
             built.Mesh.Uvs.Count == 4,
             "Unity mesh lost vertex or UV data");
+        Assert(Math.Abs(built.Mesh.Uvs[0].x - 0f) < 1e-6 &&
+            Math.Abs(built.Mesh.Uvs[0].y - 0f) < 1e-6 &&
+            Math.Abs(built.Mesh.Uvs[1].x - 1f) < 1e-6 &&
+            Math.Abs(built.Mesh.Uvs[1].y - 0f) < 1e-6 &&
+            Math.Abs(built.Mesh.Uvs[2].x - 1f) < 1e-6 &&
+            Math.Abs(built.Mesh.Uvs[2].y - 1f) < 1e-6 &&
+            Math.Abs(built.Mesh.Uvs[3].x - 0f) < 1e-6 &&
+            Math.Abs(built.Mesh.Uvs[3].y - 1f) < 1e-6,
+            "Unity mesh did not preserve the exact source texture coordinates");
         Assert(built.Mesh.Normals.Count == 4,
             "Unity mesh did not preserve per-corner normals");
         Assert(built.Mesh.subMeshCount == 1 &&
