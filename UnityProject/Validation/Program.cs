@@ -15,6 +15,7 @@ internal static class Program
             TestRouteParseAndTimeline();
             TestScenarioReferenceSafety();
             TestScenarioDefaultVehicleSelection();
+            TestScenarioListModel();
             TestIndependentRailGeometry();
             TestRouteTrackStateInterpreter();
             TestRouteCommandSourceDiagnostics();
@@ -76,6 +77,40 @@ internal static class Program
             Console.Error.WriteLine(exception);
             return 1;
         }
+    }
+
+    private static void TestScenarioListModel()
+    {
+        var first = new BveScenarioInfo
+        {
+            Title = "Harbor Line",
+            RouteTitle = "Harbor"
+        };
+        var second = new BveScenarioInfo
+        {
+            Title = "Mountain Line",
+            RouteTitle = "Mountain"
+        };
+        var model = new BveScenarioListModel();
+        model.SetScenarios(new[] { first, second });
+        Assert(model.VisibleScenarios.Count == 2 &&
+            model.SelectedIndex == 0 && model.SelectedScenario == first,
+            "scenario list did not select the first available entry");
+        Assert(model.Select(1) && model.SelectedScenario == second,
+            "scenario list did not select the requested card");
+        model.SetFilter("Mountain");
+        Assert(model.VisibleScenarios.Count == 1 &&
+            model.SelectedScenario == second,
+            "scenario search did not preserve a matching selection");
+        model.SetFilter("no matching route");
+        Assert(model.VisibleScenarios.Count == 0 &&
+            model.SelectedScenario == null && !model.SelectNext(),
+            "scenario search did not handle an empty result set");
+        model.SetFilter(string.Empty);
+        Assert(model.VisibleScenarios.Count == 2 &&
+            model.SelectedScenario == first && model.SelectNext() &&
+            model.SelectedScenario == second,
+            "scenario list did not restore entries or keyboard-style navigation");
     }
 
     private static void TestPanel2ConfigParser()
