@@ -1873,13 +1873,30 @@ internal static class Program
             Y = 1.0,
             Z = 3.0
         });
+        placements.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 3,
+            RailIndex = 1,
+            TrackPosition = 75.0,
+            X = -1.0,
+            Y = 0.5,
+            Z = 0.0
+        });
+        // A missing rail must be diagnosed without preventing valid placements.
+        placements.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 3,
+            RailIndex = 99,
+            TrackPosition = 75.0
+        });
 
         BveStructureModelLoadResult placed =
             BveStructurePlacementSceneBuilder.Build(source, placements,
                 new List<BveTrackRailGeometry> { geometry });
         Assert(placed.IsValid && placed.Root != null &&
-            placed.Models.ContainsKey(3) && placed.Models[3].Count == 1,
-            "Structure.Put scene builder did not create the placed model instance");
+            placed.Models.ContainsKey(3) && placed.Models[3].Count == 2 &&
+            placed.Diagnostics.Count > 0,
+            "Structure.Put scene builder did not create all valid placements or report the missing rail");
         UnityEngine.GameObject instance = placed.Models[3][0];
         UnityEngine.MeshFilter filter = instance.GetComponent<UnityEngine.MeshFilter>();
         Assert(filter != null && object.ReferenceEquals(filter.sharedMesh, sourceMesh),
@@ -1888,6 +1905,11 @@ internal static class Program
             Math.Abs(instance.transform.position.y - 1.0f) < 1e-6 &&
             Math.Abs(instance.transform.position.z - 53.0f) < 1e-6,
             "placed model did not receive the calculated world position");
+        UnityEngine.GameObject secondInstance = placed.Models[3][1];
+        Assert(Math.Abs(secondInstance.transform.position.x + 1.0f) < 1e-6 &&
+            Math.Abs(secondInstance.transform.position.y - 0.5f) < 1e-6 &&
+            Math.Abs(secondInstance.transform.position.z - 75.0f) < 1e-6,
+            "second Structure.Put placement was not independently positioned");
     }
 
     private static void TestNoLoadCurrentAtZeroForce()
