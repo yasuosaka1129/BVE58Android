@@ -79,7 +79,21 @@ public static class BveRouteTrackStateInterpreter
                     namedState.CurveInterpolationFunction =
                         playerState.CurveInterpolationFunction;
 
-                    if (string.Equals(trackCommand, "Position",
+                    if (string.Equals(trackCommand, "SetFunction",
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        int function;
+                        if (!TryReadSingleInt(command, out function) ||
+                            (function != 0 && function != 1))
+                        {
+                            AddDiagnostic(result, command,
+                                "Track[key].SetFunction は 0（半正弦波）または 1（線形）が必要です。");
+                            continue;
+                        }
+                        namedState.TrackPositionInterpolationFunction = function;
+                        AppendState(result, namedRailIndex, command.TrackPosition, namedState);
+                    }
+                    else if (string.Equals(trackCommand, "Position",
                         StringComparison.OrdinalIgnoreCase))
                     {
                         if (!command.HasParentheses || command.Arguments == null ||
@@ -557,6 +571,7 @@ public static class BveRouteTrackStateInterpreter
             Gauge = activeState.Gauge,
             CurveTransitionToNext = activeState.CurveTransitionToNext,
             TrackPositionTransitionToNext = activeState.TrackPositionTransitionToNext,
+            TrackPositionInterpolationFunction = activeState.TrackPositionInterpolationFunction,
             GradientTransitionToNext = activeState.GradientTransitionToNext,
             CurveInterpolationFunction = activeState.CurveInterpolationFunction
         };
