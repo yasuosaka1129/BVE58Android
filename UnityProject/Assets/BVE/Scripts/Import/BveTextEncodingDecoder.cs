@@ -25,6 +25,15 @@ public static class BveTextEncodingDecoder
         if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
             return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
 
+        // Some BVE text files are UTF-16 even when they have no BOM.
+        // UTF-16 ASCII headers contain many zero bytes in one byte lane
+        // (for example: B\\0v\\0e\\0T\\0s\\0). Detect that pattern before
+        // strict UTF-8, which otherwise accepts the NUL bytes as valid text.
+        if (LooksLikeUtf16LittleEndian(bytes))
+            return Encoding.Unicode.GetString(bytes);
+        if (LooksLikeUtf16BigEndian(bytes))
+            return Encoding.BigEndianUnicode.GetString(bytes);
+
         try
         {
             return new UTF8Encoding(false, true).GetString(bytes);
@@ -34,6 +43,39 @@ public static class BveTextEncodingDecoder
             return Decode(bytes, string.IsNullOrWhiteSpace(legacyEncodingName)
                 ? "windows-31j" : legacyEncodingName);
         }
+    }
+
+    private static bool LooksLikeUtf16LittleEndian(byte[] bytes)
+    {
+        return LooksLikeUtf16ByteOrder(bytes, true);
+    }
+
+    private static bool LooksLikeUtf16BigEndian(byte[] bytes)
+    {
+        return LooksLikeUtf16ByteOrder(bytes, false);
+    }
+
+    private static bool LooksLikeUtf16ByteOrder(byte[] bytes, bool littleEndian)
+    {
+        if (bytes == null || bytes.Length < 8 || (bytes.Length & 1) != 0)
+            return false;
+
+        int sampleLength = Math.Min(bytes.Length, 128);
+        int zeroExpectedLane = 0;
+        int zeroOtherLane = 0;
+        int pairs = sampleLength / 2;
+        for (int i = 0; i < pairs; i++)
+        {
+            int expectedIndex = i * 2 + (littleEndian ? 1 : 0);
+            int otherIndex = i * 2 + (littleEndian ? 0 : 1);
+            if (bytes[expectedIndex] == 0) zeroExpectedLane++;
+            if (bytes[otherIndex] == 0) zeroOtherLane++;
+        }
+
+        // Require a clear byte-lane imbalance to avoid misclassifying UTF-8,
+        // Shift_JIS, or binary data as UTF-16.
+        return zeroExpectedLane >= Math.Max(3, (int)Math.Ceiling(pairs * 0.30)) &&
+            zeroOtherLane <= (int)Math.Floor(pairs * 0.10);
     }
 
     public static string Decode(byte[] bytes, string encodingName)
