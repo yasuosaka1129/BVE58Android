@@ -278,7 +278,7 @@ public static class BveScenarioCatalog
         // Paths are normalized to '/' by the tree adapters, but also reject
         // backslashes so test adapters cannot accidentally scan nested files.
         return relativePath.IndexOf('/') < 0 &&
-            relativePath.IndexOf('\\\\') < 0;
+            relativePath.IndexOf("\\\\", StringComparison.Ordinal) < 0;
     }
 
     private static void AddHeaderMissSample(List<string> samples,
