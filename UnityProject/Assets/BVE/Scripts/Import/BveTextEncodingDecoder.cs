@@ -111,7 +111,9 @@ public static class BveTextEncodingDecoder
             string normalized = name.Replace('_', '-').ToLowerInvariant();
             Encoding encoding =
                 normalized == "windows-31j" || normalized == "windows31j" ||
-                normalized == "cp932" || normalized == "ms-kanji"
+                normalized == "shift-jis" || normalized == "shiftjis" ||
+                normalized == "sjis" || normalized == "cp932" ||
+                normalized == "ms-kanji"
                     ? Encoding.GetEncoding(932)
                     : Encoding.GetEncoding(name);
             return encoding.GetString(bytes);
