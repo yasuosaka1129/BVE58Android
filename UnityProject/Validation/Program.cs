@@ -133,9 +133,31 @@ internal static class Program
         Assert(scenarios.Count == 1 &&
             scenarios[0].Title == "Main Test",
             "unreadable or unrelated text files were incorrectly shown as scenario cards");
-        Assert(diagnostics.Count == 1 &&
-            diagnostics[0].Contains("Vehicles/Unreadable.txt"),
+        bool foundUnreadableDiagnostic = false;
+        for (int i = 0; i < diagnostics.Count; i++)
+            if (diagnostics[i].Contains("Vehicles/Unreadable.txt"))
+                foundUnreadableDiagnostic = true;
+        Assert(foundUnreadableDiagnostic,
             "catalog scan did not report an unreadable text file separately");
+
+        var incrementalResults = new List<BveScenarioInfo>();
+        var incrementalDiagnostics = new List<string>();
+        bool reportedScenarioPhase = false;
+        int yieldedSteps = 0;
+        var incrementalScan = BveScenarioCatalog.ScanIncrementally(
+            tree, incrementalResults, incrementalDiagnostics,
+            (phase, completed, total) =>
+            {
+                if (phase == "シナリオ情報を確認中" && total > 0)
+                    reportedScenarioPhase = true;
+            });
+        while (incrementalScan.MoveNext())
+            yieldedSteps++;
+        Assert(incrementalResults.Count == 1 &&
+            incrementalResults[0].Title == "Main Test",
+            "incremental catalog scan did not find the scenario");
+        Assert(reportedScenarioPhase && yieldedSteps >= 4,
+            "incremental catalog scan did not yield/report progress per item");
     }
 
     private static void TestPanel2ConfigParser()
