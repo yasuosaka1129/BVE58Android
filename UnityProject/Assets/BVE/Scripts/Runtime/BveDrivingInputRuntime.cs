@@ -1101,12 +1101,18 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         strip.style.alignItems = Align.Center;
         strip.style.paddingTop = 10;
         strip.style.paddingBottom = 10;
-        strip.Add(BveRuntimeUiToolkit.CreateLabel(title, 16, true));
-        strip.Add(BveRuntimeUiToolkit.CreateLabel(upperText, 13));
-        strip.Add(BveRuntimeUiToolkit.CreateLabel("スライド操作", 13));
-        strip.Add(BveRuntimeUiToolkit.CreateLabel(lowerText, 13));
-        foreach (VisualElement child in strip.Children())
-            child.pickingMode = PickingMode.Ignore;
+        Label titleLabel = BveRuntimeUiToolkit.CreateLabel(title, 16, true);
+        titleLabel.pickingMode = PickingMode.Ignore;
+        strip.Add(titleLabel);
+        Label upperLabel = BveRuntimeUiToolkit.CreateLabel(upperText, 13);
+        upperLabel.pickingMode = PickingMode.Ignore;
+        strip.Add(upperLabel);
+        Label gestureLabel = BveRuntimeUiToolkit.CreateLabel("スライド操作", 13);
+        gestureLabel.pickingMode = PickingMode.Ignore;
+        strip.Add(gestureLabel);
+        Label lowerLabel = BveRuntimeUiToolkit.CreateLabel(lowerText, 13);
+        lowerLabel.pickingMode = PickingMode.Ignore;
+        strip.Add(lowerLabel);
         return strip;
     }
 
