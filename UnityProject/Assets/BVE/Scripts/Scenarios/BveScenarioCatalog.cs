@@ -46,6 +46,7 @@ public static class BveScenarioCatalog
         var availablePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int textFileCount = 0;
         int scenarioHeaderCount = 0;
+        var headerMissSamples = new List<string>();
 
         foreach (string path in tree.EnumerateFilesRecursively())
         {
@@ -103,8 +104,11 @@ public static class BveScenarioCatalog
 
             // Ignore ordinary text files that are not BVE scenario files.
             string firstNonEmpty = FindFirstNonEmptyLine(text);
-            if (!firstNonEmpty.StartsWith("BveTs Scenario", StringComparison.OrdinalIgnoreCase))
+            if (!BveScenarioParser.IsScenarioHeaderLine(firstNonEmpty))
+            {
+                AddHeaderMissSample(headerMissSamples, relativePath, firstNonEmpty);
                 continue;
+            }
 
             scenarioHeaderCount++;
             BveScenarioInfo info = BveScenarioParser.Parse(relativePath, text);
@@ -139,7 +143,11 @@ public static class BveScenarioCatalog
             " 件 / .txt " + textFileCount + " 件 / BveTs Scenario ヘッダー " +
             scenarioHeaderCount + " 件 / 登録 " + scenarios.Count + " 件。";
         if (scanDiagnostics != null)
+        {
             scanDiagnostics.Insert(0, summary);
+            for (int i = 0; i < headerMissSamples.Count; i++)
+                scanDiagnostics.Insert(i + 1, headerMissSamples[i]);
+        }
         UnityEngine.Debug.Log("[BVE Scenario Catalog] " + summary);
 
         return scenarios;
@@ -185,6 +193,7 @@ public static class BveScenarioCatalog
                 textPaths.Add(allPaths[i]);
 
         int scenarioHeaderCount = 0;
+        var headerMissSamples = new List<string>();
         for (int i = 0; i < textPaths.Count; i++)
         {
             string relativePath = textPaths[i];
@@ -205,8 +214,7 @@ public static class BveScenarioCatalog
                 {
                     string text = BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
                     string firstNonEmpty = FindFirstNonEmptyLine(text);
-                    if (firstNonEmpty.StartsWith("BveTs Scenario",
-                        StringComparison.OrdinalIgnoreCase))
+                    if (BveScenarioParser.IsScenarioHeaderLine(firstNonEmpty))
                     {
                         scenarioHeaderCount++;
                         BveScenarioInfo info = BveScenarioParser.Parse(relativePath, text);
@@ -232,6 +240,10 @@ public static class BveScenarioCatalog
                         }
                         scenarios.Add(info);
                     }
+                    else
+                    {
+                        AddHeaderMissSample(headerMissSamples, relativePath, firstNonEmpty);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -247,8 +259,24 @@ public static class BveScenarioCatalog
             " 件 / .txt " + textPaths.Count + " 件 / BveTs Scenario ヘッダー " +
             scenarioHeaderCount + " 件 / 登録 " + scenarios.Count + " 件。";
         scanDiagnostics?.Insert(0, summary);
+        if (scanDiagnostics != null)
+        {
+            for (int i = 0; i < headerMissSamples.Count; i++)
+                scanDiagnostics.Insert(i + 1, headerMissSamples[i]);
+        }
         UnityEngine.Debug.Log("[BVE Scenario Catalog] " + summary);
         reportProgress?.Invoke("シナリオ一覧を作成中", 1, 1);
+    }
+
+    private static void AddHeaderMissSample(List<string> samples,
+        string path, string firstLine)
+    {
+        if (samples == null || samples.Count >= 5) return;
+        string visible = string.IsNullOrEmpty(firstLine)
+            ? "(空行またはデコード結果なし)"
+            : firstLine.Replace("\t", "[TAB]").Replace("\0", "[NUL]");
+        if (visible.Length > 100) visible = visible.Substring(0, 100) + "...";
+        samples.Add("ヘッダー未認識サンプル: " + path + " / 先頭行=[" + visible + "]");
     }
 
     private static void AddReferenceDiagnostics(BveScenarioInfo info,
