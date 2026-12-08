@@ -83,7 +83,7 @@ namespace UnityEngine
     {
         public static readonly GUIContent none = new GUIContent();
     }
-    public enum TextAnchor { UpperLeft, MiddleCenter }
+    public enum TextAnchor { UpperLeft, MiddleCenter, MiddleLeft }
     public enum FontStyle { Normal, Bold }
     public enum ScaleMode { StretchToFill, ScaleAndCrop, ScaleToFit }
     public sealed class GUIStyleState { public Color textColor; }
@@ -516,7 +516,7 @@ namespace UnityEngine.UIElements
     public sealed class ElementStyle
     {
         public object position, left, right, top, bottom, width, height;
-        public object minHeight, maxWidth, display, flexDirection, flexGrow;
+        public object minHeight, minWidth, maxWidth, display, flexDirection, flexGrow;
         public object backgroundColor, color, paddingLeft, paddingRight;
         public object paddingTop, paddingBottom, marginLeft, marginRight;
         public object marginTop, marginBottom, alignItems, justifyContent;
