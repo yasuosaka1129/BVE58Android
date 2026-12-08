@@ -50,6 +50,7 @@ internal static class Program
             TestVehicleSoundConfigParser();
             TestVehicleFileParser();
             TestVehicleFileLoader();
+            TestVehicleDependencyResolver();
             TestVehicleParametersParser();
             TestVehicleConsistLayout();
             TestVehicleModelManifest();
@@ -3740,6 +3741,54 @@ internal static class Program
             BveVehicleFileLoader.Load(tree, "Sample/Vehicle/Missing.txt");
         Assert(missing.Diagnostics.Count > 0,
             "missing Vehicle.txt did not produce a diagnostic");
+    }
+
+    private static void TestVehicleDependencyResolver()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Consist/Vehicle/Vehicle.txt",
+            "BveTs Vehicle 2.00:utf-8\n" +
+            "PerformanceCurve = curves/performance.txt\n" +
+            "Parameters = ../Parameters.txt\n" +
+            "Panel = Panel/panel.cfg\n" +
+            "Sound = Sound/Sound.cfg\n" +
+            "MotorNoise = Motor/Motor.txt\n");
+        tree.Add("Consist/Parameters.txt",
+            "BveTs Vehicle Parameters 2.01:utf-8\n" +
+            "[Cab]\nPowerNotchCount = 5\nBrakeNotchCount = 8\n" +
+            "[Ecb]\nMaximumPressure = 440000\n");
+        tree.Add("Consist/Vehicle/curves/performance.txt",
+            "[Power]\nForce = power-force.csv\nCurrent = power-current.csv\n" +
+            "[Brake]\nForce = brake-force.csv\nCurrent = brake-current.csv\n");
+        tree.Add("Consist/Vehicle/Panel/panel.cfg", "panel placeholder");
+        tree.Add("Consist/Vehicle/Sound/Sound.cfg", "sound placeholder");
+        tree.Add("Consist/Vehicle/Motor/Motor.txt", "motor placeholder");
+
+        BveVehicleDependencyResult loaded =
+            BveVehicleDependencyResolver.Load(tree, "Consist/Vehicle/Vehicle.txt");
+        Assert(loaded.HasValidVehicleHeader,
+            "Vehicle dependency resolver did not parse the Vehicle 2.00 header");
+        Assert(loaded.RequiredDependenciesResolved &&
+            loaded.Parameters != null && loaded.PerformanceCurve != null,
+            "Vehicle dependency resolver did not load required Parameters/PerformanceCurve files");
+        Assert(loaded.References["Parameters"].ResolvedPath == "Consist/Parameters.txt" &&
+            loaded.References["PerformanceCurve"].ResolvedPath ==
+                "Consist/Vehicle/curves/performance.txt",
+            "Vehicle references were not resolved relative to Vehicle.txt");
+        Assert(loaded.References["Panel"].Exists &&
+            loaded.References["Sound"].Exists &&
+            loaded.References["MotorNoise"].Exists,
+            "Optional Vehicle dependencies were not resolved");
+
+        tree.Add("Broken/Vehicle.txt",
+            "BveTs Vehicle 2.00:utf-8\n" +
+            "PerformanceCurve = missing/performance.txt\n" +
+            "Parameters = missing/Parameters.txt\n");
+        BveVehicleDependencyResult broken =
+            BveVehicleDependencyResolver.Load(tree, "Broken/Vehicle.txt");
+        Assert(broken.HasValidVehicleHeader && !broken.RequiredDependenciesResolved &&
+            broken.Diagnostics.Count > 0,
+            "Missing required Vehicle dependencies were not diagnosed");
     }
 
     private static void TestVehicleParametersParser()
