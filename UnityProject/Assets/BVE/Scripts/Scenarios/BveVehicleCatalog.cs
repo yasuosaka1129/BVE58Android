@@ -72,15 +72,9 @@ public static class BveVehicleCatalog
 
             try
             {
-                int offset = bytes.Length >= 3 && bytes[0] == 0xEF &&
-                    bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
-                string header = Encoding.ASCII.GetString(
-                    bytes, offset, Math.Min(bytes.Length - offset, 256));
-                string firstLine = FirstNonEmptyLine(header);
-                int colon = firstLine.IndexOf(':');
-                string encodingName = colon < 0
-                    ? "utf-8" : firstLine.Substring(colon + 1).Trim();
-                string decoded = BveTextEncodingDecoder.Decode(bytes, encodingName);
+                // Vehicle files also commonly use Windows-31J without an
+                // explicit encoding declaration; use the same robust decoder.
+                string decoded = BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
                 BveVehicleFileDocument document =
                     BveVehicleFileParser.Parse(normalized, decoded);
                 if (!string.Equals(document.Header, "BveTs Vehicle 2.00",
