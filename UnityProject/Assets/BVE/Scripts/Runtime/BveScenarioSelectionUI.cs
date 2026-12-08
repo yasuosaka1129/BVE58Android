@@ -63,6 +63,9 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         GUI.skin = runtimeSkin;
     }
 #endif
+#if !UNITY_2021_3_OR_NEWER
+    private void RefreshToolkitUI() { }
+#endif
 
     public BveScenarioSession Session { get { return session; } }
     public bool IsDriving { get { return driving; } }
