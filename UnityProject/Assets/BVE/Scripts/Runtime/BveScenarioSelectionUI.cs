@@ -186,16 +186,15 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             {
                 statusMessage = scanErrorCount == 0
                     ? "BVE Scenario ファイルが見つかりません。"
-                    : "シナリオが見つかりません。読み込み不可ファイル: " +
-                        scanErrorCount + " 件。 " +
+                    : "シナリオが見つかりません。 " +
                         session.ScenarioCatalogDiagnostics[0];
             }
             else
             {
                 statusMessage = found.Count + " 件のシナリオを読み込みました。";
-                if (scanErrorCount > 0)
-                    statusMessage += " 読み込み不可ファイル: " + scanErrorCount +
-                        " 件（詳細はログを確認してください）。";
+                if (scanErrorCount > 1)
+                    statusMessage += " 追加の読み込みエラー: " +
+                        (scanErrorCount - 1) + " 件（詳細はログを確認してください）。";
             }
         }
         catch (Exception ex)
