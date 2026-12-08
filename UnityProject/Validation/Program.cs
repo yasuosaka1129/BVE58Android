@@ -2591,7 +2591,7 @@ internal static class Program
     private static void TestScenarioSessionWorkflow()
     {
         var tree = new InMemoryScenarioTree();
-        tree.Add("Sample/scenario.txt",
+        tree.Add("scenario.txt",
             "BveTs Scenario\n" +
             "Title = Session Workflow Test\n" +
             "Route = route.map\n" +
