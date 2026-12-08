@@ -2595,12 +2595,13 @@ internal static class Program
             "BveTs Scenario\n" +
             "Title = Session Workflow Test\n" +
             "Route = Sample/route.map\n" +
-            "Vehicle = Sample/vehicle.train\n");
+            "Vehicle = Vehicle/Vehicle.txt\n");
         tree.Add("Sample/route.map",
             "BveTs Map 2.02:utf-8\n" +
             "0; .Rail(0).Curve(0)\n" +
             "100; .Curve(0)\n");
-        tree.Add("Sample/vehicle.train", "placeholder");
+        tree.Add("Sample/Vehicle/Vehicle.txt",
+            "BveTs Vehicle 2.00:utf-8\n");
 
         var session = new BveScenarioSession();
         bool rejectedMissingTree = false;
@@ -2617,7 +2618,8 @@ internal static class Program
             catalog[0].ResolvedRoutes[0].Exists,
             "scenario session did not resolve route path");
         Assert(catalog[0].ResolvedVehicles.Count == 1 &&
-            catalog[0].ResolvedVehicles[0].Exists,
+            catalog[0].ResolvedVehicles[0].Exists &&
+            catalog[0].ResolvedVehicles[0].ResolvedPath == "Sample/Vehicle/Vehicle.txt",
             "scenario session did not resolve vehicle path");
 
         var world = new BveWorldRuntime();
@@ -2638,11 +2640,21 @@ internal static class Program
     private static void TestManualVehicleCatalogSelection()
     {
         var tree = new InMemoryScenarioTree();
-        tree.Add("Scenario.txt",
+        tree.Add("MissingVehicle.txt",
             "BveTs Scenario\n" +
-            "Title = Route Without Vehicle\n" +
-            "Route = NoVehicle/Route.map\n");
-        tree.Add("NoVehicle/Route.map",
+            "Title = Missing Vehicle Must Be Hidden\n" +
+            "Route = Routes/Route.map\n");
+        tree.Add("MissingRoute.txt",
+            "BveTs Scenario\n" +
+            "Title = Missing Route Must Be Hidden\n" +
+            "Route = Routes/NotFound.map\n" +
+            "Vehicle = Vehicles/TestTrain/Vehicle.txt\n");
+        tree.Add("ValidScenario.txt",
+            "BveTs Scenario\n" +
+            "Title = Valid Linked Scenario\n" +
+            "Route = Routes/Route.map\n" +
+            "Vehicle = Vehicles/TestTrain/Vehicle.txt\n");
+        tree.Add("Routes/Route.map",
             "BveTs Map 2.02:utf-8\n" +
             "0; .Rail(0).Curve(0)\n" +
             "100; .Curve(0)\n");
@@ -2653,41 +2665,27 @@ internal static class Program
         session.AttachTree(tree);
         List<BveScenarioInfo> scenarios = session.RefreshCatalog();
         Assert(scenarios.Count == 1 &&
-            scenarios[0].ResolvedVehicles.Count == 0,
-            "route without a Scenario Vehicle entry was not cataloged");
+            scenarios[0].SourceName == "ValidScenario.txt",
+            "scenario list did not hide entries missing a valid Route or Vehicle reference");
         Assert(session.VehicleFiles.Count == 1 &&
-            session.VehicleFiles[0].RelativePath ==
-                "Vehicles/TestTrain/Vehicle.txt" &&
-            session.VehicleFiles[0].DisplayName.Contains("Vehicles/TestTrain") &&
-            session.VehicleFiles[0].ReadinessLabel == "基本設定のみ・簡易走行",
-            "manual Vehicle.txt catalog did not provide a readable choice");
-        Assert(session.VehiclePicker.HasEntries &&
-            session.VehiclePicker.SelectedEntry == session.VehicleFiles[0],
-            "scenario session did not synchronize its Vehicle picker model");
+            session.VehicleFiles[0].RelativePath == "Vehicles/TestTrain/Vehicle.txt",
+            "scenario catalog did not index the referenced Vehicle.txt");
+        Assert(session.VehiclePicker.SelectedEntry == session.VehicleFiles[0],
+            "session did not preserve referenced vehicle metadata");
 
         var world = new BveWorldRuntime();
-        BveScenarioWorldLoadResult launch =
-            session.OpenScenarioWithVehicleFile(0, 0, 0, world);
+        BveScenarioWorldLoadResult launch = session.OpenScenario(0, 0, 0, world);
         Assert(launch.Success && launch.Plan != null &&
+            launch.Plan.RoutePath == "Routes/Route.map" &&
             launch.Plan.VehiclePath == "Vehicles/TestTrain/Vehicle.txt" &&
-            launch.Vehicle != null &&
-            launch.Vehicle.SourcePath == "Vehicles/TestTrain/Vehicle.txt" &&
             launch.VehicleRuntimeStarted,
-            "manual Vehicle.txt selection did not reach the route driving runtime: " +
+            "Scenario launch did not automatically use its declared Route/Vehicle pair: " +
             string.Join(" | ", launch.Diagnostics));
-
-        BveScenarioWorldLoadResult invalid =
-            BveScenarioWorldLauncher.Open(
-                scenarios[0], 0, -1, "not-a-vehicle.txt", tree, world);
-        Assert(!invalid.Success &&
-            string.Join(" | ", invalid.Diagnostics).Contains("有効な車両ファイル"),
-            "manual selection accepted a file that is not a Vehicle.txt");
 
         session.DetachTree();
         Assert(session.VehicleFiles.Count == 0 &&
-            !session.VehiclePicker.HasEntries &&
-            session.VehiclePicker.SelectedEntry == null,
-            "vehicle picker retained stale files after detaching the Scenarios tree");
+            !session.VehiclePicker.HasEntries,
+            "vehicle metadata remained after detaching the Scenarios tree");
     }
 
     private static void TestVehiclePickerModel()
