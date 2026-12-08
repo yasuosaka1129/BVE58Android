@@ -78,11 +78,10 @@ public static class BveScenarioCatalog
             string text;
             try
             {
-                int headerOffset = HasUtf8Bom(bytes) ? 3 : 0;
-                string header = Encoding.ASCII.GetString(
-                    bytes, headerOffset, Math.Min(Math.Max(0, bytes.Length - headerOffset), 256));
-                string encodingName = DetectEncodingName(header);
-                text = BveScenarioParser.Decode(bytes, encodingName);
+                // BVE Scenario files are commonly saved as Windows-31J/Shift-JIS
+                // without an encoding declaration. Detect BOMs, prefer strict
+                // UTF-8, then fall back to Windows-31J instead of assuming UTF-8.
+                text = BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
             }
             catch (Exception ex)
             {
@@ -138,21 +137,6 @@ public static class BveScenarioCatalog
                 !string.IsNullOrEmpty(reference.Diagnostic))
                 info.Diagnostics.Add(kind + ": " + reference.Diagnostic);
         }
-    }
-
-    private static bool HasUtf8Bom(byte[] bytes)
-    {
-        return bytes != null && bytes.Length >= 3 &&
-            bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
-    }
-
-    private static string DetectEncodingName(string header)
-    {
-        string firstLine = FindFirstNonEmptyLine(header);
-        int colon = firstLine.IndexOf(':');
-        if (colon >= 0 && colon < firstLine.Length - 1)
-            return firstLine.Substring(colon + 1).Trim();
-        return "utf-8";
     }
 
     private static string FindFirstNonEmptyLine(string text)
