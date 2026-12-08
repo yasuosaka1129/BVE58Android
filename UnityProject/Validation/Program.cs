@@ -2378,7 +2378,7 @@ internal static class Program
             "BveTs Scenario\n" +
             "Title = World Launch Test\n" +
             "Route = route.map\n" +
-            "Vehicle = Vehicle/Vehicle.txt\n");
+            "Vehicle = Sample/Vehicle/Vehicle.txt\n");
 
         var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
