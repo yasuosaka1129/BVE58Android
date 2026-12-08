@@ -12,6 +12,7 @@ using UnityEngine;
 public sealed class BveScenarioCatalogCacheData
 {
     public string TreeUri;
+    public int SchemaVersion;
     public long SavedAtUtcTicks;
     public BveScenarioInfo[] Scenarios;
     public BveVehicleCatalogEntry[] Vehicles;
@@ -20,6 +21,7 @@ public sealed class BveScenarioCatalogCacheData
 
 public static class BveScenarioCatalogCache
 {
+    private const int CurrentSchemaVersion = 2;
     private const double MaximumAgeHours = 24.0 * 7.0;
     private const string CacheFileName = "bve_scenario_catalog_cache.json";
 
@@ -44,6 +46,7 @@ public static class BveScenarioCatalogCache
                 JsonUtility.FromJson<BveScenarioCatalogCacheData>(
                     File.ReadAllText(path));
             if (loaded == null ||
+                loaded.SchemaVersion != CurrentSchemaVersion ||
                 !string.Equals(loaded.TreeUri, treeUri, StringComparison.Ordinal) ||
                 loaded.SavedAtUtcTicks <= 0 ||
                 loaded.Scenarios == null || loaded.Vehicles == null)
@@ -78,6 +81,7 @@ public static class BveScenarioCatalogCache
             var data = new BveScenarioCatalogCacheData
             {
                 TreeUri = treeUri,
+                SchemaVersion = CurrentSchemaVersion,
                 SavedAtUtcTicks = DateTime.UtcNow.Ticks,
                 Scenarios = CopyScenarios(scenarios),
                 Vehicles = CopyVehicles(vehicles),
