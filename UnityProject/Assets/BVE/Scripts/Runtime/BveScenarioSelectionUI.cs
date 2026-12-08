@@ -26,6 +26,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private string selectedVehiclePath = string.Empty;
     private string statusMessage = "Scenarios フォルダーを接続してください。";
     private bool driving;
+    private const string SelectedTreeUriPreferenceKey = "BVE58Android.SelectedScenariosTreeUri";
     private Coroutine catalogScanCoroutine;
     private System.Collections.IEnumerator activeCatalogScan;
     private bool catalogScanRunning;
@@ -64,6 +65,17 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         BuildToolkitUI();
 #endif
     }
+
+    private void Start()
+    {
+        // Restore the SAF tree selected in a previous app session. Android's
+        // persisted URI permission survives process restarts.
+        string savedTreeUri = PlayerPrefs.GetString(
+            SelectedTreeUriPreferenceKey, string.Empty);
+        if (!string.IsNullOrWhiteSpace(savedTreeUri))
+            AttachPersistedTreeUri(savedTreeUri);
+    }
+
 
 #if !UNITY_2021_3_OR_NEWER
     private void EnsureRuntimeSkin()
@@ -117,13 +129,51 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             ResetFolderSelectionState();
             session.AttachPersistedAndroidTreeUri(treeUri);
-            BeginCatalogScan();
+            PlayerPrefs.SetString(SelectedTreeUriPreferenceKey, treeUri);
+            PlayerPrefs.Save();
+            if (!TryApplyCachedCatalog(treeUri))
+                BeginCatalogScan();
         }
         catch (Exception ex)
         {
             statusMessage = "Scenarios フォルダーを接続できません: " + ex.Message;
         }
         RefreshToolkitUI();
+    }
+
+    private bool TryApplyCachedCatalog(string treeUri)
+    {
+        BveScenarioCatalogCacheData cached;
+        if (!BveScenarioCatalogCache.TryLoad(treeUri, out cached))
+            return false;
+
+        try
+        {
+            var cachedScenarios = new List<BveScenarioInfo>(cached.Scenarios);
+            var cachedVehicles = new List<BveVehicleCatalogEntry>(cached.Vehicles);
+            var cachedDiagnostics = cached.Diagnostics == null
+                ? new List<string>() : new List<string>(cached.Diagnostics);
+            session.ApplyCachedCatalogResults(
+                cachedScenarios, cachedVehicles, cachedDiagnostics);
+            ClearScenarioPreviewCache();
+            ApplyCatalogResults(cachedScenarios);
+            DateTime savedAt = new DateTime(cached.SavedAtUtcTicks, DateTimeKind.Utc);
+            statusMessage = "保存済み一覧を表示しました（" +
+                savedAt.ToLocalTime().ToString("yyyy/MM/dd HH:mm") +
+                " 更新）。「一覧を更新」で再スキャンできます。";
+            catalogProgress = 100f;
+            catalogPhase = "キャッシュ表示";
+            catalogCompleted = cachedScenarios.Count;
+            catalogTotal = cachedScenarios.Count;
+            catalogScanRunning = false;
+            RefreshToolkitUI();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("[BVE Scenario Cache] 復元に失敗しました: " + ex.Message);
+            return false;
+        }
     }
 
     private void ResetFolderSelectionState()
@@ -305,6 +355,10 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             RefreshCatalogProgressUI();
             session.ApplyScenarioCatalogResults(found, diagnostics);
             ApplyCatalogResults(found);
+            BveScenarioCatalogCache.Save(
+                PlayerPrefs.GetString(SelectedTreeUriPreferenceKey, string.Empty),
+                session.Scenarios, session.VehicleFiles,
+                session.ScenarioCatalogDiagnostics);
             catalogProgress = 100f;
             catalogPhase = "読み込み完了";
             catalogScanRunning = false;
@@ -402,32 +456,60 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             BveRuntimeUiToolkit.ConfigureFullScreenRoot(
                 toolkitRoot, new Color(0.025f, 0.04f, 0.065f, 1f));
 
+            // Use separate, fixed rows for the title and actions. The previous
+            // single horizontal row allowed long Japanese button captions to
+            // overlap the heading on smaller Android displays.
             var header = new VisualElement();
-            header.style.flexDirection = FlexDirection.Row;
-            header.style.alignItems = Align.Center;
-            header.style.justifyContent = Justify.SpaceBetween;
-            header.style.marginBottom = 10;
+            header.style.flexDirection = FlexDirection.Column;
+            header.style.flexShrink = 0;
+            header.style.marginBottom = 8;
             var heading = BveRuntimeUiToolkit.CreateLabel(
-                "BVE 5.8 ANDROID  /  路線・シナリオ選択", 24, true);
-            heading.style.flexGrow = 1;
+                "BVE 5.8 ANDROID  /  路線・シナリオ選択", 28, true);
+            heading.style.minHeight = 40;
+            heading.style.flexShrink = 0;
             header.Add(heading);
-            header.Add(BveRuntimeUiToolkit.CreateButton(
-                "Scenarios フォルダーを選択", OpenScenariosFolderPicker));
-            header.Add(BveRuntimeUiToolkit.CreateButton(
-                "一覧を更新", RefreshCatalog));
+
+            var headerActions = new VisualElement();
+            headerActions.style.flexDirection = FlexDirection.Row;
+            headerActions.style.width = new Length(100, LengthUnit.Percent);
+            headerActions.style.alignItems = Align.Stretch;
+            headerActions.style.justifyContent = Justify.SpaceBetween;
+            headerActions.style.flexShrink = 0;
+
+            Button chooseFolderButton = BveRuntimeUiToolkit.CreateButton(
+                "Scenarios フォルダーを選択", OpenScenariosFolderPicker);
+            chooseFolderButton.style.width = new Length(49, LengthUnit.Percent);
+            chooseFolderButton.style.height = 52;
+            chooseFolderButton.style.minHeight = 52;
+            chooseFolderButton.style.flexShrink = 0;
+            chooseFolderButton.style.fontSize = 18;
+            headerActions.Add(chooseFolderButton);
+
+            Button refreshButton = BveRuntimeUiToolkit.CreateButton(
+                "一覧を更新", RefreshCatalog);
+            refreshButton.style.width = new Length(49, LengthUnit.Percent);
+            refreshButton.style.height = 52;
+            refreshButton.style.minHeight = 52;
+            refreshButton.style.flexShrink = 0;
+            refreshButton.style.fontSize = 18;
+            headerActions.Add(refreshButton);
+            header.Add(headerActions);
             toolkitRoot.Add(header);
 
             toolkitStatusLabel = BveRuntimeUiToolkit.CreateLabel(
-                statusMessage, 14, false);
-            toolkitStatusLabel.style.marginBottom = 8;
+                statusMessage, 18, false);
+            toolkitStatusLabel.style.marginBottom = 6;
+            toolkitStatusLabel.style.flexShrink = 0;
             toolkitRoot.Add(toolkitStatusLabel);
 
             toolkitProgressTrack = new VisualElement();
-            toolkitProgressTrack.style.height = 10;
-            toolkitProgressTrack.style.marginBottom = 2;
+            toolkitProgressTrack.style.height = 12;
+            toolkitProgressTrack.style.minHeight = 12;
+            toolkitProgressTrack.style.marginBottom = 3;
+            toolkitProgressTrack.style.flexShrink = 0;
             toolkitProgressTrack.style.backgroundColor = new Color(0.12f, 0.16f, 0.21f, 1f);
             toolkitProgressFill = new VisualElement();
-            toolkitProgressFill.style.height = 10;
+            toolkitProgressFill.style.height = 12;
             toolkitProgressFill.style.width = new Length(0f, LengthUnit.Percent);
             toolkitProgressFill.style.backgroundColor = new Color(0.12f, 0.68f, 0.43f, 1f);
             toolkitProgressTrack.Add(toolkitProgressFill);
@@ -437,19 +519,27 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             progressRow.style.flexDirection = FlexDirection.Row;
             progressRow.style.alignItems = Align.Center;
             progressRow.style.marginBottom = 8;
+            progressRow.style.flexShrink = 0;
             toolkitProgressLabel = BveRuntimeUiToolkit.CreateLabel(
-                "待機中", 12, false);
+                "待機中", 16, false);
             toolkitProgressLabel.style.flexGrow = 1;
+            toolkitProgressLabel.style.minWidth = 0;
             progressRow.Add(toolkitProgressLabel);
             toolkitCancelButton = BveRuntimeUiToolkit.CreateButton(
-                "読み込みをキャンセル", CancelCatalogScan);
+                "キャンセル", CancelCatalogScan);
+            toolkitCancelButton.style.minWidth = 132;
+            toolkitCancelButton.style.height = 46;
+            toolkitCancelButton.style.fontSize = 17;
             toolkitCancelButton.SetEnabled(false);
             progressRow.Add(toolkitCancelButton);
             toolkitRoot.Add(progressRow);
 
             toolkitSearchField = new TextField("シナリオ検索");
             toolkitSearchField.value = searchText;
+            toolkitSearchField.style.fontSize = 18;
+            toolkitSearchField.style.minHeight = 48;
             toolkitSearchField.style.marginBottom = 8;
+            toolkitSearchField.style.flexShrink = 0;
             toolkitSearchField.RegisterValueChangedCallback(evt =>
             {
                 searchText = evt.newValue ?? string.Empty;
@@ -471,7 +561,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             leftPanel.style.width = new Length(42, LengthUnit.Percent);
             leftPanel.style.flexGrow = 1;
             leftPanel.style.flexDirection = FlexDirection.Column;
-            leftPanel.Add(BveRuntimeUiToolkit.CreateLabel("シナリオ一覧", 18, true));
+            leftPanel.Add(BveRuntimeUiToolkit.CreateLabel("シナリオ一覧", 21, true));
             toolkitScenarioCards = new ScrollView();
             toolkitScenarioCards.style.flexGrow = 1;
             toolkitScenarioCards.style.minHeight = 0;
@@ -483,7 +573,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             rightPanel.style.width = new Length(58, LengthUnit.Percent);
             rightPanel.style.flexGrow = 1;
             rightPanel.style.flexDirection = FlexDirection.Column;
-            rightPanel.Add(BveRuntimeUiToolkit.CreateLabel("シナリオ詳細・車両選択", 18, true));
+            rightPanel.Add(BveRuntimeUiToolkit.CreateLabel("シナリオ詳細・車両選択", 21, true));
             toolkitDetails = new ScrollView();
             toolkitDetails.style.flexGrow = 1;
             toolkitDetails.style.minHeight = 0;
@@ -496,14 +586,17 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             footer.style.justifyContent = Justify.FlexEnd;
             footer.style.alignItems = Align.Center;
             footer.style.marginTop = 8;
+            footer.style.flexShrink = 0;
             toolkitLaunchButton = BveRuntimeUiToolkit.CreateButton(
                 "選択したシナリオで運転開始", () =>
                 {
                     StartSelectedRoute();
                     RefreshToolkitUI();
                 });
+            toolkitLaunchButton.style.width = new Length(100, LengthUnit.Percent);
             toolkitLaunchButton.style.minWidth = 240;
-            toolkitLaunchButton.style.height = 50;
+            toolkitLaunchButton.style.height = 58;
+            toolkitLaunchButton.style.fontSize = 20;
             footer.Add(toolkitLaunchButton);
             toolkitRoot.Add(footer);
 
@@ -531,9 +624,9 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         if (!session.IsAttached)
         {
             toolkitScenarioCards.Add(BveRuntimeUiToolkit.CreateLabel(
-                "Scenarios フォルダーを選択してください。", 18));
+                "Scenarios フォルダーを選択してください。", 20));
             toolkitScenarioCards.Add(BveRuntimeUiToolkit.CreateLabel(
-                "選択したフォルダー内のBVE Scenario形式の .txt を検索します。", 14));
+                "選択したフォルダー内のBVE Scenario形式の .txt を検索します。", 17));
         }
         else
         {
@@ -552,7 +645,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 var card = new VisualElement();
                 card.style.flexDirection = FlexDirection.Row;
                 card.style.alignItems = Align.Center;
-                card.style.minHeight = 96;
+                card.style.minHeight = 116;
                 card.style.marginLeft = 4;
                 card.style.marginRight = 4;
                 card.style.marginTop = 4;
@@ -567,8 +660,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 Texture2D previewTexture = GetScenarioPreview(info);
                 previewElement.image = previewTexture;
                 previewElement.scaleMode = ScaleMode.ScaleAndCrop;
-                previewElement.style.width = 132;
-                previewElement.style.height = 82;
+                previewElement.style.width = 148;
+                previewElement.style.height = 96;
                 previewElement.style.flexShrink = 0;
                 previewElement.pickingMode = PickingMode.Ignore;
                 card.Add(previewElement);
@@ -582,7 +675,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                     RefreshToolkitUI();
                 });
                 cardButton.style.flexGrow = 1;
-                cardButton.style.height = 88;
+                cardButton.style.height = 108;
+                cardButton.style.fontSize = 18;
                 cardButton.style.unityTextAlign = TextAnchor.MiddleLeft;
                 card.Add(cardButton);
                 toolkitScenarioCards.Add(card);
@@ -590,7 +684,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
             if (entries.Count == 0)
                 toolkitScenarioCards.Add(BveRuntimeUiToolkit.CreateLabel(
-                    "シナリオが見つかりません。検索条件またはフォルダーを確認してください。", 16));
+                    "シナリオが見つかりません。検索条件またはフォルダーを確認してください。", 18));
         }
 
         toolkitDetails.Clear();
@@ -598,21 +692,21 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         if (selected == null)
         {
             toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
-                "左側のシナリオを選択してください。", 17));
+                "左側のシナリオを選択してください。", 19));
         }
         else
         {
             string title = string.IsNullOrWhiteSpace(selected.Title)
                 ? selected.SourceName : selected.Title;
-            toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(title, 22, true));
+            toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(title, 24, true));
             toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
-                "路線: " + (selected.RouteTitle ?? string.Empty), 15));
+                "路線: " + (selected.RouteTitle ?? string.Empty), 18));
             toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
-                "作者: " + (selected.Author ?? string.Empty), 15));
+                "作者: " + (selected.Author ?? string.Empty), 18));
             if (!string.IsNullOrWhiteSpace(selected.Comment))
-                toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(selected.Comment, 14));
+                toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(selected.Comment, 17));
 
-            toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel("Route ファイル", 17, true));
+            toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel("Route ファイル", 20, true));
             if (selected.ResolvedRoutes != null)
             {
                 for (int i = 0; i < selected.ResolvedRoutes.Count; i++)
@@ -629,6 +723,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                             RefreshToolkitUI();
                         });
                     routeButton.style.unityTextAlign = TextAnchor.MiddleLeft;
+                    routeButton.style.minHeight = 48;
+                    routeButton.style.fontSize = 17;
                     toolkitDetails.Add(routeButton);
                 }
             }
@@ -636,9 +732,11 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             if (BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) < 0)
             {
                 toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
-                    "Vehicle.txt を選択してください。", 17, true));
+                    "Vehicle.txt を選択してください。", 20, true));
                 toolkitVehicleSearchField = new TextField("車両ファイル検索");
                 toolkitVehicleSearchField.value = vehicleSearchText;
+                toolkitVehicleSearchField.style.fontSize = 18;
+                toolkitVehicleSearchField.style.minHeight = 48;
                 toolkitVehicleSearchField.RegisterValueChangedCallback(evt =>
                 {
                     vehicleSearchText = evt.newValue ?? string.Empty;
@@ -663,17 +761,19 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                             RefreshToolkitUI();
                         });
                     vehicleButton.style.unityTextAlign = TextAnchor.MiddleLeft;
+                    vehicleButton.style.minHeight = 48;
+                    vehicleButton.style.fontSize = 17;
                     toolkitDetails.Add(vehicleButton);
                 }
                 if (vehicles.Count == 0)
                     toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
-                        "該当する Vehicle.txt がありません。", 14));
+                        "該当する Vehicle.txt がありません。", 17));
             }
             else
             {
                 toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
                     "Vehicle: " + GetDefaultReferenceLabel(
-                        selected.ResolvedVehicles, "未指定"), 15));
+                        selected.ResolvedVehicles, "未指定"), 18));
             }
         }
 
