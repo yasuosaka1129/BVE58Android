@@ -256,9 +256,12 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 }
                 else
                 {
-                    // The total is not known during SAF enumeration. Keep the
-                    // percentage honest and show the actual discovered count.
-                    catalogProgress = 0f;
+                    // SAF exposes the current directory cursor position while
+                    // the full recursive tree size is still unknown.
+                    var treeProgress = session.AttachedTree as IBveScenarioTreeProgress;
+                    catalogProgress = treeProgress == null ? 0f :
+                        Mathf.Clamp(treeProgress.CurrentDirectoryProgressPercent * 0.3f,
+                            0f, 30f);
                 }
             });
         activeCatalogScan = scan;
@@ -369,8 +372,19 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 ? catalogCompleted.ToString("N0") + " 件確認"
                 : catalogCompleted.ToString("N0") + " / " +
                     catalogTotal.ToString("N0") + " 件";
-            string percent = catalogTotal < 0
-                ? "進捗率を集計中" : Mathf.RoundToInt(catalogProgress) + "%";
+            string percent;
+            if (catalogTotal >= 0)
+            {
+                percent = Mathf.RoundToInt(catalogProgress) + "%";
+            }
+            else
+            {
+                var treeProgress = session.AttachedTree as IBveScenarioTreeProgress;
+                percent = treeProgress == null
+                    ? "進捗率を集計中"
+                    : "現在のフォルダー " +
+                        treeProgress.CurrentDirectoryProgressPercent + "%";
+            }
             toolkitProgressLabel.text = catalogPhase + "  " + count +
                 "  " + percent;
         }
