@@ -16,30 +16,30 @@ public static class BveRuntimeUiToolkit
         if (parent == null)
             throw new ArgumentNullException(nameof(parent));
 
-        panelSettings = ScriptableObject.CreateInstance<PanelSettings>();
+        // Clone a preconfigured asset so the theme is already assigned when
+        // PanelSettings is created. CreateInstance<PanelSettings>() emits a
+        // Unity warning before a theme can be assigned at runtime.
+        PanelSettings template =
+            Resources.Load<PanelSettings>("BVE/RuntimePanelSettings");
+        if (template == null)
+        {
+            Debug.LogError(
+                "BVE runtime PanelSettings asset was not found at " +
+                "Assets/Resources/BVE/RuntimePanelSettings.asset. " +
+                "Run the BVE > Generate Runtime UI Panel Settings menu in the Unity Editor.");
+            panelSettings = ScriptableObject.CreateInstance<PanelSettings>();
+        }
+        else
+        {
+            panelSettings = UnityEngine.Object.Instantiate(template);
+        }
+
         panelSettings.name = objectName + " Panel";
         panelSettings.scaleMode = PanelScaleMode.ScaleWithScreenSize;
         panelSettings.referenceResolution = new Vector2Int(1920, 1080);
         panelSettings.screenMatchMode = PanelScreenMatchMode.Expand;
         panelSettings.sortingOrder = sortingOrder;
         panelSettings.clearColor = false;
-
-        // Runtime-created PanelSettings do not inherit the project's default
-        // UI Toolkit theme automatically. Load the shared theme from Resources
-        // so labels, buttons, and text fields render with Unity's default styles.
-        ThemeStyleSheet runtimeTheme =
-            Resources.Load<ThemeStyleSheet>("BVE/UnityDefaultTheme");
-        if (runtimeTheme == null)
-        {
-            Debug.LogError(
-                "BVE UI Toolkit theme was not found at " +
-                "Assets/Resources/BVE/UnityDefaultTheme.tss. " +
-                "UI text and built-in controls may not render.");
-        }
-        else
-        {
-            panelSettings.themeStyleSheet = runtimeTheme;
-        }
 
         var host = new GameObject(objectName);
         host.transform.SetParent(parent, false);
