@@ -167,7 +167,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             session.ApplyCachedCatalogResults(
                 cachedScenarios, cachedVehicles, cachedDiagnostics);
             ClearScenarioPreviewCache();
-            ApplyCatalogResults(cachedScenarios);
+            ApplyCatalogResults(new List<BveScenarioInfo>(session.Scenarios));
             DateTime savedAt = new DateTime(cached.SavedAtUtcTicks, DateTimeKind.Utc);
             statusMessage = "保存済み一覧を表示しました（" +
                 savedAt.ToLocalTime().ToString("yyyy/MM/dd HH:mm") +
@@ -378,7 +378,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             catalogProgress = 95f;
             RefreshCatalogProgressUI();
             session.ApplyScenarioCatalogResults(found, diagnostics);
-            ApplyCatalogResults(found);
+            ApplyCatalogResults(new List<BveScenarioInfo>(session.Scenarios));
             BveScenarioCatalogCache.Save(
                 PlayerPrefs.GetString(SelectedTreeUriPreferenceKey, string.Empty),
                 session.Scenarios, session.VehicleFiles,
@@ -823,7 +823,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         DrawSolidPanel(new Rect(left, y, width, Screen.height - margin * 2f),
             new Color(0.035f, 0.055f, 0.085f, 1f));
         GUI.Label(new Rect(left + 12f, y + 4f, width - 24f, 28f),
-            "BVE 5.8 Android  |  路線・車両選択");
+            "BVE 5.8 Android  |  シナリオ選択");
         y += rowHeight;
 
         GUI.Label(new Rect(left + 12f, y, width - 24f, 28f),
@@ -875,7 +875,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 new Rect(0f, 0f, width - 36f,
                     Math.Max(viewportHeight, contentHeight)));
             float contentY = 0f;
-            GUI.Label(new Rect(4f, contentY, width - 40f, 24f), "路線（シナリオ）");
+            GUI.Label(new Rect(4f, contentY, width - 40f, 24f), "シナリオ一覧");
             contentY += 24f;
             DrawScenarioRows(4f, ref contentY, width - 40f, scenarioCardHeight);
 
@@ -933,12 +933,12 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         logo.fontStyle = FontStyle.Bold;
         logo.normal.textColor = new Color(0.94f, 0.97f, 1f);
         GUI.Label(new Rect(margin + 18f * scale, margin + 7f * scale,
-            bodyWidth * 0.55f, 30f * scale), "BVE 5.8  |  ROUTE SELECT", logo);
+            bodyWidth * 0.55f, 30f * scale), "BVE 5.8  |  SCENARIO SELECT", logo);
         GUIStyle subtitle = new GUIStyle();
         subtitle.fontSize = Mathf.RoundToInt(11f * scale);
         subtitle.normal.textColor = new Color(0.48f, 0.72f, 0.86f);
         GUI.Label(new Rect(margin + 20f * scale, margin + 36f * scale,
-            bodyWidth * 0.6f, 18f * scale), "SCENARIO TERMINAL  /  運転する路線を選択", subtitle);
+            bodyWidth * 0.6f, 18f * scale), "SCENARIO TERMINAL  /  運転するシナリオを選択", subtitle);
 
         float buttonWidth = 142f * scale;
         if (GUI.Button(new Rect(Screen.width - margin - buttonWidth,
@@ -1065,12 +1065,6 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
                 "Vehicle: " + GetDefaultReferenceLabel(selected.ResolvedVehicles, "未指定"), details);
             infoY += 25f * scale;
-            GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
-                "Route: " + GetDefaultReferenceLabel(selected.ResolvedRoutes, "未指定"), details);
-            infoY += 23f * scale;
-            GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
-                "Vehicle: " + GetDefaultReferenceLabel(selected.ResolvedVehicles, "未指定"), details);
-            infoY += 25f * scale;
             if (!string.IsNullOrWhiteSpace(selected.Comment))
             {
                 GUI.Label(new Rect(detailX, infoY, detailWidth, 36f * scale),
@@ -1153,14 +1147,15 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         DrawSolidPanel(rect, GUI.color);
         GUI.color = Color.white;
 
-        // Keep the existing one-tap launch behavior for preset scenario pairs.
+        // A card selects a Scenario only. Starting it is a separate action.
         if (GUI.Button(rect, string.Empty))
         {
             scenarioList.Select(index);
-            selectedScenarioIndex = index;
+            selectedScenarioIndex = scenarioList.SelectedIndex;
             selectedRouteIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(info);
             routeScrollPosition = Vector2.zero;
-            StartScenarioCard(info);
+            statusMessage = "選択中: " +
+                (string.IsNullOrWhiteSpace(info.Title) ? info.SourceName : info.Title);
         }
 
         float scale = Mathf.Clamp(rect.height / 118f, 0.8f, 1.6f);
