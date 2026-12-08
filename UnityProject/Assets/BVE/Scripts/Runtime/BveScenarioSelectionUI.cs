@@ -149,7 +149,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
         // Never keep an empty result as the only visible catalog. A previous
         // scan may have run with a provider/encoding issue; retry the live scan.
-        if (cached.Scenarios == null || cached.Scenarios.Count == 0)
+        if (cached.Scenarios == null || cached.Scenarios.Length == 0)
         {
             Debug.LogWarning("[BVE Scenario Cache] 空のScenario一覧を検出したため再スキャンします。");
             return false;
