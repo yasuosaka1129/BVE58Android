@@ -183,6 +183,19 @@ public sealed class BveScenarioSession
         return new List<BveScenarioInfo>(scenarios);
     }
 
+    /// <summary>Publishes the result of an incremental UI-driven catalog scan.</summary>
+    public void ApplyScenarioCatalogResults(
+        IList<BveScenarioInfo> scanned, IList<string> diagnostics)
+    {
+        if (scenarioTree == null)
+            throw new InvalidOperationException("Scenarios フォルダーが選択されていません。");
+        scenarios.Clear();
+        if (scanned != null) scenarios.AddRange(scanned);
+        scenarioCatalogDiagnostics.Clear();
+        if (diagnostics != null) scenarioCatalogDiagnostics.AddRange(diagnostics);
+        RefreshVehicleCatalog();
+    }
+
     /// <summary>
     /// Rebuilds the manual Vehicle.txt picker from all folders under the
     /// attached Scenarios root. Call after changing the selected root folder.
