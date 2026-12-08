@@ -60,8 +60,10 @@ public static class BveScenarioCatalog
 
         foreach (string relativePath in allPaths)
         {
-            if (string.IsNullOrWhiteSpace(relativePath) ||
-                !relativePath.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+            // Scenario definitions are supported only in the selected
+            // Scenarios root. Nested Route/Vehicle folders are indexed for
+            // reference resolution, but their TXT contents are not opened here.
+            if (!IsRootScenarioCandidate(relativePath))
                 continue;
 
             textFileCount++;
@@ -189,7 +191,7 @@ public static class BveScenarioCatalog
 
         var textPaths = new List<string>();
         for (int i = 0; i < allPaths.Count; i++)
-            if (allPaths[i].EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+            if (IsRootScenarioCandidate(allPaths[i]))
                 textPaths.Add(allPaths[i]);
 
         int scenarioHeaderCount = 0;
@@ -266,6 +268,17 @@ public static class BveScenarioCatalog
         }
         UnityEngine.Debug.Log("[BVE Scenario Catalog] " + summary);
         reportProgress?.Invoke("シナリオ一覧を作成中", 1, 1);
+    }
+
+    private static bool IsRootScenarioCandidate(string relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath) ||
+            !relativePath.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+            return false;
+        // Paths are normalized to '/' by the tree adapters, but also reject
+        // backslashes so test adapters cannot accidentally scan nested files.
+        return relativePath.IndexOf('/') < 0 &&
+            relativePath.IndexOf('\\\\') < 0;
     }
 
     private static void AddHeaderMissSample(List<string> samples,
