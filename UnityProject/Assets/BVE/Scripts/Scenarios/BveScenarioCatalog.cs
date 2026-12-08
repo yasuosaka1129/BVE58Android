@@ -142,7 +142,7 @@ public static class BveScenarioCatalog
         }
 
         string summary = "Scenarios スキャン結果: ファイル " + allPaths.Count +
-            " 件 / .txt " + textFileCount + " 件 / BveTs Scenario ヘッダー " +
+            " 件 / 直下 .txt " + textFileCount + " 件 / BveTs Scenario ヘッダー " +
             scenarioHeaderCount + " 件 / 登録 " + scenarios.Count + " 件。";
         if (scanDiagnostics != null)
         {
