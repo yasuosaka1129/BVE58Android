@@ -50,7 +50,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private TextField toolkitVehicleSearchField;
     private Label toolkitStatusLabel;
     private Button toolkitLaunchButton;
-    private ProgressBar toolkitProgressBar;
+    private VisualElement toolkitProgressTrack;
+    private VisualElement toolkitProgressFill;
     private Label toolkitProgressLabel;
     private Button toolkitCancelButton;
 #endif
@@ -61,19 +62,6 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         Screen.orientation = ScreenOrientation.LandscapeLeft;
 #if UNITY_2021_3_OR_NEWER
         BuildToolkitUI();
-#endif
-    }
-
-    private void OnDestroy()
-    {
-        if (catalogScanCoroutine != null)
-            StopCoroutine(catalogScanCoroutine);
-        var scan = activeCatalogScan as IDisposable;
-        if (scan != null) scan.Dispose();
-        activeCatalogScan = null;
-        catalogScanCoroutine = null;
-#if UNITY_2021_3_OR_NEWER
-        OnDestroyToolkitUI();
 #endif
     }
 
@@ -364,8 +352,9 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
     private void RefreshCatalogProgressUI()
     {
-        if (toolkitProgressBar != null)
-            toolkitProgressBar.value = catalogProgress;
+        if (toolkitProgressFill != null)
+            toolkitProgressFill.style.width = new Length(
+                Mathf.Clamp(catalogProgress, 0f, 100f), LengthUnit.Percent);
         if (toolkitProgressLabel != null)
         {
             string count = catalogTotal < 0
@@ -432,13 +421,21 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             toolkitStatusLabel.style.marginBottom = 8;
             toolkitRoot.Add(toolkitStatusLabel);
 
-            toolkitProgressBar = new ProgressBar();
-            toolkitProgressBar.title = "Scenarios 読み込み";
-            toolkitProgressBar.lowValue = 0f;
-            toolkitProgressBar.highValue = 100f;
-            toolkitProgressBar.value = 0f;
-            toolkitProgressBar.style.marginBottom = 2;
-            toolkitRoot.Add(toolkitProgressBar);
+            toolkitProgressTrack = new VisualElement();
+            toolkitProgressTrack.style.height = 10;
+            toolkitProgressTrack.style.marginBottom = 2;
+            toolkitProgressTrack.style.backgroundColor = new Color(0.12f, 0.16f, 0.21f, 1f);
+            toolkitProgressTrack.style.borderTopLeftRadius = 5;
+            toolkitProgressTrack.style.borderTopRightRadius = 5;
+            toolkitProgressTrack.style.borderBottomLeftRadius = 5;
+            toolkitProgressTrack.style.borderBottomRightRadius = 5;
+            toolkitProgressTrack.style.overflow = Overflow.Hidden;
+            toolkitProgressFill = new VisualElement();
+            toolkitProgressFill.style.height = 10;
+            toolkitProgressFill.style.width = new Length(0f, LengthUnit.Percent);
+            toolkitProgressFill.style.backgroundColor = new Color(0.12f, 0.68f, 0.43f, 1f);
+            toolkitProgressTrack.Add(toolkitProgressFill);
+            toolkitRoot.Add(toolkitProgressTrack);
 
             var progressRow = new VisualElement();
             progressRow.style.flexDirection = FlexDirection.Row;
@@ -1328,6 +1325,12 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (catalogScanCoroutine != null)
+            StopCoroutine(catalogScanCoroutine);
+        var scan = activeCatalogScan as IDisposable;
+        if (scan != null) scan.Dispose();
+        activeCatalogScan = null;
+        catalogScanCoroutine = null;
         ClearScenarioPreviewCache();
 #if UNITY_2021_3_OR_NEWER
         OnDestroyToolkitUI();
