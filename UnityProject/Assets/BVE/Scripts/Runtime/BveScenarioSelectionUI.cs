@@ -306,19 +306,32 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
         bool failed = false;
         string failureMessage = string.Empty;
+        // Do several small scan steps per frame instead of yielding after
+        // every document. A 20,000-file tree would otherwise require more
+        // than 20,000 frames (over five minutes at 60 FPS) just for iteration.
+        // Keep the batch modest so SAF/JNI work does not monopolize a frame.
+        const int maximumScanStepsPerFrame = 32;
         while (!cancelCatalogScan)
         {
-            bool hasNext = false;
-            try
+            bool hasNext = true;
+            int stepsThisFrame = 0;
+            while (!cancelCatalogScan && stepsThisFrame < maximumScanStepsPerFrame)
             {
-                hasNext = scan.MoveNext();
+                try
+                {
+                    hasNext = scan.MoveNext();
+                }
+                catch (Exception ex)
+                {
+                    failed = true;
+                    failureMessage = ex.Message;
+                    Debug.LogException(ex);
+                }
+
+                if (failed || !hasNext) break;
+                stepsThisFrame++;
             }
-            catch (Exception ex)
-            {
-                failed = true;
-                failureMessage = ex.Message;
-                Debug.LogException(ex);
-            }
+
             if (failed || !hasNext) break;
             RefreshCatalogProgressUI();
             yield return null;
