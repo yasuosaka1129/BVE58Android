@@ -3760,8 +3760,17 @@ internal static class Program
         tree.Add("Consist/Vehicle/curves/performance.txt",
             "[Power]\nForce = power-force.csv\nCurrent = power-current.csv\n" +
             "[Brake]\nForce = brake-force.csv\nCurrent = brake-current.csv\n");
-        tree.Add("Consist/Vehicle/Panel/panel.cfg", "panel placeholder");
-        tree.Add("Consist/Vehicle/Sound/Sound.cfg", "sound placeholder");
+        string table = "BveTs Vehicle Performance Table 2.01:utf-8\n0,0\n50,100\n100,200\n";
+        tree.Add("Consist/Vehicle/curves/power-force.csv", table);
+        tree.Add("Consist/Vehicle/curves/power-current.csv", table);
+        tree.Add("Consist/Vehicle/curves/brake-force.csv", table);
+        tree.Add("Consist/Vehicle/curves/brake-current.csv", table);
+        tree.Add("Consist/Vehicle/Panel/panel.cfg",
+            "BveTs Instrument Panel 2.01:utf-8\n[This]\nResolution = 640\n" +
+            "DaytimeImage = background.png\n");
+        tree.Add("Consist/Vehicle/Panel/background.png", "image placeholder");
+        tree.Add("Consist/Vehicle/Sound/Sound.cfg", "[Run]\n0 = run.wav\n");
+        tree.Add("Consist/Vehicle/Sound/run.wav", "audio placeholder");
         tree.Add("Consist/Vehicle/Motor/Motor.txt", "motor placeholder");
 
         BveVehicleDependencyResult loaded =
@@ -3779,6 +3788,15 @@ internal static class Program
             loaded.References["Sound"].Exists &&
             loaded.References["MotorNoise"].Exists,
             "Optional Vehicle dependencies were not resolved");
+        Assert(loaded.Performance != null &&
+            loaded.Performance.Tables.ContainsKey("Power.Force") &&
+            loaded.Performance.Tables.ContainsKey("Brake.Current"),
+            "Vehicle dependency resolver did not follow performance table references");
+        Assert(loaded.Panel2 != null && loaded.Panel2.IsValid,
+            "Vehicle dependency resolver did not parse Panel2.cfg");
+        Assert(loaded.Sound != null && loaded.Sound.Entries.Count == 1 &&
+            loaded.Sound.Entries[0].Exists,
+            "Vehicle dependency resolver did not resolve Sound.cfg audio references");
 
         tree.Add("Broken/Vehicle.txt",
             "BveTs Vehicle 2.00:utf-8\n" +
