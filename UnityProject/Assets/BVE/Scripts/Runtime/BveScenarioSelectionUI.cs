@@ -411,24 +411,34 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             ? string.Empty : session.VehiclePicker.SelectedEntry.RelativePath;
         selectedVehicleIndex = string.IsNullOrEmpty(selectedVehiclePath)
             ? -1 : FindVehicleFileIndex(selectedVehiclePath);
-        int scanErrorCount = session.ScenarioCatalogDiagnostics.Count;
+        IList<string> diagnostics = session.ScenarioCatalogDiagnostics;
+        var excludedDiagnostics = new List<string>();
+        for (int i = 0; i < diagnostics.Count; i++)
+        {
+            if (diagnostics[i] != null &&
+                diagnostics[i].StartsWith("選択対象外:", StringComparison.Ordinal))
+                excludedDiagnostics.Add(diagnostics[i]);
+        }
+
         if (found.Count == 0)
         {
-            statusMessage = scanErrorCount == 0
-                ? "BVE Scenario ファイルが見つかりません。"
-                : "シナリオが見つかりません。";
-            // Show the first-line samples and read failures directly on the
-            // device; the summary alone cannot explain a zero-header result.
-            int visibleDiagnostics = Math.Min(scanErrorCount, 4);
-            for (int i = 0; i < visibleDiagnostics; i++)
-                statusMessage += "\n" + session.ScenarioCatalogDiagnostics[i];
+            statusMessage = "解析したシナリオはありますが、Route / Vehicle の条件で一覧から除外されました。";
+            // The scan summary and parser samples used to occupy the first
+            // diagnostic slots, hiding the actual reason every scenario was
+            // filtered out. Prioritize the selection failures on the device.
+            for (int i = 0; i < Math.Min(excludedDiagnostics.Count, 5); i++)
+                statusMessage += "\n" + excludedDiagnostics[i];
+
+            if (excludedDiagnostics.Count > 5)
+                statusMessage += "\nほか " + (excludedDiagnostics.Count - 5) +
+                    " 件も同じ条件で除外されています。";
         }
         else
         {
             statusMessage = found.Count + " 件のシナリオを読み込みました。";
-            if (scanErrorCount > 1)
-                statusMessage += " 追加の読み込みエラー: " +
-                    (scanErrorCount - 1) + " 件（詳細はログを確認してください）。";
+            if (excludedDiagnostics.Count > 0)
+                statusMessage += " 条件不一致で " + excludedDiagnostics.Count +
+                    " 件を除外しました。";
         }
     }
 
