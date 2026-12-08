@@ -55,9 +55,9 @@ public static class BveScenarioParser
         while (start < line.Length)
         {
             char ch = line[start];
-            if (char.IsWhiteSpace(ch) || ch == '\\uFEFF' || ch == '\\u200B' ||
-                ch == '\\u200C' || ch == '\\u200D' || ch == '\\u2060' ||
-                ch == '\\u0000')
+            if (char.IsWhiteSpace(ch) || ch == '\uFEFF' || ch == '\u200B' ||
+                ch == '\u200C' || ch == '\u200D' || ch == '\u2060' ||
+                ch == '\u0000')
             {
                 start++;
                 continue;
