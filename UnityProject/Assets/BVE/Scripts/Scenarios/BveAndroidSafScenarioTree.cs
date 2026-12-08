@@ -215,10 +215,13 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
             childrenUri = documents.CallStatic<AndroidJavaObject>(
                 "buildChildDocumentsUriUsingTree", treeUri, parentDocumentId);
 
+            // DocumentsContract.Document.COLUMN_DISPLAY_NAME is "_display_name".
+            // "display_name" is not the standard SAF column name and causes
+            // getColumnIndex() to return -1 on Android's DocumentsProvider.
             string[] projection =
             {
                 "document_id",
-                "display_name",
+                "_display_name",
                 "mime_type"
             };
             cursor = resolver.Call<AndroidJavaObject>(
@@ -227,7 +230,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
                 throw new IOException("Scenarios のフォルダー内容を Android のファイル管理機能から取得できませんでした。別のファイル管理アプリでフォルダーを選び直してください。");
 
             int idColumn = cursor.Call<int>("getColumnIndex", "document_id");
-            int nameColumn = cursor.Call<int>("getColumnIndex", "display_name");
+            int nameColumn = cursor.Call<int>("getColumnIndex", "_display_name");
             int typeColumn = cursor.Call<int>("getColumnIndex", "mime_type");
             if (idColumn < 0 || nameColumn < 0 || typeColumn < 0)
                 throw new IOException("SAF provider が必要なファイル情報を返しません。");
