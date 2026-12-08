@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+#if UNITY_2021_3_OR_NEWER
+using UnityEngine.UIElements;
+#endif
 
 /// <summary>
 /// Temporary touch and keyboard driving controls for the playable route preview.
@@ -33,6 +36,16 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private int rightControlFingerId = -1;
     private float leftControlDragRemainder;
     private float rightControlDragRemainder;
+#if UNITY_2021_3_OR_NEWER
+    private UIDocument toolkitDocument;
+    private PanelSettings toolkitPanelSettings;
+    private VisualElement toolkitHudRoot;
+    private Label toolkitTelemetryLabel;
+    private Label toolkitInstrumentLabel;
+    private Label toolkitPauseLabel;
+    private Label toolkitStatusLabel;
+    private Button toolkitPauseButton;
+#endif
 
     private bool UsesLetterboxedWideLayout
     {
@@ -177,6 +190,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (controller != null)
             controller.SetController(powerNotch, brakeNotch, direction);
         LoadPanel2Textures(scenarioTree);
+#if UNITY_2021_3_OR_NEWER
+        BuildToolkitHud();
+        UpdateToolkitHud();
+#endif
     }
 
     private void LoadPanel2Textures(IBveScenarioTree scenarioTree)
@@ -271,7 +288,14 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         digitalGaugeTextures = null;
         digitalGaugePixelBuffers = null;
         digitalGaugeRenderedAngles = null;
+#if UNITY_2021_3_OR_NEWER
+        OnDestroyToolkitHud();
+#endif
     }
+
+#if !UNITY_2021_3_OR_NEWER
+    private void UpdateToolkitHud() { }
+#endif
 
     public void SetCamera(Camera camera)
     {
@@ -290,7 +314,12 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         // Pause freezes the simulation step and schedule clock without
         // changing the driver's selected notches or the current train pose.
         if (simulationPaused)
+        {
+#if UNITY_2021_3_OR_NEWER
+            UpdateToolkitHud();
+#endif
             return;
+        }
 
         HandleSideSlideInput();
         if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow))
@@ -320,6 +349,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 clock.AdvanceScheduleClock(simulationDelta);
         }
         UpdateCamera();
+#if UNITY_2021_3_OR_NEWER
+        UpdateToolkitHud();
+#endif
     }
 
     private void ChangePower(int delta)
@@ -927,6 +959,206 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         return "[" + new string('#', filled) + new string('-', 12 - filled) + "]";
     }
 
+#if UNITY_2021_3_OR_NEWER
+    private void BuildToolkitHud()
+    {
+        try
+        {
+            toolkitDocument = BveRuntimeUiToolkit.CreateDocument(
+                transform, "BVE Driving HUD", 30, out toolkitPanelSettings);
+            toolkitHudRoot = toolkitDocument.rootVisualElement;
+            BveRuntimeUiToolkit.ConfigureFullScreenRoot(
+                toolkitHudRoot, new Color(0f, 0f, 0f, 0f));
+            toolkitHudRoot.pickingMode = PickingMode.Ignore;
+
+            var top = new VisualElement();
+            top.style.flexDirection = FlexDirection.Row;
+            top.style.alignItems = Align.Center;
+            top.style.justifyContent = Justify.SpaceBetween;
+            top.style.backgroundColor = new Color(0.025f, 0.04f, 0.055f, 0.82f);
+            top.style.paddingLeft = 8;
+            top.style.paddingRight = 8;
+            top.style.paddingTop = 5;
+            top.style.paddingBottom = 5;
+
+            toolkitTelemetryLabel = BveRuntimeUiToolkit.CreateLabel(
+                "速度 --  P0  B0", 18, true);
+            toolkitTelemetryLabel.style.flexGrow = 1;
+            top.Add(toolkitTelemetryLabel);
+
+            Button routeButton = BveRuntimeUiToolkit.CreateButton(
+                "路線選択へ", () =>
+                {
+                    BveWorldRuntime world = BveWorldRuntime.Active;
+                    if (world != null) world.ReturnToSelection();
+                });
+            top.Add(routeButton);
+
+            toolkitPauseButton = BveRuntimeUiToolkit.CreateButton(
+                "一時停止", () =>
+                {
+                    simulationPaused = !simulationPaused;
+                    UpdateToolkitHud();
+                });
+            top.Add(toolkitPauseButton);
+
+            Button viewButton = BveRuntimeUiToolkit.CreateButton(
+                "視点切替", () =>
+                {
+                    cabView = !cabView;
+                    UpdateToolkitHud();
+                });
+            top.Add(viewButton);
+            toolkitHudRoot.Add(top);
+
+            toolkitInstrumentLabel = BveRuntimeUiToolkit.CreateLabel(
+                "速度計 0.0 km/h", 18, true);
+            toolkitInstrumentLabel.style.position = Position.Absolute;
+            toolkitInstrumentLabel.style.left = 12;
+            toolkitInstrumentLabel.style.top = 74;
+            toolkitInstrumentLabel.style.paddingLeft = 10;
+            toolkitInstrumentLabel.style.paddingRight = 10;
+            toolkitInstrumentLabel.style.paddingTop = 8;
+            toolkitInstrumentLabel.style.paddingBottom = 8;
+            toolkitInstrumentLabel.style.backgroundColor =
+                new Color(0.02f, 0.035f, 0.05f, 0.78f);
+            toolkitHudRoot.Add(toolkitInstrumentLabel);
+
+            toolkitPauseLabel = BveRuntimeUiToolkit.CreateLabel(
+                "一時停止中", 26, true);
+            toolkitPauseLabel.style.position = Position.Absolute;
+            toolkitPauseLabel.style.left = new Length(35, LengthUnit.Percent);
+            toolkitPauseLabel.style.right = new Length(35, LengthUnit.Percent);
+            toolkitPauseLabel.style.top = new Length(42, LengthUnit.Percent);
+            toolkitPauseLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
+            toolkitPauseLabel.style.backgroundColor =
+                new Color(0.015f, 0.025f, 0.04f, 0.9f);
+            toolkitHudRoot.Add(toolkitPauseLabel);
+
+            toolkitStatusLabel = BveRuntimeUiToolkit.CreateLabel(
+                string.Empty, 13, false);
+            toolkitStatusLabel.style.position = Position.Absolute;
+            toolkitStatusLabel.style.left = 12;
+            toolkitStatusLabel.style.bottom = 82;
+            toolkitStatusLabel.style.maxWidth = new Length(55, LengthUnit.Percent);
+            toolkitHudRoot.Add(toolkitStatusLabel);
+
+            var controls = new VisualElement();
+            controls.style.position = Position.Absolute;
+            controls.style.left = 12;
+            controls.style.right = 12;
+            controls.style.bottom = 10;
+            controls.style.flexDirection = FlexDirection.Row;
+            controls.style.justifyContent = Justify.Center;
+            controls.style.alignItems = Align.Center;
+            controls.style.backgroundColor = new Color(0.02f, 0.035f, 0.05f, 0.72f);
+
+            controls.Add(BveRuntimeUiToolkit.CreateButton("P ＋", () => ChangePower(1)));
+            controls.Add(BveRuntimeUiToolkit.CreateButton("P －", () => ChangePower(-1)));
+            controls.Add(BveRuntimeUiToolkit.CreateButton("B ＋", () => ChangeBrake(1)));
+            controls.Add(BveRuntimeUiToolkit.CreateButton("B －", () => ChangeBrake(-1)));
+            controls.Add(BveRuntimeUiToolkit.CreateButton("運転台/車外", () =>
+            {
+                cabView = !cabView;
+                UpdateToolkitHud();
+            }));
+            toolkitHudRoot.Add(controls);
+
+            // Visual-only side labels; the existing multi-touch swipe reader
+            // continues to process the actual left/right lever gestures.
+            var leftStrip = CreateToolkitSideStrip(
+                "マスコン", "上へ: 力行↓", "下へ: 力行↑");
+            leftStrip.style.position = Position.Absolute;
+            leftStrip.style.left = 0;
+            leftStrip.style.top = 110;
+            leftStrip.style.bottom = 90;
+            leftStrip.style.width = new Length(14, LengthUnit.Percent);
+            toolkitHudRoot.Add(leftStrip);
+
+            var rightStrip = CreateToolkitSideStrip(
+                "ブレーキ", "上へ: 制動↑", "下へ: 制動↓");
+            rightStrip.style.position = Position.Absolute;
+            rightStrip.style.right = 0;
+            rightStrip.style.top = 110;
+            rightStrip.style.bottom = 90;
+            rightStrip.style.width = new Length(14, LengthUnit.Percent);
+            toolkitHudRoot.Add(rightStrip);
+        }
+        catch (Exception ex)
+        {
+            lastDiagnostic = "運転画面UIの初期化に失敗: " + ex.Message;
+            Debug.LogException(ex);
+        }
+    }
+
+    private static VisualElement CreateToolkitSideStrip(
+        string title, string upperText, string lowerText)
+    {
+        var strip = new VisualElement();
+        strip.pickingMode = PickingMode.Ignore;
+        strip.style.backgroundColor = new Color(0.02f, 0.035f, 0.05f, 0.28f);
+        strip.style.justifyContent = Justify.SpaceBetween;
+        strip.style.alignItems = Align.Center;
+        strip.style.paddingTop = 10;
+        strip.style.paddingBottom = 10;
+        strip.Add(BveRuntimeUiToolkit.CreateLabel(title, 16, true));
+        strip.Add(BveRuntimeUiToolkit.CreateLabel(upperText, 13));
+        strip.Add(BveRuntimeUiToolkit.CreateLabel("スライド操作", 13));
+        strip.Add(BveRuntimeUiToolkit.CreateLabel(lowerText, 13));
+        foreach (VisualElement child in strip.Children())
+            child.pickingMode = PickingMode.Ignore;
+        return strip;
+    }
+
+    private void UpdateToolkitHud()
+    {
+        if (toolkitHudRoot == null) return;
+        if (controller == null || controller.MotionState == null)
+        {
+            toolkitHudRoot.style.display = DisplayStyle.None;
+            return;
+        }
+
+        toolkitHudRoot.style.display = DisplayStyle.Flex;
+        double speed = Math.Abs(controller.MotionState.SpeedMps) * 3.6;
+        if (toolkitTelemetryLabel != null)
+        {
+            toolkitTelemetryLabel.text = "速度 " + speed.ToString("0.0") +
+                " km/h    P" + powerNotch + "    B" + brakeNotch +
+                "    " + (direction > 0 ? "前進" : "後進");
+        }
+        if (toolkitInstrumentLabel != null)
+        {
+            string currentText = "速度計  " + speed.ToString("0.0") + " km/h";
+            currentText += controller.HasPowerCurrent
+                ? "    力行 " + controller.PowerCurrentA.ToString("0") + " A"
+                : "    力行 --";
+            currentText += controller.HasBrakeCurrent
+                ? "    制動 " + controller.BrakeCurrentA.ToString("0") + " A"
+                : "    制動 --";
+            toolkitInstrumentLabel.text = currentText;
+            toolkitInstrumentLabel.style.display = cabView
+                ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+        if (toolkitPauseButton != null)
+            toolkitPauseButton.text = simulationPaused ? "運転再開" : "一時停止";
+        if (toolkitPauseLabel != null)
+            toolkitPauseLabel.style.display = simulationPaused
+                ? DisplayStyle.Flex : DisplayStyle.None;
+        if (toolkitStatusLabel != null)
+            toolkitStatusLabel.text = lastDiagnostic ?? string.Empty;
+    }
+
+    private void OnDestroyToolkitHud()
+    {
+        if (toolkitPanelSettings != null)
+            Destroy(toolkitPanelSettings);
+        toolkitPanelSettings = null;
+        toolkitDocument = null;
+        toolkitHudRoot = null;
+    }
+#endif
+#if !UNITY_2021_3_OR_NEWER
     private void OnGUI()
     {
         if (controller == null || controller.MotionState == null)
@@ -1018,6 +1250,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 false);
         }
     }
+
+#endif
 
     private static void DrawSideSlideControl(Rect area, string title,
         int currentNotch, int maximumNotch, bool powerControl)
