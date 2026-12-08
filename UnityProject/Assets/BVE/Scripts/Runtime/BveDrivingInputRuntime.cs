@@ -45,6 +45,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private Label toolkitPauseLabel;
     private Label toolkitStatusLabel;
     private Button toolkitPauseButton;
+    private VisualElement toolkitSettingsPanel;
+    private bool settingsVisible;
 #endif
 
     private bool UsesLetterboxedWideLayout
@@ -1009,7 +1011,34 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                     UpdateToolkitHud();
                 });
             top.Add(viewButton);
+
+            Button settingsButton = BveRuntimeUiToolkit.CreateButton(
+                "⚙ 設定", ToggleDrivingSettings);
+            top.Add(settingsButton);
             toolkitHudRoot.Add(top);
+
+            toolkitSettingsPanel = BveRuntimeUiToolkit.CreatePanel(
+                new Color(0.025f, 0.045f, 0.07f, 0.94f));
+            toolkitSettingsPanel.style.position = Position.Absolute;
+            toolkitSettingsPanel.style.left = new Length(20, LengthUnit.Percent);
+            toolkitSettingsPanel.style.right = new Length(20, LengthUnit.Percent);
+            toolkitSettingsPanel.style.top = 64;
+            toolkitSettingsPanel.style.height = new Length(78, LengthUnit.Percent);
+            toolkitSettingsPanel.style.display = DisplayStyle.None;
+            var settingsScroll = new ScrollView();
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel(
+                "共通設定 / グラフィック", 22, true));
+            BveGraphicsSettingsRuntime graphicsSettings =
+                BveGraphicsSettingsRuntime.Active;
+            if (graphicsSettings != null)
+                graphicsSettings.AddSettingsControls(settingsScroll);
+            else
+                settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel(
+                    "グラフィック設定を利用できません。", 16));
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateButton(
+                "閉じる", ToggleDrivingSettings));
+            toolkitSettingsPanel.Add(settingsScroll);
+            toolkitHudRoot.Add(toolkitSettingsPanel);
 
             toolkitInstrumentLabel = BveRuntimeUiToolkit.CreateLabel(
                 "速度計 0.0 km/h", 18, true);
@@ -1114,6 +1143,14 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         lowerLabel.pickingMode = PickingMode.Ignore;
         strip.Add(lowerLabel);
         return strip;
+    }
+
+    private void ToggleDrivingSettings()
+    {
+        settingsVisible = !settingsVisible;
+        if (toolkitSettingsPanel != null)
+            toolkitSettingsPanel.style.display = settingsVisible
+                ? DisplayStyle.Flex : DisplayStyle.None;
     }
 
     private void UpdateToolkitHud()
