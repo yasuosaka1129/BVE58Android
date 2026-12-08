@@ -114,7 +114,7 @@ public static class BveVehicleCatalog
 
         try
         {
-            string decoded = BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
+            string decoded = DecodeVehicleText(bytes);
             BveVehicleFileDocument document =
                 BveVehicleFileParser.Parse(normalizedPath, decoded);
             if (!string.Equals(document.Header, "BveTs Vehicle 2.00",
@@ -152,6 +152,42 @@ public static class BveVehicleCatalog
                 diagnostics.Add(normalizedPath + " の車両形式を確認できません: " + ex.Message);
             return null;
         }
+    }
+
+    /// <summary>
+    /// BVE Vehicle 2.00 declares its own character encoding in the first-line
+    /// header. The previous implementation guessed Windows-31J for every
+    /// vehicle file, which mis-decoded valid UTF-8/other declared encodings.
+    /// A BOM takes precedence; otherwise the header's encoding is authoritative.
+    /// </summary>
+    private static string DecodeVehicleText(byte[] bytes)
+    {
+        if (bytes == null) throw new ArgumentNullException(nameof(bytes));
+
+        // BOM-marked files are decoded by the shared BOM-aware decoder.
+        bool hasBom = (bytes.Length >= 3 &&
+            bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) ||
+            (bytes.Length >= 2 &&
+            ((bytes[0] == 0xFF && bytes[1] == 0xFE) ||
+             (bytes[0] == 0xFE && bytes[1] == 0xFF)));
+        if (hasBom)
+            return BveTextEncodingDecoder.DecodeAuto(bytes, "utf-8");
+
+        int lineEnd = 0;
+        while (lineEnd < bytes.Length && bytes[lineEnd] != 0x0A &&
+            bytes[lineEnd] != 0x0D)
+            lineEnd++;
+
+        string headerLine = Encoding.ASCII.GetString(bytes, 0, lineEnd).Trim();
+        int colon = headerLine.IndexOf(':');
+        string encodingName = colon < 0
+            ? "utf-8"
+            : headerLine.Substring(colon + 1).Trim();
+
+        if (encodingName.Length == 0)
+            throw new FormatException("Vehicle.txt の文字コード指定が空です。");
+
+        return BveTextEncodingDecoder.Decode(bytes, encodingName);
     }
 
     private static string FirstNonEmptyLine(string text)
@@ -222,7 +258,7 @@ public static class BveVehicleCatalog
             {
                 // Vehicle files also commonly use Windows-31J without an
                 // explicit encoding declaration; use the same robust decoder.
-                string decoded = BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
+                string decoded = DecodeVehicleText(bytes);
                 BveVehicleFileDocument document =
                     BveVehicleFileParser.Parse(normalized, decoded);
                 if (!string.Equals(document.Header, "BveTs Vehicle 2.00",
@@ -269,20 +305,6 @@ public static class BveVehicleCatalog
                 StringComparison.OrdinalIgnoreCase))
                 return true;
         return false;
-    }
-
-    private static string FirstNonEmptyLine(string text)
-    {
-        string[] lines = (text ?? string.Empty).Replace("\r\n", "\n")
-            .Replace('\r', '\n').Split('\n');
-        for (int i = 0; i < lines.Length; i++)
-        {
-            string line = lines[i].Trim().TrimStart('\uFEFF');
-            if (line.Length > 0 && !line.StartsWith("#", StringComparison.Ordinal) &&
-                !line.StartsWith(";", StringComparison.Ordinal))
-                return line;
-        }
-        return string.Empty;
     }
 
     private static string GetDirectory(string path)
