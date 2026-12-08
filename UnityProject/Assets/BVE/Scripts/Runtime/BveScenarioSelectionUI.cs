@@ -344,7 +344,32 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                     (string.IsNullOrWhiteSpace(info.RouteTitle) ? "" : "\n" + info.RouteTitle) +
                     "\n作者: " + (string.IsNullOrWhiteSpace(info.Author) ? "情報なし" : info.Author) +
                     "\n" + GetDefaultReferenceLabel(info.ResolvedRoutes, "Route未指定");
-                Button card = BveRuntimeUiToolkit.CreateButton(cardText, () =>
+
+                var card = new VisualElement();
+                card.style.flexDirection = FlexDirection.Row;
+                card.style.alignItems = Align.Center;
+                card.style.minHeight = 96;
+                card.style.marginLeft = 4;
+                card.style.marginRight = 4;
+                card.style.marginTop = 4;
+                card.style.marginBottom = 4;
+                card.style.paddingLeft = 6;
+                card.style.paddingRight = 6;
+                card.style.backgroundColor = itemIndex == scenarioList.SelectedIndex
+                    ? new Color(0.12f, 0.31f, 0.42f, 1f)
+                    : new Color(0.09f, 0.14f, 0.19f, 1f);
+
+                var previewElement = new Image();
+                Texture2D previewTexture = GetScenarioPreview(info);
+                previewElement.image = previewTexture;
+                previewElement.scaleMode = ScaleMode.ScaleAndCrop;
+                previewElement.style.width = 132;
+                previewElement.style.height = 82;
+                previewElement.style.flexShrink = 0;
+                previewElement.pickingMode = PickingMode.Ignore;
+                card.Add(previewElement);
+
+                Button cardButton = BveRuntimeUiToolkit.CreateButton(cardText, () =>
                 {
                     scenarioList.Select(itemIndex);
                     selectedScenarioIndex = scenarioList.SelectedIndex;
@@ -352,11 +377,10 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                     StartScenarioCard(info);
                     RefreshToolkitUI();
                 });
-                card.style.height = 88;
-                card.style.unityTextAlign = TextAnchor.MiddleLeft;
-                card.style.backgroundColor = itemIndex == scenarioList.SelectedIndex
-                    ? new Color(0.12f, 0.31f, 0.42f, 1f)
-                    : new Color(0.09f, 0.14f, 0.19f, 1f);
+                cardButton.style.flexGrow = 1;
+                cardButton.style.height = 88;
+                cardButton.style.unityTextAlign = TextAnchor.MiddleLeft;
+                card.Add(cardButton);
                 toolkitScenarioCards.Add(card);
             }
 
