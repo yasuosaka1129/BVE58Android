@@ -103,7 +103,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     public void ShowSelectionAfterDriving()
     {
         driving = false;
-        statusMessage = "運転を終了しました。次の路線・車両を選択できます。";
+        statusMessage = "運転を終了しました。次のシナリオを選択できます。";
         RefreshToolkitUI();
     }
 
@@ -492,7 +492,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             header.style.flexShrink = 0;
             header.style.marginBottom = 8;
             var heading = BveRuntimeUiToolkit.CreateLabel(
-                "BVE 5.8 ANDROID  /  路線・シナリオ選択", 28, true);
+                "BVE 5.8 ANDROID  /  シナリオ選択", 28, true);
             heading.style.minHeight = 40;
             heading.style.flexShrink = 0;
             header.Add(heading);
@@ -631,7 +631,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             rightPanel.style.width = new Length(58, LengthUnit.Percent);
             rightPanel.style.flexGrow = 1;
             rightPanel.style.flexDirection = FlexDirection.Column;
-            rightPanel.Add(BveRuntimeUiToolkit.CreateLabel("シナリオ詳細・車両選択", 21, true));
+            rightPanel.Add(BveRuntimeUiToolkit.CreateLabel("シナリオ詳細", 21, true));
             toolkitDetails = new ScrollView();
             toolkitDetails.style.flexGrow = 1;
             toolkitDetails.style.minHeight = 0;
@@ -737,7 +737,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                     scenarioList.Select(itemIndex);
                     selectedScenarioIndex = scenarioList.SelectedIndex;
                     selectedRouteIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(info);
-                    StartScenarioCard(info);
+                    statusMessage = "選択中: " +
+                        (string.IsNullOrWhiteSpace(info.Title) ? info.SourceName : info.Title);
                     RefreshToolkitUI();
                 });
                 cardButton.style.flexGrow = 1;
@@ -772,90 +773,23 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             if (!string.IsNullOrWhiteSpace(selected.Comment))
                 toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(selected.Comment, 17));
 
-            toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel("Route ファイル", 20, true));
-            if (selected.ResolvedRoutes != null)
-            {
-                for (int i = 0; i < selected.ResolvedRoutes.Count; i++)
-                {
-                    int routeIndex = i;
-                    BveResolvedReference route = selected.ResolvedRoutes[i];
-                    string routeName = route == null ? "不明なRoute" :
-                        route.ResolvedPath + (route.Exists ? "" : "（見つかりません）");
-                    Button routeButton = BveRuntimeUiToolkit.CreateButton(
-                        (routeIndex == selectedRouteIndex ? "▶ " : "") + routeName,
-                        () =>
-                        {
-                            selectedRouteIndex = routeIndex;
-                            RefreshToolkitUI();
-                        });
-                    routeButton.style.unityTextAlign = TextAnchor.MiddleLeft;
-                    routeButton.style.minHeight = 48;
-                    routeButton.style.fontSize = 17;
-                    toolkitDetails.Add(routeButton);
-                }
-            }
-
-            if (BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) < 0)
-            {
-                toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
-                    "Vehicle.txt を選択してください。", 20, true));
-                toolkitVehicleSearchField = new TextField("車両ファイル検索");
-                toolkitVehicleSearchField.value = vehicleSearchText;
-                toolkitVehicleSearchField.style.fontSize = 18;
-                toolkitVehicleSearchField.style.minHeight = 48;
-                toolkitVehicleSearchField.RegisterValueChangedCallback(evt =>
-                {
-                    vehicleSearchText = evt.newValue ?? string.Empty;
-                    session.VehiclePicker.SetFilter(vehicleSearchText);
-                    RefreshToolkitUI();
-                });
-                toolkitDetails.Add(toolkitVehicleSearchField);
-
-                IList<BveVehicleCatalogEntry> vehicles = session.VehiclePicker.VisibleEntries;
-                for (int i = 0; i < vehicles.Count; i++)
-                {
-                    int vehicleIndex = i;
-                    BveVehicleCatalogEntry vehicle = vehicles[i];
-                    Button vehicleButton = BveRuntimeUiToolkit.CreateButton(
-                        (vehicle.RelativePath == selectedVehiclePath ? "▶ " : "") +
-                        vehicle.DisplayName + "  [" + vehicle.ReadinessLabel + "]",
-                        () =>
-                        {
-                            session.VehiclePicker.Select(vehicleIndex);
-                            selectedVehiclePath = vehicle.RelativePath;
-                            selectedVehicleIndex = FindVehicleFileIndex(selectedVehiclePath);
-                            RefreshToolkitUI();
-                        });
-                    vehicleButton.style.unityTextAlign = TextAnchor.MiddleLeft;
-                    vehicleButton.style.minHeight = 48;
-                    vehicleButton.style.fontSize = 17;
-                    toolkitDetails.Add(vehicleButton);
-                }
-                if (vehicles.Count == 0)
-                    toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
-                        "該当する Vehicle.txt がありません。", 17));
-            }
-            else
-            {
-                toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
-                    "Vehicle: " + GetDefaultReferenceLabel(
-                        selected.ResolvedVehicles, "未指定"), 18));
-            }
+            toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
+                "使用するRoute: " + GetDefaultReferenceLabel(
+                    selected.ResolvedRoutes, "未指定"), 18));
+            toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
+                "使用するVehicle: " + GetDefaultReferenceLabel(
+                    selected.ResolvedVehicles, "未指定"), 18));
+            toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
+                "RouteとVehicleはシナリオの指定に従って自動的に読み込みます。", 16));
         }
 
         if (toolkitLaunchButton != null)
         {
-            bool hasRoute = selected != null && selected.ResolvedRoutes != null &&
-                selectedRouteIndex >= 0 && selectedRouteIndex < selected.ResolvedRoutes.Count &&
-                selected.ResolvedRoutes[selectedRouteIndex] != null &&
-                selected.ResolvedRoutes[selectedRouteIndex].Exists;
-            bool needsManualVehicle = selected != null &&
-                BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) < 0 &&
-                session.VehicleFiles.Count > 0;
-            bool hasManualVehicle = selectedVehicleIndex >= 0 &&
-                selectedVehicleIndex < session.VehicleFiles.Count;
-            toolkitLaunchButton.SetEnabled(session.IsAttached && hasRoute &&
-                (!needsManualVehicle || hasManualVehicle));
+            bool hasRoute = selected != null &&
+                BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(selected) >= 0;
+            bool hasVehicle = selected != null &&
+                BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) >= 0;
+            toolkitLaunchButton.SetEnabled(session.IsAttached && hasRoute && hasVehicle);
         }
     }
 
@@ -905,7 +839,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         if (!session.IsAttached)
         {
             GUI.Label(new Rect(left + 12f, y, width - 24f, 54f),
-                "Scenarios フォルダーを選択すると、路線とVehicle.txtを読み込みます。");
+                "Scenarios フォルダーを選択すると、起動可能なシナリオが表示されます。");
             y += 58f;
         }
         else
@@ -934,12 +868,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             BveScenarioInfo selected = scenarioList.SelectedScenario;
             const float scenarioCardHeight = 146f;
             int scenarioRows = Math.Max(1, scenarioList.VisibleScenarios.Count);
-            int routeRows = selected == null || selected.ResolvedRoutes == null
-                ? 1 : Math.Max(1, selected.ResolvedRoutes.Count);
-            int vehicleRows = Math.Max(1, session.VehicleFiles.Count);
-            float contentHeight = 24f + scenarioRows * scenarioCardHeight +
-                (selected == null ? 0f : 24f + routeRows * rowHeight +
-                    58f + vehicleRows * rowHeight + 24f);
+            float contentHeight = 24f + scenarioRows * scenarioCardHeight + 24f;
             portraitContentScrollPosition = GUI.BeginScrollView(
                 new Rect(left + 8f, contentTop, width - 16f, viewportHeight),
                 portraitContentScrollPosition,
@@ -952,36 +881,18 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
             if (selected != null)
             {
-                GUI.Label(new Rect(4f, contentY, width - 40f, 24f), "Route ファイル");
-                contentY += 24f;
-                DrawRouteRows(selected, 4f, ref contentY, width - 40f, rowHeight);
-
-                GUI.Label(new Rect(4f, contentY, width - 40f, 24f), "Vehicle.txt（車両）");
-                contentY += 24f;
-                string nextVehicleSearch = GUI.TextField(
-                    new Rect(4f, contentY, width - 40f, 30f), vehicleSearchText);
-                if (!string.Equals(nextVehicleSearch, vehicleSearchText, StringComparison.Ordinal))
-                {
-                    vehicleSearchText = nextVehicleSearch;
-                    session.VehiclePicker.SetFilter(vehicleSearchText);
-                }
-                BveVehicleCatalogEntry filteredSelection = session.VehiclePicker.SelectedEntry;
-                if (filteredSelection != null)
-                {
-                    selectedVehiclePath = filteredSelection.RelativePath;
-                    selectedVehicleIndex = FindVehicleFileIndex(selectedVehiclePath);
-                }
-                else
-                {
-                    selectedVehiclePath = string.Empty;
-                    selectedVehicleIndex = -1;
-                }
-                contentY += 34f;
-                DrawVehicleRows(4f, ref contentY, width - 40f, rowHeight);
+                GUI.Label(new Rect(4f, contentY, width - 40f, 24f),
+                    "選択中: " + (selected.Title ?? selected.SourceName));
+                contentY += 26f;
+                GUI.Label(new Rect(4f, contentY, width - 40f, 24f),
+                    "Route: " + GetDefaultReferenceLabel(selected.ResolvedRoutes, "未指定"));
+                contentY += 26f;
+                GUI.Label(new Rect(4f, contentY, width - 40f, 24f),
+                    "Vehicle: " + GetDefaultReferenceLabel(selected.ResolvedVehicles, "未指定"));
             }
             GUI.EndScrollView();
             if (GUI.Button(new Rect(left + 12f, buttonY, width - 24f, 38f),
-                "選択した路線・車両で運転開始"))
+                "選択したシナリオで運転開始"))
                 StartSelectedRoute();
         }
 
@@ -1071,7 +982,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             prompt.normal.textColor = new Color(0.85f, 0.88f, 0.92f);
             GUI.Label(new Rect(margin + 20f * scale, searchY + 52f * scale,
                 leftWidth - 40f * scale, 90f * scale),
-                "Scenarios フォルダーを選択すると、登録されている路線がここに表示されます。", prompt);
+                "Scenarios フォルダーを選択すると、起動可能なシナリオがここに表示されます。", prompt);
             DrawSelectionFooter(margin, bodyWidth, footerHeight, scale);
             return;
         }
@@ -1154,55 +1065,14 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
                 "Vehicle: " + GetDefaultReferenceLabel(selected.ResolvedVehicles, "未指定"), details);
             infoY += 25f * scale;
-            if (BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) < 0)
-            {
-                if (session.VehicleFiles.Count > 0)
-                {
-                    GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
-                        "車両データが未指定です。Vehicle.txt を検索・選択してください。", details);
-                    infoY += 23f * scale;
-                    string nextVehicleSearch = GUI.TextField(
-                        new Rect(detailX, infoY, detailWidth, 28f * scale), vehicleSearchText);
-                    if (!string.Equals(nextVehicleSearch, vehicleSearchText, StringComparison.Ordinal))
-                    {
-                        vehicleSearchText = nextVehicleSearch;
-                        session.VehiclePicker.SetFilter(vehicleSearchText);
-                    }
-                    infoY += 31f * scale;
-
-                    BveVehicleCatalogEntry chosenVehicle = session.VehiclePicker.SelectedEntry;
-                    if (chosenVehicle != null)
-                    {
-                        selectedVehiclePath = chosenVehicle.RelativePath;
-                        selectedVehicleIndex = FindVehicleFileIndex(selectedVehiclePath);
-                        if (GUI.Button(new Rect(detailX, infoY, detailWidth, 30f * scale),
-                            "選択中: " + chosenVehicle.RelativePath + "  （次の候補へ）"))
-                        {
-                            session.VehiclePicker.SelectNext();
-                            chosenVehicle = session.VehiclePicker.SelectedEntry;
-                            selectedVehiclePath = chosenVehicle == null
-                                ? string.Empty : chosenVehicle.RelativePath;
-                            selectedVehicleIndex = string.IsNullOrEmpty(selectedVehiclePath)
-                                ? -1 : FindVehicleFileIndex(selectedVehiclePath);
-                        }
-                    }
-                    else
-                    {
-                        selectedVehiclePath = string.Empty;
-                        selectedVehicleIndex = -1;
-                        GUI.Label(new Rect(detailX, infoY, detailWidth, 26f * scale),
-                            session.VehiclePicker.EmptyMessage, details);
-                    }
-                }
-                else
-                {
-                    GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
-                        "Vehicle.txt が見つかりません。簡易車両での運転が可能です。", details);
-                }
-            }
+            GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
+                "Route: " + GetDefaultReferenceLabel(selected.ResolvedRoutes, "未指定"), details);
+            infoY += 23f * scale;
+            GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
+                "Vehicle: " + GetDefaultReferenceLabel(selected.ResolvedVehicles, "未指定"), details);
+            infoY += 25f * scale;
             if (!string.IsNullOrWhiteSpace(selected.Comment))
             {
-                infoY += 22f * scale;
                 GUI.Label(new Rect(detailX, infoY, detailWidth, 36f * scale),
                     selected.Comment, details);
             }
@@ -1232,23 +1102,14 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             bodyWidth * 0.68f, 22f * scale), statusMessage, status);
         GUI.Label(new Rect(margin + 14f * scale, y + 30f * scale,
             bodyWidth * 0.68f, 18f * scale),
-            "BVE 5.8 ANDROID  |  ROUTE & VEHICLE SELECTION", status);
+            "BVE 5.8 ANDROID  |  SCENARIO SELECTION", status);
         float buttonWidth = 220f * scale;
         BveScenarioInfo selected = scenarioList.SelectedScenario;
         bool hasValidRoute = selected != null &&
-            selected.ResolvedRoutes != null &&
-            selectedRouteIndex >= 0 &&
-            selectedRouteIndex < selected.ResolvedRoutes.Count &&
-            selected.ResolvedRoutes[selectedRouteIndex] != null &&
-            selected.ResolvedRoutes[selectedRouteIndex].Exists;
-        bool needsManualVehicle =
-            selected != null &&
-            BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) < 0 &&
-            session.VehicleFiles.Count > 0;
-        bool hasManualVehicle = selectedVehicleIndex >= 0 &&
-            selectedVehicleIndex < session.VehicleFiles.Count;
-        GUI.enabled = session.IsAttached && hasValidRoute &&
-            (!needsManualVehicle || hasManualVehicle);
+            BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(selected) >= 0;
+        bool hasValidVehicle = selected != null &&
+            BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) >= 0;
+        GUI.enabled = session.IsAttached && hasValidRoute && hasValidVehicle;
         if (GUI.Button(new Rect(Screen.width - margin - buttonWidth - 12f * scale,
             y + 10f * scale, buttonWidth, 38f * scale), "選択したシナリオで運転開始"))
             StartSelectedRoute();
@@ -1382,64 +1243,20 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     }
 
     /// <summary>
-    /// A scenario card represents the combination declared by the Scenario
-    /// file: its first configured Route and first configured Vehicle candidate.
-    /// Tapping the card immediately loads that pair and enters the world.
+    /// Selecting a card only selects its Scenario. Route and Vehicle are
+    /// resolved from that file and loaded together by the Start button.
     /// </summary>
     private void StartScenarioCard(BveScenarioInfo scenario)
     {
-        if (scenario == null)
-        {
-            statusMessage = "シナリオ情報がありません。";
-            return;
-        }
-        int routeIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(scenario);
-        int vehicleIndex =
-            BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario);
-        selectedRouteIndex = routeIndex;
-        if (routeIndex < 0)
-        {
-            statusMessage = "このシナリオには読み込み可能な Route がありません。Route ファイルの参照先を確認してください。";
-            return;
-        }
-        if (vehicleIndex < 0)
-        {
-            // Scenarios without a usable preset vehicle stay on the selection
-            // screen so the user can choose a Vehicle.txt from the catalog.
-            int visibleIndex = scenarioList.IndexOf(scenario);
-            if (visibleIndex >= 0)
-                scenarioList.Select(visibleIndex);
-            selectedScenarioIndex = scenarioList.SelectedIndex;
-            selectedVehiclePath = session.VehiclePicker.SelectedEntry == null
-                ? string.Empty : session.VehiclePicker.SelectedEntry.RelativePath;
-            selectedVehicleIndex = string.IsNullOrEmpty(selectedVehiclePath)
-                ? -1 : FindVehicleFileIndex(selectedVehiclePath);
-            statusMessage = session.VehicleFiles.Count > 0
-                ? "このシナリオには使用可能な車両指定がありません。右側で Vehicle.txt を選択してください。"
-                : "このシナリオには車両指定がありません。Vehicle.txt がないため簡易車両で運転できます。";
-            return;
-        }
-        if (world == null) world = BveWorldRuntime.Active;
-        if (world == null)
-        {
-            statusMessage = "3Dワールドがまだ初期化されていません。";
-            return;
-        }
-
-        statusMessage = "読み込み中: " +
+        if (scenario == null) return;
+        int visibleIndex = scenarioList.IndexOf(scenario);
+        if (visibleIndex >= 0)
+            scenarioList.Select(visibleIndex);
+        selectedScenarioIndex = scenarioList.SelectedIndex;
+        selectedRouteIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(scenario);
+        statusMessage = "選択中: " +
             (string.IsNullOrWhiteSpace(scenario.Title) ? scenario.SourceName : scenario.Title);
-        BveScenarioWorldLoadResult loaded = session.OpenScenario(
-            FindScenarioIndex(scenario), routeIndex, vehicleIndex, world);
-        if (loaded == null || !loaded.Success)
-        {
-            statusMessage = loaded == null ? "シナリオを読み込めませんでした。" :
-                JoinDiagnostics(loaded.Diagnostics);
-            return;
-        }
-
-        // BveScenarioWorldLauncher.Open already initializes the train runtime.
-        // Do not call TryStartDriving here: doing so would create a second train.
-        CompleteLaunch(loaded);
+        RefreshToolkitUI();
     }
 
     private void ClearScenarioPreviewCache()
@@ -1567,6 +1384,15 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             statusMessage = "先にシナリオを選択してください。";
             return;
         }
+
+        int routeIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(scenario);
+        int vehicleIndex = BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario);
+        if (routeIndex < 0 || vehicleIndex < 0)
+        {
+            statusMessage = "このシナリオはRouteまたはVehicleの参照先が不足しているため起動できません。";
+            return;
+        }
+
         if (world == null) world = BveWorldRuntime.Active;
         if (world == null)
         {
@@ -1574,43 +1400,18 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             return;
         }
 
-        BveScenarioWorldLoadResult loaded;
-        int scenarioIndex = FindScenarioIndex(scenario);
-        int defaultVehicleIndex =
-            BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario);
-        if (defaultVehicleIndex >= 0)
-        {
-            // A scenario's declared Route/Vehicle pair always takes priority
-            // over the manual fallback catalog.
-            loaded = session.OpenScenario(
-                scenarioIndex, selectedRouteIndex, defaultVehicleIndex, world);
-        }
-        else if (session.VehicleFiles.Count > 0)
-        {
-            if (selectedVehicleIndex < 0 ||
-                selectedVehicleIndex >= session.VehicleFiles.Count)
-            {
-                statusMessage = "使用する Vehicle.txt を選択してください。";
-                return;
-            }
-            loaded = session.OpenScenarioWithVehicleFile(
-                scenarioIndex, selectedRouteIndex, selectedVehicleIndex, world);
-        }
-        else
-        {
-            loaded = session.OpenScenario(
-                scenarioIndex, selectedRouteIndex, -1, world);
-        }
+        statusMessage = "シナリオを読み込み中: " +
+            (string.IsNullOrWhiteSpace(scenario.Title) ? scenario.SourceName : scenario.Title);
+        BveScenarioWorldLoadResult loaded = session.OpenScenario(
+            FindScenarioIndex(scenario), routeIndex, vehicleIndex, world);
 
         if (loaded == null || !loaded.Success)
         {
-            statusMessage = loaded == null ? "路線を読み込めませんでした。" :
+            statusMessage = loaded == null ? "シナリオを読み込めませんでした。" :
                 JoinDiagnostics(loaded.Diagnostics);
             return;
         }
 
-        // The launcher has already attempted to initialize the train runtime.
-        // Reusing its result prevents duplicate player-train GameObjects.
         CompleteLaunch(loaded);
     }
 
