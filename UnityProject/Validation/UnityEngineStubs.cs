@@ -20,6 +20,7 @@ namespace UnityEngine
         public string name;
         public static void Destroy(Object value) { }
         public static void DontDestroyOnLoad(Object target) { }
+        public static T Instantiate<T>(T original) where T : Object { return original; }
     }
 
     public class ScriptableObject : Object
@@ -33,7 +34,13 @@ namespace UnityEngine
     {
         public Transform transform { get; } = new Transform();
         protected void StopAllCoroutines() { }
+        protected void StopCoroutine(Coroutine routine) { }
         protected Coroutine StartCoroutine(IEnumerator routine) { return new Coroutine(); }
+    }
+
+    public static class Resources
+    {
+        public static T Load<T>(string path) where T : Object { return null; }
     }
 
     public static class PlayerPrefs
