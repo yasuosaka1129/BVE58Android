@@ -658,6 +658,16 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             footer.Add(toolkitLaunchButton);
             toolkitRoot.Add(footer);
 
+            // The settings panel is created before the main content so its
+            // controls can be prepared early. UI Toolkit paints later siblings
+            // above earlier ones, however, so explicitly raise the panel after
+            // the home screen is complete; otherwise the cards/details/footer
+            // intercept taps intended for settings.
+            if (toolkitSettingsPanel != null)
+                toolkitSettingsPanel.BringToFront();
+            if (toolkitSettingsButton != null)
+                toolkitSettingsButton.BringToFront();
+
             RefreshToolkitUI();
         }
         catch (Exception ex)
