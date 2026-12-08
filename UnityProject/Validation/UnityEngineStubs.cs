@@ -557,8 +557,11 @@ namespace UnityEngine.UIElements
     {
         public ElementStyle style { get; } = new ElementStyle();
         public PickingMode pickingMode;
+        public string name;
         public virtual void Add(VisualElement child) { }
         public virtual void Clear() { }
+        public virtual void BringToFront() { }
+        public T Q<T>(string queryName = null) where T : VisualElement { return null; }
     }
 
     public sealed class UIDocument : MonoBehaviour
