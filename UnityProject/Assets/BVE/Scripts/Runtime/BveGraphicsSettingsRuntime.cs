@@ -44,6 +44,7 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
 #endif
     }
 
+ #if UNITY_2021_3_OR_NEWER
     public void AddSettingsControls(VisualElement parent)
     {
         if (parent == null) return;
@@ -60,6 +61,8 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
         AddToolkitQualitySlider(parent, "描画効果", EffectsQualityLevel,
             SetEffectsQualityLevel);
     }
+
+ #endif
 
     public void SetDrawDistanceLevel(int value)
     {
