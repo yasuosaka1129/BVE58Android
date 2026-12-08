@@ -55,6 +55,9 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private VisualElement toolkitProgressFill;
     private Label toolkitProgressLabel;
     private Button toolkitCancelButton;
+    private VisualElement toolkitSettingsPanel;
+    private Button toolkitSettingsButton;
+    private bool settingsVisible;
 #endif
 
     private void Awake()
@@ -494,32 +497,71 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             heading.style.flexShrink = 0;
             header.Add(heading);
 
-            var headerActions = new VisualElement();
-            headerActions.style.flexDirection = FlexDirection.Row;
-            headerActions.style.width = new Length(100, LengthUnit.Percent);
-            headerActions.style.alignItems = Align.Stretch;
-            headerActions.style.justifyContent = Justify.SpaceBetween;
-            headerActions.style.flexShrink = 0;
-
-            Button chooseFolderButton = BveRuntimeUiToolkit.CreateButton(
-                "Scenarios フォルダーを選択", OpenScenariosFolderPicker);
-            chooseFolderButton.style.width = new Length(47, LengthUnit.Percent);
-            chooseFolderButton.style.height = 52;
-            chooseFolderButton.style.minHeight = 52;
-            chooseFolderButton.style.flexShrink = 0;
-            chooseFolderButton.style.fontSize = 18;
-            headerActions.Add(chooseFolderButton);
-
-            Button refreshButton = BveRuntimeUiToolkit.CreateButton(
-                "一覧を更新", RefreshCatalog);
-            refreshButton.style.width = new Length(47, LengthUnit.Percent);
-            refreshButton.style.height = 52;
-            refreshButton.style.minHeight = 52;
-            refreshButton.style.flexShrink = 0;
-            refreshButton.style.fontSize = 18;
-            headerActions.Add(refreshButton);
-            header.Add(headerActions);
+            header.Add(BveRuntimeUiToolkit.CreateLabel(
+                "シナリオを選択して運転を開始できます。", 17, false));
             toolkitRoot.Add(header);
+
+            // One translucent settings entry point, centered at the top of
+            // the screen. Folder and graphics options live inside this panel.
+            toolkitSettingsButton = BveRuntimeUiToolkit.CreateButton(
+                "⚙  設定", ToggleSettingsPanel);
+            toolkitSettingsButton.style.position = Position.Absolute;
+            toolkitSettingsButton.style.left = new Length(42, LengthUnit.Percent);
+            toolkitSettingsButton.style.top = 8;
+            toolkitSettingsButton.style.width = new Length(16, LengthUnit.Percent);
+            toolkitSettingsButton.style.height = 48;
+            toolkitSettingsButton.style.backgroundColor =
+                new Color(0.12f, 0.18f, 0.24f, 0.72f);
+            toolkitSettingsButton.style.borderTopLeftRadius = 12;
+            toolkitSettingsButton.style.borderTopRightRadius = 12;
+            toolkitSettingsButton.style.borderBottomLeftRadius = 12;
+            toolkitSettingsButton.style.borderBottomRightRadius = 12;
+            toolkitSettingsButton.style.fontSize = 19;
+            toolkitRoot.Add(toolkitSettingsButton);
+
+            toolkitSettingsPanel = BveRuntimeUiToolkit.CreatePanel(
+                new Color(0.025f, 0.045f, 0.07f, 0.94f));
+            toolkitSettingsPanel.style.position = Position.Absolute;
+            toolkitSettingsPanel.style.left = new Length(20, LengthUnit.Percent);
+            toolkitSettingsPanel.style.right = new Length(20, LengthUnit.Percent);
+            toolkitSettingsPanel.style.top = 62;
+            toolkitSettingsPanel.style.maxHeight = new Length(82, LengthUnit.Percent);
+            toolkitSettingsPanel.style.display = DisplayStyle.None;
+            toolkitSettingsPanel.style.borderTopLeftRadius = 14;
+            toolkitSettingsPanel.style.borderTopRightRadius = 14;
+            toolkitSettingsPanel.style.borderBottomLeftRadius = 14;
+            toolkitSettingsPanel.style.borderBottomRightRadius = 14;
+
+            var settingsScroll = new ScrollView();
+            settingsScroll.style.maxHeight = new Length(78, LengthUnit.Percent);
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel("設定", 24, true));
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel("フォルダー・シナリオ", 19, true));
+            Button chooseFolderButton = BveRuntimeUiToolkit.CreateButton(
+                "Scenarios フォルダーを選択 / 変更", OpenScenariosFolderPicker);
+            chooseFolderButton.style.minHeight = 50;
+            chooseFolderButton.style.fontSize = 18;
+            settingsScroll.Add(chooseFolderButton);
+            Button refreshButton = BveRuntimeUiToolkit.CreateButton(
+                "シナリオ一覧を再読み込み", RefreshCatalog);
+            refreshButton.style.minHeight = 50;
+            refreshButton.style.fontSize = 18;
+            settingsScroll.Add(refreshButton);
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel("グラフィック", 19, true));
+            BveGraphicsSettingsRuntime graphicsSettings =
+                BveGraphicsSettingsRuntime.Active;
+            if (graphicsSettings != null)
+                graphicsSettings.AddSettingsControls(settingsScroll);
+            else
+                settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel(
+                    "グラフィック設定を初期化できませんでした。", 16));
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel(
+                "設定は変更時に端末へ保存されます。", 14, false));
+            Button closeSettingsButton = BveRuntimeUiToolkit.CreateButton(
+                "閉じる", ToggleSettingsPanel);
+            closeSettingsButton.style.minHeight = 46;
+            settingsScroll.Add(closeSettingsButton);
+            toolkitSettingsPanel.Add(settingsScroll);
+            toolkitRoot.Add(toolkitSettingsPanel);
 
             toolkitStatusLabel = BveRuntimeUiToolkit.CreateLabel(
                 statusMessage, 18, false);
@@ -632,6 +674,14 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             statusMessage = "画面の初期化に失敗しました: " + ex.Message;
             Debug.LogException(ex);
         }
+    }
+
+    private void ToggleSettingsPanel()
+    {
+        settingsVisible = !settingsVisible;
+        if (toolkitSettingsPanel != null)
+            toolkitSettingsPanel.style.display = settingsVisible
+                ? DisplayStyle.Flex : DisplayStyle.None;
     }
 
     private void RefreshToolkitUI()
