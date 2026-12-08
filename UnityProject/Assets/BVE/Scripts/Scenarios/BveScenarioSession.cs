@@ -180,6 +180,7 @@ public sealed class BveScenarioSession
         scenarios.Clear();
         scenarios.AddRange(scanned);
         RefreshVehicleCatalog();
+        FilterSelectableScenarios();
         return new List<BveScenarioInfo>(scenarios);
     }
 
@@ -194,6 +195,7 @@ public sealed class BveScenarioSession
         scenarioCatalogDiagnostics.Clear();
         if (diagnostics != null) scenarioCatalogDiagnostics.AddRange(diagnostics);
         RefreshVehicleCatalog();
+        FilterSelectableScenarios();
     }
 
     /// <summary>
@@ -215,6 +217,78 @@ public sealed class BveScenarioSession
         if (cachedVehicles != null) vehicleFiles.AddRange(cachedVehicles);
         vehicleCatalogDiagnostics.Clear();
         vehiclePicker.SetEntries(vehicleFiles);
+    }
+
+    /// <summary>
+    /// Applies the BVE 5.8 scenario-selection rule: a scenario is selectable
+    /// only when every declared Route and Vehicle reference resolves, and
+    /// every referenced Vehicle.txt has a valid BveTs Vehicle header.
+    /// This intentionally excludes scenarios that would require a separate
+    /// map or vehicle choice.
+    /// </summary>
+    private void FilterSelectableScenarios()
+    {
+        int hiddenCount = 0;
+        for (int i = scenarios.Count - 1; i >= 0; i--)
+        {
+            BveScenarioInfo scenario = scenarios[i];
+            string reason = GetScenarioSelectionFailure(scenario);
+            if (string.IsNullOrEmpty(reason)) continue;
+
+            if (scenario != null && scenarioCatalogDiagnostics.Count < 32)
+                scenarioCatalogDiagnostics.Add(
+                    "選択対象外: " + (scenario.SourceName ?? "(不明)") + " / " + reason);
+            scenarios.RemoveAt(i);
+            hiddenCount++;
+        }
+
+        if (hiddenCount > 0)
+            UnityEngine.Debug.Log("[BVE Scenario Catalog] BVE 5.8 の参照条件を満たさない " +
+                hiddenCount + " 件をシナリオ一覧から除外しました。");
+    }
+
+    private string GetScenarioSelectionFailure(BveScenarioInfo scenario)
+    {
+        if (scenario == null)
+            return "シナリオ情報がありません。";
+
+        if (scenario.Routes == null || scenario.Routes.Count == 0 ||
+            scenario.ResolvedRoutes == null ||
+            scenario.ResolvedRoutes.Count != scenario.Routes.Count)
+            return "Route の参照がありません、または解決できません。";
+
+        for (int i = 0; i < scenario.ResolvedRoutes.Count; i++)
+        {
+            BveResolvedReference route = scenario.ResolvedRoutes[i];
+            if (route == null || !route.Exists ||
+                string.IsNullOrWhiteSpace(route.ResolvedPath) ||
+                float.IsNaN(route.Weight) || float.IsInfinity(route.Weight) ||
+                route.Weight < 0f)
+                return route != null && !string.IsNullOrEmpty(route.Diagnostic)
+                    ? route.Diagnostic : "Route の参照先が不足しています。";
+        }
+
+        if (scenario.Vehicles == null || scenario.Vehicles.Count == 0 ||
+            scenario.ResolvedVehicles == null ||
+            scenario.ResolvedVehicles.Count != scenario.Vehicles.Count)
+            return "Vehicle の指定がありません、または解決できません。";
+
+        for (int i = 0; i < scenario.ResolvedVehicles.Count; i++)
+        {
+            BveResolvedReference vehicle = scenario.ResolvedVehicles[i];
+            if (vehicle == null || !vehicle.Exists ||
+                string.IsNullOrWhiteSpace(vehicle.ResolvedPath) ||
+                float.IsNaN(vehicle.Weight) || float.IsInfinity(vehicle.Weight) ||
+                vehicle.Weight < 0f)
+                return vehicle != null && !string.IsNullOrEmpty(vehicle.Diagnostic)
+                    ? vehicle.Diagnostic : "Vehicle の参照先が不足しています。";
+
+            if (!BveVehicleCatalog.ContainsPath(vehicleFiles, vehicle.ResolvedPath))
+                return "有効な BveTs Vehicle 2.00 形式の Vehicle.txt がありません: " +
+                    vehicle.ResolvedPath;
+        }
+
+        return string.Empty;
     }
 
     /// <summary>
