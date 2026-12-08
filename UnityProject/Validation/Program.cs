@@ -2638,10 +2638,10 @@ internal static class Program
     private static void TestManualVehicleCatalogSelection()
     {
         var tree = new InMemoryScenarioTree();
-        tree.Add("NoVehicle/Scenario.txt",
+        tree.Add("Scenario.txt",
             "BveTs Scenario\n" +
             "Title = Route Without Vehicle\n" +
-            "Route = Route.map\n");
+            "Route = NoVehicle/Route.map\n");
         tree.Add("NoVehicle/Route.map",
             "BveTs Map 2.02:utf-8\n" +
             "0; .Rail(0).Curve(0)\n" +
