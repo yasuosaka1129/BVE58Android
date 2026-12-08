@@ -133,7 +133,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
                 if (string.IsNullOrWhiteSpace(documentId) ||
                     string.IsNullOrWhiteSpace(displayName) ||
                     displayName == "." || displayName == ".." ||
-                    displayName.IndexOf('/') >= 0 || displayName.IndexOf('\\\\') >= 0)
+                    displayName.IndexOf('/') >= 0 || displayName.IndexOf('\\') >= 0)
                     continue;
 
                 string relativePath = parentPath.Length == 0
