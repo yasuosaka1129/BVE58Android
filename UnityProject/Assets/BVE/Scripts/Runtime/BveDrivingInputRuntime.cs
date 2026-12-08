@@ -1012,10 +1012,19 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 });
             top.Add(viewButton);
 
+            toolkitHudRoot.Add(top);
+
             Button settingsButton = BveRuntimeUiToolkit.CreateButton(
                 "⚙ 設定", ToggleDrivingSettings);
-            top.Add(settingsButton);
-            toolkitHudRoot.Add(top);
+            settingsButton.style.position = Position.Absolute;
+            settingsButton.style.left = new Length(42, LengthUnit.Percent);
+            settingsButton.style.top = 8;
+            settingsButton.style.width = new Length(16, LengthUnit.Percent);
+            settingsButton.style.height = 48;
+            settingsButton.style.backgroundColor =
+                new Color(0.12f, 0.18f, 0.24f, 0.72f);
+            settingsButton.style.fontSize = 19;
+            toolkitHudRoot.Add(settingsButton);
 
             toolkitSettingsPanel = BveRuntimeUiToolkit.CreatePanel(
                 new Color(0.025f, 0.045f, 0.07f, 0.94f));
