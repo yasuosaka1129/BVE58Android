@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 #if UNITY_2021_3_OR_NEWER
@@ -25,6 +26,13 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private string selectedVehiclePath = string.Empty;
     private string statusMessage = "Scenarios フォルダーを接続してください。";
     private bool driving;
+    private Coroutine catalogScanCoroutine;
+    private bool catalogScanRunning;
+    private bool cancelCatalogScan;
+    private float catalogProgress;
+    private string catalogPhase = string.Empty;
+    private int catalogCompleted;
+    private int catalogTotal = -1;
     private Vector2 scenarioScrollPosition;
     private Vector2 routeScrollPosition;
     private Vector2 vehicleScrollPosition;
@@ -41,6 +49,9 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private TextField toolkitVehicleSearchField;
     private Label toolkitStatusLabel;
     private Button toolkitLaunchButton;
+    private ProgressBar toolkitProgressBar;
+    private Label toolkitProgressLabel;
+    private Button toolkitCancelButton;
 #endif
 
     private void Awake()
@@ -85,7 +96,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             ResetFolderSelectionState();
             session.AttachTree(tree);
-            RefreshCatalog();
+            BeginCatalogScan();
         }
         catch (Exception ex)
         {
@@ -104,7 +115,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             ResetFolderSelectionState();
             session.AttachPersistedAndroidTreeUri(treeUri);
-            RefreshCatalog();
+            BeginCatalogScan();
         }
         catch (Exception ex)
         {
@@ -169,45 +180,191 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
     public void RefreshCatalog()
     {
+        if (!session.IsAttached)
+        {
+            statusMessage = "Scenarios フォルダーを先に選択してください。";
+            RefreshToolkitUI();
+            return;
+        }
+        BeginCatalogScan();
+    }
+
+    private void BeginCatalogScan()
+    {
+        if (!session.IsAttached) return;
+        if (catalogScanCoroutine != null)
+        {
+            cancelCatalogScan = true;
+            StopCoroutine(catalogScanCoroutine);
+            catalogScanCoroutine = null;
+        }
         ClearScenarioPreviewCache();
+        scenarioList.SetScenarios(null);
+        selectedScenarioIndex = -1;
+        selectedRouteIndex = 0;
+        selectedVehicleIndex = -1;
+        selectedVehiclePath = string.Empty;
+        cancelCatalogScan = false;
+        catalogScanRunning = true;
+        catalogProgress = 0f;
+        catalogPhase = "ファイル一覧を取得中";
+        catalogCompleted = 0;
+        catalogTotal = -1;
+        statusMessage = "Scenarios フォルダーを確認しています…";
+        catalogScanCoroutine = StartCoroutine(RunCatalogScan());
+        RefreshToolkitUI();
+    }
+
+    private IEnumerator RunCatalogScan()
+    {
+        var found = new List<BveScenarioInfo>();
+        var diagnostics = new List<string>();
+        System.Collections.IEnumerator scan = BveScenarioCatalog.ScanIncrementally(
+            session.AttachedTree, found, diagnostics,
+            (phase, completed, total) =>
+            {
+                catalogPhase = phase;
+                catalogCompleted = completed;
+                catalogTotal = total;
+                if (string.Equals(phase, "シナリオ情報を確認中",
+                    StringComparison.Ordinal))
+                {
+                    catalogProgress = total <= 0 ? 30f :
+                        30f + 60f * completed / total;
+                }
+                else if (string.Equals(phase, "シナリオ一覧を作成中",
+                    StringComparison.Ordinal))
+                {
+                    catalogProgress = 92f;
+                }
+                else
+                {
+                    // The total is not known during SAF enumeration. Keep the
+                    // percentage honest and show the actual discovered count.
+                    catalogProgress = 0f;
+                }
+            });
+
+        bool failed = false;
+        string failureMessage = string.Empty;
         try
         {
-            List<BveScenarioInfo> found = session.RefreshCatalog();
-            scenarioList.SetScenarios(found);
-            selectedScenarioIndex = scenarioList.SelectedIndex;
-            selectedRouteIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(
-                scenarioList.SelectedScenario);
-            selectedVehiclePath = session.VehiclePicker.SelectedEntry == null
-                ? string.Empty : session.VehiclePicker.SelectedEntry.RelativePath;
-            selectedVehicleIndex = string.IsNullOrEmpty(selectedVehiclePath)
-                ? -1 : FindVehicleFileIndex(selectedVehiclePath);
-            int scanErrorCount = session.ScenarioCatalogDiagnostics.Count;
-            if (found.Count == 0)
+            while (scan.MoveNext())
             {
-                statusMessage = scanErrorCount == 0
-                    ? "BVE Scenario ファイルが見つかりません。"
-                    : "シナリオが見つかりません。 " +
-                        session.ScenarioCatalogDiagnostics[0];
-            }
-            else
-            {
-                statusMessage = found.Count + " 件のシナリオを読み込みました。";
-                if (scanErrorCount > 1)
-                    statusMessage += " 追加の読み込みエラー: " +
-                        (scanErrorCount - 1) + " 件（詳細はログを確認してください）。";
+                if (cancelCatalogScan) break;
+                RefreshCatalogProgressUI();
+                yield return null;
             }
         }
         catch (Exception ex)
         {
-            // Do not leave cards from a previously selected folder visible
-            // after the new tree failed to enumerate.
-            scenarioList.SetScenarios(null);
-            selectedScenarioIndex = -1;
-            selectedRouteIndex = 0;
-            selectedVehicleIndex = -1;
-            selectedVehiclePath = string.Empty;
-            statusMessage = "一覧を更新できません: " + ex.Message;
+            failed = true;
+            failureMessage = ex.Message;
+            Debug.LogException(ex);
         }
+        finally
+        {
+            var disposable = scan as IDisposable;
+            if (disposable != null) disposable.Dispose();
+        }
+
+        if (cancelCatalogScan)
+        {
+            catalogScanRunning = false;
+            catalogScanCoroutine = null;
+            statusMessage = "Scenarios の読み込みをキャンセルしました。";
+            catalogPhase = string.Empty;
+            RefreshToolkitUI();
+            yield break;
+        }
+
+        if (failed)
+        {
+            catalogScanRunning = false;
+            catalogScanCoroutine = null;
+            scenarioList.SetScenarios(null);
+            statusMessage = "一覧を読み込めません: " + failureMessage;
+            catalogPhase = string.Empty;
+            RefreshToolkitUI();
+            yield break;
+        }
+
+        try
+        {
+            catalogPhase = "車両ファイルを確認中";
+            catalogProgress = 95f;
+            RefreshCatalogProgressUI();
+            session.ApplyScenarioCatalogResults(found, diagnostics);
+            ApplyCatalogResults(found);
+            catalogProgress = 100f;
+            catalogPhase = "読み込み完了";
+            catalogScanRunning = false;
+            catalogScanCoroutine = null;
+            RefreshCatalogProgressUI();
+        }
+        catch (Exception ex)
+        {
+            catalogScanRunning = false;
+            catalogScanCoroutine = null;
+            scenarioList.SetScenarios(null);
+            statusMessage = "一覧を更新できません: " + ex.Message;
+            catalogPhase = string.Empty;
+            Debug.LogException(ex);
+        }
+        RefreshToolkitUI();
+    }
+
+    private void ApplyCatalogResults(List<BveScenarioInfo> found)
+    {
+        scenarioList.SetScenarios(found);
+        selectedScenarioIndex = scenarioList.SelectedIndex;
+        selectedRouteIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(
+            scenarioList.SelectedScenario);
+        selectedVehiclePath = session.VehiclePicker.SelectedEntry == null
+            ? string.Empty : session.VehiclePicker.SelectedEntry.RelativePath;
+        selectedVehicleIndex = string.IsNullOrEmpty(selectedVehiclePath)
+            ? -1 : FindVehicleFileIndex(selectedVehiclePath);
+        int scanErrorCount = session.ScenarioCatalogDiagnostics.Count;
+        if (found.Count == 0)
+        {
+            statusMessage = scanErrorCount == 0
+                ? "BVE Scenario ファイルが見つかりません。"
+                : "シナリオが見つかりません。 " +
+                    session.ScenarioCatalogDiagnostics[0];
+        }
+        else
+        {
+            statusMessage = found.Count + " 件のシナリオを読み込みました。";
+            if (scanErrorCount > 1)
+                statusMessage += " 追加の読み込みエラー: " +
+                    (scanErrorCount - 1) + " 件（詳細はログを確認してください）。";
+        }
+    }
+
+    private void RefreshCatalogProgressUI()
+    {
+        if (toolkitProgressBar != null)
+            toolkitProgressBar.value = catalogProgress;
+        if (toolkitProgressLabel != null)
+        {
+            string count = catalogTotal < 0
+                ? catalogCompleted.ToString("N0") + " 件確認"
+                : catalogCompleted.ToString("N0") + " / " +
+                    catalogTotal.ToString("N0") + " 件";
+            string percent = catalogTotal < 0
+                ? "進捗率を集計中" : Mathf.RoundToInt(catalogProgress) + "%";
+            toolkitProgressLabel.text = catalogPhase + "  " + count +
+                "  " + percent;
+        }
+        if (toolkitCancelButton != null)
+            toolkitCancelButton.SetEnabled(catalogScanRunning);
+    }
+
+    private void CancelCatalogScan()
+    {
+        if (!catalogScanRunning) return;
+        cancelCatalogScan = true;
+        statusMessage = "読み込みをキャンセルしています…";
         RefreshToolkitUI();
     }
 
@@ -242,6 +399,28 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 statusMessage, 14, false);
             toolkitStatusLabel.style.marginBottom = 8;
             toolkitRoot.Add(toolkitStatusLabel);
+
+            toolkitProgressBar = new ProgressBar();
+            toolkitProgressBar.title = "Scenarios 読み込み";
+            toolkitProgressBar.lowValue = 0f;
+            toolkitProgressBar.highValue = 100f;
+            toolkitProgressBar.value = 0f;
+            toolkitProgressBar.style.marginBottom = 2;
+            toolkitRoot.Add(toolkitProgressBar);
+
+            var progressRow = new VisualElement();
+            progressRow.style.flexDirection = FlexDirection.Row;
+            progressRow.style.alignItems = Align.Center;
+            progressRow.style.marginBottom = 8;
+            toolkitProgressLabel = BveRuntimeUiToolkit.CreateLabel(
+                "待機中", 12, false);
+            toolkitProgressLabel.style.flexGrow = 1;
+            progressRow.Add(toolkitProgressLabel);
+            toolkitCancelButton = BveRuntimeUiToolkit.CreateButton(
+                "読み込みをキャンセル", CancelCatalogScan);
+            toolkitCancelButton.SetEnabled(false);
+            progressRow.Add(toolkitCancelButton);
+            toolkitRoot.Add(progressRow);
 
             toolkitSearchField = new TextField("シナリオ検索");
             toolkitSearchField.value = searchText;
@@ -321,6 +500,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         toolkitRoot.style.display = driving ? DisplayStyle.None : DisplayStyle.Flex;
         if (toolkitStatusLabel != null)
             toolkitStatusLabel.text = statusMessage ?? string.Empty;
+        RefreshCatalogProgressUI();
 
         toolkitScenarioCards.Clear();
         if (!session.IsAttached)
