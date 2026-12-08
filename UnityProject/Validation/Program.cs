@@ -3758,7 +3758,7 @@ internal static class Program
             "[Cab]\nPowerNotchCount = 5\nBrakeNotchCount = 8\n" +
             "[Ecb]\nMaximumPressure = 440000\n");
         tree.Add("Consist/Vehicle/curves/performance.txt",
-            "[Power]\nForce = power-force.csv\nCurrent = power-current.csv\n" +
+            "\uFEFF[Power]\nForce = power-force.csv\nCurrent = power-current.csv\n" +
             "[Brake]\nForce = brake-force.csv\nCurrent = brake-current.csv\n");
         string table = "BveTs Vehicle Performance Table 2.01:utf-8\n0,0\n50,100\n100,200\n";
         tree.Add("Consist/Vehicle/curves/power-force.csv", table);
