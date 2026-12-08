@@ -478,7 +478,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
             Button chooseFolderButton = BveRuntimeUiToolkit.CreateButton(
                 "Scenarios フォルダーを選択", OpenScenariosFolderPicker);
-            chooseFolderButton.style.width = new Length(49, LengthUnit.Percent);
+            chooseFolderButton.style.width = new Length(47, LengthUnit.Percent);
             chooseFolderButton.style.height = 52;
             chooseFolderButton.style.minHeight = 52;
             chooseFolderButton.style.flexShrink = 0;
@@ -487,7 +487,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
             Button refreshButton = BveRuntimeUiToolkit.CreateButton(
                 "一覧を更新", RefreshCatalog);
-            refreshButton.style.width = new Length(49, LengthUnit.Percent);
+            refreshButton.style.width = new Length(47, LengthUnit.Percent);
             refreshButton.style.height = 52;
             refreshButton.style.minHeight = 52;
             refreshButton.style.flexShrink = 0;
