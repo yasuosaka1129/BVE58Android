@@ -42,9 +42,9 @@ public static class BveVehicleCatalog
     }
 
     /// <summary>
-    /// Reads only Vehicle.txt files referenced by the discovered root-level
-    /// scenarios. If any scenario has no usable Vehicle reference, retain the
-    /// existing manual Vehicle.txt fallback by indexing Vehicle.txt candidates.
+    /// Reads only Vehicle.txt files explicitly referenced by root-level
+    /// scenarios. BVE 5.8 scenario selection does not offer an unrelated
+    /// manual vehicle picker, so unreferenced Vehicle.txt files are ignored.
     /// </summary>
     public static List<BveVehicleCatalogEntry> ScanReferenced(
         IBveScenarioTree tree, IList<BveScenarioInfo> scenarios,
@@ -52,20 +52,14 @@ public static class BveVehicleCatalog
     {
         if (tree == null) throw new ArgumentNullException(nameof(tree));
         var referencedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        bool needsManualFallback = scenarios == null || scenarios.Count == 0;
         if (scenarios != null)
         {
             for (int i = 0; i < scenarios.Count; i++)
             {
                 BveScenarioInfo scenario = scenarios[i];
-                if (scenario == null || scenario.ResolvedVehicles == null ||
-                    scenario.ResolvedVehicles.Count == 0)
-                {
-                    needsManualFallback = true;
+                if (scenario == null || scenario.ResolvedVehicles == null)
                     continue;
-                }
 
-                bool hasUsableReference = false;
                 for (int j = 0; j < scenario.ResolvedVehicles.Count; j++)
                 {
                     BveResolvedReference reference = scenario.ResolvedVehicles[j];
@@ -73,14 +67,11 @@ public static class BveVehicleCatalog
                         string.IsNullOrWhiteSpace(reference.ResolvedPath))
                         continue;
                     referencedPaths.Add(reference.ResolvedPath);
-                    hasUsableReference = true;
                 }
-                if (!hasUsableReference) needsManualFallback = true;
             }
         }
 
-        return ScanInternal(tree, needsManualFallback ? null : referencedPaths,
-            diagnostics);
+        return ScanInternal(tree, referencedPaths, diagnostics);
     }
 
     private static List<BveVehicleCatalogEntry> ScanInternal(
