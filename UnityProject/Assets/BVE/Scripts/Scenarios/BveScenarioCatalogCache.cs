@@ -5,8 +5,8 @@ using UnityEngine;
 
 /// <summary>
 /// Persistent, per-selected-folder cache for parsed scenario and Vehicle.txt
-/// metadata. It avoids repeating SAF traversal and text parsing on recent
-/// launches. A manual refresh always rebuilds the cache.
+/// metadata. It avoids repeating SAF traversal and text parsing for seven days.
+/// A manual refresh always rebuilds the cache.
 /// </summary>
 [Serializable]
 public sealed class BveScenarioCatalogCacheData
@@ -20,7 +20,7 @@ public sealed class BveScenarioCatalogCacheData
 
 public static class BveScenarioCatalogCache
 {
-    private const double MaximumAgeHours = 24.0;
+    private const double MaximumAgeHours = 24.0 * 7.0;
     private const string CacheFileName = "bve_scenario_catalog_cache.json";
 
     private static string CachePath
