@@ -706,7 +706,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 string cardText = title +
                     (string.IsNullOrWhiteSpace(info.RouteTitle) ? "" : "\n" + info.RouteTitle) +
                     "\n作者: " + (string.IsNullOrWhiteSpace(info.Author) ? "情報なし" : info.Author) +
-                    "\n" + GetDefaultReferenceLabel(info.ResolvedRoutes, "Route未指定");
+                    "\nRoute: " + GetDefaultReferenceLabel(info.ResolvedRoutes, "未指定") +
+                    "\nVehicle: " + GetDefaultReferenceLabel(info.ResolvedVehicles, "未指定");
 
                 var card = new VisualElement();
                 card.style.flexDirection = FlexDirection.Row;
