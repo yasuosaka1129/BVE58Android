@@ -46,6 +46,9 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         runtimeSkin.verticalScrollbar = new GUIStyle();
         runtimeSkin.horizontalScrollbarThumb = new GUIStyle();
         runtimeSkin.verticalScrollbarThumb = new GUIStyle();
+        // GUIUtility.BeginGUI runs before OnGUI. Assign the skin here so the
+        // player has a valid skin before Unity starts its first IMGUI event.
+        GUI.skin = runtimeSkin;
     }
 
     public BveScenarioSession Session { get { return session; } }
@@ -190,8 +193,6 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private void OnGUI()
     {
         if (driving) return;
-        if (runtimeSkin == null) return;
-        GUI.skin = runtimeSkin;
         if (Screen.width > Screen.height)
         {
             DrawLandscapePicker();
