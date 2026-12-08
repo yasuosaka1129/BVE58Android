@@ -247,26 +247,25 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
         bool failed = false;
         string failureMessage = string.Empty;
-        try
+        while (!cancelCatalogScan)
         {
-            while (scan.MoveNext())
+            bool hasNext = false;
+            try
             {
-                if (cancelCatalogScan) break;
-                RefreshCatalogProgressUI();
-                yield return null;
+                hasNext = scan.MoveNext();
             }
+            catch (Exception ex)
+            {
+                failed = true;
+                failureMessage = ex.Message;
+                Debug.LogException(ex);
+            }
+            if (failed || !hasNext) break;
+            RefreshCatalogProgressUI();
+            yield return null;
         }
-        catch (Exception ex)
-        {
-            failed = true;
-            failureMessage = ex.Message;
-            Debug.LogException(ex);
-        }
-        finally
-        {
-            var disposable = scan as IDisposable;
-            if (disposable != null) disposable.Dispose();
-        }
+        var disposable = scan as IDisposable;
+        if (disposable != null) disposable.Dispose();
 
         if (cancelCatalogScan)
         {
