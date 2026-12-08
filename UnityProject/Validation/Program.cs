@@ -131,7 +131,9 @@ internal static class Program
         tree.Add("Vehicles/Vehicle.txt", "BveTs Vehicle 2.02:utf-8\n");
         tree.Add("Main.txt",
             "BveTs Scenario\nTitle = Main Test\nRoute = Routes/route.txt\n");
-        tree.AddUnreadable("Vehicles/Unreadable.txt");
+        tree.Add("Nested/ShouldNotAppear.txt",
+            "BveTs Scenario\nTitle = Nested Scenario\nRoute = Routes/route.txt\n");
+        tree.AddUnreadable("Unreadable.txt");
 
         var diagnostics = new List<string>();
         List<BveScenarioInfo> scenarios = BveScenarioCatalog.Scan(tree, diagnostics);
@@ -140,7 +142,7 @@ internal static class Program
             "unreadable or unrelated text files were incorrectly shown as scenario cards");
         bool foundUnreadableDiagnostic = false;
         for (int i = 0; i < diagnostics.Count; i++)
-            if (diagnostics[i].Contains("Vehicles/Unreadable.txt"))
+            if (diagnostics[i].Contains("Unreadable.txt"))
                 foundUnreadableDiagnostic = true;
         Assert(foundUnreadableDiagnostic,
             "catalog scan did not report an unreadable text file separately");
