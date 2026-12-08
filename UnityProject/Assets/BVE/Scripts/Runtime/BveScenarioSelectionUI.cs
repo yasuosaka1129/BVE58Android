@@ -147,6 +147,14 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         if (!BveScenarioCatalogCache.TryLoad(treeUri, out cached))
             return false;
 
+        // Never keep an empty result as the only visible catalog. A previous
+        // scan may have run with a provider/encoding issue; retry the live scan.
+        if (cached.Scenarios == null || cached.Scenarios.Count == 0)
+        {
+            Debug.LogWarning("[BVE Scenario Cache] 空のScenario一覧を検出したため再スキャンします。");
+            return false;
+        }
+
         try
         {
             var cachedScenarios = new List<BveScenarioInfo>(cached.Scenarios);
@@ -405,8 +413,12 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             statusMessage = scanErrorCount == 0
                 ? "BVE Scenario ファイルが見つかりません。"
-                : "シナリオが見つかりません。 " +
-                    session.ScenarioCatalogDiagnostics[0];
+                : "シナリオが見つかりません。";
+            // Show the first-line samples and read failures directly on the
+            // device; the summary alone cannot explain a zero-header result.
+            int visibleDiagnostics = Math.Min(scanErrorCount, 4);
+            for (int i = 0; i < visibleDiagnostics; i++)
+                statusMessage += "\n" + session.ScenarioCatalogDiagnostics[i];
         }
         else
         {
