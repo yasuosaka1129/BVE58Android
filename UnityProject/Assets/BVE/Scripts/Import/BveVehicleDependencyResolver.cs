@@ -11,6 +11,9 @@ public sealed class BveVehicleDependencyResult
     public BveVehicleFileDocument Vehicle;
     public BveVehicleParametersDocument Parameters;
     public BveVehiclePerformanceFile PerformanceCurve;
+    public BveVehiclePerformanceLoader.Result Performance;
+    public BvePanel2ConfigDocument Panel2;
+    public BveVehicleSoundConfigLoader.Result Sound;
     public readonly Dictionary<string, BveResolvedReference> References =
         new Dictionary<string, BveResolvedReference>(StringComparer.OrdinalIgnoreCase);
     public readonly List<string> Diagnostics = new List<string>();
@@ -139,7 +142,88 @@ public static class BveVehicleDependencyResolver
 
         LoadRequiredDependency(tree, result, "Parameters");
         LoadRequiredDependency(tree, result, "PerformanceCurve");
+        LoadOptionalDependencies(tree, result, available);
         return result;
+    }
+
+    private static void LoadOptionalDependencies(
+        IBveScenarioTree tree, BveVehicleDependencyResult result, ISet<string> available)
+    {
+        BveResolvedReference performanceReference;
+        if (result.References.TryGetValue("PerformanceCurve", out performanceReference) &&
+            performanceReference != null && performanceReference.Exists)
+        {
+            try
+            {
+                result.Performance = BveVehiclePerformanceLoader.Load(
+                    tree, performanceReference.ResolvedPath);
+                if (result.Performance != null)
+                    result.Diagnostics.AddRange(result.Performance.Diagnostics);
+            }
+            catch (Exception ex)
+            {
+                result.Diagnostics.Add("性能テーブルの読み込みに失敗しました: " + ex.Message);
+            }
+        }
+
+        BveResolvedReference panelReference;
+        if (result.References.TryGetValue("Panel", out panelReference) &&
+            panelReference != null && panelReference.Exists)
+        {
+            try
+            {
+                result.Panel2 = BvePanel2ConfigLoader.Load(tree, panelReference.ResolvedPath);
+                if (result.Panel2 != null)
+                {
+                    result.Diagnostics.AddRange(result.Panel2.Diagnostics);
+                    if (result.Panel2.IsValid)
+                    {
+                        VerifyPanelImage(result.Panel2.DaytimeBackgroundPath, available, result.Diagnostics);
+                        VerifyPanelImage(result.Panel2.NighttimeBackgroundPath, available, result.Diagnostics);
+                        for (int i = 0; i < result.Panel2.Elements.Count; i++)
+                        {
+                            BvePanel2Element element = result.Panel2.Elements[i];
+                            VerifyPanelImage(element.DaytimeImagePath, available, result.Diagnostics);
+                            VerifyPanelImage(element.NighttimeImagePath, available, result.Diagnostics);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                result.Diagnostics.Add("Panel の読み込みに失敗しました: " + ex.Message);
+            }
+        }
+
+        BveResolvedReference soundReference;
+        if (result.References.TryGetValue("Sound", out soundReference) &&
+            soundReference != null && soundReference.Exists)
+        {
+            try
+            {
+                result.Sound = BveVehicleSoundConfigLoader.Load(tree, soundReference.ResolvedPath);
+                if (result.Sound != null)
+                    result.Diagnostics.AddRange(result.Sound.Diagnostics);
+            }
+            catch (Exception ex)
+            {
+                result.Diagnostics.Add("Sound の読み込みに失敗しました: " + ex.Message);
+            }
+        }
+    }
+
+    private static void VerifyPanelImage(
+        string path, ISet<string> available, List<string> diagnostics)
+    {
+        if (string.IsNullOrEmpty(path)) return;
+        string normalized;
+        if (!BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
+        {
+            diagnostics.Add("Panel の画像パスが Scenarios の範囲外です: " + path);
+            return;
+        }
+        if (available == null || !available.Contains(normalized))
+            diagnostics.Add("Panel の画像ファイルが見つかりません: " + normalized);
     }
 
     private static void LoadRequiredDependency(
