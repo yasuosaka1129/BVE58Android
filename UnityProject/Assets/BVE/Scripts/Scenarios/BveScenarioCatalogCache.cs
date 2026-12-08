@@ -21,7 +21,7 @@ public sealed class BveScenarioCatalogCacheData
 
 public static class BveScenarioCatalogCache
 {
-    private const int CurrentSchemaVersion = 2;
+    private const int CurrentSchemaVersion = 3;
     private const double MaximumAgeHours = 24.0 * 7.0;
     private const string CacheFileName = "bve_scenario_catalog_cache.json";
 
