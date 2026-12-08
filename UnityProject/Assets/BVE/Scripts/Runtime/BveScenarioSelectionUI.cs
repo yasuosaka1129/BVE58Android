@@ -425,11 +425,6 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             toolkitProgressTrack.style.height = 10;
             toolkitProgressTrack.style.marginBottom = 2;
             toolkitProgressTrack.style.backgroundColor = new Color(0.12f, 0.16f, 0.21f, 1f);
-            toolkitProgressTrack.style.borderTopLeftRadius = 5;
-            toolkitProgressTrack.style.borderTopRightRadius = 5;
-            toolkitProgressTrack.style.borderBottomLeftRadius = 5;
-            toolkitProgressTrack.style.borderBottomRightRadius = 5;
-            toolkitProgressTrack.style.overflow = Overflow.Hidden;
             toolkitProgressFill = new VisualElement();
             toolkitProgressFill.style.height = 10;
             toolkitProgressFill.style.width = new Length(0f, LengthUnit.Percent);
