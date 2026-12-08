@@ -512,10 +512,6 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             toolkitSettingsButton.style.height = 48;
             toolkitSettingsButton.style.backgroundColor =
                 new Color(0.12f, 0.18f, 0.24f, 0.72f);
-            toolkitSettingsButton.style.borderTopLeftRadius = 12;
-            toolkitSettingsButton.style.borderTopRightRadius = 12;
-            toolkitSettingsButton.style.borderBottomLeftRadius = 12;
-            toolkitSettingsButton.style.borderBottomRightRadius = 12;
             toolkitSettingsButton.style.fontSize = 19;
             toolkitRoot.Add(toolkitSettingsButton);
 
@@ -525,15 +521,10 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             toolkitSettingsPanel.style.left = new Length(20, LengthUnit.Percent);
             toolkitSettingsPanel.style.right = new Length(20, LengthUnit.Percent);
             toolkitSettingsPanel.style.top = 62;
-            toolkitSettingsPanel.style.maxHeight = new Length(82, LengthUnit.Percent);
+            toolkitSettingsPanel.style.height = new Length(78, LengthUnit.Percent);
             toolkitSettingsPanel.style.display = DisplayStyle.None;
-            toolkitSettingsPanel.style.borderTopLeftRadius = 14;
-            toolkitSettingsPanel.style.borderTopRightRadius = 14;
-            toolkitSettingsPanel.style.borderBottomLeftRadius = 14;
-            toolkitSettingsPanel.style.borderBottomRightRadius = 14;
 
             var settingsScroll = new ScrollView();
-            settingsScroll.style.maxHeight = new Length(78, LengthUnit.Percent);
             settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel("設定", 24, true));
             settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel("フォルダー・シナリオ", 19, true));
             Button chooseFolderButton = BveRuntimeUiToolkit.CreateButton(
