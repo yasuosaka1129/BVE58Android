@@ -32,22 +32,28 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     {
         // The simulator selection and driving interfaces are designed for landscape.
         Screen.orientation = ScreenOrientation.LandscapeLeft;
-        // Some Android player configurations do not provide the implicit IMGUI
-        // skin. Install an explicit runtime skin before any IMGUI controls run.
-        runtimeSkin = ScriptableObject.CreateInstance<GUISkin>();
-        runtimeSkin.name = "BVE Runtime UI Skin";
-        runtimeSkin.label = new GUIStyle();
-        runtimeSkin.button = new GUIStyle();
-        runtimeSkin.box = new GUIStyle();
-        runtimeSkin.textField = new GUIStyle();
-        runtimeSkin.textArea = new GUIStyle();
-        runtimeSkin.scrollView = new GUIStyle();
-        runtimeSkin.horizontalScrollbar = new GUIStyle();
-        runtimeSkin.verticalScrollbar = new GUIStyle();
-        runtimeSkin.horizontalScrollbarThumb = new GUIStyle();
-        runtimeSkin.verticalScrollbarThumb = new GUIStyle();
-        // GUIUtility.BeginGUI runs before OnGUI. Assign the skin here so the
-        // player has a valid skin before Unity starts its first IMGUI event.
+    }
+
+    private void EnsureRuntimeSkin()
+    {
+        if (runtimeSkin == null)
+        {
+            runtimeSkin = ScriptableObject.CreateInstance<GUISkin>();
+            runtimeSkin.name = "BVE Runtime UI Skin";
+            runtimeSkin.label = new GUIStyle();
+            runtimeSkin.button = new GUIStyle();
+            runtimeSkin.box = new GUIStyle();
+            runtimeSkin.textField = new GUIStyle();
+            runtimeSkin.textArea = new GUIStyle();
+            runtimeSkin.scrollView = new GUIStyle();
+            runtimeSkin.horizontalScrollbar = new GUIStyle();
+            runtimeSkin.verticalScrollbar = new GUIStyle();
+            runtimeSkin.horizontalScrollbarThumb = new GUIStyle();
+            runtimeSkin.verticalScrollbarThumb = new GUIStyle();
+        }
+
+        // Unity resets GUI.skin at the start of every IMGUI pass. Assign a
+        // custom skin only after BeginGUI has completed, inside OnGUI itself.
         GUI.skin = runtimeSkin;
     }
 
@@ -192,6 +198,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
     private void OnGUI()
     {
+        EnsureRuntimeSkin();
         if (driving) return;
         if (Screen.width > Screen.height)
         {
