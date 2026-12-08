@@ -1,5 +1,8 @@
 using System;
 using UnityEngine;
+#if UNITY_2021_3_OR_NEWER
+using UnityEngine.UIElements;
+#endif
 
 /// <summary>
 /// Five independently adjustable Android graphics controls.
@@ -22,12 +25,22 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
     private float fpsFrameTimeTotal;
     private int fpsFrameCount;
     private float displayedFps;
+#if UNITY_2021_3_OR_NEWER
+    private UIDocument toolkitDocument;
+    private PanelSettings toolkitPanelSettings;
+    private VisualElement toolkitRoot;
+    private VisualElement toolkitSettingsPanel;
+    private Label toolkitFpsLabel;
+#endif
 
     private void Awake()
     {
         Active = this;
         LoadSettings();
         Apply();
+#if UNITY_2021_3_OR_NEWER
+        BuildToolkitSettingsUI();
+#endif
     }
 
     public void SetDrawDistanceLevel(int value)
@@ -80,9 +93,113 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
             fpsFrameTimeTotal = 0f;
             fpsFrameCount = 0;
             fpsRefreshElapsed = 0f;
+#if UNITY_2021_3_OR_NEWER
+            RefreshToolkitFps();
+#endif
         }
     }
 
+#if UNITY_2021_3_OR_NEWER
+    private void BuildToolkitSettingsUI()
+    {
+        try
+        {
+            toolkitDocument = BveRuntimeUiToolkit.CreateDocument(
+                transform, "BVE Graphics Settings UI", 45, out toolkitPanelSettings);
+            toolkitRoot = toolkitDocument.rootVisualElement;
+            BveRuntimeUiToolkit.ConfigureFullScreenRoot(
+                toolkitRoot, new Color(0f, 0f, 0f, 0f));
+
+            var top = new VisualElement();
+            top.style.position = Position.Absolute;
+            top.style.left = 12;
+            top.style.top = 10;
+            top.style.flexDirection = FlexDirection.Row;
+            top.style.alignItems = Align.Center;
+
+            toolkitFpsLabel = BveRuntimeUiToolkit.CreateLabel(
+                "FPS: --", 16, true);
+            toolkitFpsLabel.style.backgroundColor =
+                new Color(0.02f, 0.035f, 0.05f, 0.82f);
+            toolkitFpsLabel.style.paddingLeft = 8;
+            toolkitFpsLabel.style.paddingRight = 8;
+            top.Add(toolkitFpsLabel);
+            top.Add(BveRuntimeUiToolkit.CreateButton("画質設定", () =>
+            {
+                settingsVisible = !settingsVisible;
+                UpdateToolkitSettingsVisibility();
+            }));
+            toolkitRoot.Add(top);
+
+            toolkitSettingsPanel = BveRuntimeUiToolkit.CreatePanel(
+                new Color(0.025f, 0.045f, 0.07f, 0.95f));
+            toolkitSettingsPanel.style.position = Position.Absolute;
+            toolkitSettingsPanel.style.left = 12;
+            toolkitSettingsPanel.style.top = 64;
+            toolkitSettingsPanel.style.width = 360;
+            toolkitSettingsPanel.style.display = DisplayStyle.None;
+            toolkitSettingsPanel.Add(BveRuntimeUiToolkit.CreateLabel(
+                "グラフィック設定（各1～10）", 18, true));
+
+            AddToolkitQualitySlider(toolkitSettingsPanel, "描画距離",
+                DrawDistanceLevel, SetDrawDistanceLevel);
+            AddToolkitQualitySlider(toolkitSettingsPanel, "影の品質",
+                ShadowQualityLevel, SetShadowQualityLevel);
+            AddToolkitQualitySlider(toolkitSettingsPanel, "モデル品質",
+                ModelQualityLevel, SetModelQualityLevel);
+            AddToolkitQualitySlider(toolkitSettingsPanel, "テクスチャ品質",
+                TextureQualityLevel, SetTextureQualityLevel);
+            AddToolkitQualitySlider(toolkitSettingsPanel, "描画効果",
+                EffectsQualityLevel, SetEffectsQualityLevel);
+
+            toolkitRoot.Add(toolkitSettingsPanel);
+            RefreshToolkitFps();
+            UpdateToolkitSettingsVisibility();
+        }
+        catch (Exception ex)
+        {
+            Debug.LogException(ex);
+        }
+    }
+
+    private static void AddToolkitQualitySlider(
+        VisualElement parent, string title, int initialValue, Action<int> setter)
+    {
+        var slider = new Slider(title, 1f, 10f);
+        slider.value = initialValue;
+        slider.style.marginLeft = 8;
+        slider.style.marginRight = 8;
+        slider.RegisterValueChangedCallback(evt =>
+        {
+            int next = Mathf.RoundToInt(evt.newValue);
+            setter(next);
+        });
+        parent.Add(slider);
+    }
+
+    private void RefreshToolkitFps()
+    {
+        if (toolkitFpsLabel != null)
+            toolkitFpsLabel.text = "FPS: " + displayedFps.ToString("0");
+    }
+
+    private void UpdateToolkitSettingsVisibility()
+    {
+        if (toolkitSettingsPanel != null)
+            toolkitSettingsPanel.style.display = settingsVisible
+                ? DisplayStyle.Flex : DisplayStyle.None;
+    }
+
+    private void OnDestroyToolkitSettingsUI()
+    {
+        if (toolkitPanelSettings != null)
+            Destroy(toolkitPanelSettings);
+        toolkitPanelSettings = null;
+        toolkitDocument = null;
+        toolkitRoot = null;
+    }
+#endif
+#if !UNITY_2021_3_OR_NEWER
     private void OnGUI()
     {
         GUI.Label(new Rect(12f, 58f, 180f, 28f),
@@ -113,6 +230,8 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
         if (next != value)
             setter(next);
     }
+
+#endif
 
     private void LoadSettings()
     {
