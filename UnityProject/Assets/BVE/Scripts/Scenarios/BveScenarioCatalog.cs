@@ -195,6 +195,8 @@ public static class BveScenarioCatalog
                 textPaths.Add(allPaths[i]);
 
         int scenarioHeaderCount = 0;
+        int readableTextCount = 0;
+        int emptyTextCount = 0;
         var headerMissSamples = new List<string>();
         for (int i = 0; i < textPaths.Count; i++)
         {
@@ -210,8 +212,15 @@ public static class BveScenarioCatalog
                 scanDiagnostics?.Add(relativePath + ": ファイルを読み込めません: " + ex.Message);
             }
 
-            if (bytes != null && bytes.Length > 0)
+            if (bytes == null || bytes.Length == 0)
             {
+                emptyTextCount++;
+                scanDiagnostics?.Add(relativePath +
+                    (bytes == null ? ": 読み込み結果が null です。" : ": ファイルが空です。"));
+            }
+            else
+            {
+                readableTextCount++;
                 try
                 {
                     string text = BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
@@ -258,8 +267,10 @@ public static class BveScenarioCatalog
         }
 
         string summary = "Scenarios スキャン結果: ファイル " + allPaths.Count +
-            " 件 / .txt " + textPaths.Count + " 件 / BveTs Scenario ヘッダー " +
-            scenarioHeaderCount + " 件 / 登録 " + scenarios.Count + " 件。";
+            " 件 / 直下 .txt " + textPaths.Count + " 件 / 読取成功 " +
+            readableTextCount + " 件 / 空ファイル " + emptyTextCount +
+            " 件 / BveTs Scenario ヘッダー " + scenarioHeaderCount +
+            " 件 / 登録 " + scenarios.Count + " 件。";
         scanDiagnostics?.Insert(0, summary);
         if (scanDiagnostics != null)
         {
