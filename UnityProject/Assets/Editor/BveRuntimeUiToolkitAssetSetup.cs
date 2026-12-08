@@ -42,7 +42,7 @@ public static class BveRuntimeUiToolkitAssetSetup
             AssetDatabase.CreateAsset(panelSettings, PanelSettingsPath);
         }
 
-        panelSettings.name = "BVE Runtime Panel Settings";
+        panelSettings.name = "RuntimePanelSettings";
         panelSettings.themeStyleSheet = theme;
         panelSettings.scaleMode = PanelScaleMode.ScaleWithScreenSize;
         panelSettings.referenceResolution = new Vector2Int(1920, 1080);
