@@ -21,6 +21,8 @@ public static class BveRuntimeUiToolkit
         panelSettings.scaleMode = PanelScaleMode.ScaleWithScreenSize;
         panelSettings.referenceResolution = new Vector2Int(1920, 1080);
         panelSettings.screenMatchMode = PanelScreenMatchMode.Expand;
+        panelSettings.sortingOrder = sortingOrder;
+        panelSettings.clearColor = false;
 
         var host = new GameObject(objectName);
         host.transform.SetParent(parent, false);
