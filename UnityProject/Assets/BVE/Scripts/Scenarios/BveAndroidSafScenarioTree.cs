@@ -11,12 +11,22 @@ using UnityEngine;
 /// permission before constructing this class. All returned paths are relative
 /// to that selected tree; this adapter never writes or deletes user files.
 /// </summary>
-public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
+public sealed class BveAndroidSafScenarioTree : IBveScenarioTree, IBveScenarioTreeProgress
 {
     private readonly string treeUriString;
     private readonly Dictionary<string, string> documentUris =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     private bool enumerated;
+    private int currentDirectoryProgressPercent;
+    private string currentDirectoryPath = string.Empty;
+    public int CurrentDirectoryProgressPercent
+    {
+        get { return currentDirectoryProgressPercent; }
+    }
+    public string CurrentDirectoryPath
+    {
+        get { return currentDirectoryPath; }
+    }
     private readonly HashSet<string> visitedDirectoryIds =
         new HashSet<string>(StringComparer.Ordinal);
 
@@ -123,8 +133,14 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
             if (idColumn < 0 || nameColumn < 0 || typeColumn < 0)
                 throw new IOException("SAF provider が必要なファイル情報を返しません。");
 
+            currentDirectoryPath = parentPath;
+            int directoryEntryCount = cursor.Call<int>("getCount");
+            currentDirectoryProgressPercent = directoryEntryCount <= 0 ? 100 : 0;
             while (cursor.Call<bool>("moveToNext"))
             {
+                int position = cursor.Call<int>("getPosition") + 1;
+                currentDirectoryProgressPercent = directoryEntryCount <= 0 ? 100 :
+                    Math.Min(100, position * 100 / directoryEntryCount);
                 if (documentUris.Count >= 200000)
                     throw new IOException("Scenarios 内のファイル数が20万件を超えました。");
                 string documentId = cursor.Call<string>("getString", idColumn);
