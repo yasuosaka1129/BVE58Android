@@ -42,6 +42,35 @@ public sealed class BveScenarioReference
 /// </summary>
 public static class BveScenarioParser
 {
+
+    /// <summary>
+    /// Recognizes the scenario signature after removing Unicode preamble,
+    /// zero-width formatting characters and leading whitespace.
+    /// </summary>
+    public static bool IsScenarioHeaderLine(string line)
+    {
+        if (string.IsNullOrEmpty(line)) return false;
+
+        int start = 0;
+        while (start < line.Length)
+        {
+            char ch = line[start];
+            if (char.IsWhiteSpace(ch) || ch == '\\uFEFF' || ch == '\\u200B' ||
+                ch == '\\u200C' || ch == '\\u200D' || ch == '\\u2060' ||
+                ch == '\\u0000')
+            {
+                start++;
+                continue;
+            }
+            break;
+        }
+
+        const string signature = "BveTs Scenario";
+        if (line.Length - start < signature.Length) return false;
+        return string.Compare(line, start, signature, 0, signature.Length,
+            StringComparison.OrdinalIgnoreCase) == 0;
+    }
+
     public static BveScenarioInfo Parse(string sourceName, string text)
     {
         var result = new BveScenarioInfo { SourceName = sourceName ?? string.Empty };
@@ -63,7 +92,7 @@ public static class BveScenarioParser
 
             if (!headerFound)
             {
-                if (raw.StartsWith("BveTs Scenario", StringComparison.OrdinalIgnoreCase))
+                if (IsScenarioHeaderLine(raw))
                 {
                     headerFound = true;
                     continue;
