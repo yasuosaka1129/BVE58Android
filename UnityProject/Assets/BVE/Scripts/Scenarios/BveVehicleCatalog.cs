@@ -93,65 +93,47 @@ public static class BveVehicleCatalog
     private static BveVehicleCatalogEntry ReadReferencedVehicle(
         IBveScenarioTree tree, string normalizedPath, IList<string> diagnostics)
     {
-        byte[] bytes;
-        try
-        {
-            bytes = tree.ReadAllBytes(normalizedPath);
-        }
-        catch (Exception ex)
+        BveVehicleDependencyResult loaded =
+            BveVehicleDependencyResolver.Load(tree, normalizedPath);
+        if (loaded == null || !loaded.HasValidVehicleHeader)
         {
             if (diagnostics != null)
-                diagnostics.Add(normalizedPath + " を読み込めません: " + ex.Message);
-            return null;
-        }
-
-        if (bytes == null || bytes.Length == 0 || bytes.Length > MaximumFileBytes)
-        {
-            if (diagnostics != null)
-                diagnostics.Add(normalizedPath + " は空、またはサイズ上限を超えています。");
-            return null;
-        }
-
-        try
-        {
-            string decoded = DecodeVehicleText(bytes);
-            BveVehicleFileDocument document =
-                BveVehicleFileParser.Parse(normalizedPath, decoded);
-            if (!string.Equals(document.Header, "BveTs Vehicle 2.00",
-                StringComparison.OrdinalIgnoreCase))
             {
-                if (diagnostics != null)
-                {
-                    string firstLine = FirstNonEmptyLine(decoded);
-                    if (firstLine.Length > 100)
-                        firstLine = firstLine.Substring(0, 100) + "...";
-                    diagnostics.Add(normalizedPath +
-                        " のヘッダーが BveTs Vehicle 2.00 ではありません。先頭行=[" +
-                        firstLine + "]");
-                    for (int i = 0; i < document.Diagnostics.Count && i < 3; i++)
-                        diagnostics.Add(normalizedPath + ": " + document.Diagnostics[i]);
-                }
-                return null;
+                if (loaded != null)
+                    for (int i = 0; i < loaded.Diagnostics.Count && i < 8; i++)
+                        diagnostics.Add(normalizedPath + ": " + loaded.Diagnostics[i]);
+                else
+                    diagnostics.Add(normalizedPath + " を車両ファイルとして読み込めません。");
             }
-
-            string directory = GetDirectory(normalizedPath);
-            string display = directory.Length == 0
-                ? normalizedPath
-                : directory + " / " + GetFileName(normalizedPath);
-            return new BveVehicleCatalogEntry
-            {
-                RelativePath = normalizedPath,
-                DisplayName = display,
-                HasPerformanceCurve = document.Get("PerformanceCurve") != null,
-                HasParameters = document.Get("Parameters") != null
-            };
-        }
-        catch (Exception ex)
-        {
-            if (diagnostics != null)
-                diagnostics.Add(normalizedPath + " の車両形式を確認できません: " + ex.Message);
             return null;
         }
+
+        if (diagnostics != null)
+        {
+            for (int i = 0; i < loaded.Diagnostics.Count && i < 12; i++)
+                diagnostics.Add(normalizedPath + ": " + loaded.Diagnostics[i]);
+        }
+
+        string directory = GetDirectory(normalizedPath);
+        string display = directory.Length == 0
+            ? normalizedPath
+            : directory + " / " + GetFileName(normalizedPath);
+        BveResolvedReference performance;
+        BveResolvedReference parameters;
+        bool hasPerformance = loaded.References.TryGetValue(
+            "PerformanceCurve", out performance) &&
+            performance != null && performance.Exists;
+        bool hasParameters = loaded.References.TryGetValue(
+            "Parameters", out parameters) &&
+            parameters != null && parameters.Exists;
+
+        return new BveVehicleCatalogEntry
+        {
+            RelativePath = normalizedPath,
+            DisplayName = display,
+            HasPerformanceCurve = hasPerformance,
+            HasParameters = hasParameters
+        };
     }
 
     /// <summary>
