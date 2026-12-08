@@ -121,6 +121,11 @@ internal static class Program
 
     private static void TestScenarioCatalogScanDiagnostics()
     {
+        Assert(BveScenarioParser.IsScenarioHeaderLine("BveTs Scenario 2.00") &&
+            BveScenarioParser.IsScenarioHeaderLine("\uFEFF  BveTs Scenario 2.00") &&
+            BveScenarioParser.IsScenarioHeaderLine("\u200BBveTs Scenario 2.00"),
+            "scenario header detection rejected BOM, zero-width prefix or version text");
+
         var tree = new InMemoryScenarioTree();
         tree.Add("Routes/route.txt", "BveTs Map 2.02:utf-8\n0; .Curve(0)\n");
         tree.Add("Vehicles/Vehicle.txt", "BveTs Vehicle 2.02:utf-8\n");
