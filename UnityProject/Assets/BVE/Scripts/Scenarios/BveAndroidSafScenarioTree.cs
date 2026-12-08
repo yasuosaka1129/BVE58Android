@@ -219,27 +219,21 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree, IBveScenarioTr
 
             using (var output = new MemoryStream())
             {
-                byte[] buffer = new byte[8192];
+                // Do not pass a C# byte[] to InputStream.read(byte[]) through
+                // AndroidJavaObject.Call. Unity marshals that array to a Java
+                // byte[], and writes made by Java are not reliably copied back
+                // into the original managed array on all Unity/Android runtimes.
+                // The old code therefore received a positive byte count but
+                // copied the still-zero-filled C# buffer, producing [NUL] text.
+                // Read through InputStream.read() instead; its returned integer
+                // is the actual unsigned byte value (or -1 at end of stream).
                 int total = 0;
                 while (true)
                 {
-                    int count = stream.Call<int>("read", buffer);
-                    if (count < 0) break;
-                    if (count == 0)
-                    {
-                        // A few document providers can return a zero-length
-                        // read for a non-empty buffer. Fall back to a single
-                        // byte read so the loop cannot spin forever.
-                        int singleByte = stream.Call<int>("read");
-                        if (singleByte < 0) break;
-                        output.WriteByte((byte)singleByte);
-                        total++;
-                    }
-                    else
-                    {
-                        output.Write(buffer, 0, count);
-                        total += count;
-                    }
+                    int value = stream.Call<int>("read");
+                    if (value < 0) break;
+                    output.WriteByte((byte)value);
+                    total++;
                     if (total > 536870912)
                         throw new IOException("ファイルが512MBの上限を超えています: " + normalized);
                 }
