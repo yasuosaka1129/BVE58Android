@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+#if UNITY_2021_3_OR_NEWER
+using UnityEngine.UIElements;
+#endif
 
 /// <summary>
 /// First in-game scenario and vehicle selection screen. The screen is attached
@@ -26,36 +29,40 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private Vector2 routeScrollPosition;
     private Vector2 vehicleScrollPosition;
     private Vector2 portraitContentScrollPosition;
+#if !UNITY_2021_3_OR_NEWER
     private GUISkin runtimeSkin;
+#else
+    private UIDocument toolkitDocument;
+    private PanelSettings toolkitPanelSettings;
+    private VisualElement toolkitRoot;
+    private ScrollView toolkitScenarioCards;
+    private ScrollView toolkitDetails;
+    private TextField toolkitSearchField;
+    private TextField toolkitVehicleSearchField;
+    private Label toolkitStatusLabel;
+    private Button toolkitLaunchButton;
+#endif
 
     private void Awake()
     {
         // The simulator selection and driving interfaces are designed for landscape.
         Screen.orientation = ScreenOrientation.LandscapeLeft;
+#if UNITY_2021_3_OR_NEWER
+        BuildToolkitUI();
+#endif
     }
 
+#if !UNITY_2021_3_OR_NEWER
     private void EnsureRuntimeSkin()
     {
         if (runtimeSkin == null)
         {
             runtimeSkin = ScriptableObject.CreateInstance<GUISkin>();
             runtimeSkin.name = "BVE Runtime UI Skin";
-            runtimeSkin.label = new GUIStyle();
-            runtimeSkin.button = new GUIStyle();
-            runtimeSkin.box = new GUIStyle();
-            runtimeSkin.textField = new GUIStyle();
-            runtimeSkin.textArea = new GUIStyle();
-            runtimeSkin.scrollView = new GUIStyle();
-            runtimeSkin.horizontalScrollbar = new GUIStyle();
-            runtimeSkin.verticalScrollbar = new GUIStyle();
-            runtimeSkin.horizontalScrollbarThumb = new GUIStyle();
-            runtimeSkin.verticalScrollbarThumb = new GUIStyle();
         }
-
-        // Unity resets GUI.skin at the start of every IMGUI pass. Assign a
-        // custom skin only after BeginGUI has completed, inside OnGUI itself.
         GUI.skin = runtimeSkin;
     }
+#endif
 
     public BveScenarioSession Session { get { return session; } }
     public bool IsDriving { get { return driving; } }
@@ -66,6 +73,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     {
         driving = false;
         statusMessage = "運転を終了しました。次の路線・車両を選択できます。";
+        RefreshToolkitUI();
     }
 
     public void AttachScenarioTree(IBveScenarioTree tree)
@@ -80,6 +88,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             statusMessage = "フォルダーを読み込めません: " + ex.Message;
         }
+        RefreshToolkitUI();
     }
 
     /// <summary>
@@ -98,6 +107,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             statusMessage = "Scenarios フォルダーを接続できません: " + ex.Message;
         }
+        RefreshToolkitUI();
     }
 
     private void ResetFolderSelectionState()
@@ -121,12 +131,14 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     public void OnSafFolderPickerCancelled(string unused)
     {
         statusMessage = "フォルダー選択はキャンセルされました。";
+        RefreshToolkitUI();
     }
 
     public void OnSafFolderPickerFailed(string message)
     {
         statusMessage = string.IsNullOrWhiteSpace(message)
             ? "フォルダーの読み取り権限を保存できませんでした。" : message;
+        RefreshToolkitUI();
     }
 
     private void OpenScenariosFolderPicker()
@@ -194,8 +206,273 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             selectedVehiclePath = string.Empty;
             statusMessage = "一覧を更新できません: " + ex.Message;
         }
+        RefreshToolkitUI();
     }
 
+#if UNITY_2021_3_OR_NEWER
+    private void BuildToolkitUI()
+    {
+        try
+        {
+            toolkitDocument = BveRuntimeUiToolkit.CreateDocument(
+                transform, "BVE Scenario Selection UI", 10,
+                out toolkitPanelSettings);
+            toolkitRoot = toolkitDocument.rootVisualElement;
+            BveRuntimeUiToolkit.ConfigureFullScreenRoot(
+                toolkitRoot, new Color(0.025f, 0.04f, 0.065f, 1f));
+
+            var header = new VisualElement();
+            header.style.flexDirection = FlexDirection.Row;
+            header.style.alignItems = Align.Center;
+            header.style.justifyContent = Justify.SpaceBetween;
+            header.style.marginBottom = 10;
+            var heading = BveRuntimeUiToolkit.CreateLabel(
+                "BVE 5.8 ANDROID  /  路線・シナリオ選択", 24, true);
+            heading.style.flexGrow = 1;
+            header.Add(heading);
+            header.Add(BveRuntimeUiToolkit.CreateButton(
+                "Scenarios フォルダーを選択", OpenScenariosFolderPicker));
+            header.Add(BveRuntimeUiToolkit.CreateButton(
+                "一覧を更新", RefreshCatalog));
+            toolkitRoot.Add(header);
+
+            toolkitStatusLabel = BveRuntimeUiToolkit.CreateLabel(
+                statusMessage, 14, false);
+            toolkitStatusLabel.style.marginBottom = 8;
+            toolkitRoot.Add(toolkitStatusLabel);
+
+            toolkitSearchField = new TextField("シナリオ検索");
+            toolkitSearchField.value = searchText;
+            toolkitSearchField.style.marginBottom = 8;
+            toolkitSearchField.RegisterValueChangedCallback(evt =>
+            {
+                searchText = evt.newValue ?? string.Empty;
+                scenarioList.SetFilter(searchText);
+                selectedScenarioIndex = scenarioList.SelectedIndex;
+                selectedRouteIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(
+                    scenarioList.SelectedScenario);
+                RefreshToolkitUI();
+            });
+            toolkitRoot.Add(toolkitSearchField);
+
+            var body = new VisualElement();
+            body.style.flexDirection = FlexDirection.Row;
+            body.style.flexGrow = 1;
+            body.style.minHeight = 0;
+
+            var leftPanel = BveRuntimeUiToolkit.CreatePanel(
+                new Color(0.055f, 0.085f, 0.12f, 1f));
+            leftPanel.style.width = new Length(42, LengthUnit.Percent);
+            leftPanel.style.flexGrow = 1;
+            leftPanel.style.flexDirection = FlexDirection.Column;
+            leftPanel.Add(BveRuntimeUiToolkit.CreateLabel("シナリオ一覧", 18, true));
+            toolkitScenarioCards = new ScrollView();
+            toolkitScenarioCards.style.flexGrow = 1;
+            toolkitScenarioCards.style.minHeight = 0;
+            leftPanel.Add(toolkitScenarioCards);
+            body.Add(leftPanel);
+
+            var rightPanel = BveRuntimeUiToolkit.CreatePanel(
+                new Color(0.065f, 0.095f, 0.13f, 1f));
+            rightPanel.style.width = new Length(58, LengthUnit.Percent);
+            rightPanel.style.flexGrow = 1;
+            rightPanel.style.flexDirection = FlexDirection.Column;
+            rightPanel.Add(BveRuntimeUiToolkit.CreateLabel("シナリオ詳細・車両選択", 18, true));
+            toolkitDetails = new ScrollView();
+            toolkitDetails.style.flexGrow = 1;
+            toolkitDetails.style.minHeight = 0;
+            rightPanel.Add(toolkitDetails);
+            body.Add(rightPanel);
+            toolkitRoot.Add(body);
+
+            var footer = new VisualElement();
+            footer.style.flexDirection = FlexDirection.Row;
+            footer.style.justifyContent = Justify.FlexEnd;
+            footer.style.alignItems = Align.Center;
+            footer.style.marginTop = 8;
+            toolkitLaunchButton = BveRuntimeUiToolkit.CreateButton(
+                "選択したシナリオで運転開始", () =>
+                {
+                    StartSelectedRoute();
+                    RefreshToolkitUI();
+                });
+            toolkitLaunchButton.style.minWidth = 240;
+            toolkitLaunchButton.style.height = 50;
+            footer.Add(toolkitLaunchButton);
+            toolkitRoot.Add(footer);
+
+            RefreshToolkitUI();
+        }
+        catch (Exception ex)
+        {
+            statusMessage = "画面の初期化に失敗しました: " + ex.Message;
+            Debug.LogException(ex);
+        }
+    }
+
+    private void RefreshToolkitUI()
+    {
+        if (toolkitRoot == null || toolkitScenarioCards == null ||
+            toolkitDetails == null)
+            return;
+
+        toolkitRoot.style.display = driving ? DisplayStyle.None : DisplayStyle.Flex;
+        if (toolkitStatusLabel != null)
+            toolkitStatusLabel.text = statusMessage ?? string.Empty;
+
+        toolkitScenarioCards.Clear();
+        if (!session.IsAttached)
+        {
+            toolkitScenarioCards.Add(BveRuntimeUiToolkit.CreateLabel(
+                "Scenarios フォルダーを選択してください。", 18));
+            toolkitScenarioCards.Add(BveRuntimeUiToolkit.CreateLabel(
+                "選択したフォルダー内のBVE Scenario形式の .txt を検索します。", 14));
+        }
+        else
+        {
+            IList<BveScenarioInfo> entries = scenarioList.VisibleScenarios;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                int itemIndex = i;
+                BveScenarioInfo info = entries[i];
+                string title = string.IsNullOrWhiteSpace(info.Title)
+                    ? info.SourceName : info.Title;
+                string cardText = title +
+                    (string.IsNullOrWhiteSpace(info.RouteTitle) ? "" : "\n" + info.RouteTitle) +
+                    "\n作者: " + (string.IsNullOrWhiteSpace(info.Author) ? "情報なし" : info.Author) +
+                    "\n" + GetDefaultReferenceLabel(info.ResolvedRoutes, "Route未指定");
+                Button card = BveRuntimeUiToolkit.CreateButton(cardText, () =>
+                {
+                    scenarioList.Select(itemIndex);
+                    selectedScenarioIndex = scenarioList.SelectedIndex;
+                    selectedRouteIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(info);
+                    StartScenarioCard(info);
+                    RefreshToolkitUI();
+                });
+                card.style.height = 88;
+                card.style.unityTextAlign = TextAnchor.MiddleLeft;
+                card.style.backgroundColor = itemIndex == scenarioList.SelectedIndex
+                    ? new Color(0.12f, 0.31f, 0.42f, 1f)
+                    : new Color(0.09f, 0.14f, 0.19f, 1f);
+                toolkitScenarioCards.Add(card);
+            }
+
+            if (entries.Count == 0)
+                toolkitScenarioCards.Add(BveRuntimeUiToolkit.CreateLabel(
+                    "シナリオが見つかりません。検索条件またはフォルダーを確認してください。", 16));
+        }
+
+        toolkitDetails.Clear();
+        BveScenarioInfo selected = scenarioList.SelectedScenario;
+        if (selected == null)
+        {
+            toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
+                "左側のシナリオを選択してください。", 17));
+        }
+        else
+        {
+            string title = string.IsNullOrWhiteSpace(selected.Title)
+                ? selected.SourceName : selected.Title;
+            toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(title, 22, true));
+            toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
+                "路線: " + (selected.RouteTitle ?? string.Empty), 15));
+            toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
+                "作者: " + (selected.Author ?? string.Empty), 15));
+            if (!string.IsNullOrWhiteSpace(selected.Comment))
+                toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(selected.Comment, 14));
+
+            toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel("Route ファイル", 17, true));
+            if (selected.ResolvedRoutes != null)
+            {
+                for (int i = 0; i < selected.ResolvedRoutes.Count; i++)
+                {
+                    int routeIndex = i;
+                    BveResolvedReference route = selected.ResolvedRoutes[i];
+                    string routeName = route == null ? "不明なRoute" :
+                        route.ResolvedPath + (route.Exists ? "" : "（見つかりません）");
+                    Button routeButton = BveRuntimeUiToolkit.CreateButton(
+                        (routeIndex == selectedRouteIndex ? "▶ " : "") + routeName,
+                        () =>
+                        {
+                            selectedRouteIndex = routeIndex;
+                            RefreshToolkitUI();
+                        });
+                    routeButton.style.unityTextAlign = TextAnchor.MiddleLeft;
+                    toolkitDetails.Add(routeButton);
+                }
+            }
+
+            if (BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) < 0)
+            {
+                toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
+                    "Vehicle.txt を選択してください。", 17, true));
+                toolkitVehicleSearchField = new TextField("車両ファイル検索");
+                toolkitVehicleSearchField.value = vehicleSearchText;
+                toolkitVehicleSearchField.RegisterValueChangedCallback(evt =>
+                {
+                    vehicleSearchText = evt.newValue ?? string.Empty;
+                    session.VehiclePicker.SetFilter(vehicleSearchText);
+                    RefreshToolkitUI();
+                });
+                toolkitDetails.Add(toolkitVehicleSearchField);
+
+                IList<BveVehicleCatalogEntry> vehicles = session.VehiclePicker.VisibleEntries;
+                for (int i = 0; i < vehicles.Count; i++)
+                {
+                    int vehicleIndex = i;
+                    BveVehicleCatalogEntry vehicle = vehicles[i];
+                    Button vehicleButton = BveRuntimeUiToolkit.CreateButton(
+                        (vehicle.RelativePath == selectedVehiclePath ? "▶ " : "") +
+                        vehicle.DisplayName + "  [" + vehicle.ReadinessLabel + "]",
+                        () =>
+                        {
+                            session.VehiclePicker.Select(vehicleIndex);
+                            selectedVehiclePath = vehicle.RelativePath;
+                            selectedVehicleIndex = FindVehicleFileIndex(selectedVehiclePath);
+                            RefreshToolkitUI();
+                        });
+                    vehicleButton.style.unityTextAlign = TextAnchor.MiddleLeft;
+                    toolkitDetails.Add(vehicleButton);
+                }
+                if (vehicles.Count == 0)
+                    toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
+                        "該当する Vehicle.txt がありません。", 14));
+            }
+            else
+            {
+                toolkitDetails.Add(BveRuntimeUiToolkit.CreateLabel(
+                    "Vehicle: " + GetDefaultReferenceLabel(
+                        selected.ResolvedVehicles, "未指定"), 15));
+            }
+        }
+
+        if (toolkitLaunchButton != null)
+        {
+            bool hasRoute = selected != null && selected.ResolvedRoutes != null &&
+                selectedRouteIndex >= 0 && selectedRouteIndex < selected.ResolvedRoutes.Count &&
+                selected.ResolvedRoutes[selectedRouteIndex] != null &&
+                selected.ResolvedRoutes[selectedRouteIndex].Exists;
+            bool needsManualVehicle = selected != null &&
+                BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) < 0 &&
+                session.VehicleFiles.Count > 0;
+            bool hasManualVehicle = selectedVehicleIndex >= 0 &&
+                selectedVehicleIndex < session.VehicleFiles.Count;
+            toolkitLaunchButton.SetEnabled(session.IsAttached && hasRoute &&
+                (!needsManualVehicle || hasManualVehicle));
+        }
+    }
+
+    private void OnDestroyToolkitUI()
+    {
+        if (toolkitPanelSettings != null)
+            Destroy(toolkitPanelSettings);
+        toolkitPanelSettings = null;
+        toolkitDocument = null;
+        toolkitRoot = null;
+    }
+#endif
+
+#if !UNITY_2021_3_OR_NEWER
     private void OnGUI()
     {
         EnsureRuntimeSkin();
@@ -314,6 +591,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         GUI.Label(new Rect(left + 12f, Screen.height - margin - 78f,
             width - 24f, 28f), statusMessage);
     }
+
+#endif
 
     private void DrawLandscapePicker()
     {
@@ -812,7 +1091,11 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private void OnDestroy()
     {
         ClearScenarioPreviewCache();
+#if UNITY_2021_3_OR_NEWER
+        OnDestroyToolkitUI();
+#else
         if (runtimeSkin != null) Destroy(runtimeSkin);
+#endif
     }
 
     private void DrawRouteRows(
@@ -942,6 +1225,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         statusMessage = loaded.Plan != null && !loaded.Plan.HasVehicle
             ? "運転開始しました（車両データなし・簡易車両で走行）。"
             : "読み込み完了。運転を開始しました。";
+        RefreshToolkitUI();
     }
 
     private int FindScenarioIndex(BveScenarioInfo selected)
