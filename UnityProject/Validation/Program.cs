@@ -2595,7 +2595,7 @@ internal static class Program
             "BveTs Scenario\n" +
             "Title = Session Workflow Test\n" +
             "Route = Sample/route.map\n" +
-            "Vehicle = Vehicle/Vehicle.txt\n");
+            "Vehicle = Sample/Vehicle/Vehicle.txt\n");
         tree.Add("Sample/route.map",
             "BveTs Map 2.02:utf-8\n" +
             "0; .Rail(0).Curve(0)\n" +
