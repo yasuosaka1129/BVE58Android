@@ -138,6 +138,112 @@ public static class BveScenarioCatalog
         return scenarios;
     }
 
+    /// <summary>
+    /// Incremental catalog scan for a Unity coroutine. Each enumerated document
+    /// and each inspected text file yields control so the UI can repaint.
+    /// Android SAF access remains on Unity's main thread.
+    /// </summary>
+    public static System.Collections.IEnumerator ScanIncrementally(
+        IBveScenarioTree tree,
+        List<BveScenarioInfo> scenarios,
+        IList<string> scanDiagnostics,
+        Action<string, int, int> reportProgress)
+    {
+        if (tree == null) throw new ArgumentNullException(nameof(tree));
+        if (scenarios == null) throw new ArgumentNullException(nameof(scenarios));
+        scenarios.Clear();
+
+        var allPaths = new List<string>();
+        var availablePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int discovered = 0;
+        reportProgress?.Invoke("ファイル一覧を取得中", 0, -1);
+
+        foreach (string path in tree.EnumerateFilesRecursively())
+        {
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                allPaths.Add(path);
+                string normalized;
+                if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
+                    availablePaths.Add(normalized);
+            }
+            discovered++;
+            reportProgress?.Invoke("ファイル一覧を取得中", discovered, -1);
+            yield return null;
+        }
+
+        var textPaths = new List<string>();
+        for (int i = 0; i < allPaths.Count; i++)
+            if (allPaths[i].EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                textPaths.Add(allPaths[i]);
+
+        int scenarioHeaderCount = 0;
+        for (int i = 0; i < textPaths.Count; i++)
+        {
+            string relativePath = textPaths[i];
+            reportProgress?.Invoke("シナリオ情報を確認中", i, textPaths.Count);
+            byte[] bytes = null;
+            try
+            {
+                bytes = tree.ReadAllBytes(relativePath);
+            }
+            catch (Exception ex)
+            {
+                scanDiagnostics?.Add(relativePath + ": ファイルを読み込めません: " + ex.Message);
+            }
+
+            if (bytes != null && bytes.Length > 0)
+            {
+                try
+                {
+                    string text = BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
+                    string firstNonEmpty = FindFirstNonEmptyLine(text);
+                    if (firstNonEmpty.StartsWith("BveTs Scenario",
+                        StringComparison.OrdinalIgnoreCase))
+                    {
+                        scenarioHeaderCount++;
+                        BveScenarioInfo info = BveScenarioParser.Parse(relativePath, text);
+                        info.ResolvedRoutes = BveScenarioReferenceResolver.Resolve(
+                            relativePath, info.Routes, availablePaths);
+                        info.ResolvedVehicles = BveScenarioReferenceResolver.Resolve(
+                            relativePath, info.Vehicles, availablePaths);
+                        AddReferenceDiagnostics(info, info.ResolvedRoutes, "Route");
+                        AddReferenceDiagnostics(info, info.ResolvedVehicles, "Vehicle");
+
+                        if (!string.IsNullOrWhiteSpace(info.ImagePath))
+                        {
+                            var imageReference = new List<BveScenarioReference>
+                            {
+                                new BveScenarioReference { Path = info.ImagePath, Weight = 1f }
+                            };
+                            List<BveResolvedReference> imageResults =
+                                BveScenarioReferenceResolver.Resolve(
+                                    relativePath, imageReference, availablePaths);
+                            AddReferenceDiagnostics(info, imageResults, "Image");
+                            if (imageResults.Count > 0 && imageResults[0].Exists)
+                                info.ResolvedImagePath = imageResults[0].ResolvedPath;
+                        }
+                        scenarios.Add(info);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    scanDiagnostics?.Add(relativePath +
+                        ": シナリオ情報を解析できません: " + ex.Message);
+                }
+            }
+            reportProgress?.Invoke("シナリオ情報を確認中", i + 1, textPaths.Count);
+            yield return null;
+        }
+
+        string summary = "Scenarios スキャン結果: ファイル " + allPaths.Count +
+            " 件 / .txt " + textPaths.Count + " 件 / BveTs Scenario ヘッダー " +
+            scenarioHeaderCount + " 件 / 登録 " + scenarios.Count + " 件。";
+        scanDiagnostics?.Insert(0, summary);
+        UnityEngine.Debug.Log("[BVE Scenario Catalog] " + summary);
+        reportProgress?.Invoke("シナリオ一覧を作成中", 1, 1);
+    }
+
     private static void AddReferenceDiagnostics(BveScenarioInfo info,
         List<BveResolvedReference> references, string kind)
     {
