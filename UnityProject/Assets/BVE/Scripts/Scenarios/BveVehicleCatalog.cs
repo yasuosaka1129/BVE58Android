@@ -156,11 +156,11 @@ public static class BveVehicleCatalog
 
     private static string FirstNonEmptyLine(string text)
     {
-        string[] lines = (text ?? string.Empty).Replace("\\r\\n", "\\n")
-            .Replace('\\r', '\\n').Split('\\n');
+        string[] lines = (text ?? string.Empty).Replace("\r\n", "\n")
+            .Replace('\r', '\n').Split('\n');
         for (int i = 0; i < lines.Length; i++)
         {
-            string line = lines[i].Trim().TrimStart('\\uFEFF');
+            string line = lines[i].Trim().TrimStart('\uFEFF');
             if (line.Length > 0 && !line.StartsWith("#", StringComparison.Ordinal) &&
                 !line.StartsWith(";", StringComparison.Ordinal))
                 return line;
