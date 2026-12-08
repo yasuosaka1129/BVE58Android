@@ -43,16 +43,35 @@ namespace UnityEngine
         public static T Load<T>(string path) where T : Object { return null; }
     }
 
+    public static class Application
+    {
+        public static string persistentDataPath = ".";
+    }
+
+    public static class JsonUtility
+    {
+        public static string ToJson(object value) { return string.Empty; }
+        public static T FromJson<T>(string json) { return default(T); }
+    }
+
     public static class PlayerPrefs
     {
         private static readonly Dictionary<string, int> IntValues =
             new Dictionary<string, int>();
+        private static readonly Dictionary<string, string> StringValues =
+            new Dictionary<string, string>();
         public static int GetInt(string key, int defaultValue)
         {
             int value;
             return IntValues.TryGetValue(key, out value) ? value : defaultValue;
         }
         public static void SetInt(string key, int value) { IntValues[key] = value; }
+        public static string GetString(string key, string defaultValue)
+        {
+            string value;
+            return StringValues.TryGetValue(key, out value) ? value : defaultValue;
+        }
+        public static void SetString(string key, string value) { StringValues[key] = value; }
         public static void Save() { }
     }
     public static class Time
