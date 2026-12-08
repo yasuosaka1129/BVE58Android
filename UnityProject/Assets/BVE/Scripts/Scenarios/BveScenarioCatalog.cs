@@ -37,6 +37,8 @@ public static class BveScenarioCatalog
         var scenarios = new List<BveScenarioInfo>();
         var allPaths = new List<string>();
         var availablePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int textFileCount = 0;
+        int scenarioHeaderCount = 0;
 
         foreach (string path in tree.EnumerateFilesRecursively())
         {
@@ -54,6 +56,7 @@ public static class BveScenarioCatalog
                 !relativePath.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
                 continue;
 
+            textFileCount++;
             byte[] bytes;
             try
             {
@@ -96,6 +99,7 @@ public static class BveScenarioCatalog
             if (!firstNonEmpty.StartsWith("BveTs Scenario", StringComparison.OrdinalIgnoreCase))
                 continue;
 
+            scenarioHeaderCount++;
             BveScenarioInfo info = BveScenarioParser.Parse(relativePath, text);
 
             info.ResolvedRoutes =
@@ -123,6 +127,13 @@ public static class BveScenarioCatalog
 
             scenarios.Add(info);
         }
+
+        string summary = "Scenarios スキャン結果: ファイル " + allPaths.Count +
+            " 件 / .txt " + textFileCount + " 件 / BveTs Scenario ヘッダー " +
+            scenarioHeaderCount + " 件 / 登録 " + scenarios.Count + " 件。";
+        if (scanDiagnostics != null)
+            scanDiagnostics.Insert(0, summary);
+        UnityEngine.Debug.Log("[BVE Scenario Catalog] " + summary);
 
         return scenarios;
     }
