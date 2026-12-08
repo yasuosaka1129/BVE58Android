@@ -1380,11 +1380,17 @@ public sealed class BveWorldRuntime : MonoBehaviour
         Light light = lightObject.AddComponent<Light>();
         BveShadowRuntime.ConfigureLight(light);
         activeInstance = worldObject.AddComponent<BveWorldRuntime>();
-        activeInstance.SelectionUI = worldObject.AddComponent<BveScenarioSelectionUI>();
+
+        // Initialize settings providers before the selection UI builds its
+        // shared tabbed settings panel. Unity invokes Awake immediately from
+        // AddComponent, so the previous order left both Active references null
+        // while the home screen was being constructed.
         BveDayNightLightingRuntime dayNight =
             worldObject.AddComponent<BveDayNightLightingRuntime>();
         dayNight.ConfigureLight(light);
         worldObject.AddComponent<BveGraphicsSettingsRuntime>();
+
+        activeInstance.SelectionUI = worldObject.AddComponent<BveScenarioSelectionUI>();
         activeInstance.ShowStartupPreview();
     }
 
