@@ -197,6 +197,27 @@ public sealed class BveScenarioSession
     }
 
     /// <summary>
+    /// Applies already cached scenario and vehicle metadata without walking
+    /// the SAF tree. The selected tree is still attached for later route loads.
+    /// </summary>
+    public void ApplyCachedCatalogResults(
+        IList<BveScenarioInfo> cachedScenarios,
+        IList<BveVehicleCatalogEntry> cachedVehicles,
+        IList<string> diagnostics)
+    {
+        if (scenarioTree == null)
+            throw new InvalidOperationException("Scenarios フォルダーが選択されていません。");
+        scenarios.Clear();
+        if (cachedScenarios != null) scenarios.AddRange(cachedScenarios);
+        scenarioCatalogDiagnostics.Clear();
+        if (diagnostics != null) scenarioCatalogDiagnostics.AddRange(diagnostics);
+        vehicleFiles.Clear();
+        if (cachedVehicles != null) vehicleFiles.AddRange(cachedVehicles);
+        vehicleCatalogDiagnostics.Clear();
+        vehiclePicker.SetEntries(vehicleFiles);
+    }
+
+    /// <summary>
     /// Rebuilds the manual Vehicle.txt picker from all folders under the
     /// attached Scenarios root. Call after changing the selected root folder.
     /// </summary>
