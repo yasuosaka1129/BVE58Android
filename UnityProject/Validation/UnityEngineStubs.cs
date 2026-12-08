@@ -17,8 +17,14 @@ namespace UnityEngine
 
     public class Object
     {
+        public string name;
         public static void Destroy(Object value) { }
         public static void DontDestroyOnLoad(Object target) { }
+    }
+
+    public class ScriptableObject : Object
+    {
+        public static T CreateInstance<T>() where T : ScriptableObject, new() { return new T(); }
     }
 
     public sealed class Coroutine { }
@@ -91,10 +97,18 @@ namespace UnityEngine
         public GUIStyle() { }
         public GUIStyle(GUIStyle other) { }
     }
-    public sealed class GUISkin
+    public sealed class GUISkin : ScriptableObject
     {
         public GUIStyle label = new GUIStyle();
         public GUIStyle box = new GUIStyle();
+        public GUIStyle button = new GUIStyle();
+        public GUIStyle textField = new GUIStyle();
+        public GUIStyle textArea = new GUIStyle();
+        public GUIStyle scrollView = new GUIStyle();
+        public GUIStyle horizontalScrollbar = new GUIStyle();
+        public GUIStyle verticalScrollbar = new GUIStyle();
+        public GUIStyle horizontalScrollbarThumb = new GUIStyle();
+        public GUIStyle verticalScrollbarThumb = new GUIStyle();
     }
     public static class GUI
     {
