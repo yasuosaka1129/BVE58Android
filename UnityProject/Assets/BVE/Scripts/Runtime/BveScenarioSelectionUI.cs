@@ -478,7 +478,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         try
         {
             toolkitDocument = BveRuntimeUiToolkit.CreateDocument(
-                transform, "BVE Scenario Selection UI", 10,
+                transform, "BVE Scenario Selection UI", 100,
                 out toolkitPanelSettings);
             toolkitRoot = toolkitDocument.rootVisualElement;
             BveRuntimeUiToolkit.ConfigureFullScreenRoot(
@@ -525,33 +525,76 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             toolkitSettingsPanel.style.display = DisplayStyle.None;
 
             var settingsScroll = new ScrollView();
+            settingsScroll.style.flexGrow = 1;
+            settingsScroll.style.minHeight = 0;
             settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel("設定", 24, true));
-            settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel("フォルダー・シナリオ", 19, true));
+
+            var settingsTabs = new VisualElement();
+            settingsTabs.style.flexDirection = FlexDirection.Row;
+            settingsTabs.style.flexShrink = 0;
+            settingsTabs.style.marginBottom = 8;
+            var folderTab = BveRuntimeUiToolkit.CreateButton("フォルダー", () =>
+                ShowSettingsTab(settingsScroll, "folder"));
+            var graphicsTab = BveRuntimeUiToolkit.CreateButton("グラフィック", () =>
+                ShowSettingsTab(settingsScroll, "graphics"));
+            var timeTab = BveRuntimeUiToolkit.CreateButton("時間", () =>
+                ShowSettingsTab(settingsScroll, "time"));
+            folderTab.style.flexGrow = 1;
+            graphicsTab.style.flexGrow = 1;
+            timeTab.style.flexGrow = 1;
+            settingsTabs.Add(folderTab);
+            settingsTabs.Add(graphicsTab);
+            settingsTabs.Add(timeTab);
+            settingsScroll.Add(settingsTabs);
+
+            var folderPage = new VisualElement();
+            folderPage.name = "settings-folder-page";
+            folderPage.Add(BveRuntimeUiToolkit.CreateLabel("フォルダー・シナリオ", 19, true));
             Button chooseFolderButton = BveRuntimeUiToolkit.CreateButton(
                 "Scenarios フォルダーを選択 / 変更", OpenScenariosFolderPicker);
             chooseFolderButton.style.minHeight = 50;
             chooseFolderButton.style.fontSize = 18;
-            settingsScroll.Add(chooseFolderButton);
+            folderPage.Add(chooseFolderButton);
             Button refreshButton = BveRuntimeUiToolkit.CreateButton(
                 "シナリオ一覧を再読み込み", RefreshCatalog);
             refreshButton.style.minHeight = 50;
             refreshButton.style.fontSize = 18;
-            settingsScroll.Add(refreshButton);
-            settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel("グラフィック", 19, true));
+            folderPage.Add(refreshButton);
+            folderPage.Add(BveRuntimeUiToolkit.CreateLabel(
+                "設定は変更時に端末へ保存されます。", 14, false));
+
+            var graphicsPage = new VisualElement();
+            graphicsPage.name = "settings-graphics-page";
+            graphicsPage.Add(BveRuntimeUiToolkit.CreateLabel("グラフィック", 19, true));
             BveGraphicsSettingsRuntime graphicsSettings =
                 BveGraphicsSettingsRuntime.Active;
             if (graphicsSettings != null)
-                graphicsSettings.AddSettingsControls(settingsScroll);
+                graphicsSettings.AddSettingsControls(graphicsPage);
             else
-                settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel(
+                graphicsPage.Add(BveRuntimeUiToolkit.CreateLabel(
                     "グラフィック設定を初期化できませんでした。", 16));
-            settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel(
-                "設定は変更時に端末へ保存されます。", 14, false));
+
+            var timePage = new VisualElement();
+            timePage.name = "settings-time-page";
+            timePage.Add(BveRuntimeUiToolkit.CreateLabel("時間・時間帯", 19, true));
+            BveDayNightLightingRuntime dayNightSettings =
+                BveDayNightLightingRuntime.Active;
+            if (dayNightSettings != null)
+                dayNightSettings.AddSettingsControls(timePage);
+            else
+                timePage.Add(BveRuntimeUiToolkit.CreateLabel(
+                    "時間設定を初期化できませんでした。", 16));
+
+            settingsScroll.Add(folderPage);
+            settingsScroll.Add(graphicsPage);
+            settingsScroll.Add(timePage);
+            toolkitSettingsPanel.Add(settingsScroll);
+            ShowSettingsTab(settingsScroll, "folder");
+
             Button closeSettingsButton = BveRuntimeUiToolkit.CreateButton(
                 "閉じる", ToggleSettingsPanel);
             closeSettingsButton.style.minHeight = 46;
-            settingsScroll.Add(closeSettingsButton);
-            toolkitSettingsPanel.Add(settingsScroll);
+            toolkitSettingsPanel.Add(closeSettingsButton);
             toolkitRoot.Add(toolkitSettingsPanel);
 
             toolkitStatusLabel = BveRuntimeUiToolkit.CreateLabel(
@@ -683,6 +726,28 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         if (toolkitSettingsPanel != null)
             toolkitSettingsPanel.style.display = settingsVisible
                 ? DisplayStyle.Flex : DisplayStyle.None;
+        if (settingsVisible)
+        {
+            // A visible modal must remain the topmost element in its panel.
+            if (toolkitSettingsPanel != null)
+                toolkitSettingsPanel.BringToFront();
+            if (toolkitSettingsButton != null)
+                toolkitSettingsButton.BringToFront();
+        }
+    }
+
+    private static void ShowSettingsTab(VisualElement settingsScroll, string tab)
+    {
+        if (settingsScroll == null) return;
+        VisualElement folder = settingsScroll.Q<VisualElement>("settings-folder-page");
+        VisualElement graphics = settingsScroll.Q<VisualElement>("settings-graphics-page");
+        VisualElement time = settingsScroll.Q<VisualElement>("settings-time-page");
+        if (folder != null) folder.style.display = tab == "folder"
+            ? DisplayStyle.Flex : DisplayStyle.None;
+        if (graphics != null) graphics.style.display = tab == "graphics"
+            ? DisplayStyle.Flex : DisplayStyle.None;
+        if (time != null) time.style.display = tab == "time"
+            ? DisplayStyle.Flex : DisplayStyle.None;
     }
 
     private void RefreshToolkitUI()
