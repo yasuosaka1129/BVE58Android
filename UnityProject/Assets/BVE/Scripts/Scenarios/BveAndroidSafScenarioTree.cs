@@ -36,13 +36,143 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree
     public IEnumerable<string> EnumerateFilesRecursively()
     {
 #if UNITY_ANDROID && !UNITY_EDITOR
-        EnsureEnumerated();
-        return new List<string>(documentUris.Keys);
+        return EnumerateFilesIncrementally();
 #else
         throw new PlatformNotSupportedException(
             "Scenarios の SAF 列挙は Android Player 上でのみ利用できます。");
 #endif
     }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+    // This iterator keeps all Android SAF/JNI calls on Unity's main thread,
+    // but yields after each document so a calling coroutine can update the UI.
+    private IEnumerable<string> EnumerateFilesIncrementally()
+    {
+        if (enumerated)
+        {
+            foreach (string cachedPath in documentUris.Keys)
+                yield return cachedPath;
+            yield break;
+        }
+
+        AndroidJavaObject activity = null;
+        AndroidJavaObject treeUri = null;
+        AndroidJavaClass uriClass = null;
+        AndroidJavaClass documents = null;
+        documentUris.Clear();
+        visitedDirectoryIds.Clear();
+        try
+        {
+            activity = GetActivity();
+            uriClass = new AndroidJavaClass("android.net.Uri");
+            treeUri = uriClass.CallStatic<AndroidJavaObject>("parse", treeUriString);
+            documents = new AndroidJavaClass("android.provider.DocumentsContract");
+            string rootDocumentId = documents.CallStatic<string>(
+                "getTreeDocumentId", treeUri);
+
+            foreach (string path in EnumerateDirectoryIncrementally(
+                treeUri, documents, rootDocumentId, string.Empty, 0))
+                yield return path;
+
+            enumerated = true;
+        }
+        finally
+        {
+            if (documents != null) documents.Dispose();
+            if (uriClass != null) uriClass.Dispose();
+            if (treeUri != null) treeUri.Dispose();
+            if (activity != null) activity.Dispose();
+            if (!enumerated)
+            {
+                documentUris.Clear();
+                visitedDirectoryIds.Clear();
+            }
+        }
+    }
+
+    private IEnumerable<string> EnumerateDirectoryIncrementally(
+        AndroidJavaObject treeUri, AndroidJavaClass documents,
+        string parentDocumentId, string parentPath, int depth)
+    {
+        if (depth > 64)
+            throw new IOException("Scenarios のフォルダー階層が深すぎます。");
+        if (documentUris.Count >= 200000)
+            throw new IOException("Scenarios 内のファイル数が20万件を超えました。");
+        if (!visitedDirectoryIds.Add(parentDocumentId))
+            yield break;
+
+        AndroidJavaObject activity = null;
+        AndroidJavaObject resolver = null;
+        AndroidJavaObject childrenUri = null;
+        AndroidJavaObject cursor = null;
+        try
+        {
+            activity = GetActivity();
+            resolver = activity.Call<AndroidJavaObject>("getContentResolver");
+            childrenUri = documents.CallStatic<AndroidJavaObject>(
+                "buildChildDocumentsUriUsingTree", treeUri, parentDocumentId);
+            string[] projection = { "document_id", "_display_name", "mime_type" };
+            cursor = resolver.Call<AndroidJavaObject>(
+                "query", childrenUri, projection, null, null, null);
+            if (cursor == null)
+                throw new IOException("Scenarios のフォルダー内容を取得できませんでした。");
+
+            int idColumn = cursor.Call<int>("getColumnIndex", "document_id");
+            int nameColumn = cursor.Call<int>("getColumnIndex", "_display_name");
+            int typeColumn = cursor.Call<int>("getColumnIndex", "mime_type");
+            if (idColumn < 0 || nameColumn < 0 || typeColumn < 0)
+                throw new IOException("SAF provider が必要なファイル情報を返しません。");
+
+            while (cursor.Call<bool>("moveToNext"))
+            {
+                if (documentUris.Count >= 200000)
+                    throw new IOException("Scenarios 内のファイル数が20万件を超えました。");
+                string documentId = cursor.Call<string>("getString", idColumn);
+                string displayName = cursor.Call<string>("getString", nameColumn);
+                string mimeType = cursor.Call<string>("getString", typeColumn);
+                if (string.IsNullOrWhiteSpace(documentId) ||
+                    string.IsNullOrWhiteSpace(displayName) ||
+                    displayName == "." || displayName == ".." ||
+                    displayName.IndexOf('/') >= 0 || displayName.IndexOf('\\\\') >= 0)
+                    continue;
+
+                string relativePath = parentPath.Length == 0
+                    ? displayName : parentPath + "/" + displayName;
+                bool isDirectory = string.Equals(mimeType,
+                    "vnd.android.document/directory", StringComparison.OrdinalIgnoreCase);
+                if (isDirectory)
+                {
+                    foreach (string childPath in EnumerateDirectoryIncrementally(
+                        treeUri, documents, documentId, relativePath, depth + 1))
+                        yield return childPath;
+                }
+                else
+                {
+                    AndroidJavaObject documentUri = documents.CallStatic<AndroidJavaObject>(
+                        "buildDocumentUriUsingTree", treeUri, documentId);
+                    if (documentUri == null) continue;
+                    string uriString;
+                    try { uriString = documentUri.Call<string>("toString"); }
+                    finally { documentUri.Dispose(); }
+
+                    string normalized;
+                    if (TryNormalizeRelativePath(relativePath, out normalized))
+                    {
+                        documentUris[normalized] = uriString;
+                        yield return normalized;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (cursor != null) cursor.Dispose();
+            if (childrenUri != null) childrenUri.Dispose();
+            if (resolver != null) resolver.Dispose();
+            if (activity != null) activity.Dispose();
+        }
+    }
+#endif
 
     public byte[] ReadAllBytes(string relativePath)
     {
