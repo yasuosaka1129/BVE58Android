@@ -74,9 +74,14 @@ def main():
         require(token in ui, f"Unity UI bridge method missing: {token}")
     require("Screen.orientation = ScreenOrientation.LandscapeLeft" in ui,
             "Scenario selection UI must request landscape orientation")
-    require("車両データが未指定です。" in ui and
-            "BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) < 0" in ui,
-            "Scenario cards without a usable default vehicle must offer manual vehicle selection")
+    require("選択したシナリオで運転開始" in ui and
+            "GetDefaultRouteIndex(scenario)" in ui and
+            "GetDefaultVehicleIndex(scenario)" in ui,
+            "Scenario selection must start the selected Scenario with its declared Route/Vehicle pair")
+    require("車両データが未指定です。" not in ui and
+            "車両ファイル検索" not in ui and
+            "Vehicle.txt を選択してください。" not in ui,
+            "Scenario selection must not expose a separate manual Vehicle picker")
 
     saf_tree = (ROOT / "UnityProject/Assets/BVE/Scripts/Scenarios/BveAndroidSafScenarioTree.cs").read_text(encoding="utf-8")
     require("Scenarios のフォルダー内容を Android のファイル管理機能から取得できませんでした。" in saf_tree,
