@@ -352,6 +352,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
     private void RefreshCatalogProgressUI()
     {
+#if UNITY_2021_3_OR_NEWER
         if (toolkitProgressFill != null)
             toolkitProgressFill.style.width = new Length(
                 Mathf.Clamp(catalogProgress, 0f, 100f), LengthUnit.Percent);
@@ -379,8 +380,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         }
         if (toolkitCancelButton != null)
             toolkitCancelButton.SetEnabled(catalogScanRunning);
+#endif
     }
-
     private void CancelCatalogScan()
     {
         if (!catalogScanRunning) return;
