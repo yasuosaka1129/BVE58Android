@@ -187,7 +187,9 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         float y = margin;
         float rowHeight = Mathf.Max(34f, Screen.height * 0.065f);
 
-        GUI.Box(new Rect(left, y, width, Screen.height - margin * 2f),
+        DrawSolidPanel(new Rect(left, y, width, Screen.height - margin * 2f),
+            new Color(0.035f, 0.055f, 0.085f, 1f));
+        GUI.Label(new Rect(left + 12f, y + 4f, width - 24f, 28f),
             "BVE 5.8 Android  |  路線・車両選択");
         y += rowHeight;
 
@@ -314,13 +316,13 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         GUI.color = new Color(0.055f, 0.09f, 0.14f, 1f);
         DrawSolidPanel(new Rect(margin, margin, bodyWidth, headerHeight), GUI.color);
         GUI.color = Color.white;
-        GUIStyle logo = new GUIStyle(GUI.skin.label);
+        GUIStyle logo = new GUIStyle();
         logo.fontSize = Mathf.RoundToInt(titleSize);
         logo.fontStyle = FontStyle.Bold;
         logo.normal.textColor = new Color(0.94f, 0.97f, 1f);
         GUI.Label(new Rect(margin + 18f * scale, margin + 7f * scale,
             bodyWidth * 0.55f, 30f * scale), "BVE 5.8  |  ROUTE SELECT", logo);
-        GUIStyle subtitle = new GUIStyle(GUI.skin.label);
+        GUIStyle subtitle = new GUIStyle();
         subtitle.fontSize = Mathf.RoundToInt(11f * scale);
         subtitle.normal.textColor = new Color(0.48f, 0.72f, 0.86f);
         GUI.Label(new Rect(margin + 20f * scale, margin + 36f * scale,
@@ -341,7 +343,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         DrawSolidPanel(new Rect(rightX, bodyTop, rightWidth, bodyHeight), GUI.color);
         GUI.color = Color.white;
 
-        GUIStyle section = new GUIStyle(GUI.skin.label);
+        GUIStyle section = new GUIStyle();
         section.fontSize = Mathf.RoundToInt(16f * scale);
         section.fontStyle = FontStyle.Bold;
         section.normal.textColor = new Color(0.45f, 0.82f, 0.96f);
@@ -362,7 +364,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
         if (!session.IsAttached)
         {
-            GUIStyle prompt = new GUIStyle(GUI.skin.label);
+            GUIStyle prompt = new GUIStyle();
             prompt.fontSize = Mathf.RoundToInt(textSize);
             prompt.wordWrap = true;
             prompt.normal.textColor = new Color(0.85f, 0.88f, 0.92f);
@@ -392,7 +394,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         }
         if (scenarios.Count == 0)
         {
-            GUIStyle empty = new GUIStyle(GUI.skin.label);
+            GUIStyle empty = new GUIStyle();
             empty.fontSize = Mathf.RoundToInt(textSize);
             empty.normal.textColor = new Color(0.8f, 0.82f, 0.86f);
             GUI.Label(new Rect(8f, 8f, leftWidth - 60f * scale, 56f * scale),
@@ -417,7 +419,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 previewRect.width - 4f, previewRect.height - 4f), preview, ScaleMode.ScaleToFit);
         else
         {
-            GUIStyle previewPlaceholder = new GUIStyle(GUI.skin.label);
+            GUIStyle previewPlaceholder = new GUIStyle();
             previewPlaceholder.alignment = TextAnchor.MiddleCenter;
             previewPlaceholder.fontSize = Mathf.RoundToInt(18f * scale);
             previewPlaceholder.fontStyle = FontStyle.Bold;
@@ -428,7 +430,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         float infoY = previewY + previewHeight + 12f * scale;
         if (selected != null)
         {
-            GUIStyle selectedTitle = new GUIStyle(GUI.skin.label);
+            GUIStyle selectedTitle = new GUIStyle();
             selectedTitle.fontSize = Mathf.RoundToInt(20f * scale);
             selectedTitle.fontStyle = FontStyle.Bold;
             selectedTitle.normal.textColor = Color.white;
@@ -436,7 +438,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 ? selected.SourceName : selected.Title;
             GUI.Label(new Rect(detailX, infoY, detailWidth, 30f * scale), title, selectedTitle);
             infoY += 32f * scale;
-            GUIStyle details = new GUIStyle(GUI.skin.label);
+            GUIStyle details = new GUIStyle();
             details.fontSize = Mathf.RoundToInt(textSize);
             details.normal.textColor = new Color(0.78f, 0.84f, 0.9f);
             GUI.Label(new Rect(detailX, infoY, detailWidth, 22f * scale),
@@ -506,7 +508,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         }
         else
         {
-            GUIStyle hint = new GUIStyle(GUI.skin.label);
+            GUIStyle hint = new GUIStyle();
             hint.fontSize = Mathf.RoundToInt(textSize);
             hint.normal.textColor = new Color(0.78f, 0.84f, 0.9f);
             GUI.Label(new Rect(detailX, infoY, detailWidth, 44f * scale),
@@ -522,7 +524,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         GUI.color = new Color(0.055f, 0.09f, 0.14f, 1f);
         DrawSolidPanel(new Rect(margin, y, bodyWidth, footerHeight), GUI.color);
         GUI.color = Color.white;
-        GUIStyle status = new GUIStyle(GUI.skin.label);
+        GUIStyle status = new GUIStyle();
         status.fontSize = Mathf.RoundToInt(12f * scale);
         status.normal.textColor = new Color(0.65f, 0.78f, 0.86f);
         GUI.Label(new Rect(margin + 14f * scale, y + 8f * scale,
@@ -612,7 +614,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             GUI.color = new Color(0.035f, 0.065f, 0.09f, 1f);
             DrawSolidPanel(imageRect, GUI.color);
             GUI.color = Color.white;
-            GUIStyle noImage = new GUIStyle(GUI.skin.label);
+            GUIStyle noImage = new GUIStyle();
             noImage.alignment = TextAnchor.MiddleCenter;
             noImage.fontSize = Mathf.RoundToInt(12f * scale);
             noImage.fontStyle = FontStyle.Bold;
@@ -625,7 +627,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         float lineY = rect.y + 5f * scale;
         string title = string.IsNullOrWhiteSpace(info.Title)
             ? info.SourceName : info.Title;
-        GUIStyle titleStyle = new GUIStyle(GUI.skin.label);
+        GUIStyle titleStyle = new GUIStyle();
         titleStyle.fontSize = Mathf.RoundToInt(16f * scale);
         titleStyle.fontStyle = FontStyle.Bold;
         titleStyle.normal.textColor = selected ? new Color(0.98f, 0.91f, 0.62f) : Color.white;
@@ -633,7 +635,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             (selected ? "▶  " : "") + title, titleStyle);
         lineY += 23f * scale;
 
-        GUIStyle detailStyle = new GUIStyle(GUI.skin.label);
+        GUIStyle detailStyle = new GUIStyle();
         detailStyle.fontSize = Mathf.RoundToInt(11f * scale);
         detailStyle.normal.textColor = new Color(0.76f, 0.83f, 0.88f);
         if (!string.IsNullOrWhiteSpace(info.RouteTitle))
