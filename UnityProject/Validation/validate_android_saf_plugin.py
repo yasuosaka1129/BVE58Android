@@ -8,6 +8,8 @@ ROOT = Path(__file__).resolve().parents[2]
 JAVA = ROOT / "UnityProject/Assets/Plugins/Android/com/bve58android/unity/BveSafUnityPlayerActivity.java"
 MAIN_MANIFEST = ROOT / "UnityProject/Assets/Plugins/Android/AndroidManifest.xml"
 UI = ROOT / "UnityProject/Assets/BVE/Scripts/Runtime/BveScenarioSelectionUI.cs"
+DAY_NIGHT = ROOT / "UnityProject/Assets/BVE/Scripts/Runtime/BveDayNightLightingRuntime.cs"
+WORLD = ROOT / "UnityProject/Assets/BVE/Scripts/Runtime/BveWorldRuntime.cs"
 LOOSE_JAVA = ROOT / "UnityProject/Assets/Plugins/Android/BveSafUnityPlayerActivity.java"
 STARTUP_SCENE = ROOT / "UnityProject/Assets/Scenes/BVEStartup.unity"
 STARTUP_SCENE_META = ROOT / "UnityProject/Assets/Scenes/BVEStartup.unity.meta"
@@ -82,6 +84,26 @@ def main():
             "車両ファイル検索" not in ui and
             "Vehicle.txt を選択してください。" not in ui,
             "Scenario selection must not expose a separate manual Vehicle picker")
+
+    day_night = DAY_NIGHT.read_text(encoding="utf-8")
+    world = WORLD.read_text(encoding="utf-8")
+    require('transform, "BVE Scenario Selection UI", 100' in ui and
+            "toolkitSettingsPanel.BringToFront()" in ui and
+            "toolkitSettingsButton.BringToFront()" in ui,
+            "Home settings overlay must be brought above other runtime UI layers")
+    require('CreateButton("時間"' in ui and
+            'ShowSettingsTab(settingsScroll, "time")' in ui and
+            'dayNightSettings.AddSettingsControls(timePage)' in ui,
+            "Time-of-day controls must be hosted in the Settings > Time tab")
+    require("public void AddSettingsControls(VisualElement parent)" in day_night and
+            "BuildToolkitTimePanel" not in day_night and
+            "CreateDocument(" not in day_night,
+            "Time controls must not create a separate full-screen UI document")
+    require(world.index("AddComponent<BveDayNightLightingRuntime>()") <
+            world.index("AddComponent<BveScenarioSelectionUI>()") and
+            world.index("AddComponent<BveGraphicsSettingsRuntime>()") <
+            world.index("AddComponent<BveScenarioSelectionUI>()"),
+            "Settings providers must initialize before the home UI is constructed")
 
     saf_tree = (ROOT / "UnityProject/Assets/BVE/Scripts/Scenarios/BveAndroidSafScenarioTree.cs").read_text(encoding="utf-8")
     require("Scenarios のフォルダー内容を Android のファイル管理機能から取得できませんでした。" in saf_tree,
