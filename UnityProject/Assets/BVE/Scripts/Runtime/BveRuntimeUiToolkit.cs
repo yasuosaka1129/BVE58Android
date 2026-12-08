@@ -24,6 +24,23 @@ public static class BveRuntimeUiToolkit
         panelSettings.sortingOrder = sortingOrder;
         panelSettings.clearColor = false;
 
+        // Runtime-created PanelSettings do not inherit the project's default
+        // UI Toolkit theme automatically. Load the shared theme from Resources
+        // so labels, buttons, and text fields render with Unity's default styles.
+        ThemeStyleSheet runtimeTheme =
+            Resources.Load<ThemeStyleSheet>("BVE/UnityDefaultTheme");
+        if (runtimeTheme == null)
+        {
+            Debug.LogError(
+                "BVE UI Toolkit theme was not found at " +
+                "Assets/Resources/BVE/UnityDefaultTheme.tss. " +
+                "UI text and built-in controls may not render.");
+        }
+        else
+        {
+            panelSettings.themeStyleSheet = runtimeTheme;
+        }
+
         var host = new GameObject(objectName);
         host.transform.SetParent(parent, false);
         host.SetActive(false);
