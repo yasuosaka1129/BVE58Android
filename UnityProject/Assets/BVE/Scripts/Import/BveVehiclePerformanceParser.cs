@@ -593,6 +593,8 @@ public static class BveVehiclePerformanceLoader
         try
         {
             text = new UTF8Encoding(false, true).GetString(bytes);
+            if (text.Length > 0 && text[0] == '\uFEFF')
+                text = text.Substring(1);
             return true;
         }
         catch (Exception ex)
