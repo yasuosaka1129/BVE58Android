@@ -227,8 +227,8 @@ public sealed class BveScenarioSession
             throw new InvalidOperationException("Scenarios フォルダーが選択されていません。");
         vehicleCatalogDiagnostics.Clear();
         vehicleFiles.Clear();
-        vehicleFiles.AddRange(BveVehicleCatalog.Scan(
-            scenarioTree, vehicleCatalogDiagnostics));
+        vehicleFiles.AddRange(BveVehicleCatalog.ScanReferenced(
+            scenarioTree, scenarios, vehicleCatalogDiagnostics));
         vehiclePicker.SetEntries(vehicleFiles);
         return VehicleFiles;
     }
