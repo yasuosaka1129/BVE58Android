@@ -26,11 +26,26 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private Vector2 routeScrollPosition;
     private Vector2 vehicleScrollPosition;
     private Vector2 portraitContentScrollPosition;
+    private GUISkin runtimeSkin;
 
     private void Awake()
     {
         // The simulator selection and driving interfaces are designed for landscape.
         Screen.orientation = ScreenOrientation.LandscapeLeft;
+        // Some Android player configurations do not provide the implicit IMGUI
+        // skin. Install an explicit runtime skin before any IMGUI controls run.
+        runtimeSkin = ScriptableObject.CreateInstance<GUISkin>();
+        runtimeSkin.name = "BVE Runtime UI Skin";
+        runtimeSkin.label = new GUIStyle();
+        runtimeSkin.button = new GUIStyle();
+        runtimeSkin.box = new GUIStyle();
+        runtimeSkin.textField = new GUIStyle();
+        runtimeSkin.textArea = new GUIStyle();
+        runtimeSkin.scrollView = new GUIStyle();
+        runtimeSkin.horizontalScrollbar = new GUIStyle();
+        runtimeSkin.verticalScrollbar = new GUIStyle();
+        runtimeSkin.horizontalScrollbarThumb = new GUIStyle();
+        runtimeSkin.verticalScrollbarThumb = new GUIStyle();
     }
 
     public BveScenarioSession Session { get { return session; } }
@@ -175,6 +190,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private void OnGUI()
     {
         if (driving) return;
+        if (runtimeSkin == null) return;
+        GUI.skin = runtimeSkin;
         if (Screen.width > Screen.height)
         {
             DrawLandscapePicker();
@@ -787,6 +804,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private void OnDestroy()
     {
         ClearScenarioPreviewCache();
+        if (runtimeSkin != null) Destroy(runtimeSkin);
     }
 
     private void DrawRouteRows(
