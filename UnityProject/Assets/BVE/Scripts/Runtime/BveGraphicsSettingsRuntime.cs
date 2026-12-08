@@ -39,8 +39,26 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
         LoadSettings();
         Apply();
 #if UNITY_2021_3_OR_NEWER
-        BuildToolkitSettingsUI();
+        // Graphics controls are hosted by the shared settings panel on the
+        // scenario selection screen instead of creating a second settings button.
 #endif
+    }
+
+    public void AddSettingsControls(VisualElement parent)
+    {
+        if (parent == null) return;
+        parent.Add(BveRuntimeUiToolkit.CreateLabel(
+            "描画距離: " + DrawDistanceLevel + " / 10", 16));
+        AddToolkitQualitySlider(parent, "描画距離", DrawDistanceLevel,
+            SetDrawDistanceLevel);
+        AddToolkitQualitySlider(parent, "影の品質", ShadowQualityLevel,
+            SetShadowQualityLevel);
+        AddToolkitQualitySlider(parent, "モデル品質", ModelQualityLevel,
+            SetModelQualityLevel);
+        AddToolkitQualitySlider(parent, "テクスチャ品質", TextureQualityLevel,
+            SetTextureQualityLevel);
+        AddToolkitQualitySlider(parent, "描画効果", EffectsQualityLevel,
+            SetEffectsQualityLevel);
     }
 
     public void SetDrawDistanceLevel(int value)
