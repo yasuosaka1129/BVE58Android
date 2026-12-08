@@ -51,8 +51,14 @@ public static class BveVehicleCatalog
 
         foreach (string path in paths)
         {
-            if (string.IsNullOrWhiteSpace(path) ||
-                !path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrWhiteSpace(path))
+                continue;
+            int separator = path.LastIndexOf('/');
+            string fileName = separator < 0 ? path : path.Substring(separator + 1);
+            // Only Vehicle.txt can be a vehicle definition. Avoid opening every
+            // unrelated Route/Scenario/Structure text file in a multi-GB tree.
+            if (!string.Equals(fileName, "Vehicle.txt",
+                StringComparison.OrdinalIgnoreCase))
                 continue;
 
             string normalized;
