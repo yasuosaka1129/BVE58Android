@@ -1,5 +1,8 @@
 using System;
 using UnityEngine;
+#if UNITY_2021_3_OR_NEWER
+using UnityEngine.UIElements;
+#endif
 
 /// <summary>
 /// Controls the sun direction, direct light, ambient light and shadow strength
@@ -16,11 +19,24 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
     private float activeScheduleStartHours = 12f;
     private Light sunLight;
     private bool panelVisible;
+#if UNITY_2021_3_OR_NEWER
+    private UIDocument toolkitDocument;
+    private PanelSettings toolkitPanelSettings;
+    private VisualElement toolkitRoot;
+    private VisualElement toolkitSettingsPanel;
+    private Label toolkitTimeLabel;
+    private Button toolkitModeButton;
+    private Slider toolkitTimeSlider;
+    private float toolkitRefreshElapsed;
+#endif
 
     private void OnDestroy()
     {
         if (Active == this)
             Active = null;
+#if UNITY_2021_3_OR_NEWER
+        OnDestroyToolkitTimePanel();
+#endif
     }
 
     private void Awake()
@@ -35,6 +51,9 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
         scheduleElapsedSeconds = 0.0;
         activeScheduleStartHours = ScheduleStartHours;
         Apply();
+#if UNITY_2021_3_OR_NEWER
+        BuildToolkitTimePanel();
+#endif
     }
 
     public void ConfigureLight(Light light)
@@ -231,6 +250,128 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
         }
     }
 
+#if UNITY_2021_3_OR_NEWER
+    private void BuildToolkitTimePanel()
+    {
+        try
+        {
+            toolkitDocument = BveRuntimeUiToolkit.CreateDocument(
+                transform, "BVE Time Of Day UI", 40, out toolkitPanelSettings);
+            toolkitRoot = toolkitDocument.rootVisualElement;
+            BveRuntimeUiToolkit.ConfigureFullScreenRoot(
+                toolkitRoot, new Color(0f, 0f, 0f, 0f));
+
+            var top = new VisualElement();
+            top.style.position = Position.Absolute;
+            top.style.top = 10;
+            top.style.right = 12;
+            top.style.flexDirection = FlexDirection.Row;
+            top.style.alignItems = Align.Center;
+
+            toolkitTimeLabel = BveRuntimeUiToolkit.CreateLabel(
+                FormatTime(TimeOfDayHours), 16, true);
+            toolkitTimeLabel.style.backgroundColor = new Color(0.02f, 0.035f, 0.05f, 0.82f);
+            toolkitTimeLabel.style.paddingLeft = 8;
+            toolkitTimeLabel.style.paddingRight = 8;
+            top.Add(toolkitTimeLabel);
+
+            top.Add(BveRuntimeUiToolkit.CreateButton("時間帯設定", () =>
+            {
+                panelVisible = !panelVisible;
+                UpdateToolkitTimePanel();
+            }));
+
+            toolkitModeButton = BveRuntimeUiToolkit.CreateButton(
+                ScheduleLinked ? "ダイヤ連動" : "手動設定", () =>
+                {
+                    SetTimeMode(!ScheduleLinked);
+                    SyncToolkitTimeSlider();
+                    UpdateToolkitTimePanel();
+                });
+            top.Add(toolkitModeButton);
+            toolkitRoot.Add(top);
+
+            toolkitSettingsPanel = BveRuntimeUiToolkit.CreatePanel(
+                new Color(0.025f, 0.045f, 0.07f, 0.94f));
+            toolkitSettingsPanel.style.position = Position.Absolute;
+            toolkitSettingsPanel.style.top = 64;
+            toolkitSettingsPanel.style.right = 12;
+            toolkitSettingsPanel.style.width = 330;
+            toolkitSettingsPanel.style.display = DisplayStyle.None;
+            toolkitSettingsPanel.Add(BveRuntimeUiToolkit.CreateLabel(
+                "太陽の位置・環境光・時刻設定", 18, true));
+
+            var presets = new VisualElement();
+            presets.style.flexDirection = FlexDirection.Row;
+            presets.Add(BveRuntimeUiToolkit.CreateButton("朝", SetMorning));
+            presets.Add(BveRuntimeUiToolkit.CreateButton("昼", SetNoon));
+            presets.Add(BveRuntimeUiToolkit.CreateButton("夕方", SetEvening));
+            presets.Add(BveRuntimeUiToolkit.CreateButton("夜", SetNight));
+            toolkitSettingsPanel.Add(presets);
+
+            toolkitSettingsPanel.Add(BveRuntimeUiToolkit.CreateLabel(
+                "手動時刻、またはダイヤ連動時の発車時刻", 14));
+            toolkitTimeSlider = new Slider(0f, 24f);
+            toolkitTimeSlider.value = ScheduleLinked ? ScheduleStartHours : TimeOfDayHours;
+            toolkitTimeSlider.style.marginLeft = 8;
+            toolkitTimeSlider.style.marginRight = 8;
+            toolkitTimeSlider.RegisterValueChangedCallback(evt =>
+            {
+                if (ScheduleLinked) SetScheduleStartTime(evt.newValue);
+                else SetTimeOfDay(evt.newValue);
+                UpdateToolkitTimePanel();
+            });
+            toolkitSettingsPanel.Add(toolkitTimeSlider);
+
+            toolkitSettingsPanel.Add(BveRuntimeUiToolkit.CreateLabel(
+                "ダイヤ連動では運転時間に合わせて時刻が進みます。", 13));
+            toolkitRoot.Add(toolkitSettingsPanel);
+            UpdateToolkitTimePanel();
+        }
+        catch (Exception ex)
+        {
+            Debug.LogException(ex);
+        }
+    }
+
+    private void SyncToolkitTimeSlider()
+    {
+        if (toolkitTimeSlider != null)
+            toolkitTimeSlider.SetValueWithoutNotify(
+                ScheduleLinked ? ScheduleStartHours : TimeOfDayHours);
+    }
+
+    private void UpdateToolkitTimePanel()
+    {
+        if (toolkitTimeLabel != null)
+            toolkitTimeLabel.text = FormatTime(TimeOfDayHours);
+        if (toolkitModeButton != null)
+            toolkitModeButton.text = ScheduleLinked ? "ダイヤ連動" : "手動設定";
+        if (toolkitSettingsPanel != null)
+            toolkitSettingsPanel.style.display = panelVisible
+                ? DisplayStyle.Flex : DisplayStyle.None;
+    }
+
+    private void OnDestroyToolkitTimePanel()
+    {
+        if (toolkitPanelSettings != null)
+            Destroy(toolkitPanelSettings);
+        toolkitPanelSettings = null;
+        toolkitDocument = null;
+        toolkitRoot = null;
+    }
+
+    private void Update()
+    {
+        toolkitRefreshElapsed += Time.unscaledDeltaTime;
+        if (toolkitRefreshElapsed >= 0.25f)
+        {
+            toolkitRefreshElapsed = 0f;
+            UpdateToolkitTimePanel();
+        }
+    }
+#endif
+#if !UNITY_2021_3_OR_NEWER
     private void OnGUI()
     {
         if (GUI.Button(new Rect(116f, 12f, 94f, 42f), "時間帯"))
@@ -272,6 +413,8 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
             ScheduleLinked ? "運転時間に合わせて時刻が進みます（スライダーは発車時刻）" :
             "手動設定：時刻を固定して太陽の位置を調整します");
     }
+
+#endif
 
     public static string FormatTime(float hour)
     {
