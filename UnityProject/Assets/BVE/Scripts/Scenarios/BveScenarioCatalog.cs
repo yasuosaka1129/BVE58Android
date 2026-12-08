@@ -14,6 +14,13 @@ public interface IBveScenarioTree
     byte[] ReadAllBytes(string relativePath);
 }
 
+/// <summary>Optional live progress details supplied by a tree enumerator.</summary>
+public interface IBveScenarioTreeProgress
+{
+    int CurrentDirectoryProgressPercent { get; }
+    string CurrentDirectoryPath { get; }
+}
+
 /// <summary>
 /// Read-only catalog builder. It never extracts, deletes, or modifies route files.
 /// </summary>
