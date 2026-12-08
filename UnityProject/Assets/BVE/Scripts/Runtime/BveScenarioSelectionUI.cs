@@ -27,6 +27,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private string statusMessage = "Scenarios フォルダーを接続してください。";
     private bool driving;
     private Coroutine catalogScanCoroutine;
+    private System.Collections.IEnumerator activeCatalogScan;
     private bool catalogScanRunning;
     private bool cancelCatalogScan;
     private float catalogProgress;
@@ -60,6 +61,19 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         Screen.orientation = ScreenOrientation.LandscapeLeft;
 #if UNITY_2021_3_OR_NEWER
         BuildToolkitUI();
+#endif
+    }
+
+    private void OnDestroy()
+    {
+        if (catalogScanCoroutine != null)
+            StopCoroutine(catalogScanCoroutine);
+        var scan = activeCatalogScan as IDisposable;
+        if (scan != null) scan.Dispose();
+        activeCatalogScan = null;
+        catalogScanCoroutine = null;
+#if UNITY_2021_3_OR_NEWER
+        OnDestroyToolkitUI();
 #endif
     }
 
@@ -196,6 +210,9 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             cancelCatalogScan = true;
             StopCoroutine(catalogScanCoroutine);
+            var previousScan = activeCatalogScan as IDisposable;
+            if (previousScan != null) previousScan.Dispose();
+            activeCatalogScan = null;
             catalogScanCoroutine = null;
         }
         ClearScenarioPreviewCache();
@@ -244,6 +261,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                     catalogProgress = 0f;
                 }
             });
+        activeCatalogScan = scan;
 
         bool failed = false;
         string failureMessage = string.Empty;
@@ -266,6 +284,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         }
         var disposable = scan as IDisposable;
         if (disposable != null) disposable.Dispose();
+        activeCatalogScan = null;
 
         if (cancelCatalogScan)
         {
