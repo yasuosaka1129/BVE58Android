@@ -154,6 +154,7 @@ namespace UnityEngine
         public Transform transform { get; } = new Transform();
         public string tag;
         public GameObject(string name) { }
+        public void SetActive(bool active) { }
         public T AddComponent<T>() where T : new()
         {
             T component = new T();
@@ -344,6 +345,12 @@ namespace UnityEngine
         public static Vector2 zero { get { return new Vector2(0f, 0f); } }
     }
 
+    public struct Vector2Int
+    {
+        public int x, y;
+        public Vector2Int(int x, int y) { this.x = x; this.y = y; }
+    }
+
     public struct Vector3
     {
         public float x, y, z;
@@ -432,6 +439,7 @@ namespace UnityEngine
     public static class Debug
     {
         public static void LogWarning(string message, Object context) { }
+        public static void LogException(Exception exception) { }
     }
 }
 
@@ -466,5 +474,110 @@ namespace UnityEngine.Networking
         {
             return new UnityEngine.AudioClip();
         }
+    }
+}
+
+
+namespace UnityEngine.UIElements
+{
+    using System;
+    using UnityEngine;
+
+    public enum PanelScaleMode { ConstantPixelSize, ConstantPhysicalSize, ScaleWithScreenSize }
+    public enum PanelScreenMatchMode { MatchWidthOrHeight, Expand, Shrink }
+    public enum Position { Relative, Absolute }
+    public enum DisplayStyle { Flex, None }
+    public enum FlexDirection { Column, ColumnReverse, Row, RowReverse }
+    public enum Align { Auto, FlexStart, Center, FlexEnd, Stretch }
+    public enum Justify { FlexStart, Center, FlexEnd, SpaceBetween, SpaceAround, SpaceEvenly }
+    public enum PickingMode { Position, Ignore }
+    public enum LengthUnit { Pixel, Percent }
+
+    public struct Length
+    {
+        public float value;
+        public LengthUnit unit;
+        public Length(float value, LengthUnit unit)
+        {
+            this.value = value;
+            this.unit = unit;
+        }
+    }
+
+    public sealed class PanelSettings : ScriptableObject
+    {
+        public PanelScaleMode scaleMode;
+        public Vector2Int referenceResolution;
+        public PanelScreenMatchMode screenMatchMode;
+        public float sortingOrder;
+        public bool clearColor;
+    }
+
+    public sealed class ElementStyle
+    {
+        public object position, left, right, top, bottom, width, height;
+        public object minHeight, maxWidth, display, flexDirection, flexGrow;
+        public object backgroundColor, color, paddingLeft, paddingRight;
+        public object paddingTop, paddingBottom, marginLeft, marginRight;
+        public object marginTop, marginBottom, alignItems, justifyContent;
+        public object fontSize, unityFontStyleAndWeight, unityTextAlign;
+        public object flexShrink;
+    }
+
+    public class VisualElement
+    {
+        public ElementStyle style { get; } = new ElementStyle();
+        public PickingMode pickingMode;
+        public virtual void Add(VisualElement child) { }
+        public virtual void Clear() { }
+    }
+
+    public sealed class UIDocument : MonoBehaviour
+    {
+        public PanelSettings panelSettings;
+        public float sortingOrder;
+        public VisualElement rootVisualElement { get; } = new VisualElement();
+    }
+
+    public sealed class Label : VisualElement
+    {
+        public string text;
+        public Label(string text = "") { this.text = text; }
+    }
+
+    public sealed class Button : VisualElement
+    {
+        public string text;
+        public Button(Action clicked = null) { }
+        public void SetEnabled(bool enabled) { }
+    }
+
+    public sealed class ScrollView : VisualElement { }
+
+    public struct ChangeEvent<T>
+    {
+        public T newValue;
+    }
+
+    public sealed class TextField : VisualElement
+    {
+        public string value;
+        public TextField(string label = "") { }
+        public void RegisterValueChangedCallback(Action<ChangeEvent<string>> callback) { }
+    }
+
+    public sealed class Slider : VisualElement
+    {
+        public float value;
+        public Slider(float lowValue, float highValue) { }
+        public Slider(string label, float lowValue, float highValue) { }
+        public void SetValueWithoutNotify(float newValue) { value = newValue; }
+        public void RegisterValueChangedCallback(Action<ChangeEvent<float>> callback) { }
+    }
+
+    public sealed class Image : VisualElement
+    {
+        public Texture image;
+        public ScaleMode scaleMode;
     }
 }
