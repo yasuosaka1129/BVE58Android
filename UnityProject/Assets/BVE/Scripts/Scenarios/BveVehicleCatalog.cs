@@ -38,6 +38,55 @@ public static class BveVehicleCatalog
     public static List<BveVehicleCatalogEntry> Scan(
         IBveScenarioTree tree, IList<string> diagnostics = null)
     {
+        return ScanInternal(tree, null, diagnostics);
+    }
+
+    /// <summary>
+    /// Reads only Vehicle.txt files referenced by the discovered root-level
+    /// scenarios. If any scenario has no usable Vehicle reference, retain the
+    /// existing manual Vehicle.txt fallback by indexing Vehicle.txt candidates.
+    /// </summary>
+    public static List<BveVehicleCatalogEntry> ScanReferenced(
+        IBveScenarioTree tree, IList<BveScenarioInfo> scenarios,
+        IList<string> diagnostics = null)
+    {
+        if (tree == null) throw new ArgumentNullException(nameof(tree));
+        var referencedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool needsManualFallback = scenarios == null || scenarios.Count == 0;
+        if (scenarios != null)
+        {
+            for (int i = 0; i < scenarios.Count; i++)
+            {
+                BveScenarioInfo scenario = scenarios[i];
+                if (scenario == null || scenario.ResolvedVehicles == null ||
+                    scenario.ResolvedVehicles.Count == 0)
+                {
+                    needsManualFallback = true;
+                    continue;
+                }
+
+                bool hasUsableReference = false;
+                for (int j = 0; j < scenario.ResolvedVehicles.Count; j++)
+                {
+                    BveResolvedReference reference = scenario.ResolvedVehicles[j];
+                    if (reference == null || !reference.Exists ||
+                        string.IsNullOrWhiteSpace(reference.ResolvedPath))
+                        continue;
+                    referencedPaths.Add(reference.ResolvedPath);
+                    hasUsableReference = true;
+                }
+                if (!hasUsableReference) needsManualFallback = true;
+            }
+        }
+
+        return ScanInternal(tree, needsManualFallback ? null : referencedPaths,
+            diagnostics);
+    }
+
+    private static List<BveVehicleCatalogEntry> ScanInternal(
+        IBveScenarioTree tree, ISet<string> allowedPaths,
+        IList<string> diagnostics)
+    {
         if (tree == null) throw new ArgumentNullException(nameof(tree));
         var entries = new List<BveVehicleCatalogEntry>();
         IEnumerable<string> paths;
@@ -63,6 +112,8 @@ public static class BveVehicleCatalog
 
             string normalized;
             if (!BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
+                continue;
+            if (allowedPaths != null && !allowedPaths.Contains(normalized))
                 continue;
 
             byte[] bytes;
