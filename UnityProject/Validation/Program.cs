@@ -3796,11 +3796,19 @@ internal static class Program
         Assert(!runtime.TryResolveSectionIndex(50.0, -1, out absoluteBlockIndex),
             "Signal.Put section -1 incorrectly resolved before the first block");
         BveRouteSignalState state;
-        Assert(runtime.TryGetSectionState(0, out state) &&
+        bool hasOccupiedState = runtime.TryGetSectionState(0, out state);
+        string occupiedStateDescription = !hasOccupiedState ? "missing" :
+            "occupied=" + state.OccupiedBlocksAhead +
+            ", aspectIndex=" + state.AspectIndex +
+            ", aspectKey=" + state.AspectKey +
+            ", speed=" + (state.SpeedLimitKph.HasValue
+                ? state.SpeedLimitKph.Value.ToString() : "null");
+        Assert(hasOccupiedState &&
             state.OccupiedBlocksAhead == 0 &&
             state.AspectIndex == 2 && state.AspectKey == "Stop" &&
             state.SpeedLimitKph.HasValue && state.SpeedLimitKph.Value == 0.0,
-            "signal for the occupied block did not select signal0");
+            "signal for the occupied block did not select signal0: " +
+            occupiedStateDescription);
         Assert(runtime.TryGetSectionState(1, out state) &&
             state.OccupiedBlocksAhead == 0 &&
             state.AspectIndex == 0 && state.AspectKey == "Clear" &&
