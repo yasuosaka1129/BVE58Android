@@ -205,9 +205,10 @@ public static class BveRouteSafetyEventParser
 /// </summary>
 public sealed class BveRouteSafetyEventDispatcher
 {
+    private const double PositionTolerance = 1e-7;
     private readonly BveRouteSafetyEventCatalog catalog;
-    private int nextEventIndex;
     private double lastTrackPosition;
+    private bool hasLastTrackPosition;
 
     public BveRouteSafetyEventDispatcher(BveRouteSafetyEventCatalog catalog)
     {
@@ -217,38 +218,118 @@ public sealed class BveRouteSafetyEventDispatcher
 
     public void Reset()
     {
-        nextEventIndex = 0;
-        lastTrackPosition = double.NegativeInfinity;
+        lastTrackPosition = 0.0;
+        hasLastTrackPosition = false;
     }
 
     public int AdvanceTo(double trackPosition, BveAtsRuntime atsRuntime)
     {
         if (catalog == null || catalog.Events == null ||
             double.IsNaN(trackPosition) || double.IsInfinity(trackPosition) ||
-            trackPosition < 0.0 || trackPosition < lastTrackPosition)
+            trackPosition < 0.0)
             return 0;
 
         int dispatched = 0;
-        while (nextEventIndex < catalog.Events.Count)
+        if (!hasLastTrackPosition)
         {
-            BveRouteSafetyEvent routeEvent = catalog.Events[nextEventIndex];
-            if (routeEvent == null)
+            // On initial attachment, only events at the train's exact
+            // starting position are considered passed.
+            int index = LowerBound(trackPosition - PositionTolerance);
+            while (index < catalog.Events.Count)
             {
-                nextEventIndex++;
-                continue;
-            }
-            if (routeEvent.TrackPosition > trackPosition + 1e-7)
-                break;
-
-            nextEventIndex++;
-            if (routeEvent.CommandName == "Beacon.Put" && atsRuntime != null)
-            {
-                if (atsRuntime.NotifyRouteBeacon(
-                    routeEvent.Type, routeEvent.Section, routeEvent.SendData))
-                    dispatched++;
+                BveRouteSafetyEvent routeEvent = catalog.Events[index];
+                if (routeEvent == null)
+                {
+                    index++;
+                    continue;
+                }
+                if (routeEvent.TrackPosition > trackPosition + PositionTolerance)
+                    break;
+                if (Math.Abs(routeEvent.TrackPosition - trackPosition) <= PositionTolerance)
+                    dispatched += Dispatch(routeEvent, atsRuntime);
+                index++;
             }
         }
+        else if (trackPosition > lastTrackPosition + PositionTolerance)
+        {
+            // Forward travel: cross (previous, current].
+            int index = UpperBound(lastTrackPosition + PositionTolerance);
+            while (index < catalog.Events.Count)
+            {
+                BveRouteSafetyEvent routeEvent = catalog.Events[index];
+                if (routeEvent == null)
+                {
+                    index++;
+                    continue;
+                }
+                if (routeEvent.TrackPosition > trackPosition + PositionTolerance)
+                    break;
+                dispatched += Dispatch(routeEvent, atsRuntime);
+                index++;
+            }
+        }
+        else if (trackPosition < lastTrackPosition - PositionTolerance)
+        {
+            // Reverse travel: cross [current, previous) in reverse order.
+            int index = LowerBound(lastTrackPosition - PositionTolerance) - 1;
+            while (index >= 0)
+            {
+                BveRouteSafetyEvent routeEvent = catalog.Events[index];
+                if (routeEvent == null)
+                {
+                    index--;
+                    continue;
+                }
+                if (routeEvent.TrackPosition < trackPosition - PositionTolerance)
+                    break;
+                dispatched += Dispatch(routeEvent, atsRuntime);
+                index--;
+            }
+        }
+
         lastTrackPosition = trackPosition;
+        hasLastTrackPosition = true;
         return dispatched;
+    }
+
+    private int Dispatch(BveRouteSafetyEvent routeEvent, BveAtsRuntime atsRuntime)
+    {
+        if (routeEvent == null || routeEvent.CommandName != "Beacon.Put" ||
+            atsRuntime == null)
+            return 0;
+        return atsRuntime.NotifyRouteBeacon(
+            routeEvent.Type, routeEvent.Section, routeEvent.SendData) ? 1 : 0;
+    }
+
+    private int LowerBound(double position)
+    {
+        int low = 0;
+        int high = catalog.Events.Count;
+        while (low < high)
+        {
+            int middle = low + (high - low) / 2;
+            BveRouteSafetyEvent routeEvent = catalog.Events[middle];
+            double value = routeEvent == null
+                ? double.NegativeInfinity : routeEvent.TrackPosition;
+            if (value < position) low = middle + 1;
+            else high = middle;
+        }
+        return low;
+    }
+
+    private int UpperBound(double position)
+    {
+        int low = 0;
+        int high = catalog.Events.Count;
+        while (low < high)
+        {
+            int middle = low + (high - low) / 2;
+            BveRouteSafetyEvent routeEvent = catalog.Events[middle];
+            double value = routeEvent == null
+                ? double.NegativeInfinity : routeEvent.TrackPosition;
+            if (value <= position) low = middle + 1;
+            else high = middle;
+        }
+        return low;
     }
 }
