@@ -4213,9 +4213,9 @@ internal static class Program
         // Track geometry is supplied independently to the vehicle controller.
         BveRouteDocument signalRouteDocument = BveRouteTextParser.Parse(
             "route.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; Section.Begin(2, 1, 0); Section.SetSpeedLimit(0, 80, null)\\n" +
-            "100; Section.Begin(2, 1, 0); Section.SetSpeedLimit(0, 80, null)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; Section.Begin(2, 1, 0); Section.SetSpeedLimit(0, 80, null)\n" +
+            "100; Section.Begin(2, 1, 0); Section.SetSpeedLimit(0, 80, null)\n");
         BveRouteSafetyEventCatalog routeSafetyEvents =
             BveRouteSafetyEventParser.Parse(
                 BveRouteTimelineBuilder.Build(signalRouteDocument));
