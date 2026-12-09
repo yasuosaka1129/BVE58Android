@@ -18,6 +18,7 @@ public sealed class BveScenarioWorldLoadResult
     public BveVehicleMotionConfig VehicleMotionConfig;
     public BveVehiclePerformanceLoader.Result VehiclePerformance;
     public BveRouteSafetyEventCatalog RouteSafetyEvents;
+    public BveSignalAspectLoadResult SignalAspects;
     public bool WorldRendered;
     public bool VehicleRuntimeStarted;
     public bool VehicleModelLoaded;
@@ -99,6 +100,16 @@ public static class BveScenarioWorldLauncher
                 BveRouteSafetyEventParser.Parse(safetyTimeline);
             if (result.RouteSafetyEvents != null)
                 result.Diagnostics.AddRange(result.RouteSafetyEvents.Diagnostics);
+
+            result.SignalAspects = BveSignalAspectListLoader.Load(
+                result.Route.Document, scenarioTree);
+            if (result.SignalAspects != null)
+            {
+                result.Diagnostics.AddRange(result.SignalAspects.Diagnostics);
+                if (result.SignalAspects.AspectCount > 0)
+                    result.Diagnostics.Add("信号現示リストを読み込みました。現示数: " +
+                        result.SignalAspects.AspectCount);
+            }
         }
         if (result.Route == null || !result.Route.Success)
         {
