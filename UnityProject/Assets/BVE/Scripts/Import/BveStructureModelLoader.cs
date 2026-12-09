@@ -85,6 +85,63 @@ public static class BveStructureModelLoader
             return result;
         }
 
+        // BVE 5.8 Structure.Load(filePath) references a separate
+        // BveTs Structure List 2.00 file. Expand its named entries into the
+        // integer IDs used by the existing model/placement renderer.
+        if (catalog.StructureLists != null)
+        {
+            for (int listIndex = 0; listIndex < catalog.StructureLists.Count; listIndex++)
+            {
+                BveStructureListReference listReference = catalog.StructureLists[listIndex];
+                if (listReference == null) continue;
+                BveAssetReferenceResult listAsset = BveAssetReferenceResolver.Resolve(
+                    listReference.SourcePath, listReference.ListPath, availablePaths);
+                if (listAsset == null || !listAsset.Exists)
+                {
+                    result.Diagnostics.Add("Structure List を見つけられません: " +
+                        listReference.ListPath);
+                    continue;
+                }
+
+                try
+                {
+                    byte[] listBytes = scenarioTree.ReadAllBytes(listAsset.ResolvedPath);
+                    string listText = BveTextEncodingDecoder.DecodeAuto(listBytes, "windows-31j");
+                    BveStructureListDocument listDocument =
+                        BveStructureListParser.Parse(listAsset.ResolvedPath, listText);
+                    result.Diagnostics.AddRange(listDocument.Diagnostics);
+                    foreach (KeyValuePair<string, BveStructureListEntry> entryPair
+                        in listDocument.Entries)
+                    {
+                        BveStructureListEntry entry = entryPair.Value;
+                        if (entry == null) continue;
+                        if (catalog.KeyToIndex.ContainsKey(entry.Key))
+                        {
+                            result.Diagnostics.Add("Structure List の key が複数のリストで重複しています: " +
+                                entry.Key);
+                            continue;
+                        }
+                        int index = entry.Index;
+                        while (catalog.Declarations.ContainsKey(index))
+                            index++;
+                        catalog.KeyToIndex.Add(entry.Key, index);
+                        catalog.Declarations[index] = new BveStructureLoadDeclaration
+                        {
+                            Index = index,
+                            ModelPath = entry.ModelPath,
+                            SourcePath = listAsset.ResolvedPath,
+                            LineNumber = entry.LineNumber
+                        };
+                    }
+                }
+                catch (Exception ex)
+                {
+                    result.Diagnostics.Add("Structure List の読み込みに失敗しました: " +
+                        listAsset.ResolvedPath + " (" + ex.Message + ")");
+                }
+            }
+        }
+
         GameObject root = null;
         try
         {
