@@ -211,6 +211,29 @@ public sealed class BveScenarioSession
         vehicleCatalogDiagnostics.Clear();
         if (diagnostics != null) vehicleCatalogDiagnostics.AddRange(diagnostics);
         vehiclePicker.SetEntries(vehicleFiles);
+
+        // Scenario Route/Vehicle lists are weighted alternatives. A missing
+        // alternative must not hide the entire Scenario when another candidate
+        // remains usable. Mark unavailable Vehicle alternatives so weighted
+        // launch selection can never choose a missing or invalid Vehicle file.
+        for (int i = 0; i < scenarios.Count; i++)
+        {
+            BveScenarioInfo scenario = scenarios[i];
+            if (scenario == null || scenario.ResolvedVehicles == null) continue;
+            for (int j = 0; j < scenario.ResolvedVehicles.Count; j++)
+            {
+                BveResolvedReference vehicle = scenario.ResolvedVehicles[j];
+                if (vehicle == null || !vehicle.Exists ||
+                    string.IsNullOrWhiteSpace(vehicle.ResolvedPath))
+                    continue;
+                if (!BveVehicleCatalog.ContainsPath(vehicleFiles, vehicle.ResolvedPath))
+                {
+                    vehicle.Exists = false;
+                    vehicle.Diagnostic = "有効な BveTs Vehicle 2.00 形式ではないか、読み込めません: " +
+                        vehicle.ResolvedPath;
+                }
+            }
+        }
         FilterSelectableScenarios();
     }
 
@@ -268,12 +291,9 @@ public sealed class BveScenarioSession
         if (scenario == null)
             return "シナリオ情報がありません。";
 
-        var failures = new List<string>();
-        if (scenario.Routes == null || scenario.Routes.Count == 0 ||
-            scenario.ResolvedRoutes == null ||
-            scenario.ResolvedRoutes.Count != scenario.Routes.Count)
-            failures.Add("Route の参照がありません、または候補数が一致しません。");
-        else
+        int usableRoutes = 0;
+        if (scenario.Routes != null && scenario.ResolvedRoutes != null &&
+            scenario.ResolvedRoutes.Count == scenario.Routes.Count)
         {
             for (int i = 0; i < scenario.ResolvedRoutes.Count; i++)
             {
@@ -281,44 +301,30 @@ public sealed class BveScenarioSession
                 if (route != null && route.Exists &&
                     !string.IsNullOrWhiteSpace(route.ResolvedPath) &&
                     !float.IsNaN(route.Weight) && !float.IsInfinity(route.Weight) &&
-                    route.Weight >= 0f)
-                    continue;
-
-                string detail = route == null ? string.Empty : route.Diagnostic;
-                if (string.IsNullOrEmpty(detail))
-                    detail = "Route: " + (route == null
-                        ? scenario.Routes[i].Path : route.OriginalPath);
-                failures.Add(detail);
+                    route.Weight > 0f)
+                    usableRoutes++;
             }
         }
+        if (usableRoutes == 0)
+            failures.Add("利用できる Route 候補がありません。");
 
-        if (scenario.Vehicles == null || scenario.Vehicles.Count == 0 ||
-            scenario.ResolvedVehicles == null ||
-            scenario.ResolvedVehicles.Count != scenario.Vehicles.Count)
-            failures.Add("Vehicle の指定がありません、または候補数が一致しません。");
-        else
+        int usableVehicles = 0;
+        if (scenario.Vehicles != null && scenario.ResolvedVehicles != null &&
+            scenario.ResolvedVehicles.Count == scenario.Vehicles.Count)
         {
             for (int i = 0; i < scenario.ResolvedVehicles.Count; i++)
             {
                 BveResolvedReference vehicle = scenario.ResolvedVehicles[i];
-                if (vehicle == null || !vehicle.Exists ||
-                    string.IsNullOrWhiteSpace(vehicle.ResolvedPath) ||
-                    float.IsNaN(vehicle.Weight) || float.IsInfinity(vehicle.Weight) ||
-                    vehicle.Weight < 0f)
-                {
-                    string detail = vehicle == null ? string.Empty : vehicle.Diagnostic;
-                    if (string.IsNullOrEmpty(detail))
-                        detail = "Vehicle: " + (vehicle == null
-                            ? scenario.Vehicles[i].Path : vehicle.OriginalPath);
-                    failures.Add(detail);
-                    continue;
-                }
-
-                if (!BveVehicleCatalog.ContainsPath(vehicleFiles, vehicle.ResolvedPath))
-                    failures.Add("有効な BveTs Vehicle 2.00 形式の Vehicle.txt がありません: " +
-                        vehicle.ResolvedPath);
+                if (vehicle != null && vehicle.Exists &&
+                    !string.IsNullOrWhiteSpace(vehicle.ResolvedPath) &&
+                    !float.IsNaN(vehicle.Weight) && !float.IsInfinity(vehicle.Weight) &&
+                    vehicle.Weight > 0f &&
+                    BveVehicleCatalog.ContainsPath(vehicleFiles, vehicle.ResolvedPath))
+                    usableVehicles++;
             }
         }
+        if (usableVehicles == 0)
+            failures.Add("利用できる BveTs Vehicle 2.00 形式の Vehicle 候補がありません。");
 
         return failures.Count == 0 ? string.Empty :
             string.Join(" / ", failures.ToArray());
