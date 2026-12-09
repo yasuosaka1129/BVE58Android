@@ -3798,7 +3798,7 @@ internal static class Program
         BveRouteSignalState state;
         Assert(runtime.TryGetSectionState(0, out state) &&
             state.OccupiedBlocksAhead == 0 &&
-            state.AspectIndex == 2 && state.AspectKey == "Stop" &&
+            state.AspectIndex == 0 && state.AspectKey == "Stop" &&
             state.SpeedLimitKph.HasValue && state.SpeedLimitKph.Value == 0.0,
             "signal for the occupied block did not select signal0");
         Assert(runtime.TryGetSectionState(1, out state) &&
@@ -3825,8 +3825,8 @@ internal static class Program
             "block aspect did not switch at an exact section boundary");
         Assert(runtime.Update(-10.0) == 3 &&
             runtime.TryGetSectionState(0, out state) &&
-            state.OccupiedBlocksAhead == 2 &&
-            state.AspectIndex == 0 && state.AspectKey == "Clear",
+            state.OccupiedBlocksAhead == 0 &&
+            state.AspectIndex == 2 && state.AspectKey == "Clear",
             "train before the first block did not leave all sections unoccupied");
 
         Assert(runtime.TryResolveSectionIndex(150.0, -1, out absoluteBlockIndex) &&
