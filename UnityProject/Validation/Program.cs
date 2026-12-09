@@ -3141,16 +3141,47 @@ internal static class Program
         BveRouteDocument modernRoute = BveRouteTextParser.Parse(
             "Structures/named-placement.map",
             "BveTs Map 2.02:utf-8\n" +
-            "50; .Structure['platform'].Put(0, 1, 2, 3, 0, 0, 0, 0, 0)\n");
+            "50; .Structure['platform'].Put('Right', 1, 2, 3, 10, 20, 30, 3, 25)\n" +
+            "60; .Structure['platform'].Put0('Right', 1, 15)\n" +
+            "70; .Structure['platform'].PutBetween('Right', 'Left', 1)\n");
         BveStructurePlacementCatalog modernPlacements =
             BveStructurePlacementParser.ParseDocument(modernRoute);
-        Assert(modernPlacements.Placements.Count == 1 &&
+        Assert(modernPlacements.Placements.Count == 3 &&
             modernPlacements.Placements[0].StructureKey == "platform" &&
-            modernPlacements.Placements[0].RailIndex == 0 &&
+            modernPlacements.Placements[0].RailKey == "Right" &&
             modernPlacements.Placements[0].X == 1 &&
             modernPlacements.Placements[0].Y == 2 &&
-            modernPlacements.Placements[0].Z == 3,
-            "named BVE 5.8 Structure[key].Put was not parsed");
+            modernPlacements.Placements[0].Z == 3 &&
+            modernPlacements.Placements[0].RotationX == 10 &&
+            modernPlacements.Placements[0].RotationY == 20 &&
+            modernPlacements.Placements[0].RotationZ == 30 &&
+            modernPlacements.Placements[0].Tilt == 3 &&
+            modernPlacements.Placements[0].Span == 25,
+            "named BVE 5.8 Structure[key].Put arguments were not preserved");
+        Assert(modernPlacements.Placements[1].RailKey == "Right" &&
+            modernPlacements.Placements[1].X == 0 &&
+            modernPlacements.Placements[1].RotationX == 0 &&
+            modernPlacements.Placements[1].Tilt == 1 &&
+            modernPlacements.Placements[1].Span == 15,
+            "BVE 5.8 Structure[key].Put0 did not apply zero defaults");
+        Assert(modernPlacements.Placements[2].IsBetween &&
+            modernPlacements.Placements[2].RailKey == "Right" &&
+            modernPlacements.Placements[2].RailKey2 == "Left" &&
+            modernPlacements.Placements[2].BetweenFlag == 1,
+            "BVE 5.8 Structure[key].PutBetween was not parsed");
+
+        BveRouteDocument namedTracksRoute = BveRouteTextParser.Parse(
+            "Structures/named-tracks.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track['Right'].Position(3.8, 0)\n" +
+            "0; .Track['Left'].Position(-3.8, 0)\n");
+        BveRouteTrackStateResult namedTrackStates = BveRouteTrackStateInterpreter.Interpret(
+            BveRouteTimelineBuilder.Build(namedTracksRoute));
+        Assert(namedTrackStates.TrackKeyToRailIndex.ContainsKey("Right") &&
+            namedTrackStates.TrackKeyToRailIndex.ContainsKey("Left") &&
+            namedTrackStates.TrackKeyToRailIndex["Right"] !=
+                namedTrackStates.TrackKeyToRailIndex["Left"],
+            "named Track keys were not mapped to independent rail geometry indexes");
 
         Assert(placements.Placements.Count == 2,
             "valid Structure.Put commands were not collected");
