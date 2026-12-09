@@ -862,7 +862,6 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
         GameObject built = BveSignalPlacementSceneBuilder.Build(
             StructureModels,
-            null,
             bindings,
             StructurePlacementCatalog == null
                 ? null : StructurePlacementCatalog.TrackKeyToRailIndex,
