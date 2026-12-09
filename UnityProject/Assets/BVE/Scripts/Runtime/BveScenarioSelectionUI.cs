@@ -377,14 +377,26 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             yield break;
         }
 
+        catalogPhase = "車両ファイルを確認中";
+        catalogProgress = 90f;
+        RefreshCatalogProgressUI();
         try
         {
-            catalogPhase = "車両ファイルを確認中";
-            catalogProgress = 90f;
-            RefreshCatalogProgressUI();
             session.ApplyScenarioCatalogResults(found, diagnostics);
+        }
+        catch (Exception ex)
+        {
+            catalogScanRunning = false;
+            catalogScanCoroutine = null;
+            scenarioList.SetScenarios(null);
+            statusMessage = "Scenario一覧を確定できません: " + ex.Message;
+            catalogPhase = string.Empty;
+            Debug.LogException(ex);
+            RefreshToolkitUI();
+            yield break;
+        }
 
-            var scannedVehicles = new List<BveVehicleCatalogEntry>();
+        var scannedVehicles = new List<BveVehicleCatalogEntry>();
             var vehicleDiagnostics = new List<string>();
             System.Collections.IEnumerator vehicleScan =
                 BveVehicleCatalog.ScanReferencedIncrementally(
@@ -438,6 +450,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 yield break;
             }
 
+        try
+        {
             session.ApplyVehicleCatalogResults(scannedVehicles, vehicleDiagnostics);
             ApplyCatalogResults(new List<BveScenarioInfo>(session.Scenarios));
             BveScenarioCatalogCache.Save(
