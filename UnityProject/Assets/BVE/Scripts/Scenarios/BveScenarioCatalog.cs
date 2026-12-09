@@ -21,6 +21,12 @@ public interface IBveScenarioSelectiveTree : IBveScenarioTree
     bool FileExists(string relativePath);
 }
 
+/// <summary>Optional file-size metadata used to reject pathological text files before allocation.</summary>
+public interface IBveScenarioFileSizeProvider
+{
+    bool TryGetFileSize(string relativePath, out long sizeBytes);
+}
+
 /// <summary>Optional live progress details supplied by a tree enumerator.</summary>
 public interface IBveScenarioTreeProgress
 {
@@ -214,6 +220,22 @@ public static class BveScenarioCatalog
         {
             string relativePath = textPaths[i];
             reportProgress?.Invoke("シナリオ情報を確認中", i, textPaths.Count);
+            // Scenario definitions are small metadata files. Avoid allocating
+            // very large/unexpected TXT files on Android, where a single byte[]
+            // plus decoded string can exhaust the app's memory.
+            var sizeProvider = tree as IBveScenarioFileSizeProvider;
+            long declaredSize;
+            if (sizeProvider != null &&
+                sizeProvider.TryGetFileSize(relativePath, out declaredSize) &&
+                declaredSize > 8L * 1024L * 1024L)
+            {
+                scanDiagnostics?.Add(relativePath + ": Scenario候補TXTが大きすぎるため読み込みを省略しました (" +
+                    declaredSize + " bytes / 上限 8 MB)。");
+                reportProgress?.Invoke("シナリオ情報を確認中", i + 1, textPaths.Count);
+                yield return null;
+                continue;
+            }
+
             byte[] bytes = null;
             try
             {
