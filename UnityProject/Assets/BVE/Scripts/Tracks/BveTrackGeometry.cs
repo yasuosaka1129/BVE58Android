@@ -119,6 +119,8 @@ public sealed class BveRailSample
     public BveRouteVector3 Tangent;
     public BveRouteVector3 Normal;
     public BveRouteVector3 Binormal;
+    public double Gradient;
+    public double CantAngle;
 }
 
 /// <summary>
@@ -361,7 +363,9 @@ public static class BveTrackGeometryBuilder
             Position = position,
             Tangent = tangent,
             Normal = normal,
-            Binormal = binormal
+            Binormal = binormal,
+            Gradient = state.Gradient,
+            CantAngle = bankAngle
         });
         return true;
     }
