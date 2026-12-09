@@ -141,7 +141,7 @@ public static class BveSignalPlacementSceneBuilder
                 return null;
             }
             if (parent != null) root.transform.SetParent(parent, false);
-            BveShadowRuntime.ConfigureHierarchy(root.transform);
+            BveShadowRuntime.ConfigureHierarchy(root);
             return root;
         }
         catch (Exception ex)
