@@ -47,6 +47,7 @@ internal static class Program
             TestVehiclePickerModel();
             TestAndroidSafPathValidation();
             TestStructureLoadParser();
+            TestStructureListParser();
             TestStructurePlacementParser();
             TestStructurePlacementTransform();
             TestStructurePlacementSceneBuilder();
@@ -3092,6 +3093,39 @@ internal static class Program
     }
 
 
+    private static void TestStructureListParser()
+    {
+        BveStructureLoadCatalog loadCatalog = BveStructureLoadParser.ParseRouteText(
+            "Routes/main.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Structure.Load(\"Structures\\\\List.txt\")\n");
+        Assert(loadCatalog.StructureLists.Count == 1 &&
+            loadCatalog.StructureLists[0].ListPath == "Structures/List.txt",
+            "BVE 5.8 one-argument Structure.Load list reference was not parsed");
+
+        BveStructureListDocument parsed = BveStructureListParser.Parse(
+            "Routes/Structures/List.txt",
+            "BveTs Structure List 2.00:UTF-8\n" +
+            "platform,models/platform.x\n" +
+            "bridge,\"models/bridge, upper.x\" # inline comment\n" +
+            "# ignored comment\n");
+        Assert(parsed.Entries.Count == 2 &&
+            parsed.Entries["platform"].Index == 0 &&
+            parsed.Entries["platform"].ModelPath == "models/platform.x" &&
+            parsed.Entries["bridge"].Index == 1 &&
+            parsed.Entries["bridge"].ModelPath == "models/bridge, upper.x",
+            "BVE 5.8 structure list entries, quoted commas or comments were not parsed");
+
+        BveStructureListDocument invalid = BveStructureListParser.Parse(
+            "Routes/Structures/invalid.txt",
+            "BveTs Structure List 2.00:UTF-8\n" +
+            "platform,models/platform.x\n" +
+            "platform,models/duplicate.x\n" +
+            "bad,../outside.x\n");
+        Assert(invalid.Entries.Count == 1 && invalid.Diagnostics.Count >= 2,
+            "duplicate keys or paths escaping the Scenarios tree were accepted");
+    }
+
     private static void TestStructurePlacementParser()
     {
         BveRouteDocument route = BveRouteTextParser.Parse(
@@ -3103,6 +3137,20 @@ internal static class Program
             "200; .Structure(8).Put(1, NaN, 3)\n");
         BveStructurePlacementCatalog placements =
             BveStructurePlacementParser.ParseDocument(route);
+
+        BveRouteDocument modernRoute = BveRouteTextParser.Parse(
+            "Structures/named-placement.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "50; .Structure['platform'].Put(0, 1, 2, 3, 0, 0, 0, 0, 0)\n");
+        BveStructurePlacementCatalog modernPlacements =
+            BveStructurePlacementParser.ParseDocument(modernRoute);
+        Assert(modernPlacements.Placements.Count == 1 &&
+            modernPlacements.Placements[0].StructureKey == "platform" &&
+            modernPlacements.Placements[0].RailIndex == 0 &&
+            modernPlacements.Placements[0].X == 1 &&
+            modernPlacements.Placements[0].Y == 2 &&
+            modernPlacements.Placements[0].Z == 3,
+            "named BVE 5.8 Structure[key].Put was not parsed");
 
         Assert(placements.Placements.Count == 2,
             "valid Structure.Put commands were not collected");
