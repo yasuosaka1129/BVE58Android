@@ -71,6 +71,7 @@ internal static class Program
             TestVehicleRuntimeController();
             TestAtsRuntime();
             TestRouteSafetyEventParser();
+            TestSignalAspectListParser();
             TestScenarioVehicleRuntimeInitialization();
             TestPassengerMotionRuntime();
             TestVehicleControllerPassengerCurveSway();
@@ -3753,6 +3754,76 @@ internal static class Program
         Assert(dispatcher.AdvanceTo(0.0, ats) == 0 &&
             ats.RouteBeaconCount == 5,
             "route dispatcher duplicated a reverse-direction beacon");
+    }
+
+    private static void TestSignalAspectListParser()
+    {
+        string routeText =
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Signal.Load(\"Signals/List.txt\")\n";
+        BveRouteDocument route = BveRouteTextParser.Parse(
+            "Routes/main.map", routeText);
+        Assert(route.Commands.Count == 1 &&
+            route.Commands[0].CommandName == "Signal.Load" &&
+            route.Commands[0].Arguments.Count == 1 &&
+            route.Commands[0].Arguments[0] == "Signals/List.txt",
+            "Signal.Load path was not preserved by route tokenizer");
+
+        var tree = new SelectiveInMemoryScenarioTree();
+        tree.Add("Routes/Signals/List.txt",
+            "BveTs Signal Aspects List 2.00:UTF-8\n" +
+            "Stop,red,red2\n" +
+            ",glare-red\n" +
+            "Caution,\"yellow,large\",\n" +
+            "Clear,green # inline comment\n");
+        BveSignalAspectLoadResult loaded =
+            BveSignalAspectListLoader.Load(route, tree);
+        Assert(loaded.References.Count == 1 &&
+            loaded.Lists.Count == 1 &&
+            loaded.AspectCount == 3,
+            "Signal.Load did not resolve and load its signal aspect list");
+        BveSignalAspectListDocument parsed = loaded.Lists[0];
+        Assert(parsed.Aspects[0].Key == "Stop" &&
+            parsed.Aspects[0].Index == 0 &&
+            parsed.Aspects[0].StructureKeys.Count == 2 &&
+            parsed.Aspects[0].StructureKeys[0] == "red" &&
+            parsed.Aspects[0].StructureKeys[1] == "red2" &&
+            parsed.Aspects[0].GlareStructureKeys.Count == 1 &&
+            parsed.Aspects[0].GlareStructureKeys[0] == "glare-red",
+            "signal aspect order or glare structure row was not parsed");
+        Assert(parsed.Aspects[1].Key == "Caution" &&
+            parsed.Aspects[1].Index == 1 &&
+            parsed.Aspects[1].StructureKeys.Count == 2 &&
+            parsed.Aspects[1].StructureKeys[0] == "yellow,large" &&
+            parsed.Aspects[1].StructureKeys[1] == string.Empty,
+            "quoted commas or empty signal structure placeholders were not preserved");
+        Assert(parsed.Aspects[2].Key == "Clear" &&
+            parsed.Aspects[2].Index == 2 &&
+            parsed.Aspects[2].StructureKeys.Count == 1 &&
+            parsed.Aspects[2].StructureKeys[0] == "green",
+            "inline comments corrupted signal aspect data");
+        Assert(tree.RecursiveEnumerationCount == 0 &&
+            tree.ReadPaths.Count == 1 &&
+            tree.ReadPaths[0] == "Routes/Signals/List.txt",
+            "selective Scenario tree performed an unnecessary recursive scan");
+
+        BveSignalAspectListDocument invalid = BveSignalAspectListParser.Parse(
+            "Signals/invalid.txt",
+            "BveTs Signal Aspects List 2.00:UTF-8\n" +
+            ",orphan-glare\n" +
+            "Stop,red\n" +
+            "Stop,duplicate\n");
+        Assert(invalid.Aspects.Count == 1 &&
+            invalid.Diagnostics.Count >= 2,
+            "orphan glare row or duplicate signal aspect name was accepted");
+
+        BveSignalAspectLoadResult missing =
+            BveSignalAspectListLoader.Load(route,
+                new SelectiveInMemoryScenarioTree());
+        Assert(missing.References.Count == 1 &&
+            missing.Lists.Count == 0 &&
+            missing.Diagnostics.Count == 1,
+            "missing Signal.Load file was not reported clearly");
     }
 
     private static void TestAtsRuntime()
