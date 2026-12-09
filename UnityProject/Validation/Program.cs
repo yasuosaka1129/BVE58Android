@@ -418,7 +418,7 @@ internal static class Program
             "With Track\n" +
             "0; .Rail(0).Curve(0)\n" +
             "100; .Rail(0).Curve(500)\n");
-        Assert(declarationsBeforeDistance.Commands.Count == 6 &&
+        Assert(declarationsBeforeDistance.Commands.Count == 7 &&
             declarationsBeforeDistance.Commands[0].TrackPosition == 0.0 &&
             declarationsBeforeDistance.Commands[1].CommandName == "Structure.Load" &&
             declarationsBeforeDistance.Commands[2].CommandName == "With Track" &&
