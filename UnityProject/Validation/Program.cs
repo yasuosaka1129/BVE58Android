@@ -3905,6 +3905,28 @@ internal static class Program
             !signalBindings[1].HasResolvedSection,
             "Signal.Put bindings did not resolve relative block indices to absolute sections");
 
+        var malformedTopologyEvents = new BveRouteSafetyEventCatalog();
+        malformedTopologyEvents.Events.Add(new BveRouteSafetyEvent
+        {
+            CommandName = "Section.Begin",
+            TrackPosition = 100.0,
+            SignalAspectIndexes = new List<int> { 2, 1, 0 }
+        });
+        malformedTopologyEvents.Events.Add(new BveRouteSafetyEvent
+        {
+            CommandName = "Section.Begin",
+            TrackPosition = 50.0,
+            SignalAspectIndexes = new List<int> { 2, 1, 0 }
+        });
+        var malformedTopology = new BveRouteSignalRuntime(
+            malformedTopologyEvents, aspects);
+        Assert(malformedTopology.SectionCount == 2 &&
+            malformedTopology.Diagnostics.Count > 0 &&
+            malformedTopology.Update(75.0) == 0 &&
+            !malformedTopology.TryResolveSectionIndex(
+                75.0, 0, out absoluteBlockIndex),
+            "unordered block boundaries were used for signal rendering or placement");
+
         var missingList = new BveRouteSignalRuntime(events,
             new BveSignalAspectLoadResult());
         Assert(missingList.SectionCount == 0 &&
