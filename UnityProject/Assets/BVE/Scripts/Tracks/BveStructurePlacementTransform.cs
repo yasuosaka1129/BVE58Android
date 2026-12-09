@@ -212,7 +212,7 @@ public static class BveStructurePlacementSceneBuilder
             for (int i = 0; i < placements.Placements.Count; i++)
             {
                 BveStructurePlacement placement = placements.Placements[i];
-                int resolvedStructureIndex = resolvedStructureIndex;
+                int resolvedStructureIndex = placement.StructureIndex;
                 if (!string.IsNullOrEmpty(placement.StructureKey))
                 {
                     if (!source.StructureKeyToIndex.TryGetValue(
