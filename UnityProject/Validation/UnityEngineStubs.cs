@@ -416,6 +416,16 @@ namespace UnityEngine
         public List<Vector2> Uvs = new List<Vector2>();
         public List<Vector3> Normals = new List<Vector3>();
         public List<List<int>> SubmeshTriangles = new List<List<int>>();
+        public Vector3[] vertices
+        {
+            get { return Vertices.ToArray(); }
+            set { Vertices = value == null ? new List<Vector3>() : new List<Vector3>(value); }
+        }
+        public Vector2[] uv
+        {
+            get { return Uvs.ToArray(); }
+            set { Uvs = value == null ? new List<Vector2>() : new List<Vector2>(value); }
+        }
         public void SetVertices(List<Vector3> values) { Vertices = new List<Vector3>(values); }
         public void SetUVs(int channel, List<Vector2> values) { Uvs = new List<Vector2>(values); }
         public void SetNormals(List<Vector3> values) { Normals = new List<Vector3>(values); }
@@ -423,6 +433,15 @@ namespace UnityEngine
         {
             while (SubmeshTriangles.Count <= submesh) SubmeshTriangles.Add(new List<int>());
             SubmeshTriangles[submesh] = new List<int>(values);
+        }
+        public void SetTriangles(int[] values, int submesh, bool calculateBounds)
+        {
+            SetTriangles(values == null ? new List<int>() : new List<int>(values), submesh, calculateBounds);
+        }
+        public int[] GetTriangles(int submesh)
+        {
+            return submesh >= 0 && submesh < SubmeshTriangles.Count
+                ? SubmeshTriangles[submesh].ToArray() : new int[0];
         }
         public void RecalculateNormals() { Normals = new List<Vector3>(Vertices); }
         public void RecalculateBounds() { }
