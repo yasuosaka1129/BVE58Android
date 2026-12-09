@@ -3906,6 +3906,47 @@ internal static class Program
         Assert(BveSignalPlacementValidator.Validate(placements, aspects).Count == 0,
             "valid Signal.Put aspect names were not resolved from Signal.Load");
 
+        // Resolve named aspect structures to the same integer-indexed model
+        // catalog used by the Structure renderer, including glare models.
+        var modelCatalog = new BveStructureModelLoadResult();
+        modelCatalog.StructureKeyToIndex["red"] = 7;
+        modelCatalog.StructureKeyToIndex["glare-red"] = 8;
+        modelCatalog.Models[7] = new List<UnityEngine.GameObject>
+        {
+            new UnityEngine.GameObject("red signal model")
+        };
+        modelCatalog.Models[8] = new List<UnityEngine.GameObject>
+        {
+            new UnityEngine.GameObject("red glare model")
+        };
+        // The fixture above has a primary structure but no glare row. Add the
+        // glare key explicitly to verify both model lists are resolved.
+        aspects.Lists[0].ByKey["Stop"].GlareStructureKeys.Add("glare-red");
+        List<string> bindingDiagnostics = new List<string>();
+        List<BveSignalStructureBinding> bindings =
+            BveSignalStructureResolver.Resolve(
+                placements, aspects, modelCatalog, bindingDiagnostics);
+        Assert(bindings.Count == 2 &&
+            bindings[0].HasRenderableStructure &&
+            bindings[0].StructureModelIndices.Count == 1 &&
+            bindings[0].StructureModelIndices[0] == 7 &&
+            bindings[0].GlareStructureModelIndices.Count == 1 &&
+            bindings[0].GlareStructureModelIndices[0] == 8 &&
+            bindings[1].HasRenderableStructure &&
+            bindings[1].StructureModelIndices.Count == 0 &&
+            bindingDiagnostics.Count == 0,
+            "Signal.Put aspect structures were not linked to loaded structure models");
+
+        var missingModels = new BveStructureModelLoadResult();
+        List<string> missingModelDiagnostics = new List<string>();
+        List<BveSignalStructureBinding> unresolvedBindings =
+            BveSignalStructureResolver.Resolve(
+                placements, aspects, missingModels, missingModelDiagnostics);
+        Assert(unresolvedBindings.Count == 2 &&
+            !unresolvedBindings[0].HasRenderableStructure &&
+            missingModelDiagnostics.Count >= 2,
+            "missing signal structure models were not reported");
+
         BveRouteDocument unknownRoute = BveRouteTextParser.Parse(
             "Routes/main.map",
             "BveTs Map 2.02:utf-8\n" +
