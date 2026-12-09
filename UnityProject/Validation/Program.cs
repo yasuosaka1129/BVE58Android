@@ -3157,7 +3157,11 @@ internal static class Program
             modernPlacements.Placements[0].RotationZ == 30 &&
             modernPlacements.Placements[0].Tilt == 3 &&
             modernPlacements.Placements[0].Span == 25,
-            "named BVE 5.8 Structure[key].Put arguments were not preserved");
+            "named BVE 5.8 Structure[key].Put arguments were not preserved; " +
+            "commands=" + modernRoute.Commands.Count +
+            ", parsed=" + modernPlacements.Placements.Count +
+            ", diagnostics=" + string.Join(" | ", modernPlacements.Diagnostics) +
+            ", names=" + string.Join(" | ", modernRoute.Commands.ConvertAll(x => x.CommandName + "(" + string.Join(",", x.Arguments) + ")")));
         Assert(modernPlacements.Placements[1].RailKey == "Right" &&
             modernPlacements.Placements[1].X == 0 &&
             modernPlacements.Placements[1].RotationX == 0 &&
