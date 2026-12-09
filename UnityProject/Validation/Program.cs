@@ -3906,11 +3906,11 @@ internal static class Program
 
         BveVehicleFileDocument legacy = BveVehicleFileParser.Parse(
             "Hankyu/Vehicle HK5313F_3061.txt",
-            "BveTs Vehicle 1.00\\n" +
-            "PerformanceCurve = Notch/Notch_5300_8_RCPI.txt\\n" +
-            "Parameters = Parameters HK5300_RCPI_8.txt\\n" +
-            "Ats = ATS/5300_8/DetailManager.dll\\n" +
-            "MotorNoise = MotorNoise/5300/MotorNoise.txt\\n");
+            "BveTs Vehicle 1.00\n" +
+            "PerformanceCurve = Notch/Notch_5300_8_RCPI.txt\n" +
+            "Parameters = Parameters HK5300_RCPI_8.txt\n" +
+            "Ats = ATS/5300_8/DetailManager.dll\n" +
+            "MotorNoise = MotorNoise/5300/MotorNoise.txt\n");
         Assert(legacy.Header == "BveTs Vehicle 1.00" &&
             legacy.Get("Parameters") != null && legacy.Get("PerformanceCurve") != null &&
             legacy.Get("Ats") != null && legacy.Get("MotorNoise") != null,
@@ -3964,10 +3964,10 @@ internal static class Program
             "ATS DLL compatibility limitation was not reported clearly");
 
         tree.Add("Legacy/Vehicle.txt",
-            "BveTs Vehicle 1.00\\n" +
-            "PerformanceCurve = performance.txt\\n" +
-            "Parameters = parameters.txt\\n" +
-            "Ats = legacy-ats.dll\\n");
+            "BveTs Vehicle 1.00\n" +
+            "PerformanceCurve = performance.txt\n" +
+            "Parameters = parameters.txt\n" +
+            "Ats = legacy-ats.dll\n");
         tree.Add("Legacy/performance.txt", "performance");
         tree.Add("Legacy/parameters.txt", "parameters");
         tree.Add("Legacy/legacy-ats.dll", "plugin reference only");
