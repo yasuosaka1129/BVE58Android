@@ -3685,10 +3685,10 @@ internal static class Program
     private static void TestRouteSafetyEventParser()
     {
         string map =
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; Section.Begin(0, 1, 2); Section.SetSpeedLimit(25, null, 80); Beacon.Put(3, 0, 123);\\n" +
-            "100; Beacon.Put(4, 1, -7);\\n" +
-            "200; Beacon.Put(2, 0, invalid);\\n";
+            "BveTs Map 2.02:utf-8\n" +
+            "0; Section.Begin(0, 1, 2); Section.SetSpeedLimit(25, null, 80); Beacon.Put(3, 0, 123);\n" +
+            "100; Beacon.Put(4, 1, -7);\n" +
+            "200; Beacon.Put(2, 0, invalid);\n";
         BveRouteDocument document = BveRouteTextParser.Parse("Routes/Safety.map", map);
         BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
         BveRouteSafetyEventCatalog catalog = BveRouteSafetyEventParser.Parse(timeline);
