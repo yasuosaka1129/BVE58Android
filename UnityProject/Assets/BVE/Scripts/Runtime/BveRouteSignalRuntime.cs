@@ -142,29 +142,77 @@ public sealed class BveRouteSignalRuntime
     /// </summary>
     public int Update(double trainTrackPosition)
     {
+        return Update(trainTrackPosition, trainTrackPosition);
+    }
+
+    /// <summary>
+    /// Recalculates signal states using the full occupied interval of the
+    /// consist. Blocks intersected by any part of the train are considered
+    /// occupied; a signal selects the aspect for the nearest occupied block
+    /// at or ahead of its associated section.
+    /// </summary>
+    public int Update(double trainFrontTrackPosition, double trainRearTrackPosition)
+    {
         states.Clear();
-        if (sections.Count == 0 || double.IsNaN(trainTrackPosition) ||
-            double.IsInfinity(trainTrackPosition))
+        if (sections.Count == 0 ||
+            double.IsNaN(trainFrontTrackPosition) ||
+            double.IsInfinity(trainFrontTrackPosition) ||
+            double.IsNaN(trainRearTrackPosition) ||
+            double.IsInfinity(trainRearTrackPosition))
             return 0;
 
-        int occupiedSection = -1;
-        for (int i = 0; i < sections.Count; i++)
+        double low = Math.Min(trainFrontTrackPosition, trainRearTrackPosition);
+        double high = Math.Max(trainFrontTrackPosition, trainRearTrackPosition);
+        const double tolerance = 1e-7;
+        var occupiedSections = new bool[sections.Count];
+        bool isPointTrain = high - low <= tolerance;
+
+        if (isPointTrain)
         {
-            if (sections[i].StartPosition <= trainTrackPosition + 1e-7)
-                occupiedSection = i;
-            else
-                break;
+            for (int i = 0; i < sections.Count; i++)
+            {
+                double sectionEnd = i + 1 < sections.Count
+                    ? sections[i + 1].StartPosition
+                    : double.PositiveInfinity;
+                if (low >= sections[i].StartPosition - tolerance &&
+                    low < sectionEnd - tolerance)
+                {
+                    occupiedSections[i] = true;
+                    break;
+                }
+            }
+        }
+        else
+        {
+            for (int i = 0; i < sections.Count; i++)
+            {
+                double sectionEnd = i + 1 < sections.Count
+                    ? sections[i + 1].StartPosition
+                    : double.PositiveInfinity;
+                // Both intervals are half-open: a consist ending exactly at
+                // a boundary has cleared the next block; one beginning there
+                // does not occupy the previous block.
+                occupiedSections[i] =
+                    high > sections[i].StartPosition + tolerance &&
+                    low < sectionEnd - tolerance;
+            }
         }
 
         for (int i = 0; i < sections.Count; i++)
         {
             SectionDefinition section = sections[i];
-            // BVE's signal0 is selected when the preceding train is in
-            // this block; signal1 when it is one block ahead, and so on.
-            // If the train is behind this signal, use the farthest configured
-            // aspect (normally Clear).
-            int blockOffset = occupiedSection >= i
-                ? occupiedSection - i : -1;
+            int nearestOccupiedSection = -1;
+            for (int j = i; j < occupiedSections.Length; j++)
+            {
+                if (occupiedSections[j])
+                {
+                    nearestOccupiedSection = j;
+                    break;
+                }
+            }
+
+            int blockOffset = nearestOccupiedSection >= i
+                ? nearestOccupiedSection - i : -1;
             int occupiedAhead = Math.Max(0, blockOffset);
             int slot = blockOffset < 0
                 ? section.AspectIndexes.Count - 1
