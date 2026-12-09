@@ -4203,11 +4203,15 @@ internal static class Program
             "scenario Dynamics mass or LoadCompensating setting was not connected");
         Assert(controller.VehiclePerformance == performance,
             "scenario PerformanceCurve data was not attached to the runtime");
-        Assert(controller.RouteSafetyEventDispatcher != null &&
-            controller.RouteSignalRuntime != null &&
-            controller.RouteSignalRuntime.SectionCount == 1 &&
-            controller.RouteSignalRuntime.Update(50.0) == 1,
-            "scenario route safety and block signal data were not connected to the vehicle controller");
+        Assert(controller.RouteSafetyEventDispatcher != null,
+            "scenario Beacon.Put dispatcher was not connected to the vehicle controller");
+        Assert(controller.RouteSignalRuntime != null,
+            "scenario block signal runtime was not connected to the vehicle controller");
+        Assert(controller.RouteSignalRuntime.SectionCount == 1,
+            "scenario block signal section count was " +
+            controller.RouteSignalRuntime.SectionCount);
+        Assert(controller.RouteSignalRuntime.Update(50.0) == 1,
+            "scenario block signal runtime did not calculate a state");
         Assert(controller.ConsistLayout != null &&
             controller.ConsistLayout.Cars.Count == 3 &&
             !controller.ConsistLayout.Cars[0].IsMotorcar &&
