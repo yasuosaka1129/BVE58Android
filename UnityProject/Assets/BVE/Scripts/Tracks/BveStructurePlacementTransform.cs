@@ -114,6 +114,52 @@ public static class BveStructurePlacementTransform
             return false;
         }
 
+        if (placement.HasBveOrientation)
+        {
+            double gradient = a.Gradient + (b.Gradient - a.Gradient) * t;
+            double cantAngle = a.CantAngle + (b.CantAngle - a.CantAngle) * t;
+            BveRouteVector3 horizontalForward =
+                new BveRouteVector3(tangent.X, 0.0, tangent.Z).Normalized;
+            BveRouteVector3 horizontalRight =
+                BveRouteVector3.Cross(new BveRouteVector3(0.0, 1.0, 0.0),
+                    horizontalForward).Normalized;
+            if (horizontalForward.Magnitude < 0.5 || horizontalRight.Magnitude < 0.5)
+            {
+                diagnostic = "BVE Structure の tilt 用に水平軌道方向を復元できません。";
+                return false;
+            }
+
+            if (placement.Tilt == 0)
+            {
+                tangent = horizontalForward;
+                normal = new BveRouteVector3(0.0, 1.0, 0.0);
+            }
+            else if (placement.Tilt == 1)
+            {
+                tangent = new BveRouteVector3(
+                    horizontalForward.X, gradient, horizontalForward.Z).Normalized;
+                normal = BveRouteVector3.Cross(tangent, horizontalRight).Normalized;
+            }
+            else if (placement.Tilt == 2)
+            {
+                tangent = horizontalForward;
+                normal = RotateAroundAxis(
+                    new BveRouteVector3(0.0, 1.0, 0.0), tangent, cantAngle).Normalized;
+            }
+            else if (placement.Tilt == 3)
+            {
+                // Keep the sampled rail frame: both gradient and cant are inherited.
+            }
+            else
+            {
+                diagnostic = "Structure.Put の tilt は 0～3 の範囲で指定してください。";
+                return false;
+            }
+
+            binormal = BveRouteVector3.Cross(normal, tangent).Normalized;
+            normal = BveRouteVector3.Cross(tangent, binormal).Normalized;
+        }
+
         position = center + binormal * placement.X +
             normal * placement.Y + tangent * placement.Z;
         forward = tangent;
@@ -124,6 +170,16 @@ public static class BveStructurePlacementTransform
             return false;
         }
         return true;
+    }
+
+    private static BveRouteVector3 RotateAroundAxis(
+        BveRouteVector3 value, BveRouteVector3 axis, double angle)
+    {
+        double cosine = Math.Cos(angle);
+        double sine = Math.Sin(angle);
+        return value * cosine +
+            BveRouteVector3.Cross(axis, value) * sine +
+            axis * (Dot(axis, value) * (1.0 - cosine));
     }
 
     private static BveRouteVector3 Lerp(BveRouteVector3 a, BveRouteVector3 b, double t)
@@ -232,13 +288,36 @@ public static class BveStructurePlacementSceneBuilder
                     continue;
                 }
 
+                int placementRailIndex = placement.RailIndex;
+                if (!string.IsNullOrEmpty(placement.RailKey))
+                {
+                    int numericRail;
+                    if (int.TryParse(placement.RailKey, out numericRail))
+                        placementRailIndex = numericRail;
+                    else if (placements.TrackKeyToRailIndex.TryGetValue(
+                        placement.RailKey, out numericRail))
+                        placementRailIndex = numericRail;
+                    else
+                    {
+                        result.Diagnostics.Add("Structure[key].Put: Track List に trackKey '" +
+                            placement.RailKey + "' がありません。");
+                        continue;
+                    }
+                }
+
+                if (placement.IsBetween)
+                {
+                    result.Diagnostics.Add("Structure[key].PutBetween は軌道間のメッシュ変形が未実装のため、配置を保留しました。");
+                    continue;
+                }
+
                 BveTrackRailGeometry referenceRail = null;
                 if (railGeometries != null)
                 {
                     for (int railIndex = 0; railIndex < railGeometries.Count; railIndex++)
                     {
                         if (railGeometries[railIndex] != null &&
-                            railGeometries[railIndex].RailIndex == placement.RailIndex)
+                            railGeometries[railIndex].RailIndex == placementRailIndex)
                         {
                             referenceRail = railGeometries[railIndex];
                             break;
@@ -285,6 +364,14 @@ public static class BveStructurePlacementSceneBuilder
                     instance.transform.rotation = Quaternion.LookRotation(
                         new Vector3((float)forward.X, (float)forward.Y, (float)forward.Z),
                         new Vector3((float)up.X, (float)up.Y, (float)up.Z));
+                    if (placement.HasBveOrientation)
+                    {
+                        instance.transform.rotation = instance.transform.rotation *
+                            Quaternion.Euler(
+                                (float)placement.RotationX,
+                                (float)placement.RotationY,
+                                (float)placement.RotationZ);
+                    }
                     instance.AddComponent<MeshFilter>().sharedMesh = sourceFilter.sharedMesh;
                     MeshRenderer renderer = instance.AddComponent<MeshRenderer>();
                     if (sourceRenderer != null)
