@@ -246,6 +246,13 @@ public static class BveScenarioWorldLauncher
                 result.Diagnostics.Add("信号機の構造物参照を解決しました: " +
                     resolvedSignalCount + " / " +
                     result.SignalStructureBindings.Count);
+                List<string> signalRenderDiagnostics;
+                bool signalsRendered = world.LoadSignalModels(
+                    result.SignalStructureBindings, out signalRenderDiagnostics);
+                if (signalRenderDiagnostics != null)
+                    result.Diagnostics.AddRange(signalRenderDiagnostics);
+                if (signalsRendered)
+                    result.Diagnostics.Add("信号機の静的3Dモデルを配置しました。");
             }
         }
 
