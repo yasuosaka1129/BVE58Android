@@ -3312,6 +3312,31 @@ internal static class Program
             forward.Y > 0.01 && up.X < -0.01,
             "BVE Structure tilt=3 did not inherit gradient and cant");
 
+        // Modern BVE z advances the route distance. Span samples a chord
+        // around that resulting position and must remain inside the rail range.
+        placement.TrackPosition = 50.0;
+        placement.Z = 10.0;
+        placement.Span = 20.0;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            bankedGeometry, placement, out position, out forward, out up, out diagnostic),
+            "BVE Structure span placement failed: " + diagnostic);
+        BveRailSample expectedAtZ = null;
+        for (int i = 0; i < bankedGeometry.Samples.Count; i++)
+            if (Math.Abs(bankedGeometry.Samples[i].TrackPosition - 60.0) < 1e-6)
+                expectedAtZ = bankedGeometry.Samples[i];
+        Assert(expectedAtZ != null &&
+            Math.Abs(position.X - expectedAtZ.Position.X) < 1e-5 &&
+            Math.Abs(position.Y - expectedAtZ.Position.Y) < 1e-5 &&
+            Math.Abs(position.Z - expectedAtZ.Position.Z) < 1e-5,
+            "BVE Structure z did not move the placement along the route distance");
+        placement.TrackPosition = 5.0;
+        placement.Z = 0.0;
+        placement.Span = 20.0;
+        Assert(!BveStructurePlacementTransform.TryEvaluate(
+            bankedGeometry, placement, out position, out forward, out up, out diagnostic) &&
+            diagnostic.Contains("span"),
+            "BVE Structure span extending beyond rail bounds was not rejected");
+
         placement.TrackPosition = 120.0;
         Assert(!BveStructurePlacementTransform.TryEvaluate(
             geometry, placement, out position, out forward, out up, out diagnostic) &&
