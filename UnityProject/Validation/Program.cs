@@ -490,11 +490,11 @@ internal static class Program
 
         BveScenarioInfo comments = BveScenarioParser.Parse(
             "comments.txt",
-            "BveTs Scenario 2.00\\n" +
-            "# full-line comment\\n" +
-            "Title = Weighted scenario # trailing comment\\n" +
-            "Route = Maps/First.txt * 2 | Maps/Second.txt ; trailing comment\\n" +
-            "Vehicle = Trains/Vehicle.txt ; trailing comment\\n");
+            "BveTs Scenario 2.00\n" +
+            "# full-line comment\n" +
+            "Title = Weighted scenario # trailing comment\n" +
+            "Route = Maps/First.txt * 2 | Maps/Second.txt ; trailing comment\n" +
+            "Vehicle = Trains/Vehicle.txt ; trailing comment\n");
         Assert(comments.Title == "Weighted scenario" &&
             comments.Routes.Count == 2 &&
             comments.Routes[0].Path == "Maps/First.txt" &&
