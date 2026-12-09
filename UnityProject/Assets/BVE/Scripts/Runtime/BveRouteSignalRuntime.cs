@@ -38,6 +38,9 @@ public sealed class BveRouteSignalRuntime
     private readonly List<BveRouteSignalState> states =
         new List<BveRouteSignalState>();
     private bool topologyValid = true;
+    private bool hasCachedOccupancy;
+    private int cachedFirstOccupiedSection = int.MinValue;
+    private int cachedLastOccupiedSection = int.MinValue;
 
     public IList<BveRouteSignalState> States { get { return states.AsReadOnly(); } }
     public IList<string> Diagnostics { get { return diagnostics.AsReadOnly(); } }
@@ -169,13 +172,16 @@ public sealed class BveRouteSignalRuntime
     /// </summary>
     public int Update(double trainFrontTrackPosition, double trainRearTrackPosition)
     {
-        states.Clear();
         if (!topologyValid || sections.Count == 0 ||
             double.IsNaN(trainFrontTrackPosition) ||
             double.IsInfinity(trainFrontTrackPosition) ||
             double.IsNaN(trainRearTrackPosition) ||
             double.IsInfinity(trainRearTrackPosition))
+        {
+            states.Clear();
+            hasCachedOccupancy = false;
             return 0;
+        }
 
         double low = Math.Min(trainFrontTrackPosition, trainRearTrackPosition);
         double high = Math.Max(trainFrontTrackPosition, trainRearTrackPosition);
@@ -220,6 +226,16 @@ public sealed class BveRouteSignalRuntime
                 lastOccupiedSection = -1;
             }
         }
+
+        if (hasCachedOccupancy &&
+            firstOccupiedSection == cachedFirstOccupiedSection &&
+            lastOccupiedSection == cachedLastOccupiedSection)
+            return states.Count;
+
+        states.Clear();
+        cachedFirstOccupiedSection = firstOccupiedSection;
+        cachedLastOccupiedSection = lastOccupiedSection;
+        hasCachedOccupancy = true;
 
         int nearestOccupiedSection;
         for (int i = 0; i < sections.Count; i++)
@@ -266,14 +282,8 @@ public sealed class BveRouteSignalRuntime
             double.IsInfinity(placementTrackPosition))
             return false;
 
-        int baseSection = -1;
-        for (int i = 0; i < sections.Count; i++)
-        {
-            if (sections[i].StartPosition <= placementTrackPosition + 1e-7)
-                baseSection = i;
-            else
-                break;
-        }
+        int baseSection =
+            UpperBoundSectionStart(placementTrackPosition + 1e-7) - 1;
         if (baseSection < 0) return false;
 
         long resolved = (long)baseSection + relativeSectionIndex;
