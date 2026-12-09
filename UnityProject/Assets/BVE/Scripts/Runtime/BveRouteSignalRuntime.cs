@@ -182,6 +182,37 @@ public sealed class BveRouteSignalRuntime
         return states.Count;
     }
 
+    /// <summary>
+    /// Resolves Signal.Put's section argument, which is relative to the block
+    /// containing the placement's route distance, into an absolute block index.
+    /// </summary>
+    public bool TryResolveSectionIndex(
+        double placementTrackPosition,
+        int relativeSectionIndex,
+        out int absoluteSectionIndex)
+    {
+        absoluteSectionIndex = -1;
+        if (sections.Count == 0 || double.IsNaN(placementTrackPosition) ||
+            double.IsInfinity(placementTrackPosition))
+            return false;
+
+        int baseSection = -1;
+        for (int i = 0; i < sections.Count; i++)
+        {
+            if (sections[i].StartPosition <= placementTrackPosition + 1e-7)
+                baseSection = i;
+            else
+                break;
+        }
+        if (baseSection < 0) return false;
+
+        long resolved = (long)baseSection + relativeSectionIndex;
+        if (resolved < 0 || resolved >= sections.Count)
+            return false;
+        absoluteSectionIndex = (int)resolved;
+        return true;
+    }
+
     public bool TryGetSectionState(
         int sectionIndex, out BveRouteSignalState state)
     {
