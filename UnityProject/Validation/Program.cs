@@ -3783,6 +3783,18 @@ internal static class Program
 
         Assert(runtime.Update(50.0) == 3,
             "route signal runtime did not calculate every signal state");
+        int resolvedSection;
+        Assert(runtime.TryResolveSectionIndex(50.0, 0, out resolvedSection) &&
+            resolvedSection == 0,
+            "Signal.Put section 0 did not resolve to the containing block");
+        Assert(runtime.TryResolveSectionIndex(50.0, 1, out resolvedSection) &&
+            resolvedSection == 1,
+            "Signal.Put section 1 did not resolve to the next block");
+        Assert(runtime.TryResolveSectionIndex(150.0, 0, out resolvedSection) &&
+            resolvedSection == 1,
+            "Signal.Put section 0 at a later distance did not resolve to its containing block");
+        Assert(!runtime.TryResolveSectionIndex(50.0, -1, out resolvedSection),
+            "Signal.Put section -1 incorrectly resolved before the first block");
         BveRouteSignalState state;
         Assert(runtime.TryGetSectionState(0, out state) &&
             state.OccupiedBlocksAhead == 1 &&
