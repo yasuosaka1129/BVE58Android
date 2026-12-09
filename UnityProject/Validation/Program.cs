@@ -3858,6 +3858,14 @@ internal static class Program
             runtime.TryGetSectionState(2, out state) &&
             state.AspectKey == "Clear",
             "a consist spanning a block boundary did not occupy both blocks");
+        Assert(runtime.Update(110.0, 90.0) == 3 &&
+            runtime.TryGetSectionState(0, out state) &&
+            state.AspectKey == "Stop" &&
+            runtime.TryGetSectionState(1, out state) &&
+            state.AspectKey == "Stop" &&
+            runtime.TryGetSectionState(2, out state) &&
+            state.AspectKey == "Clear",
+            "reverse-direction consist bounds changed block occupancy");
         Assert(runtime.Update(110.0, 190.0) == 3 &&
             runtime.TryGetSectionState(0, out state) &&
             state.AspectKey == "Caution" &&
