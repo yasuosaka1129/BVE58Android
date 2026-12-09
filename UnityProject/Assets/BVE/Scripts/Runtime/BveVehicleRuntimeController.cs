@@ -525,7 +525,17 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             RouteSafetyEventDispatcher.AdvanceTo(currentTrackPosition, AtsRuntime);
         if (RouteSignalRuntime != null)
         {
-            RouteSignalRuntime.Update(currentTrackPosition);
+            // Keep the block occupied until the rear of the consist clears it.
+            // Vehicle Parameters provides the car length and car count; the
+            // resulting interval is an approximate consist envelope.
+            double consistLength = ConsistLayout != null
+                ? ConsistLayout.CarLengthM * ConsistLayout.Cars.Count : 0.0;
+            double halfConsistLength = consistLength * 0.5;
+            double trainFrontPosition = currentTrackPosition +
+                halfConsistLength * LastTravelDirection;
+            double trainRearPosition = currentTrackPosition -
+                halfConsistLength * LastTravelDirection;
+            RouteSignalRuntime.Update(trainFrontPosition, trainRearPosition);
             if (SignalSceneController != null)
                 SignalSceneController.ApplyStates(RouteSignalRuntime.States);
         }
