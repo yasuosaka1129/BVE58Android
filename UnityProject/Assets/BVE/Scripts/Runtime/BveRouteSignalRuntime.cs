@@ -1,0 +1,205 @@
+using System;
+using System.Collections.Generic;
+
+/// <summary>
+/// Calculated state for one BVE block section at the current train position.
+/// AspectIndex addresses the single Signal Aspects List loaded for this route.
+/// </summary>
+[Serializable]
+public sealed class BveRouteSignalState
+{
+    public int SectionIndex;
+    public double StartTrackPosition;
+    public int OccupiedBlocksAhead;
+    public int AspectIndex;
+    public string AspectKey;
+    public double? SpeedLimitKph;
+}
+
+/// <summary>
+/// Interprets Section.Begin and Section.SetSpeedLimit for a single train.
+/// This is a route-level occupancy approximation: the train is represented by
+/// its reference track position, not the full consist length or multiple trains.
+/// </summary>
+public sealed class BveRouteSignalRuntime
+{
+    private sealed class SectionDefinition
+    {
+        public int Index;
+        public double StartPosition;
+        public List<int> AspectIndexes = new List<int>();
+        public List<double?> SpeedLimits = new List<double?>();
+    }
+
+    private readonly List<SectionDefinition> sections =
+        new List<SectionDefinition>();
+    private readonly BveSignalAspectListDocument aspectList;
+    private readonly List<string> diagnostics = new List<string>();
+    private readonly List<BveRouteSignalState> states =
+        new List<BveRouteSignalState>();
+
+    public IList<BveRouteSignalState> States { get { return states.AsReadOnly(); } }
+    public IList<string> Diagnostics { get { return diagnostics.AsReadOnly(); } }
+    public int SectionCount { get { return sections.Count; } }
+
+    public BveRouteSignalRuntime(
+        BveRouteSafetyEventCatalog events,
+        BveSignalAspectLoadResult signalAspects)
+    {
+        if (signalAspects == null || signalAspects.Lists == null ||
+            signalAspects.Lists.Count != 1 || signalAspects.Lists[0] == null)
+        {
+            diagnostics.Add("閉そく区間の現示計算には Signal.Load が1つ必要です。");
+            return;
+        }
+
+        aspectList = signalAspects.Lists[0];
+        if (aspectList.Aspects == null || aspectList.Aspects.Count == 0)
+        {
+            diagnostics.Add("信号現示リストに現示がありません。");
+            return;
+        }
+        if (events == null || events.Events == null)
+        {
+            diagnostics.Add("Section.Begin を含む路線イベントがありません。");
+            return;
+        }
+
+        SectionDefinition current = null;
+        for (int i = 0; i < events.Events.Count; i++)
+        {
+            BveRouteSafetyEvent routeEvent = events.Events[i];
+            if (routeEvent == null) continue;
+
+            if (routeEvent.CommandName == "Section.Begin" ||
+                routeEvent.CommandName == "Section.BeginNew")
+            {
+                if (routeEvent.SignalAspectIndexes == null ||
+                    routeEvent.SignalAspectIndexes.Count == 0)
+                {
+                    diagnostics.Add(Source(routeEvent) +
+                        " Section.Begin に信号現示インデックスがありません。");
+                    current = null;
+                    continue;
+                }
+
+                current = new SectionDefinition
+                {
+                    Index = sections.Count,
+                    StartPosition = routeEvent.TrackPosition,
+                    AspectIndexes = new List<int>(routeEvent.SignalAspectIndexes)
+                };
+                for (int speedIndex = 0;
+                    speedIndex < aspectList.Aspects.Count; speedIndex++)
+                    current.SpeedLimits.Add(null);
+                sections.Add(current);
+
+                for (int aspectIndex = 0;
+                    aspectIndex < current.AspectIndexes.Count; aspectIndex++)
+                {
+                    int value = current.AspectIndexes[aspectIndex];
+                    if (value < 0 || value >= aspectList.Aspects.Count)
+                        diagnostics.Add(Source(routeEvent) +
+                            " Section.Begin の現示インデックスが範囲外です: " + value);
+                }
+            }
+            else if (routeEvent.CommandName == "Section.SetSpeedLimit" ||
+                routeEvent.CommandName == "Signal.SpeedLimit")
+            {
+                if (current == null)
+                {
+                    diagnostics.Add(Source(routeEvent) +
+                        " Section.SetSpeedLimit の前に Section.Begin がありません。");
+                    continue;
+                }
+                if (routeEvent.SignalSpeedLimitsKph == null ||
+                    routeEvent.SignalSpeedLimitsKph.Count != aspectList.Aspects.Count)
+                {
+                    diagnostics.Add(Source(routeEvent) +
+                        " Section.SetSpeedLimit の値の数が現示リストと一致しません。");
+                    continue;
+                }
+                current.SpeedLimits = new List<double?>(
+                    routeEvent.SignalSpeedLimitsKph);
+            }
+        }
+
+        for (int i = 0; i < sections.Count; i++)
+        {
+            if (i > 0 && sections[i].StartPosition <
+                sections[i - 1].StartPosition)
+                diagnostics.Add("Section.Begin の距離が昇順ではありません。");
+            if (i > 0 && Math.Abs(sections[i].StartPosition -
+                sections[i - 1].StartPosition) < 1e-7)
+                diagnostics.Add("同じ距離に複数の Section.Begin があります。");
+        }
+    }
+
+    /// <summary>
+    /// Recalculates all signal states for the train's reference position.
+    /// The train occupies one block at a time; consist-length occupancy is a
+    /// later extension. Returns the number of signal states produced.
+    /// </summary>
+    public int Update(double trainTrackPosition)
+    {
+        states.Clear();
+        if (sections.Count == 0 || double.IsNaN(trainTrackPosition) ||
+            double.IsInfinity(trainTrackPosition))
+            return 0;
+
+        int occupiedSection = -1;
+        for (int i = 0; i < sections.Count; i++)
+        {
+            if (sections[i].StartPosition <= trainTrackPosition + 1e-7)
+                occupiedSection = i;
+            else
+                break;
+        }
+
+        for (int i = 0; i < sections.Count; i++)
+        {
+            SectionDefinition section = sections[i];
+            int occupiedAhead = occupiedSection >= i
+                ? occupiedSection - i + 1 : 0;
+            int slot = Math.Min(occupiedAhead,
+                section.AspectIndexes.Count - 1);
+            int aspectIndex = section.AspectIndexes[slot];
+            if (aspectIndex < 0 || aspectIndex >= aspectList.Aspects.Count)
+                continue;
+
+            double? speedLimit = aspectIndex < section.SpeedLimits.Count
+                ? section.SpeedLimits[aspectIndex] : (double?)null;
+            states.Add(new BveRouteSignalState
+            {
+                SectionIndex = section.Index,
+                StartTrackPosition = section.StartPosition,
+                OccupiedBlocksAhead = occupiedAhead,
+                AspectIndex = aspectIndex,
+                AspectKey = aspectList.Aspects[aspectIndex].Key,
+                SpeedLimitKph = speedLimit
+            });
+        }
+        return states.Count;
+    }
+
+    public bool TryGetSectionState(
+        int sectionIndex, out BveRouteSignalState state)
+    {
+        for (int i = 0; i < states.Count; i++)
+        {
+            if (states[i].SectionIndex == sectionIndex)
+            {
+                state = states[i];
+                return true;
+            }
+        }
+        state = null;
+        return false;
+    }
+
+    private static string Source(BveRouteSafetyEvent routeEvent)
+    {
+        return "[" + (routeEvent.SourcePath ?? string.Empty) + ":" +
+            routeEvent.LineNumber + " @" + routeEvent.TrackPosition + "m]";
+    }
+}
