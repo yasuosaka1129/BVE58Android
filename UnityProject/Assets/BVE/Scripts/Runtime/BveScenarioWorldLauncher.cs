@@ -19,6 +19,7 @@ public sealed class BveScenarioWorldLoadResult
     public BveVehiclePerformanceLoader.Result VehiclePerformance;
     public BveRouteSafetyEventCatalog RouteSafetyEvents;
     public BveSignalAspectLoadResult SignalAspects;
+    public BveSignalPlacementCatalog SignalPlacements;
     public bool WorldRendered;
     public bool VehicleRuntimeStarted;
     public bool VehicleModelLoaded;
@@ -111,6 +112,11 @@ public static class BveScenarioWorldLauncher
                         result.SignalAspects.AspectCount);
                 result.Diagnostics.AddRange(BveRouteSignalAspectValidator.Validate(
                     result.RouteSafetyEvents, result.SignalAspects));
+                result.SignalPlacements =
+                    BveSignalPlacementParser.ParseDocument(result.Route.Document);
+                result.Diagnostics.AddRange(result.SignalPlacements.Diagnostics);
+                result.Diagnostics.AddRange(BveSignalPlacementValidator.Validate(
+                    result.SignalPlacements, result.SignalAspects));
             }
         }
         if (result.Route == null || !result.Route.Success)
