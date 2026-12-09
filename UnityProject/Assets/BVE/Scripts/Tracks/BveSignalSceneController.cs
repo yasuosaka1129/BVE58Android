@@ -10,8 +10,7 @@ public sealed class BveSignalSceneController : MonoBehaviour
 {
     private sealed class SignalHead
     {
-        public int RelativeSectionIndex;
-        public double TrackPosition;
+        public int SectionIndex;
         public readonly Dictionary<int, GameObject> AspectObjects =
             new Dictionary<int, GameObject>();
     }
@@ -20,27 +19,18 @@ public sealed class BveSignalSceneController : MonoBehaviour
         new Dictionary<string, SignalHead>();
 
     public GameObject GetOrCreateAspectRoot(
-        string signalKey,
-        int relativeSectionIndex,
-        double trackPosition,
-        int aspectIndex)
+        string signalKey, int sectionIndex, int aspectIndex)
     {
-        if (string.IsNullOrEmpty(signalKey) || aspectIndex < 0 ||
-            double.IsNaN(trackPosition) || double.IsInfinity(trackPosition))
+        if (string.IsNullOrEmpty(signalKey) || sectionIndex < 0 || aspectIndex < 0)
             return null;
 
         SignalHead head;
         if (!heads.TryGetValue(signalKey, out head))
         {
-            head = new SignalHead
-            {
-                RelativeSectionIndex = relativeSectionIndex,
-                TrackPosition = trackPosition
-            };
+            head = new SignalHead { SectionIndex = sectionIndex };
             heads.Add(signalKey, head);
         }
-        else if (head.RelativeSectionIndex != relativeSectionIndex ||
-            System.Math.Abs(head.TrackPosition - trackPosition) > 1e-6)
+        else if (head.SectionIndex != sectionIndex)
         {
             return null;
         }
@@ -50,7 +40,7 @@ public sealed class BveSignalSceneController : MonoBehaviour
             return aspectRoot;
 
         aspectRoot = new GameObject(
-            "Signal Relative Section " + relativeSectionIndex + " Aspect " + aspectIndex);
+            "Signal Section " + sectionIndex + " Aspect " + aspectIndex);
         aspectRoot.transform.SetParent(transform, false);
         aspectRoot.SetActive(false);
         head.AspectObjects.Add(aspectIndex, aspectRoot);
@@ -59,35 +49,23 @@ public sealed class BveSignalSceneController : MonoBehaviour
 
     public void ApplyStates(IList<BveRouteSignalState> states)
     {
-        var statesBySection = new Dictionary<int, BveRouteSignalState>();
+        var activeAspects = new Dictionary<int, int>();
         if (states != null)
         {
             for (int i = 0; i < states.Count; i++)
             {
                 BveRouteSignalState state = states[i];
                 if (state != null)
-                    statesBySection[state.SectionIndex] = state;
+                    activeAspects[state.SectionIndex] = state.AspectIndex;
             }
         }
 
         foreach (KeyValuePair<string, SignalHead> pair in heads)
         {
             SignalHead head = pair.Value;
-            int baseSectionIndex = -1;
-            foreach (KeyValuePair<int, BveRouteSignalState> statePair in statesBySection)
-            {
-                BveRouteSignalState candidate = statePair.Value;
-                if (candidate.StartTrackPosition <= head.TrackPosition + 1e-7 &&
-                    candidate.SectionIndex > baseSectionIndex)
-                    baseSectionIndex = candidate.SectionIndex;
-            }
-
-            int associatedSectionIndex =
-                baseSectionIndex + head.RelativeSectionIndex;
-            BveRouteSignalState activeState;
-            bool hasState = baseSectionIndex >= 0 &&
-                statesBySection.TryGetValue(associatedSectionIndex, out activeState);
-            int activeAspect = hasState ? activeState.AspectIndex : -1;
+            int activeAspect;
+            bool hasState = activeAspects.TryGetValue(
+                head.SectionIndex, out activeAspect);
             foreach (KeyValuePair<int, GameObject> aspectPair in head.AspectObjects)
             {
                 if (aspectPair.Value != null)
