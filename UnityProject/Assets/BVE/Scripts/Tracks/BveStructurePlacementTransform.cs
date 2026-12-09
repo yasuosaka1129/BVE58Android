@@ -359,12 +359,6 @@ public static class BveStructurePlacementSceneBuilder
                     }
                 }
 
-                if (placement.IsBetween)
-                {
-                    result.Diagnostics.Add("Structure[key].PutBetween は軌道間のメッシュ変形が未実装のため、配置を保留しました。");
-                    continue;
-                }
-
                 int betweenRailIndex = -1;
                 if (placement.IsBetween &&
                     !TryResolveRailKey(placement.RailKey2,
