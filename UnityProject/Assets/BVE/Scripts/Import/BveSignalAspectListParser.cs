@@ -404,3 +404,76 @@ public static class BveSignalAspectListLoader
             command.LineNumber + " @" + command.TrackPosition + "m]";
     }
 }
+
+
+/// <summary>
+/// Cross-checks Section.Begin signal indexes and Section.SetSpeedLimit tables
+/// against a single loaded signal-aspect list. It reports inconsistencies
+/// without discarding the route or guessing which of multiple lists is active.
+/// </summary>
+public static class BveRouteSignalAspectValidator
+{
+    public static List<string> Validate(
+        BveRouteSafetyEventCatalog routeEvents,
+        BveSignalAspectLoadResult signalAspects)
+    {
+        var diagnostics = new List<string>();
+        if (routeEvents == null || routeEvents.Events == null)
+            return diagnostics;
+
+        int sectionBeginCount = 0;
+        for (int i = 0; i < routeEvents.Events.Count; i++)
+        {
+            BveRouteSafetyEvent routeEvent = routeEvents.Events[i];
+            if (routeEvent != null && routeEvent.CommandName == "Section.Begin")
+                sectionBeginCount++;
+        }
+
+        if (sectionBeginCount == 0) return diagnostics;
+        if (signalAspects == null || signalAspects.Lists == null ||
+            signalAspects.Lists.Count == 0)
+        {
+            diagnostics.Add("Section.Begin がありますが Signal.Load の信号現示リストが読み込まれていないため、信号インデックスを検証できません。");
+            return diagnostics;
+        }
+        if (signalAspects.Lists.Count != 1)
+        {
+            diagnostics.Add("Signal.Load が複数あります。信号インデックスの参照先を自動決定せず、整合性検証を保留しました。");
+            return diagnostics;
+        }
+
+        BveSignalAspectListDocument list = signalAspects.Lists[0];
+        int aspectCount = list == null || list.Aspects == null
+            ? 0 : list.Aspects.Count;
+
+        for (int i = 0; i < routeEvents.Events.Count; i++)
+        {
+            BveRouteSafetyEvent routeEvent = routeEvents.Events[i];
+            if (routeEvent == null) continue;
+
+            string source = "[" + (routeEvent.SourcePath ?? string.Empty) + ":" +
+                routeEvent.LineNumber + " @" + routeEvent.TrackPosition + "m] ";
+
+            if (routeEvent.CommandName == "Section.Begin")
+            {
+                for (int j = 0; j < routeEvent.SignalAspectIndexes.Count; j++)
+                {
+                    int index = routeEvent.SignalAspectIndexes[j];
+                    if (index >= aspectCount)
+                        diagnostics.Add(source + "Section.Begin の信号インデックス " +
+                            index + " は Signal.Load の現示数 " + aspectCount +
+                            " の範囲外です。");
+                }
+            }
+            else if (routeEvent.CommandName == "Section.SetSpeedLimit" &&
+                routeEvent.SignalSpeedLimitsKph.Count != aspectCount)
+            {
+                diagnostics.Add(source + "Section.SetSpeedLimit の速度数 " +
+                    routeEvent.SignalSpeedLimitsKph.Count +
+                    " と Signal.Load の現示数 " + aspectCount +
+                    " が一致しません。");
+            }
+        }
+        return diagnostics;
+    }
+}
