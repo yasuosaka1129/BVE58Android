@@ -86,7 +86,7 @@ public static class BveScenarioParser
 
         for (int i = 0; i < lines.Length; i++)
         {
-            string raw = lines[i].Trim().TrimStart('\uFEFF');
+            string raw = StripScenarioComment(lines[i]).Trim().TrimStart('\uFEFF');
             if (raw.Length == 0 || raw.StartsWith(";", StringComparison.Ordinal))
                 continue;
 
@@ -158,6 +158,37 @@ public static class BveScenarioParser
         if (bytes == null) throw new ArgumentNullException(nameof(bytes));
 
         return BveTextEncodingDecoder.Decode(bytes, encodingName);
+    }
+
+    /// <summary>
+    /// BVE Scenario files treat both # and ; as comments through end of line.
+    /// A quoted value is preserved so comment characters inside it are data.
+    /// </summary>
+    private static string StripScenarioComment(string line)
+    {
+        if (string.IsNullOrEmpty(line)) return string.Empty;
+        char quote = '\0';
+        for (int i = 0; i < line.Length; i++)
+        {
+            char ch = line[i];
+            if (ch == '"' || ch == '\'')
+            {
+                if (quote == '\0') quote = ch;
+                else if (quote == ch)
+                {
+                    if (i + 1 < line.Length && line[i + 1] == ch)
+                    {
+                        i++;
+                        continue;
+                    }
+                    quote = '\0';
+                }
+                continue;
+            }
+            if (quote == '\0' && (ch == '#' || ch == ';'))
+                return line.Substring(0, i);
+        }
+        return line;
     }
 
     private static void ParseReferences(string value, List<BveScenarioReference> output,
