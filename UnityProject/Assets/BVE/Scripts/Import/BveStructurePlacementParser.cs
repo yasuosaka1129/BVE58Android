@@ -21,6 +21,7 @@ public sealed class BveStructurePlacement
     public double RotationY;
     public double RotationZ;
     public int Tilt;
+    public bool HasBveOrientation;
     public double Span;
     public double TrackPosition;
     public string SourcePath;
@@ -261,6 +262,7 @@ public static class BveStructurePlacementParser
             X = x, Y = y, Z = z,
             RotationX = rx, RotationY = ry, RotationZ = rz,
             Tilt = tilt,
+            HasBveOrientation = true,
             Span = span,
             TrackPosition = command.TrackPosition,
             SourcePath = SourcePath(command, null),
