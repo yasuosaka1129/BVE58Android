@@ -231,10 +231,13 @@ public static class BveScenarioWorldLauncher
         // signal heads or calculate live aspects from section occupancy.
         if (result.SignalPlacements != null)
         {
+            var routeSignalTopology = new BveRouteSignalRuntime(
+                result.RouteSafetyEvents, result.SignalAspects);
             result.SignalStructureBindings = BveSignalStructureResolver.Resolve(
                 result.SignalPlacements,
                 result.SignalAspects,
                 world.StructureModels,
+                routeSignalTopology,
                 result.Diagnostics);
             if (result.SignalStructureBindings.Count > 0)
             {
