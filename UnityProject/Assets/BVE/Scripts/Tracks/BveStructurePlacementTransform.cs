@@ -186,6 +186,9 @@ public static class BveStructurePlacementSceneBuilder
         var result = new BveStructureModelLoadResult();
         if (source != null)
         {
+            foreach (System.Collections.Generic.KeyValuePair<string, int> keyPair
+                in source.StructureKeyToIndex)
+                result.StructureKeyToIndex[keyPair.Key] = keyPair.Value;
             if (source.Textures != null) result.Textures.AddRange(source.Textures);
             if (source.Meshes != null) result.Meshes.AddRange(source.Meshes);
             if (source.Materials != null) result.Materials.AddRange(source.Materials);
@@ -209,12 +212,23 @@ public static class BveStructurePlacementSceneBuilder
             for (int i = 0; i < placements.Placements.Count; i++)
             {
                 BveStructurePlacement placement = placements.Placements[i];
+                int resolvedStructureIndex = resolvedStructureIndex;
+                if (!string.IsNullOrEmpty(placement.StructureKey))
+                {
+                    if (!source.StructureKeyToIndex.TryGetValue(
+                        placement.StructureKey, out resolvedStructureIndex))
+                    {
+                        result.Diagnostics.Add("Structure[key].Put: Structure List に key '" +
+                            placement.StructureKey + "' がありません。");
+                        continue;
+                    }
+                }
                 System.Collections.Generic.List<GameObject> templates;
-                if (!source.Models.TryGetValue(placement.StructureIndex, out templates) ||
+                if (!source.Models.TryGetValue(resolvedStructureIndex, out templates) ||
                     templates == null || templates.Count == 0)
                 {
                     result.Diagnostics.Add("Structure.Put: Structure.Load(" +
-                        placement.StructureIndex + ") のモデルがありません。");
+                        resolvedStructureIndex + ") のモデルがありません。");
                     continue;
                 }
 
@@ -243,7 +257,7 @@ public static class BveStructurePlacementSceneBuilder
                 if (!BveStructurePlacementTransform.TryEvaluate(
                     referenceRail, placement, out position, out forward, out up, out diagnostic))
                 {
-                    result.Diagnostics.Add("Structure.Put(" + placement.StructureIndex +
+                    result.Diagnostics.Add("Structure.Put(" + resolvedStructureIndex +
                         ") Rail " + placement.RailIndex + " @ " +
                         placement.TrackPosition + "m: " + diagnostic);
                     continue;
@@ -257,13 +271,13 @@ public static class BveStructurePlacementSceneBuilder
                     MeshRenderer sourceRenderer = template.GetComponent<MeshRenderer>();
                     if (sourceFilter == null || sourceFilter.sharedMesh == null)
                     {
-                        result.Diagnostics.Add("Structure.Load(" + placement.StructureIndex +
+                        result.Diagnostics.Add("Structure.Load(" + resolvedStructureIndex +
                             ") のMeshFilterがありません。");
                         continue;
                     }
 
                     GameObject instance = new GameObject(
-                        "Structure " + placement.StructureIndex + " @ " +
+                        "Structure " + resolvedStructureIndex + " @ " +
                         placement.TrackPosition + "m Mesh " + meshIndex);
                     instance.transform.SetParent(root.transform, false);
                     instance.transform.position = new Vector3(
@@ -280,10 +294,10 @@ public static class BveStructurePlacementSceneBuilder
                     // Update callback to every individual scenery object.
                     lodManager.Register(instance.transform, renderer);
 
-                    if (!result.Models.ContainsKey(placement.StructureIndex))
-                        result.Models[placement.StructureIndex] =
+                    if (!result.Models.ContainsKey(resolvedStructureIndex))
+                        result.Models[resolvedStructureIndex] =
                             new System.Collections.Generic.List<GameObject>();
-                    result.Models[placement.StructureIndex].Add(instance);
+                    result.Models[resolvedStructureIndex].Add(instance);
                 }
             }
 
