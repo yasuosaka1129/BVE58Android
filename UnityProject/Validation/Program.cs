@@ -3738,19 +3738,20 @@ internal static class Program
             dispatcher.AdvanceTo(150.0, ats) == 0 &&
             ats.RouteBeaconCount == 2 && received.Count == 2,
             "route dispatcher delivered the same beacon more than once");
-        Assert(dispatcher.AdvanceTo(90.0, ats) == 0,
-            "route dispatcher accepted backwards route movement");
+        Assert(dispatcher.AdvanceTo(90.0, ats) == 1 &&
+            ats.RouteBeaconCount == 3 && ats.LastRouteBeaconType == 4,
+            "route dispatcher did not redeliver a beacon when reversing across it");
         dispatcher.Reset();
         Assert(dispatcher.AdvanceTo(100.0, ats) == 1 &&
-            ats.RouteBeaconCount == 3,
+            ats.RouteBeaconCount == 4,
             "route dispatcher did not dispatch the beacon at its initial position");
         Assert(dispatcher.AdvanceTo(0.0, ats) == 1 &&
-            ats.RouteBeaconCount == 4 &&
+            ats.RouteBeaconCount == 5 &&
             ats.LastRouteBeaconType == 3 &&
             ats.LastRouteBeaconSendData == 123,
             "route dispatcher did not deliver a beacon while travelling in reverse");
         Assert(dispatcher.AdvanceTo(0.0, ats) == 0 &&
-            ats.RouteBeaconCount == 4,
+            ats.RouteBeaconCount == 5,
             "route dispatcher duplicated a reverse-direction beacon");
     }
 
