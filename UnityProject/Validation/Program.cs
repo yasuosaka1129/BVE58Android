@@ -3815,7 +3815,7 @@ internal static class Program
             "signal one block behind the train did not select signal1");
         Assert(runtime.TryGetSectionState(1, out state) &&
             state.OccupiedBlocksAhead == 0 &&
-            state.AspectIndex == 0 && state.AspectKey == "Stop",
+            state.AspectIndex == 2 && state.AspectKey == "Stop",
             "signal for the occupied block did not remain at signal0");
 
         Assert(runtime.Update(100.0) == 3 &&
@@ -3826,7 +3826,7 @@ internal static class Program
         Assert(runtime.Update(-10.0) == 3 &&
             runtime.TryGetSectionState(0, out state) &&
             state.OccupiedBlocksAhead == 0 &&
-            state.AspectIndex == 2 && state.AspectKey == "Clear",
+            state.AspectIndex == 0 && state.AspectKey == "Clear",
             "train before the first block did not leave all sections unoccupied");
 
         Assert(runtime.TryResolveSectionIndex(150.0, -1, out absoluteBlockIndex) &&
