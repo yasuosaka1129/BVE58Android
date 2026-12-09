@@ -627,6 +627,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
     private List<Material> ownedTrackMaterials = new List<Material>();
     private List<BveTrackRailGeometry> routeGeometries = new List<BveTrackRailGeometry>();
     private GameObject signalModelsRoot;
+    private BveSignalSceneController signalSceneController;
     private static BveWorldRuntime activeInstance;
     private bool hasRouteDepartureTime;
     private float routeDepartureTimeHours;
@@ -870,7 +871,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
             diagnostics);
         if (built == null) return false;
         signalModelsRoot = built;
-        return true;
+        signalSceneController = built.GetComponent<BveSignalSceneController>();
+        return signalSceneController != null;
     }
 
     private void ClearSignalModels()
@@ -878,6 +880,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
         if (signalModelsRoot != null)
             UnityEngine.Object.Destroy(signalModelsRoot);
         signalModelsRoot = null;
+        signalSceneController = null;
     }
 
     /// <summary>
@@ -1026,8 +1029,9 @@ public sealed class BveWorldRuntime : MonoBehaviour
             }
 
             // This path initializes the controller directly (rather than via
-            // InitializeFromScenarioLoadResult), so route safety and block
-            // signal runtimes must be attached explicitly here.
+            // InitializeFromScenarioLoadResult), so route safety, block
+            // signal state and the rendered signal scene are attached here.
+            controller.ConfigureSignalSceneController(signalSceneController);
             controller.ConfigureRouteSafetyEvents(loadResult.RouteSafetyEvents);
             controller.ConfigureRouteSignalRuntime(
                 loadResult.RouteSafetyEvents, loadResult.SignalAspects);
