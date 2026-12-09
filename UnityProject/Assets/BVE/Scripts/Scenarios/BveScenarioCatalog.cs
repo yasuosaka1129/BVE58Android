@@ -14,6 +14,13 @@ public interface IBveScenarioTree
     byte[] ReadAllBytes(string relativePath);
 }
 
+/// <summary>Selective access for a fast home-screen Scenario scan.</summary>
+public interface IBveScenarioSelectiveTree : IBveScenarioTree
+{
+    IEnumerable<string> EnumerateRootTextFiles();
+    bool FileExists(string relativePath);
+}
+
 /// <summary>Optional live progress details supplied by a tree enumerator.</summary>
 public interface IBveScenarioTreeProgress
 {
@@ -48,11 +55,13 @@ public static class BveScenarioCatalog
         int scenarioHeaderCount = 0;
         var headerMissSamples = new List<string>();
 
-        foreach (string path in tree.EnumerateFilesRecursively())
+        var selectiveTree = tree as IBveScenarioSelectiveTree;
+        IEnumerable<string> initialPaths = selectiveTree == null
+            ? tree.EnumerateFilesRecursively() : selectiveTree.EnumerateRootTextFiles();
+        foreach (string path in initialPaths)
         {
             if (string.IsNullOrWhiteSpace(path)) continue;
             allPaths.Add(path);
-
             string normalized;
             if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
                 availablePaths.Add(normalized);
@@ -116,9 +125,9 @@ public static class BveScenarioCatalog
             BveScenarioInfo info = BveScenarioParser.Parse(relativePath, text);
 
             info.ResolvedRoutes =
-                BveScenarioReferenceResolver.Resolve(relativePath, info.Routes, availablePaths);
+                ResolveReferences(tree, relativePath, info.Routes, availablePaths);
             info.ResolvedVehicles =
-                BveScenarioReferenceResolver.Resolve(relativePath, info.Vehicles, availablePaths);
+                ResolveReferences(tree, relativePath, info.Vehicles, availablePaths);
 
             AddReferenceDiagnostics(info, info.ResolvedRoutes, "Route");
             AddReferenceDiagnostics(info, info.ResolvedVehicles, "Vehicle");
@@ -132,7 +141,7 @@ public static class BveScenarioCatalog
                     new BveScenarioReference { Path = info.ImagePath, Weight = 1f }
                 };
                 List<BveResolvedReference> imageResults =
-                    BveScenarioReferenceResolver.Resolve(relativePath, imageReference, availablePaths);
+                    ResolveReferences(tree, relativePath, imageReference, availablePaths);
                 AddReferenceDiagnostics(info, imageResults, "Image");
                 if (imageResults.Count > 0 && imageResults[0].Exists)
                     info.ResolvedImagePath = imageResults[0].ResolvedPath;
@@ -175,7 +184,10 @@ public static class BveScenarioCatalog
         int discovered = 0;
         reportProgress?.Invoke("ファイル一覧を取得中", 0, -1);
 
-        foreach (string path in tree.EnumerateFilesRecursively())
+        var selectiveTree = tree as IBveScenarioSelectiveTree;
+        IEnumerable<string> initialPaths = selectiveTree == null
+            ? tree.EnumerateFilesRecursively() : selectiveTree.EnumerateRootTextFiles();
+        foreach (string path in initialPaths)
         {
             if (!string.IsNullOrWhiteSpace(path))
             {
@@ -185,7 +197,7 @@ public static class BveScenarioCatalog
                     availablePaths.Add(normalized);
             }
             discovered++;
-            reportProgress?.Invoke("ファイル一覧を取得中", discovered, -1);
+            reportProgress?.Invoke("Scenario直下のTXTを確認中", discovered, -1);
             yield return null;
         }
 
@@ -229,10 +241,8 @@ public static class BveScenarioCatalog
                     {
                         scenarioHeaderCount++;
                         BveScenarioInfo info = BveScenarioParser.Parse(relativePath, text);
-                        info.ResolvedRoutes = BveScenarioReferenceResolver.Resolve(
-                            relativePath, info.Routes, availablePaths);
-                        info.ResolvedVehicles = BveScenarioReferenceResolver.Resolve(
-                            relativePath, info.Vehicles, availablePaths);
+                        info.ResolvedRoutes = ResolveReferences(tree, relativePath, info.Routes, availablePaths);
+                        info.ResolvedVehicles = ResolveReferences(tree, relativePath, info.Vehicles, availablePaths);
                         AddReferenceDiagnostics(info, info.ResolvedRoutes, "Route");
                         AddReferenceDiagnostics(info, info.ResolvedVehicles, "Vehicle");
 
@@ -243,8 +253,7 @@ public static class BveScenarioCatalog
                                 new BveScenarioReference { Path = info.ImagePath, Weight = 1f }
                             };
                             List<BveResolvedReference> imageResults =
-                                BveScenarioReferenceResolver.Resolve(
-                                    relativePath, imageReference, availablePaths);
+                                ResolveReferences(tree, relativePath, imageReference, availablePaths);
                             AddReferenceDiagnostics(info, imageResults, "Image");
                             if (imageResults.Count > 0 && imageResults[0].Exists)
                                 info.ResolvedImagePath = imageResults[0].ResolvedPath;
@@ -279,6 +288,16 @@ public static class BveScenarioCatalog
         }
         UnityEngine.Debug.Log("[BVE Scenario Catalog] " + summary);
         reportProgress?.Invoke("シナリオ一覧を作成中", 1, 1);
+    }
+
+    private static List<BveResolvedReference> ResolveReferences(
+        IBveScenarioTree tree, string scenarioPath,
+        IList<BveScenarioReference> references, ISet<string> availablePaths)
+    {
+        var selectiveTree = tree as IBveScenarioSelectiveTree;
+        return selectiveTree == null
+            ? BveScenarioReferenceResolver.Resolve(scenarioPath, references, availablePaths)
+            : BveScenarioReferenceResolver.Resolve(scenarioPath, references, selectiveTree);
     }
 
     private static bool IsRootScenarioCandidate(string relativePath)
