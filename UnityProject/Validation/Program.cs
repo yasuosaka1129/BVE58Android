@@ -3763,9 +3763,9 @@ internal static class Program
     {
         string routeText =
             "BveTs Map 2.02:utf-8\n" +
-            "0; Section.Begin(0, 1, 2); Section.SetSpeedLimit(null, 80, 0)\n" +
-            "100; Section.Begin(0, 1, 2); Section.SetSpeedLimit(0, 80, null)\n" +
-            "200; Section.Begin(0, 1, 2); Section.SetSpeedLimit(0, 80, null)\n";
+            "0; Section.Begin(2, 1, 0); Section.SetSpeedLimit(null, 80, 0)\n" +
+            "100; Section.Begin(2, 1, 0); Section.SetSpeedLimit(null, 80, 0)\n" +
+            "200; Section.Begin(2, 1, 0); Section.SetSpeedLimit(null, 80, 0)\n";
         BveRouteDocument route = BveRouteTextParser.Parse(
             "Routes/Blocks.map", routeText);
         BveRouteSafetyEventCatalog events = BveRouteSafetyEventParser.Parse(
@@ -3805,7 +3805,7 @@ internal static class Program
             state.OccupiedBlocksAhead == 2 &&
             state.AspectIndex == 0 && state.AspectKey == "Clear" &&
             !state.SpeedLimitKph.HasValue,
-            "signal behind the train did not select the farthest clear aspect");
+            "signal ahead of the train did not select the farthest clear aspect");
 
         Assert(runtime.Update(150.0) == 3 &&
             runtime.TryGetSectionState(0, out state) &&
