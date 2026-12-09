@@ -214,19 +214,23 @@ public sealed class BveRouteSignalRuntime
             }
         }
 
+        // Build a suffix lookup once so every signal can find the nearest
+        // occupied block at or ahead of it in O(1). The former nested scan
+        // made each simulation step O(sectionCount^2), which became costly on
+        // long Japanese routes with thousands of blocks.
+        var nearestOccupiedAtOrAhead = new int[occupiedSections.Length];
+        int nearestOccupiedSection = -1;
+        for (int i = occupiedSections.Length - 1; i >= 0; i--)
+        {
+            if (occupiedSections[i])
+                nearestOccupiedSection = i;
+            nearestOccupiedAtOrAhead[i] = nearestOccupiedSection;
+        }
+
         for (int i = 0; i < sections.Count; i++)
         {
             SectionDefinition section = sections[i];
-            int nearestOccupiedSection = -1;
-            for (int j = i; j < occupiedSections.Length; j++)
-            {
-                if (occupiedSections[j])
-                {
-                    nearestOccupiedSection = j;
-                    break;
-                }
-            }
-
+            nearestOccupiedSection = nearestOccupiedAtOrAhead[i];
             int blockOffset = nearestOccupiedSection >= i
                 ? nearestOccupiedSection - i : -1;
             int occupiedAhead = Math.Max(0, blockOffset);
