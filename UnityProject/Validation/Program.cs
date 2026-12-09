@@ -4264,10 +4264,10 @@ internal static class Program
             "scenario Beacon.Put dispatcher was not connected to the vehicle controller");
         Assert(controller.RouteSignalRuntime != null,
             "scenario block signal runtime was not connected to the vehicle controller");
-        Assert(controller.RouteSignalRuntime.SectionCount == 1,
+        Assert(controller.RouteSignalRuntime.SectionCount == 2,
             "scenario block signal section count was " +
             controller.RouteSignalRuntime.SectionCount);
-        Assert(controller.RouteSignalRuntime.Update(50.0) == 1,
+        Assert(controller.RouteSignalRuntime.Update(50.0) == 2,
             "scenario block signal runtime did not calculate a state");
         Assert(controller.ConsistLayout != null &&
             controller.ConsistLayout.Cars.Count == 3 &&
