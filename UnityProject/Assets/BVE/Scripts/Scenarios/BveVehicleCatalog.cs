@@ -202,16 +202,20 @@ public static class BveVehicleCatalog
         }
 
         var requiredDeclarations = new List<BveScenarioReference>();
+        var requiredKeysPresent = new List<string>();
         string[] requiredKeys = { "Parameters", "PerformanceCurve" };
         for (int i = 0; i < requiredKeys.Length; i++)
         {
             BveVehicleFileReference declaration = document.Get(requiredKeys[i]);
             if (declaration != null)
+            {
+                requiredKeysPresent.Add(requiredKeys[i]);
                 requiredDeclarations.Add(new BveScenarioReference
                 {
                     Path = declaration.OriginalPath,
                     Weight = 1f
                 });
+            }
         }
 
         var selectiveTree = tree as IBveScenarioSelectiveTree;
@@ -247,16 +251,18 @@ public static class BveVehicleCatalog
         bool hasPerformance = false;
         for (int i = 0; i < requiredKeys.Length; i++)
         {
-            BveVehicleFileReference declaration = document.Get(requiredKeys[i]);
-            BveResolvedReference reference = i < resolved.Count ? resolved[i] : null;
-            bool exists = declaration != null && reference != null &&
+            string key = requiredKeys[i];
+            int referenceIndex = requiredKeysPresent.IndexOf(key);
+            BveResolvedReference reference = referenceIndex >= 0 &&
+                referenceIndex < resolved.Count ? resolved[referenceIndex] : null;
+            bool exists = referenceIndex >= 0 && reference != null &&
                 reference.Exists && !string.IsNullOrWhiteSpace(reference.ResolvedPath);
-            if (requiredKeys[i] == "Parameters") hasParameters = exists;
+            if (key == "Parameters") hasParameters = exists;
             else hasPerformance = exists;
 
             if (!exists && diagnostics != null)
                 diagnostics.Add(normalizedPath + ": 必須項目 " +
-                    requiredKeys[i] + " の参照先を確認できません。");
+                    key + " の参照先を確認できません。");
         }
 
         string directory = GetDirectory(normalizedPath);
