@@ -3780,6 +3780,9 @@ internal static class Program
         var runtime = new BveRouteSignalRuntime(events, aspects);
         Assert(runtime.SectionCount == 3 && runtime.Diagnostics.Count == 0,
             "route signal runtime did not build three valid block sections");
+        IList<BveRouteSignalState> stableStateView = runtime.States;
+        Assert(object.ReferenceEquals(stableStateView, runtime.States),
+            "route signal runtime allocated a new read-only state wrapper on each access");
 
         Assert(runtime.Update(50.0) == 3,
             "route signal runtime did not calculate every signal state");
@@ -3815,13 +3818,16 @@ internal static class Program
             !state.SpeedLimitKph.HasValue,
             "signal ahead of the train did not select the farthest clear aspect");
         BveRouteSignalState cachedFirstState;
+        int firstStateRevision = runtime.StateRevision;
         Assert(runtime.TryGetSectionState(0, out cachedFirstState) &&
             runtime.Update(60.0) == 3 &&
             runtime.TryGetSectionState(0, out state) &&
-            object.ReferenceEquals(cachedFirstState, state),
+            object.ReferenceEquals(cachedFirstState, state) &&
+            runtime.StateRevision == firstStateRevision,
             "signal states were rebuilt while the consist remained in the same blocks");
 
         Assert(runtime.Update(150.0) == 3 &&
+            runtime.StateRevision > firstStateRevision &&
             runtime.TryGetSectionState(0, out state) &&
             state.OccupiedBlocksAhead == 1 &&
             state.AspectIndex == 1 && state.AspectKey == "Caution" &&
@@ -3842,8 +3848,10 @@ internal static class Program
             state.OccupiedBlocksAhead == 0 &&
             state.AspectIndex == 0 && state.AspectKey == "Clear",
             "train before the first block did not leave all sections unoccupied");
-        Assert(runtime.Update(double.NaN) == 0 && runtime.States.Count == 0,
-            "invalid train position left stale signal states visible");
+        int beforeInvalidPositionRevision = runtime.StateRevision;
+        Assert(runtime.Update(double.NaN) == 0 && runtime.States.Count == 0 &&
+            runtime.StateRevision > beforeInvalidPositionRevision,
+            "invalid train position left stale signal states visible or failed to publish the clear-state revision");
 
         // Long routes can contain thousands of Section.Begin commands. This
         // regression case exercises the suffix-based lookup used to avoid a
