@@ -336,6 +336,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             direction = -direction;
         if (Input.GetKeyDown(KeyCode.V))
             cabView = !cabView;
+        if (Input.GetKeyDown(KeyCode.A))
+            controller.ResetAts();
 
         controller.SetController(powerNotch, brakeNotch, direction);
         string diagnostic;
@@ -1044,6 +1046,23 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             else
                 settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel(
                     "グラフィック設定を利用できません。", 16));
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel(
+                "ATS保安装置", 18, true));
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateButton(
+                "ATS OFF", () => SetAtsMode(BveAtsMode.Disabled)));
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateButton(
+                "ATS-Sx", () => SetAtsMode(BveAtsMode.AtsSx)));
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateButton(
+                "ATS-P", () => SetAtsMode(BveAtsMode.AtsP)));
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateButton(
+                "ATSリセット (停止・信号確認後)", () =>
+                {
+                    if (controller != null && !controller.ResetAts())
+                        lastDiagnostic = "ATSリセットできません。停止状態と信号現示を確認してください。";
+                    UpdateToolkitHud();
+                }));
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel(
+                "ATS-Sxは停止信号ビーコン通知、ATS-Pは速度パターン情報が必要です。", 13));
             settingsScroll.Add(BveRuntimeUiToolkit.CreateButton(
                 "閉じる", ToggleDrivingSettings));
             toolkitSettingsPanel.Add(settingsScroll);
@@ -1154,6 +1173,13 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         return strip;
     }
 
+    private void SetAtsMode(BveAtsMode mode)
+    {
+        if (controller == null) return;
+        controller.SetAtsMode(mode);
+        UpdateToolkitHud();
+    }
+
     private void ToggleDrivingSettings()
     {
         settingsVisible = !settingsVisible;
@@ -1198,7 +1224,13 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             toolkitPauseLabel.style.display = simulationPaused
                 ? DisplayStyle.Flex : DisplayStyle.None;
         if (toolkitStatusLabel != null)
-            toolkitStatusLabel.text = lastDiagnostic ?? string.Empty;
+        {
+            string atsStatus = controller.AtsRuntime != null
+                ? controller.AtsRuntime.Status : "ATS: --";
+            toolkitStatusLabel.text = atsStatus +
+                (string.IsNullOrEmpty(lastDiagnostic) ? string.Empty :
+                    "\n" + lastDiagnostic);
+        }
     }
 
     private void OnDestroyToolkitHud()
@@ -1259,6 +1291,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             controller.BrakeCurrentA.ToString("0") + "A" : "--";
         GUI.Label(new Rect(18f, 76f, headerWidth - 20f, 20f),
             "電流  力行 " + powerCurrent + "  制動 " + brakeCurrent);
+        GUI.Label(new Rect(18f, 98f, viewportWidth - 36f, 20f),
+            controller.AtsRuntime != null ? controller.AtsRuntime.Status : "ATS: --");
 
         DrawTimetableNextStop(viewportWidth);
 
