@@ -3803,7 +3803,7 @@ internal static class Program
             "signal for the occupied block did not select signal0");
         Assert(runtime.TryGetSectionState(1, out state) &&
             state.OccupiedBlocksAhead == 0 &&
-            state.AspectIndex == 0 && state.AspectKey == "Clear" &&
+            state.AspectIndex == 2 && state.AspectKey == "Clear" &&
             !state.SpeedLimitKph.HasValue,
             "signal ahead of the train did not select the farthest clear aspect");
 
@@ -3815,7 +3815,7 @@ internal static class Program
             "signal one block behind the train did not select signal1");
         Assert(runtime.TryGetSectionState(1, out state) &&
             state.OccupiedBlocksAhead == 0 &&
-            state.AspectIndex == 2 && state.AspectKey == "Stop",
+            state.AspectIndex == 0 && state.AspectKey == "Stop",
             "signal for the occupied block did not remain at signal0");
 
         Assert(runtime.Update(100.0) == 3 &&
