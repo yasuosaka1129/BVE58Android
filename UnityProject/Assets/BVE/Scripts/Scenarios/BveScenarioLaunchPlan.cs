@@ -46,7 +46,7 @@ public sealed class BveScenarioLaunchPlanResult
 /// </summary>
 public static class BveScenarioLaunchPlanBuilder
 {
-    /// <summary>Returns the first valid Route candidate for automatic launch.</summary>
+    /// <summary>Returns a selectable Route candidate for UI availability checks.</summary>
     public static int GetDefaultRouteIndex(BveScenarioInfo scenario)
     {
         if (scenario == null || scenario.ResolvedRoutes == null)
@@ -56,7 +56,7 @@ public static class BveScenarioLaunchPlanBuilder
             BveResolvedReference route = scenario.ResolvedRoutes[i];
             if (route != null && route.Exists &&
                 !string.IsNullOrWhiteSpace(route.ResolvedPath) &&
-                IsValidWeight(route.Weight))
+                IsSelectableWeight(route.Weight))
                 return i;
         }
         return -1;
@@ -77,10 +77,90 @@ public static class BveScenarioLaunchPlanBuilder
             BveResolvedReference vehicle = scenario.ResolvedVehicles[i];
             if (vehicle != null && vehicle.Exists &&
                 !string.IsNullOrWhiteSpace(vehicle.ResolvedPath) &&
-                IsValidWeight(vehicle.Weight))
+                IsSelectableWeight(vehicle.Weight))
                 return i;
         }
         return -1;
+    }
+
+    /// <summary>
+    /// Selects one available candidate using the BVE Scenario weighted-random rule.
+    /// Every candidate is resolved and validated before this method is called;
+    /// zero-weight entries are never selected.
+    /// </summary>
+    public static int GetWeightedRandomRouteIndex(BveScenarioInfo scenario, Random random)
+    {
+        return GetWeightedRandomIndex(
+            scenario == null ? null : scenario.ResolvedRoutes, random);
+    }
+
+    public static int GetWeightedRandomVehicleIndex(BveScenarioInfo scenario, Random random)
+    {
+        return GetWeightedRandomIndex(
+            scenario == null ? null : scenario.ResolvedVehicles, random);
+    }
+
+    /// <summary>
+    /// Pure weighted selection helper. sample must be in [0, 1); this overload
+    /// makes the probability boundaries straightforward to validate.
+    /// </summary>
+    public static int GetWeightedIndex(
+        IList<BveResolvedReference> candidates, double sample)
+    {
+        if (candidates == null || double.IsNaN(sample) ||
+            double.IsInfinity(sample) || sample < 0.0 || sample >= 1.0)
+            return -1;
+
+        double maxWeight = 0.0;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            BveResolvedReference candidate = candidates[i];
+            if (IsSelectable(candidate) && candidate.Weight > maxWeight)
+                maxWeight = candidate.Weight;
+        }
+        if (maxWeight <= 0.0) return -1;
+
+        double total = 0.0;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            BveResolvedReference candidate = candidates[i];
+            if (IsSelectable(candidate))
+                total += candidate.Weight / maxWeight;
+        }
+        if (total <= 0.0 || double.IsNaN(total) || double.IsInfinity(total))
+            return -1;
+
+        double target = sample * total;
+        double cumulative = 0.0;
+        int lastPositive = -1;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            BveResolvedReference candidate = candidates[i];
+            if (!IsSelectable(candidate) || candidate.Weight <= 0f) continue;
+            lastPositive = i;
+            cumulative += candidate.Weight / maxWeight;
+            if (target < cumulative) return i;
+        }
+        return lastPositive;
+    }
+
+    private static int GetWeightedRandomIndex(
+        IList<BveResolvedReference> candidates, Random random)
+    {
+        if (random == null) return -1;
+        return GetWeightedIndex(candidates, random.NextDouble());
+    }
+
+    private static bool IsSelectable(BveResolvedReference candidate)
+    {
+        return candidate != null && candidate.Exists &&
+            !string.IsNullOrWhiteSpace(candidate.ResolvedPath) &&
+            IsValidWeight(candidate.Weight);
+    }
+
+    private static bool IsSelectableWeight(float weight)
+    {
+        return !float.IsNaN(weight) && !float.IsInfinity(weight) && weight > 0f;
     }
 
     /// <param name="scenario">Scenario selected in the scenario list.</param>
