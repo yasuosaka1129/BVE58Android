@@ -3828,7 +3828,6 @@ internal static class Program
             state.AspectKey == "Clear",
             "train before the first block did not leave all sections unoccupied");
 
-        int resolvedSection;
         Assert(runtime.TryResolveSectionIndex(150.0, -1, out resolvedSection) &&
             resolvedSection == 0,
             "Signal.Put relative section -1 was not resolved to the preceding block");
