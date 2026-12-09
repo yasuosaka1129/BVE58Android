@@ -26,6 +26,56 @@ public static class BveScenarioReferenceResolver
     public static List<BveResolvedReference> Resolve(
         string scenarioRelativePath,
         IList<BveScenarioReference> references,
+        IBveScenarioSelectiveTree tree)
+    {
+        var results = new List<BveResolvedReference>();
+        if (references == null) return results;
+        string normalizedScenarioPath;
+        bool validScenarioPath = TryNormalizeTreePath(scenarioRelativePath, out normalizedScenarioPath);
+        string scenarioDirectory = validScenarioPath ? GetDirectory(normalizedScenarioPath) : string.Empty;
+        for (int i = 0; i < references.Count; i++)
+        {
+            BveScenarioReference reference = references[i];
+            if (reference == null) continue;
+            var result = new BveResolvedReference { OriginalPath = reference.Path ?? string.Empty, Weight = reference.Weight };
+            if (!validScenarioPath)
+            {
+                result.Diagnostic = "シナリオファイルの相対パスが不正です。";
+                results.Add(result);
+                continue;
+            }
+            string normalizedReference;
+            if (!TryNormalizeReference(reference.Path, out normalizedReference))
+            {
+                result.Diagnostic = "絶対パスまたは Scenarios フォルダー外を指す参照は使用できません: " + reference.Path;
+                results.Add(result);
+                continue;
+            }
+            string combined = scenarioDirectory.Length == 0 ? normalizedReference : scenarioDirectory + "/" + normalizedReference;
+            string resolved;
+            if (!TryNormalizeTreePath(combined, out resolved))
+            {
+                result.Diagnostic = "参照先が Scenarios フォルダーの範囲外です: " + reference.Path;
+                results.Add(result);
+                continue;
+            }
+            result.ResolvedPath = resolved;
+            try { result.Exists = tree != null && tree.FileExists(resolved); }
+            catch (Exception ex)
+            {
+                result.Diagnostic = "参照先を確認できません: " + resolved + " (" + ex.Message + ")";
+                results.Add(result);
+                continue;
+            }
+            if (!result.Exists) result.Diagnostic = "参照先ファイルが見つかりません: " + resolved;
+            results.Add(result);
+        }
+        return results;
+    }
+
+    public static List<BveResolvedReference> Resolve(
+        string scenarioRelativePath,
+        IList<BveScenarioReference> references,
         ISet<string> availableRelativePaths)
     {
         var results = new List<BveResolvedReference>();
