@@ -27,6 +27,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public BveVehiclePerformanceLoader.Result VehiclePerformance { get; private set; }
     public BveAtsRuntime AtsRuntime { get; private set; }
     public BveRouteSafetyEventDispatcher RouteSafetyEventDispatcher { get; private set; }
+    public BveRouteSignalRuntime RouteSignalRuntime { get; private set; }
     public BveVehicleStepControlState PowerStepState { get; private set; }
     public BveVehicleStepControlState BrakeStepState { get; private set; }
     public BveVehiclePerformanceSample LastPowerSample { get; private set; }
@@ -363,6 +364,8 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         }
         ConsistLayout = consistLayout;
         ConfigureRouteSafetyEvents(loadResult.RouteSafetyEvents);
+        ConfigureRouteSignalRuntime(
+            loadResult.RouteSafetyEvents, loadResult.SignalAspects);
         return true;
     }
 
@@ -389,6 +392,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
 
         VehicleObject = vehicleObject;
         AtsRuntime = new BveAtsRuntime();
+        RouteSignalRuntime = null;
         AudioRuntime = vehicleObject.GetComponent<BVE.Unity.BveVehicleAudioRuntime>();
         RailGeometry = railGeometry;
         RouteStartTrackPosition = routeStartTrackPosition;
@@ -473,6 +477,14 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             ? null : new BveRouteSafetyEventDispatcher(catalog);
     }
 
+    public void ConfigureRouteSignalRuntime(
+        BveRouteSafetyEventCatalog catalog,
+        BveSignalAspectLoadResult signalAspects)
+    {
+        RouteSignalRuntime = catalog == null || signalAspects == null
+            ? null : new BveRouteSignalRuntime(catalog, signalAspects);
+    }
+
     public bool SetAtsSpeedPattern(double targetSpeedKph, double distanceMeters)
     {
         if (AtsRuntime == null) AtsRuntime = new BveAtsRuntime();
@@ -497,12 +509,12 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         }
 
         if (AtsRuntime == null) AtsRuntime = new BveAtsRuntime();
+        double currentTrackPosition = RouteStartTrackPosition +
+            MotionState.TrackDistanceM * LastTravelDirection;
         if (RouteSafetyEventDispatcher != null)
-        {
-            double currentTrackPosition = RouteStartTrackPosition +
-                MotionState.TrackDistanceM * LastTravelDirection;
             RouteSafetyEventDispatcher.AdvanceTo(currentTrackPosition, AtsRuntime);
-        }
+        if (RouteSignalRuntime != null)
+            RouteSignalRuntime.Update(currentTrackPosition);
         AtsRuntime.Update(MotionState.SpeedMps,
             MotionConfig.MaximumBrakeDecelerationMps2);
         bool atsBrakeOverride = AtsRuntime.IsBrakeInterventionActive;
