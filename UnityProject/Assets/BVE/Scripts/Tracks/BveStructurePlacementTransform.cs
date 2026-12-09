@@ -365,33 +365,39 @@ public static class BveStructurePlacementSceneBuilder
                     continue;
                 }
 
-                BveTrackRailGeometry referenceRail = null;
-                if (railGeometries != null)
+                int betweenRailIndex = -1;
+                if (placement.IsBetween &&
+                    !TryResolveRailKey(placement.RailKey2,
+                        placements.TrackKeyToRailIndex, out betweenRailIndex))
                 {
-                    for (int railIndex = 0; railIndex < railGeometries.Count; railIndex++)
-                    {
-                        if (railGeometries[railIndex] != null &&
-                            railGeometries[railIndex].RailIndex == placementRailIndex)
-                        {
-                            referenceRail = railGeometries[railIndex];
-                            break;
-                        }
-                    }
-                }
-                if (referenceRail == null)
-                {
-                    result.Diagnostics.Add("Structure.Put: Rail " +
-                        placement.RailIndex + " の geometry がありません。");
+                    result.Diagnostics.Add("Structure[key].PutBetween: Track List に trackKey '" +
+                        placement.RailKey2 + "' がありません。");
                     continue;
                 }
 
-                BveRouteVector3 position, forward, up;
+                BveTrackRailGeometry referenceRail =
+                    FindRailGeometry(railGeometries, placementRailIndex);
+                BveTrackRailGeometry betweenRail = placement.IsBetween
+                    ? FindRailGeometry(railGeometries, betweenRailIndex) : null;
+                if (referenceRail == null || (placement.IsBetween && betweenRail == null))
+                {
+                    result.Diagnostics.Add(placement.IsBetween
+                        ? "Structure.PutBetween: 2本の配置先 Rail geometry がそろっていません。"
+                        : "Structure.Put: Rail " + placementRailIndex +
+                            " の geometry がありません。");
+                    continue;
+                }
+
+                BveRouteVector3 position = new BveRouteVector3();
+                BveRouteVector3 forward = new BveRouteVector3(0.0, 0.0, 1.0);
+                BveRouteVector3 up = new BveRouteVector3(0.0, 1.0, 0.0);
                 string diagnostic;
-                if (!BveStructurePlacementTransform.TryEvaluate(
-                    referenceRail, placement, out position, out forward, out up, out diagnostic))
+                if (!placement.IsBetween &&
+                    !BveStructurePlacementTransform.TryEvaluate(
+                        referenceRail, placement, out position, out forward, out up, out diagnostic))
                 {
                     result.Diagnostics.Add("Structure.Put(" + resolvedStructureIndex +
-                        ") Rail " + placement.RailIndex + " @ " +
+                        ") Rail " + placementRailIndex + " @ " +
                         placement.TrackPosition + "m: " + diagnostic);
                     continue;
                 }
@@ -409,24 +415,48 @@ public static class BveStructurePlacementSceneBuilder
                         continue;
                     }
 
+                    Mesh placementMesh = sourceFilter.sharedMesh;
+                    bool worldSpaceMesh = false;
+                    if (placement.IsBetween)
+                    {
+                        if (!TryBuildBetweenMesh(sourceFilter.sharedMesh,
+                            referenceRail, betweenRail, placement,
+                            out placementMesh, out diagnostic))
+                        {
+                            result.Diagnostics.Add("Structure.PutBetween(" +
+                                placement.StructureKey + ") @ " +
+                                placement.TrackPosition + "m: " + diagnostic);
+                            continue;
+                        }
+                        worldSpaceMesh = true;
+                    }
+
                     GameObject instance = new GameObject(
                         "Structure " + resolvedStructureIndex + " @ " +
                         placement.TrackPosition + "m Mesh " + meshIndex);
                     instance.transform.SetParent(root.transform, false);
-                    instance.transform.position = new Vector3(
-                        (float)position.X, (float)position.Y, (float)position.Z);
-                    instance.transform.rotation = Quaternion.LookRotation(
-                        new Vector3((float)forward.X, (float)forward.Y, (float)forward.Z),
-                        new Vector3((float)up.X, (float)up.Y, (float)up.Z));
-                    if (placement.HasBveOrientation)
+                    if (worldSpaceMesh)
                     {
-                        instance.transform.rotation = instance.transform.rotation *
-                            Quaternion.Euler(
-                                (float)placement.RotationX,
-                                (float)placement.RotationY,
-                                (float)placement.RotationZ);
+                        instance.transform.position = Vector3.zero;
+                        instance.transform.rotation = Quaternion.identity;
                     }
-                    instance.AddComponent<MeshFilter>().sharedMesh = sourceFilter.sharedMesh;
+                    else
+                    {
+                        instance.transform.position = new Vector3(
+                            (float)position.X, (float)position.Y, (float)position.Z);
+                        instance.transform.rotation = Quaternion.LookRotation(
+                            new Vector3((float)forward.X, (float)forward.Y, (float)forward.Z),
+                            new Vector3((float)up.X, (float)up.Y, (float)up.Z));
+                        if (placement.HasBveOrientation)
+                        {
+                            instance.transform.rotation = instance.transform.rotation *
+                                Quaternion.Euler(
+                                    (float)placement.RotationX,
+                                    (float)placement.RotationY,
+                                    (float)placement.RotationZ);
+                        }
+                    }
+                    instance.AddComponent<MeshFilter>().sharedMesh = placementMesh;
                     MeshRenderer renderer = instance.AddComponent<MeshRenderer>();
                     if (sourceRenderer != null)
                         renderer.sharedMaterials = sourceRenderer.sharedMaterials;
@@ -458,4 +488,103 @@ public static class BveStructurePlacementSceneBuilder
             return result;
         }
     }
+    private static BveTrackRailGeometry FindRailGeometry(
+        System.Collections.Generic.IList<BveTrackRailGeometry> geometries,
+        int railIndex)
+    {
+        if (geometries == null) return null;
+        for (int i = 0; i < geometries.Count; i++)
+            if (geometries[i] != null && geometries[i].RailIndex == railIndex)
+                return geometries[i];
+        return null;
+    }
+
+    private static bool TryResolveRailKey(
+        string key,
+        System.Collections.Generic.Dictionary<string, int> namedTracks,
+        out int railIndex)
+    {
+        railIndex = 0;
+        if (string.IsNullOrWhiteSpace(key)) return false;
+        if (int.TryParse(key, out railIndex)) return railIndex >= 0;
+        return namedTracks != null && namedTracks.TryGetValue(key, out railIndex);
+    }
+
+    private static bool TryBuildBetweenMesh(
+        Mesh sourceMesh,
+        BveTrackRailGeometry rail1,
+        BveTrackRailGeometry rail2,
+        BveStructurePlacement placement,
+        out Mesh deformedMesh,
+        out string diagnostic)
+    {
+        deformedMesh = null;
+        diagnostic = string.Empty;
+        if (sourceMesh == null)
+        {
+            diagnostic = "元の Mesh がありません。";
+            return false;
+        }
+        Vector3[] vertices = sourceMesh.vertices;
+        if (vertices == null || vertices.Length == 0)
+        {
+            diagnostic = "PutBetween 対象 Mesh に頂点がありません。";
+            return false;
+        }
+
+        float minX = vertices[0].x;
+        float maxX = vertices[0].x;
+        for (int i = 1; i < vertices.Length; i++)
+        {
+            minX = Math.Min(minX, vertices[i].x);
+            maxX = Math.Max(maxX, vertices[i].x);
+        }
+        if (maxX - minX < 1e-5f)
+        {
+            diagnostic = "PutBetween 対象 Mesh の X 幅が 0 のため変形できません。";
+            return false;
+        }
+
+        Vector3[] transformed = new Vector3[vertices.Length];
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            Vector3 vertex = vertices[i];
+            var samplePlacement = new BveStructurePlacement
+            {
+                TrackPosition = placement.TrackPosition + vertex.z
+            };
+            BveRouteVector3 p1, f1, up1;
+            BveRouteVector3 p2, f2, up2;
+            string sampleDiagnostic;
+            if (!BveStructurePlacementTransform.TryEvaluate(
+                    rail1, samplePlacement, out p1, out f1, out up1, out sampleDiagnostic) ||
+                !BveStructurePlacementTransform.TryEvaluate(
+                    rail2, samplePlacement, out p2, out f2, out up2, out sampleDiagnostic))
+            {
+                diagnostic = "PutBetween の頂点位置で軌道をサンプリングできません: " +
+                    sampleDiagnostic;
+                return false;
+            }
+
+            double u = (vertex.x - minX) / (maxX - minX);
+            BveRouteVector3 separation = p2 - p1;
+            if (placement.BetweenFlag == 1) separation.Y = 0.0;
+            BveRouteVector3 world = p1 + separation * u + up1 * vertex.y;
+            transformed[i] = new Vector3(
+                (float)world.X, (float)world.Y, (float)world.Z);
+        }
+
+        deformedMesh = new Mesh();
+        deformedMesh.name = sourceMesh.name + " (PutBetween)";
+        deformedMesh.vertices = transformed;
+        deformedMesh.uv = sourceMesh.uv;
+        deformedMesh.subMeshCount = sourceMesh.subMeshCount;
+        for (int subMesh = 0; subMesh < sourceMesh.subMeshCount; subMesh++)
+            deformedMesh.SetTriangles(sourceMesh.GetTriangles(subMesh), subMesh, false);
+        deformedMesh.RecalculateNormals();
+        deformedMesh.RecalculateBounds();
+        return true;
+    }
+
+
 }
