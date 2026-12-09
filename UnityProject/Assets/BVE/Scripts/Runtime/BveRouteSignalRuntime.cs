@@ -180,57 +180,44 @@ public sealed class BveRouteSignalRuntime
         double low = Math.Min(trainFrontTrackPosition, trainRearTrackPosition);
         double high = Math.Max(trainFrontTrackPosition, trainRearTrackPosition);
         const double tolerance = 1e-7;
-        var occupiedSections = new bool[sections.Count];
         bool isPointTrain = high - low <= tolerance;
+        int firstOccupiedSection;
+        int lastOccupiedSection;
 
         if (isPointTrain)
         {
-            for (int i = 0; i < sections.Count; i++)
-            {
-                double sectionEnd = i + 1 < sections.Count
-                    ? sections[i + 1].StartPosition
-                    : double.PositiveInfinity;
-                if (low >= sections[i].StartPosition - tolerance &&
-                    low < sectionEnd - tolerance)
-                {
-                    occupiedSections[i] = true;
-                    break;
-                }
-            }
+            // A point train occupies exactly one half-open block. Binary
+            // search avoids scanning every block on every simulation frame.
+            firstOccupiedSection = UpperBoundSectionStart(low + tolerance) - 1;
+            if (firstOccupiedSection < 0 ||
+                low < sections[firstOccupiedSection].StartPosition - tolerance ||
+                (firstOccupiedSection + 1 < sections.Count &&
+                 low >= sections[firstOccupiedSection + 1].StartPosition - tolerance))
+                return 0;
+            lastOccupiedSection = firstOccupiedSection;
         }
         else
         {
-            for (int i = 0; i < sections.Count; i++)
-            {
-                double sectionEnd = i + 1 < sections.Count
-                    ? sections[i + 1].StartPosition
-                    : double.PositiveInfinity;
-                // Both intervals are half-open: a consist ending exactly at
-                // a boundary has cleared the next block; one beginning there
-                // does not occupy the previous block.
-                occupiedSections[i] =
-                    high > sections[i].StartPosition + tolerance &&
-                    low < sectionEnd - tolerance;
-            }
+            // A consist occupies a contiguous interval of blocks. Find its
+            // first and last occupied blocks with two binary searches rather
+            // than allocating/scanning temporary arrays every frame.
+            firstOccupiedSection = UpperBoundSectionStart(low + tolerance) - 1;
+            if (firstOccupiedSection < 0)
+                firstOccupiedSection = 0;
+            lastOccupiedSection = LowerBoundSectionStart(high - tolerance) - 1;
+            if (lastOccupiedSection < 0 ||
+                high <= sections[0].StartPosition + tolerance ||
+                firstOccupiedSection >= sections.Count ||
+                firstOccupiedSection > lastOccupiedSection)
+                return 0;
         }
 
-        // Build a suffix lookup once so every signal can find the nearest
-        // occupied block at or ahead of it in O(1). The former nested scan
-        // made each simulation step O(sectionCount^2), which became costly on
-        // long Japanese routes with thousands of blocks.
-        var nearestOccupiedAtOrAhead = new int[occupiedSections.Length];
-        int nearestOccupiedSection = -1;
-        for (int i = occupiedSections.Length - 1; i >= 0; i--)
-        {
-            if (occupiedSections[i])
-                nearestOccupiedSection = i;
-            nearestOccupiedAtOrAhead[i] = nearestOccupiedSection;
-        }
-
+        int nearestOccupiedSection;
         for (int i = 0; i < sections.Count; i++)
         {
             SectionDefinition section = sections[i];
-            nearestOccupiedSection = nearestOccupiedAtOrAhead[i];
+            nearestOccupiedSection = i <= lastOccupiedSection
+                ? Math.Max(i, firstOccupiedSection) : -1;
             int blockOffset = nearestOccupiedSection >= i
                 ? nearestOccupiedSection - i : -1;
             int occupiedAhead = Math.Max(0, blockOffset);
@@ -300,6 +287,36 @@ public sealed class BveRouteSignalRuntime
         }
         state = null;
         return false;
+    }
+
+    private int LowerBoundSectionStart(double value)
+    {
+        int low = 0;
+        int high = sections.Count;
+        while (low < high)
+        {
+            int middle = low + (high - low) / 2;
+            if (sections[middle].StartPosition < value)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        return low;
+    }
+
+    private int UpperBoundSectionStart(double value)
+    {
+        int low = 0;
+        int high = sections.Count;
+        while (low < high)
+        {
+            int middle = low + (high - low) / 2;
+            if (sections[middle].StartPosition <= value)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        return low;
     }
 
     private static bool IsFinite(double value)
