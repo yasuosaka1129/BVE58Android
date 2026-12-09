@@ -28,6 +28,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public BveAtsRuntime AtsRuntime { get; private set; }
     public BveRouteSafetyEventDispatcher RouteSafetyEventDispatcher { get; private set; }
     public BveRouteSignalRuntime RouteSignalRuntime { get; private set; }
+    public BveSignalSceneController SignalSceneController { get; private set; }
     public BveVehicleStepControlState PowerStepState { get; private set; }
     public BveVehicleStepControlState BrakeStepState { get; private set; }
     public BveVehiclePerformanceSample LastPowerSample { get; private set; }
@@ -393,6 +394,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         VehicleObject = vehicleObject;
         AtsRuntime = new BveAtsRuntime();
         RouteSignalRuntime = null;
+        SignalSceneController = null;
         AudioRuntime = vehicleObject.GetComponent<BVE.Unity.BveVehicleAudioRuntime>();
         RailGeometry = railGeometry;
         RouteStartTrackPosition = routeStartTrackPosition;
@@ -477,6 +479,14 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             ? null : new BveRouteSafetyEventDispatcher(catalog);
     }
 
+    public void ConfigureSignalSceneController(
+        BveSignalSceneController sceneController)
+    {
+        SignalSceneController = sceneController;
+        if (SignalSceneController != null && RouteSignalRuntime != null)
+            SignalSceneController.ApplyStates(RouteSignalRuntime.States);
+    }
+
     public void ConfigureRouteSignalRuntime(
         BveRouteSafetyEventCatalog catalog,
         BveSignalAspectLoadResult signalAspects)
@@ -514,7 +524,11 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         if (RouteSafetyEventDispatcher != null)
             RouteSafetyEventDispatcher.AdvanceTo(currentTrackPosition, AtsRuntime);
         if (RouteSignalRuntime != null)
+        {
             RouteSignalRuntime.Update(currentTrackPosition);
+            if (SignalSceneController != null)
+                SignalSceneController.ApplyStates(RouteSignalRuntime.States);
+        }
         AtsRuntime.Update(MotionState.SpeedMps,
             MotionConfig.MaximumBrakeDecelerationMps2);
         bool atsBrakeOverride = AtsRuntime.IsBrakeInterventionActive;
