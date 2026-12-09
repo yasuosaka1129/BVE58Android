@@ -3824,6 +3824,40 @@ internal static class Program
             missing.Lists.Count == 0 &&
             missing.Diagnostics.Count == 1,
             "missing Signal.Load file was not reported clearly");
+
+        BveRouteDocument validSignalRoute = BveRouteTextParser.Parse(
+            "Routes/main.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Signal.Load(\\"Signals/List.txt\\"); Section.Begin(0, 2); " +
+            "Section.SetSpeedLimit(15, null, 50)\\n");
+        BveRouteSafetyEventCatalog validEvents =
+            BveRouteSafetyEventParser.Parse(
+                BveRouteTimelineBuilder.Build(validSignalRoute));
+        Assert(BveRouteSignalAspectValidator.Validate(validEvents, loaded).Count == 0,
+            "valid Section.Begin indexes and speed limits were rejected");
+
+        BveRouteDocument invalidSignalRoute = BveRouteTextParser.Parse(
+            "Routes/main.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Section.Begin(0, 3); Section.SetSpeedLimit(15, 30)\\n");
+        BveRouteSafetyEventCatalog invalidEvents =
+            BveRouteSafetyEventParser.Parse(
+                BveRouteTimelineBuilder.Build(invalidSignalRoute));
+        List<string> signalDiagnostics =
+            BveRouteSignalAspectValidator.Validate(invalidEvents, loaded);
+        Assert(signalDiagnostics.Count == 2 &&
+            signalDiagnostics[0].Contains("範囲外") &&
+            signalDiagnostics[1].Contains("一致しません"),
+            "invalid Section.Begin index or mismatched Section.SetSpeedLimit count was not diagnosed");
+
+        BveRouteSafetyEventCatalog sectionOnlyEvents =
+            BveRouteSafetyEventParser.Parse(
+                BveRouteTimelineBuilder.Build(invalidSignalRoute));
+        List<string> noListDiagnostics =
+            BveRouteSignalAspectValidator.Validate(sectionOnlyEvents, missing);
+        Assert(noListDiagnostics.Count == 1 &&
+            noListDiagnostics[0].Contains("Signal.Load"),
+            "missing Signal.Load was not reported when Section.Begin exists");
     }
 
     private static void TestAtsRuntime()
