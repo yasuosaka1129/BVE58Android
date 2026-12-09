@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 
 /// <summary>
 /// Calculated state for one BVE block section at the current train position.
@@ -37,19 +38,25 @@ public sealed class BveRouteSignalRuntime
     private readonly List<string> diagnostics = new List<string>();
     private readonly List<BveRouteSignalState> states =
         new List<BveRouteSignalState>();
+    private readonly ReadOnlyCollection<BveRouteSignalState> readOnlyStates;
+    private readonly ReadOnlyCollection<string> readOnlyDiagnostics;
     private bool topologyValid = true;
     private bool hasCachedOccupancy;
     private int cachedFirstOccupiedSection = int.MinValue;
     private int cachedLastOccupiedSection = int.MinValue;
 
-    public IList<BveRouteSignalState> States { get { return states.AsReadOnly(); } }
-    public IList<string> Diagnostics { get { return diagnostics.AsReadOnly(); } }
+    public IList<BveRouteSignalState> States { get { return readOnlyStates; } }
+    public IList<string> Diagnostics { get { return readOnlyDiagnostics; } }
     public int SectionCount { get { return sections.Count; } }
+    /// <summary>Increments only when the calculated signal state set changes.</summary>
+    public int StateRevision { get; private set; } }
 
     public BveRouteSignalRuntime(
         BveRouteSafetyEventCatalog events,
         BveSignalAspectLoadResult signalAspects)
     {
+        readOnlyStates = states.AsReadOnly();
+        readOnlyDiagnostics = diagnostics.AsReadOnly();
         if (signalAspects == null || signalAspects.Lists == null ||
             signalAspects.Lists.Count != 1 || signalAspects.Lists[0] == null)
         {
@@ -178,7 +185,11 @@ public sealed class BveRouteSignalRuntime
             double.IsNaN(trainRearTrackPosition) ||
             double.IsInfinity(trainRearTrackPosition))
         {
-            states.Clear();
+            if (states.Count > 0)
+            {
+                states.Clear();
+                StateRevision++;
+            }
             hasCachedOccupancy = false;
             return 0;
         }
@@ -265,6 +276,7 @@ public sealed class BveRouteSignalRuntime
                 SpeedLimitKph = speedLimit
             });
         }
+        StateRevision++;
         return states.Count;
     }
 
