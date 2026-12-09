@@ -3,30 +3,41 @@ using System.Collections.Generic;
 using System.Globalization;
 
 /// <summary>
-/// One Structure(index).Put(x,y,z) placement retained in route order.
-/// Coordinates are source BVE values; axis conversion and rotation are later stages.
+/// A legacy or BVE 5.8 named structure placement.
 /// </summary>
 public sealed class BveStructurePlacement
 {
     public int StructureIndex;
     public string StructureKey;
     public int RailIndex;
+    public string RailKey;
+    public string RailKey2;
+    public bool IsBetween;
+    public int BetweenFlag;
     public double X;
     public double Y;
     public double Z;
+    public double RotationX;
+    public double RotationY;
+    public double RotationZ;
+    public int Tilt;
+    public double Span;
     public double TrackPosition;
     public string SourcePath;
     public int LineNumber;
 }
 
 /// <summary>
-/// Parsed placement stream. It does not load model files or create Unity objects.
+/// Parsed placement stream. Named track keys are resolved by the route
+/// geometry interpreter after Track[key] commands have been indexed.
 /// </summary>
 public sealed class BveStructurePlacementCatalog
 {
     public readonly List<BveStructurePlacement> Placements =
         new List<BveStructurePlacement>();
     public readonly List<string> Diagnostics = new List<string>();
+    public readonly Dictionary<string, int> TrackKeyToRailIndex =
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 }
 
 public static class BveStructurePlacementParser
@@ -80,8 +91,6 @@ public static class BveStructurePlacementParser
                 continue;
             }
 
-            // FreeObj has its own index space and its following Put must
-            // never be interpreted as a Structure.Put using a stale selection.
             if (string.Equals(command.CommandName, "FreeObj",
                     StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(command.CommandName, "Structure.FreeObj",
@@ -91,46 +100,20 @@ public static class BveStructurePlacementParser
                 continue;
             }
 
-            // Modern BVE 5.8 syntax: Structure['key'].Put(
-            // trackKey, x, y, z, rx, ry, rz, tilt, span).
             string modernKey;
-            if (TryGetModernStructurePut(command.CommandName, out modernKey))
+            string modernMethod;
+            if (TryGetModernStructureMethod(
+                command.CommandName, out modernKey, out modernMethod))
             {
-                if (command.Arguments == null || command.Arguments.Count != 9)
+                BveStructurePlacement modernPlacement;
+                string diagnostic;
+                if (!TryParseModernPlacement(
+                    command, modernKey, modernMethod, out modernPlacement, out diagnostic))
                 {
-                    result.Diagnostics.Add(Source(command) +
-                        " Structure[key].Put は trackKey,x,y,z,rx,ry,rz,tilt,span の9引数が必要です。");
+                    result.Diagnostics.Add(Source(command) + " " + diagnostic);
                     continue;
                 }
-                int modernRail;
-                double modernX, modernY, modernZ;
-                if (!int.TryParse(command.Arguments[0], NumberStyles.Integer,
-                        CultureInfo.InvariantCulture, out modernRail) || modernRail < 0 ||
-                    !TryCoordinate(command.Arguments[1], out modernX) ||
-                    !TryCoordinate(command.Arguments[2], out modernY) ||
-                    !TryCoordinate(command.Arguments[3], out modernZ))
-                {
-                    result.Diagnostics.Add(Source(command) +
-                        " Structure[key].Put の trackKey または x,y,z が不正です。");
-                    continue;
-                }
-                if (!IsFinite(command.TrackPosition) || command.TrackPosition < 0.0)
-                {
-                    result.Diagnostics.Add(Source(command) +
-                        " Structure[key].Put の路線距離が不正です。");
-                    continue;
-                }
-                result.Placements.Add(new BveStructurePlacement
-                {
-                    StructureKey = modernKey,
-                    RailIndex = modernRail,
-                    X = modernX, Y = modernY, Z = modernZ,
-                    TrackPosition = command.TrackPosition,
-                    SourcePath = document.SourcePath ?? string.Empty,
-                    LineNumber = command.LineNumber
-                });
-                result.Diagnostics.Add(Source(command) +
-                    " 回転(rx,ry,rz)、tilt、span はまだ3D配置に反映されません。");
+                result.Placements.Add(modernPlacement);
                 continue;
             }
 
@@ -144,7 +127,6 @@ public static class BveStructurePlacementParser
                     " Put の前に有効な Structure(index) がありません。");
                 continue;
             }
-
             if (command.Arguments == null || command.Arguments.Count != 3)
             {
                 result.Diagnostics.Add(Source(command) +
@@ -161,11 +143,9 @@ public static class BveStructurePlacementParser
                     " Put の座標が数値でないか、有限範囲外です。");
                 continue;
             }
-
             if (!IsFinite(command.TrackPosition) || command.TrackPosition < 0.0)
             {
-                result.Diagnostics.Add(Source(command) +
-                    " Put の路線距離が不正です。");
+                result.Diagnostics.Add(Source(command) + " Put の路線距離が不正です。");
                 continue;
             }
 
@@ -173,41 +153,173 @@ public static class BveStructurePlacementParser
             {
                 StructureIndex = selectedStructure.Value,
                 RailIndex = selectedRail,
-                X = x,
-                Y = y,
-                Z = z,
+                X = x, Y = y, Z = z,
                 TrackPosition = command.TrackPosition,
-                SourcePath = document.SourcePath ?? string.Empty,
+                SourcePath = SourcePath(command, document),
                 LineNumber = command.LineNumber
             });
         }
         return result;
     }
 
-    private static bool TryGetModernStructurePut(string commandName, out string key)
+    private static bool TryParseModernPlacement(
+        BveRouteCommand command,
+        string structureKey,
+        string method,
+        out BveStructurePlacement placement,
+        out string diagnostic)
+    {
+        placement = null;
+        diagnostic = string.Empty;
+        if (command.Arguments == null)
+        {
+            diagnostic = "引数がありません。";
+            return false;
+        }
+
+        if (string.Equals(method, "PutBetween", StringComparison.OrdinalIgnoreCase))
+        {
+            if (command.Arguments.Count != 2 && command.Arguments.Count != 3)
+            {
+                diagnostic = "Structure[key].PutBetween は trackKey1, trackKey2[, flag] の2～3引数が必要です。";
+                return false;
+            }
+            string key1, key2;
+            if (!TryReadKey(command.Arguments[0], out key1) ||
+                !TryReadKey(command.Arguments[1], out key2))
+            {
+                diagnostic = "PutBetween の軌道キーが不正です。";
+                return false;
+            }
+            int flag = 0;
+            if (command.Arguments.Count == 3 &&
+                (!int.TryParse(command.Arguments[2], NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out flag) || (flag != 0 && flag != 1)))
+            {
+                diagnostic = "PutBetween の flag は 0 または 1 が必要です。";
+                return false;
+            }
+            if (!ValidateDistance(command, out diagnostic)) return false;
+            placement = new BveStructurePlacement
+            {
+                StructureKey = structureKey,
+                IsBetween = true,
+                RailKey = key1,
+                RailKey2 = key2,
+                BetweenFlag = flag,
+                TrackPosition = command.TrackPosition,
+                SourcePath = SourcePath(command, null),
+                LineNumber = command.LineNumber
+            };
+            return true;
+        }
+
+        bool isPut0 = string.Equals(method, "Put0", StringComparison.OrdinalIgnoreCase);
+        int expected = isPut0 ? 3 : 9;
+        if (!string.Equals(method, "Put", StringComparison.OrdinalIgnoreCase) && !isPut0)
+        {
+            diagnostic = "未対応の Structure メソッドです: " + method;
+            return false;
+        }
+        if (command.Arguments.Count != expected)
+        {
+            diagnostic = isPut0
+                ? "Structure[key].Put0 は trackKey, tilt, span の3引数が必要です。"
+                : "Structure[key].Put は trackKey,x,y,z,rx,ry,rz,tilt,span の9引数が必要です。";
+            return false;
+        }
+
+        string railKey;
+        if (!TryReadKey(command.Arguments[0], out railKey))
+        {
+            diagnostic = "配置先の trackKey が不正です。";
+            return false;
+        }
+        int offset = isPut0 ? 1 : 4;
+        double x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, span;
+        if ((!isPut0 &&
+                (!TryCoordinate(command.Arguments[1], out x) ||
+                 !TryCoordinate(command.Arguments[2], out y) ||
+                 !TryCoordinate(command.Arguments[3], out z) ||
+                 !TryCoordinate(command.Arguments[4], out rx) ||
+                 !TryCoordinate(command.Arguments[5], out ry) ||
+                 !TryCoordinate(command.Arguments[6], out rz))) ||
+            !int.TryParse(command.Arguments[offset], NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out int tilt) ||
+            tilt < 0 || tilt > 3 ||
+            !TryCoordinate(command.Arguments[offset + 1], out span) || span < 0)
+        {
+            diagnostic = "Put/Put0 の座標、回転角、tilt または span が不正です。";
+            return false;
+        }
+        if (!ValidateDistance(command, out diagnostic)) return false;
+
+        placement = new BveStructurePlacement
+        {
+            StructureKey = structureKey,
+            RailKey = railKey,
+            X = x, Y = y, Z = z,
+            RotationX = rx, RotationY = ry, RotationZ = rz,
+            Tilt = tilt,
+            Span = span,
+            TrackPosition = command.TrackPosition,
+            SourcePath = SourcePath(command, null),
+            LineNumber = command.LineNumber
+        };
+        return true;
+    }
+
+    private static bool ValidateDistance(BveRouteCommand command, out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (IsFinite(command.TrackPosition) && command.TrackPosition >= 0.0) return true;
+        diagnostic = "路線距離が不正です。";
+        return false;
+    }
+
+    private static bool TryGetModernStructureMethod(
+        string commandName, out string key, out string method)
     {
         key = null;
+        method = null;
         if (string.IsNullOrWhiteSpace(commandName)) return false;
         string value = commandName.Trim();
-        if (!value.StartsWith("Structure[", StringComparison.OrdinalIgnoreCase) ||
-            !value.EndsWith("].Put", StringComparison.OrdinalIgnoreCase))
+        if (!value.StartsWith("Structure[", StringComparison.OrdinalIgnoreCase))
             return false;
         int open = value.IndexOf('[');
-        int close = value.LastIndexOf(']');
-        if (open < 0 || close <= open + 1) return false;
+        int close = value.IndexOf(']');
+        if (open < 0 || close <= open + 1 || close + 2 >= value.Length ||
+            value[close + 1] != '.')
+            return false;
         key = value.Substring(open + 1, close - open - 1).Trim();
         if (key.Length >= 2 &&
             ((key[0] == '"' && key[key.Length - 1] == '"') ||
-             (key[0] == '\'' && key[key.Length - 1] == '\'')))
+             (key[0] == '\'' && key[key.Length - 1] == '\''))
             key = key.Substring(1, key.Length - 2);
-        return key.Length > 0;
+        method = value.Substring(close + 2).Trim();
+        return key.Length > 0 && method.Length > 0;
+    }
+
+    private static bool TryReadKey(string value, out string key)
+    {
+        key = value == null ? string.Empty : value.Trim();
+        if (key.Length >= 2 &&
+            ((key[0] == '"' && key[key.Length - 1] == '"') ||
+             (key[0] == '\'' && key[key.Length - 1] == '\''))
+            key = key.Substring(1, key.Length - 2);
+        return key.Length > 0 && key.Length <= 256;
+    }
+
+    private static string SourcePath(BveRouteCommand command, BveRouteDocument document)
+    {
+        if (!string.IsNullOrWhiteSpace(command.SourcePath)) return command.SourcePath;
+        return document != null ? document.SourcePath ?? string.Empty : string.Empty;
     }
 
     private static bool TryCoordinate(string value, out double coordinate)
     {
         return double.TryParse(value, NumberStyles.Float,
-            CultureInfo.InvariantCulture, out coordinate) &&
-            IsFinite(coordinate);
+            CultureInfo.InvariantCulture, out coordinate) && IsFinite(coordinate);
     }
 
     private static bool IsFinite(double value)
