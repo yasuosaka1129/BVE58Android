@@ -251,7 +251,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveS
             string rootId = documents.CallStatic<string>("getTreeDocumentId", treeUri);
             childrenUri = documents.CallStatic<AndroidJavaObject>(
                 "buildChildDocumentsUriUsingTree", treeUri, rootId);
-            string[] projection = { "document_id", "_display_name", "mime_type" };
+            string[] projection = { "document_id", "_display_name", "mime_type", "_size" };
             cursor = resolver.Call<AndroidJavaObject>(
                 "query", childrenUri, projection, null, null, null);
             if (cursor == null)
