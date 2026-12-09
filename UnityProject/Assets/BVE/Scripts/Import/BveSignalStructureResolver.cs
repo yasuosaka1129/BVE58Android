@@ -108,10 +108,25 @@ public static class BveSignalStructureResolver
             if (key.Length == 0) continue;
 
             int index;
-            if (models == null || models.StructureKeyToIndex == null ||
-                !models.StructureKeyToIndex.TryGetValue(key, out index) ||
-                models.Models == null || !models.Models.ContainsKey(index) ||
-                models.Models[index] == null || models.Models[index].Count == 0)
+            bool hasModel = false;
+            if (models != null && models.StructureKeyToIndex != null &&
+                models.StructureKeyToIndex.TryGetValue(key, out index))
+            {
+                List<UnityEngine.GameObject> modelObjects;
+                if (models.Templates != null &&
+                    models.Templates.TryGetValue(index, out modelObjects) &&
+                    modelObjects != null && modelObjects.Count > 0)
+                    hasModel = true;
+                if (!hasModel && models.Models != null &&
+                    models.Models.TryGetValue(index, out modelObjects) &&
+                    modelObjects != null && modelObjects.Count > 0)
+                    hasModel = true;
+            }
+            else
+            {
+                index = -1;
+            }
+            if (!hasModel)
             {
                 if (!missing.Contains(key)) missing.Add(key);
                 continue;
