@@ -91,7 +91,7 @@ public static class BveSignalPlacementSceneBuilder
 
                 for (int modelIndex = 0; modelIndex < modelIndices.Count; modelIndex++)
                 {
-                    List<GameObject> templates;
+                    List<GameObject> templates = null;
                     bool foundTemplate = structureModels.Templates != null &&
                         structureModels.Templates.TryGetValue(
                             modelIndices[modelIndex], out templates);
