@@ -109,6 +109,8 @@ public static class BveScenarioWorldLauncher
                 if (result.SignalAspects.AspectCount > 0)
                     result.Diagnostics.Add("信号現示リストを読み込みました。現示数: " +
                         result.SignalAspects.AspectCount);
+                result.Diagnostics.AddRange(BveRouteSignalAspectValidator.Validate(
+                    result.RouteSafetyEvents, result.SignalAspects));
             }
         }
         if (result.Route == null || !result.Route.Success)
