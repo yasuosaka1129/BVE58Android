@@ -20,6 +20,8 @@ public sealed class BveScenarioWorldLoadResult
     public BveRouteSafetyEventCatalog RouteSafetyEvents;
     public BveSignalAspectLoadResult SignalAspects;
     public BveSignalPlacementCatalog SignalPlacements;
+    public List<BveSignalStructureBinding> SignalStructureBindings =
+        new List<BveSignalStructureBinding>();
     public bool WorldRendered;
     public bool VehicleRuntimeStarted;
     public bool VehicleModelLoaded;
@@ -222,6 +224,29 @@ public static class BveScenarioWorldLauncher
             if (!structuresLoaded)
                 result.Diagnostics.Add(
                     "Structure.Load の一部または全部を3D配置できませんでした。路線表示は継続します。");
+        }
+
+        // Resolve each Signal.Put placement to the named models loaded from
+        // Signal.Load / Structure.Load. This does not yet create animated
+        // signal heads or calculate live aspects from section occupancy.
+        if (result.SignalPlacements != null)
+        {
+            result.SignalStructureBindings = BveSignalStructureResolver.Resolve(
+                result.SignalPlacements,
+                result.SignalAspects,
+                world.StructureModels,
+                result.Diagnostics);
+            if (result.SignalStructureBindings.Count > 0)
+            {
+                int resolvedSignalCount = 0;
+                for (int i = 0; i < result.SignalStructureBindings.Count; i++)
+                    if (result.SignalStructureBindings[i] != null &&
+                        result.SignalStructureBindings[i].HasRenderableStructure)
+                        resolvedSignalCount++;
+                result.Diagnostics.Add("信号機の構造物参照を解決しました: " +
+                    resolvedSignalCount + " / " +
+                    result.SignalStructureBindings.Count);
+            }
         }
 
         if (world.FreeObjCatalog != null &&
