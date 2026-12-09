@@ -179,8 +179,10 @@ public static class BveScenarioWorldLauncher
         // tree. Both model families are loaded only after route geometry is
         // available, because placement needs the interpreted rail alignments.
         if (world.StructureCatalog != null &&
-            world.StructureCatalog.Declarations != null &&
-            world.StructureCatalog.Declarations.Count > 0)
+            ((world.StructureCatalog.Declarations != null &&
+              world.StructureCatalog.Declarations.Count > 0) ||
+             (world.StructureCatalog.StructureLists != null &&
+              world.StructureCatalog.StructureLists.Count > 0)))
         {
             List<string> structureDiagnostics;
             bool structuresLoaded = world.LoadStructureModels(
