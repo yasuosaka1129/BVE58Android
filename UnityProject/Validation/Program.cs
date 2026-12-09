@@ -3741,9 +3741,17 @@ internal static class Program
         Assert(dispatcher.AdvanceTo(90.0, ats) == 0,
             "route dispatcher accepted backwards route movement");
         dispatcher.Reset();
-        Assert(dispatcher.AdvanceTo(100.0, ats) == 2 &&
+        Assert(dispatcher.AdvanceTo(100.0, ats) == 1 &&
+            ats.RouteBeaconCount == 3,
+            "route dispatcher did not dispatch the beacon at its initial position");
+        Assert(dispatcher.AdvanceTo(0.0, ats) == 1 &&
+            ats.RouteBeaconCount == 4 &&
+            ats.LastRouteBeaconType == 3 &&
+            ats.LastRouteBeaconSendData == 123,
+            "route dispatcher did not deliver a beacon while travelling in reverse");
+        Assert(dispatcher.AdvanceTo(0.0, ats) == 0 &&
             ats.RouteBeaconCount == 4,
-            "route dispatcher did not replay events after an explicit reset");
+            "route dispatcher duplicated a reverse-direction beacon");
     }
 
     private static void TestAtsRuntime()
