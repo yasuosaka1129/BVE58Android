@@ -202,43 +202,21 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree, IBveScenarioTr
         if (!documentUris.TryGetValue(normalized, out documentUriString))
             throw new FileNotFoundException("Scenarios 内にファイルがありません: " + normalized);
 
-        AndroidJavaObject activity = null;
-        AndroidJavaObject resolver = null;
-        AndroidJavaObject uri = null;
-        AndroidJavaClass uriClass = null;
-        AndroidJavaObject stream = null;
+        AndroidJavaClass safReader = null;
         try
         {
-            activity = GetActivity();
-            resolver = activity.Call<AndroidJavaObject>("getContentResolver");
-            uriClass = new AndroidJavaClass("android.net.Uri");
-            uri = uriClass.CallStatic<AndroidJavaObject>("parse", documentUriString);
-            stream = resolver.Call<AndroidJavaObject>("openInputStream", uri);
-            if (stream == null)
-                throw new IOException("SAF ファイルを開けません: " + normalized);
-
-            using (var output = new MemoryStream())
-            {
-                // Do not pass a C# byte[] to InputStream.read(byte[]) through
-                // AndroidJavaObject.Call. Unity marshals that array to a Java
-                // byte[], and writes made by Java are not reliably copied back
-                // into the original managed array on all Unity/Android runtimes.
-                // The old code therefore received a positive byte count but
-                // copied the still-zero-filled C# buffer, producing [NUL] text.
-                // Read through InputStream.read() instead; its returned integer
-                // is the actual unsigned byte value (or -1 at end of stream).
-                int total = 0;
-                while (true)
-                {
-                    int value = stream.Call<int>("read");
-                    if (value < 0) break;
-                    output.WriteByte((byte)value);
-                    total++;
-                    if (total > 536870912)
-                        throw new IOException("ファイルが512MBの上限を超えています: " + normalized);
-                }
-                return output.ToArray();
-            }
+            // Stream bytes in buffered Java code and cross the JNI boundary once.
+            // Calling InputStream.read() from C# once per byte caused millions of
+            // JNI calls for large route files and was a major loading bottleneck.
+            safReader = new AndroidJavaClass(
+                "com.bve58android.unity.BveSafUnityPlayerActivity");
+            byte[] bytes = safReader.CallStatic<byte[]>(
+                "readDocumentBytes", documentUriString);
+            if (bytes == null)
+                throw new IOException("SAF ファイルの読み込み結果が null です: " + normalized);
+            if (bytes.Length > 536870912)
+                throw new IOException("ファイルが512MBの上限を超えています: " + normalized);
+            return bytes;
         }
         catch (AndroidJavaException ex)
         {
@@ -246,11 +224,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree, IBveScenarioTr
         }
         finally
         {
-            if (stream != null) stream.Dispose();
-            if (uri != null) uri.Dispose();
-            if (uriClass != null) uriClass.Dispose();
-            if (resolver != null) resolver.Dispose();
-            if (activity != null) activity.Dispose();
+            if (safReader != null) safReader.Dispose();
         }
 #else
         throw new PlatformNotSupportedException(
