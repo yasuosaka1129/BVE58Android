@@ -4214,8 +4214,8 @@ internal static class Program
         BveRouteDocument signalRouteDocument = BveRouteTextParser.Parse(
             "route.map",
             "BveTs Map 2.02:utf-8\n" +
-            "0; Section.Begin(0, 1, 2); Section.SetSpeedLimit(null, 80, 0)\n" +
-            "100; Section.Begin(0, 1, 2); Section.SetSpeedLimit(0, 80, null)\n");
+            "0; Section.Begin(2, 1, 0); Section.SetSpeedLimit(null, 80, 0)\n" +
+            "100; Section.Begin(2, 1, 0); Section.SetSpeedLimit(null, 80, 0)\n");
         BveRouteSafetyEventCatalog routeSafetyEvents =
             BveRouteSafetyEventParser.Parse(
                 BveRouteTimelineBuilder.Build(signalRouteDocument));
@@ -4226,7 +4226,7 @@ internal static class Program
         routeSignalAspects.Lists.Add(BveSignalAspectListParser.Parse(
             "Signals/Aspects.txt",
             "BveTs Signal Aspects List 2.00:UTF-8\n" +
-            "Stop,red\nCaution,yellow\nClear,green\n"));
+            "Clear,green\nCaution,yellow\nStop,red\n"));
         var loadResult = new BveScenarioWorldLoadResult
         {
             Plan = new BveScenarioLaunchPlan { RoutePath = "route.map", VehiclePath = "vehicle/Vehicle.txt" },
