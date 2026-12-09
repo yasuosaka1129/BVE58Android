@@ -3284,6 +3284,30 @@ internal static class Program
                 forward.Z * up.Z) < 1e-6,
             "Structure.Put did not inherit the rail cant orientation");
 
+        placement.HasBveOrientation = true;
+        placement.X = placement.Y = placement.Z = 0.0;
+        placement.Tilt = 0;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            bankedGeometry, placement, out position, out forward, out up, out diagnostic) &&
+            Math.Abs(up.X) < 1e-6 && Math.Abs(up.Y - 1.0) < 1e-6 &&
+            Math.Abs(forward.Y) < 1e-6,
+            "BVE Structure tilt=0 did not remain horizontal");
+        placement.Tilt = 1;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            bankedGeometry, placement, out position, out forward, out up, out diagnostic) &&
+            forward.Y > 0.01 && Math.Abs(up.X) < 1e-6,
+            "BVE Structure tilt=1 did not inherit gradient only");
+        placement.Tilt = 2;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            bankedGeometry, placement, out position, out forward, out up, out diagnostic) &&
+            Math.Abs(forward.Y) < 1e-6 && up.X < -0.01,
+            "BVE Structure tilt=2 did not inherit cant only");
+        placement.Tilt = 3;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            bankedGeometry, placement, out position, out forward, out up, out diagnostic) &&
+            forward.Y > 0.01 && up.X < -0.01,
+            "BVE Structure tilt=3 did not inherit gradient and cant");
+
         placement.TrackPosition = 120.0;
         Assert(!BveStructurePlacementTransform.TryEvaluate(
             geometry, placement, out position, out forward, out up, out diagnostic) &&
