@@ -212,28 +212,7 @@ public sealed class BveScenarioSession
         if (diagnostics != null) vehicleCatalogDiagnostics.AddRange(diagnostics);
         vehiclePicker.SetEntries(vehicleFiles);
 
-        // Scenario Route/Vehicle lists are weighted alternatives. A missing
-        // alternative must not hide the entire Scenario when another candidate
-        // remains usable. Mark unavailable Vehicle alternatives so weighted
-        // launch selection can never choose a missing or invalid Vehicle file.
-        for (int i = 0; i < scenarios.Count; i++)
-        {
-            BveScenarioInfo scenario = scenarios[i];
-            if (scenario == null || scenario.ResolvedVehicles == null) continue;
-            for (int j = 0; j < scenario.ResolvedVehicles.Count; j++)
-            {
-                BveResolvedReference vehicle = scenario.ResolvedVehicles[j];
-                if (vehicle == null || !vehicle.Exists ||
-                    string.IsNullOrWhiteSpace(vehicle.ResolvedPath))
-                    continue;
-                if (!BveVehicleCatalog.ContainsPath(vehicleFiles, vehicle.ResolvedPath))
-                {
-                    vehicle.Exists = false;
-                    vehicle.Diagnostic = "有効な BveTs Vehicle 2.00 形式ではないか、読み込めません: " +
-                        vehicle.ResolvedPath;
-                }
-            }
-        }
+        MarkUnavailableVehicleCandidates();
         FilterSelectableScenarios();
     }
 
@@ -256,6 +235,7 @@ public sealed class BveScenarioSession
         if (cachedVehicles != null) vehicleFiles.AddRange(cachedVehicles);
         vehicleCatalogDiagnostics.Clear();
         vehiclePicker.SetEntries(vehicleFiles);
+        MarkUnavailableVehicleCandidates();
     }
 
     /// <summary>
@@ -265,6 +245,31 @@ public sealed class BveScenarioSession
     /// This intentionally excludes scenarios that would require a separate
     /// map or vehicle choice.
     /// </summary>
+    private void MarkUnavailableVehicleCandidates()
+    {
+        // Scenario Route/Vehicle lists are weighted alternatives. Keep their
+        // original indexes and weights, but make unavailable Vehicle choices
+        // ineligible for the weighted selector.
+        for (int i = 0; i < scenarios.Count; i++)
+        {
+            BveScenarioInfo scenario = scenarios[i];
+            if (scenario == null || scenario.ResolvedVehicles == null) continue;
+            for (int j = 0; j < scenario.ResolvedVehicles.Count; j++)
+            {
+                BveResolvedReference vehicle = scenario.ResolvedVehicles[j];
+                if (vehicle == null || !vehicle.Exists ||
+                    string.IsNullOrWhiteSpace(vehicle.ResolvedPath))
+                    continue;
+                if (!BveVehicleCatalog.ContainsPath(vehicleFiles, vehicle.ResolvedPath))
+                {
+                    vehicle.Exists = false;
+                    vehicle.Diagnostic = "有効な BveTs Vehicle 2.00 形式ではないか、読み込めません: " +
+                        vehicle.ResolvedPath;
+                }
+            }
+        }
+    }
+
     private void FilterSelectableScenarios()
     {
         int hiddenCount = 0;
@@ -343,6 +348,7 @@ public sealed class BveScenarioSession
         vehicleFiles.AddRange(BveVehicleCatalog.ScanReferenced(
             scenarioTree, scenarios, vehicleCatalogDiagnostics));
         vehiclePicker.SetEntries(vehicleFiles);
+        MarkUnavailableVehicleCandidates();
         return VehicleFiles;
     }
 
