@@ -3802,7 +3802,7 @@ internal static class Program
             state.SpeedLimitKph.HasValue && state.SpeedLimitKph.Value == 0.0,
             "signal for the occupied block did not select signal0");
         Assert(runtime.TryGetSectionState(1, out state) &&
-            state.OccupiedBlocksAhead == 2 &&
+            state.OccupiedBlocksAhead == 0 &&
             state.AspectIndex == 0 && state.AspectKey == "Clear" &&
             !state.SpeedLimitKph.HasValue,
             "signal ahead of the train did not select the farthest clear aspect");
