@@ -70,6 +70,13 @@ def main():
                   "takePersistableUriPermission", "OnSafFolderSelected",
                   "OnSafFolderPickerCancelled", "OnSafFolderPickerFailed"):
         require(token in java, f"SAF activity callback implementation missing: {token}")
+    for token in ("readDocumentBytes", "BufferedInputStream", "64 * 1024"):
+        require(token in java, f"Buffered SAF byte reader is missing: {token}")
+    saf_tree_source = (ROOT / "UnityProject/Assets/BVE/Scripts/Scenarios/BveAndroidSafScenarioTree.cs").read_text(encoding="utf-8")
+    require('CallStatic<byte[]>("readDocumentBytes", documentUriString)' in saf_tree_source,
+            "Unity SAF adapter must use the buffered Java byte reader")
+    require('stream.Call<int>("read")' not in saf_tree_source,
+            "Per-byte JNI reads must not be used for SAF documents")
     ui = UI.read_text(encoding="utf-8")
     for token in ("openScenariosFolderPicker", "OnSafFolderSelected",
                   "OnSafFolderPickerCancelled", "OnSafFolderPickerFailed"):
