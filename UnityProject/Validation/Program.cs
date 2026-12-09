@@ -491,24 +491,25 @@ internal static class Program
             "Routes/variables.map",
             "BveTs Map 2.02:utf-8\n" +
             "$b=62940;\n" +
+            "$c=$b+60;\n" +
             "$b; .Curve(0)\n" +
-            "63000; .Curve(250)\n");
+            "$c; .Curve(250)\n");
 
         Assert(document.Commands.Count == 2 &&
             document.Commands[0].TrackPosition == 62940.0 &&
             document.Commands[1].TrackPosition == 63000.0,
-            "numeric BVE map variable was not applied to a route distance marker");
+            "numeric BVE variables or arithmetic were not applied to route distance markers");
         Assert(document.Diagnostics.Count == 0,
-            "valid numeric BVE map variable produced a diagnostic");
+            "valid numeric BVE variable expressions produced a diagnostic");
 
         BveRouteDocument invalid = BveRouteTextParser.Parse(
             "Routes/invalid-variables.map",
             "BveTs Map 2.02:utf-8\n" +
-            "$bad = 1 + 2;\n" +
+            "$bad = 1 / 0;\n" +
             "0; .Curve(0)\n");
         Assert(invalid.Diagnostics.Count == 1 &&
-            invalid.Diagnostics[0].Contains("数値リテラルのみ対応"),
-            "unsupported BVE variable expression was not reported clearly");
+            invalid.Diagnostics[0].Contains("数式を評価できません"),
+            "division by zero in a BVE map variable was not reported");
     }
 
     private static void TestScenarioReferenceSafety()
