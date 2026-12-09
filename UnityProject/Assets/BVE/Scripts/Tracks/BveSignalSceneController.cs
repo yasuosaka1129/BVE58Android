@@ -11,12 +11,16 @@ public sealed class BveSignalSceneController : MonoBehaviour
     private sealed class SignalHead
     {
         public int SectionIndex;
+        public int ActiveAspectIndex = int.MinValue;
         public readonly Dictionary<int, GameObject> AspectObjects =
             new Dictionary<int, GameObject>();
     }
 
     private readonly Dictionary<string, SignalHead> heads =
         new Dictionary<string, SignalHead>();
+    // Reused every frame: ApplyStates is called from the driving update loop.
+    private readonly Dictionary<int, int> activeAspectsBySection =
+        new Dictionary<int, int>();
 
     public GameObject GetOrCreateAspectRoot(
         string signalKey, int sectionIndex, int aspectIndex)
@@ -42,21 +46,21 @@ public sealed class BveSignalSceneController : MonoBehaviour
         aspectRoot = new GameObject(
             "Signal Section " + sectionIndex + " Aspect " + aspectIndex);
         aspectRoot.transform.SetParent(transform, false);
-        aspectRoot.SetActive(false);
+        aspectRoot.SetActive(head.ActiveAspectIndex == aspectIndex);
         head.AspectObjects.Add(aspectIndex, aspectRoot);
         return aspectRoot;
     }
 
     public void ApplyStates(IList<BveRouteSignalState> states)
     {
-        var activeAspects = new Dictionary<int, int>();
+        activeAspectsBySection.Clear();
         if (states != null)
         {
             for (int i = 0; i < states.Count; i++)
             {
                 BveRouteSignalState state = states[i];
                 if (state != null)
-                    activeAspects[state.SectionIndex] = state.AspectIndex;
+                    activeAspectsBySection[state.SectionIndex] = state.AspectIndex;
             }
         }
 
@@ -64,13 +68,18 @@ public sealed class BveSignalSceneController : MonoBehaviour
         {
             SignalHead head = pair.Value;
             int activeAspect;
-            bool hasState = activeAspects.TryGetValue(
+            bool hasState = activeAspectsBySection.TryGetValue(
                 head.SectionIndex, out activeAspect);
+            int nextActiveAspect = hasState ? activeAspect : -1;
+            if (head.ActiveAspectIndex == nextActiveAspect)
+                continue;
+
+            head.ActiveAspectIndex = nextActiveAspect;
             foreach (KeyValuePair<int, GameObject> aspectPair in head.AspectObjects)
             {
                 if (aspectPair.Value != null)
                     aspectPair.Value.SetActive(
-                        hasState && aspectPair.Key == activeAspect);
+                        aspectPair.Key == nextActiveAspect);
             }
         }
     }
@@ -78,5 +87,6 @@ public sealed class BveSignalSceneController : MonoBehaviour
     public void Clear()
     {
         heads.Clear();
+        activeAspectsBySection.Clear();
     }
 }
