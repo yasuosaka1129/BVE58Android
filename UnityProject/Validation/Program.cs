@@ -2653,6 +2653,12 @@ internal static class Program
             unreadableFiles.Remove(path);
         }
 
+        public void AddBytes(string path, byte[] bytes)
+        {
+            files[path] = bytes == null ? null : (byte[])bytes.Clone();
+            unreadableFiles.Remove(path);
+        }
+
         public void AddUnreadable(string path)
         {
             files[path] = new byte[0];
@@ -3895,6 +3901,19 @@ internal static class Program
         Assert(broken.HasValidVehicleHeader && !broken.RequiredDependenciesResolved &&
             broken.Diagnostics.Count > 0,
             "Missing required Vehicle dependencies were not diagnosed");
+
+        string bomlessVehicleText = "BveTs Vehicle 2.00:utf-8\n";
+        byte[] bomlessVehicleBytes =
+            System.Text.Encoding.Unicode.GetBytes(bomlessVehicleText);
+        tree.AddBytes("Encoding/Vehicle.txt", bomlessVehicleBytes);
+        BveVehicleDependencyResult bomlessVehicle =
+            BveVehicleDependencyResolver.Load(tree, "Encoding/Vehicle.txt");
+        Assert(bomlessVehicle.HasValidVehicleHeader,
+            "BOM-less UTF-16 Vehicle.txt header was not recognized by the catalog resolver");
+        BveVehicleFileDocument bomlessVehicleDocument =
+            BveVehicleFileLoader.Load(tree, "Encoding/Vehicle.txt");
+        Assert(bomlessVehicleDocument.Header == "BveTs Vehicle 2.00",
+            "BOM-less UTF-16 Vehicle.txt header was not recognized by the launch loader");
     }
 
     private static void TestVehicleParametersParser()
