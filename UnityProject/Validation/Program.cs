@@ -3764,8 +3764,8 @@ internal static class Program
         string routeText =
             "BveTs Map 2.02:utf-8\n" +
             "0; Section.Begin(2, 1, 0); Section.SetSpeedLimit(0, 80, null)\n" +
-            "100; Section.Begin(2, 1, 0); Section.SetSpeedLimit(120, 80, 0)\n" +
-            "200; Section.Begin(2, 1, 0); Section.SetSpeedLimit(120, 80, 0)\n";
+            "100; Section.Begin(2, 1, 0); Section.SetSpeedLimit(0, 80, null)\n" +
+            "200; Section.Begin(2, 1, 0); Section.SetSpeedLimit(0, 80, null)\n";
         BveRouteDocument route = BveRouteTextParser.Parse(
             "Routes/Blocks.map", routeText);
         BveRouteSafetyEventCatalog events = BveRouteSafetyEventParser.Parse(
