@@ -37,6 +37,7 @@ public sealed class BveRouteSignalRuntime
     private readonly List<string> diagnostics = new List<string>();
     private readonly List<BveRouteSignalState> states =
         new List<BveRouteSignalState>();
+    private bool topologyValid = true;
 
     public IList<BveRouteSignalState> States { get { return states.AsReadOnly(); } }
     public IList<string> Diagnostics { get { return diagnostics.AsReadOnly(); } }
@@ -79,6 +80,15 @@ public sealed class BveRouteSignalRuntime
                 {
                     diagnostics.Add(Source(routeEvent) +
                         " Section.Begin に信号現示インデックスがありません。");
+                    current = null;
+                    continue;
+                }
+
+                if (!IsFinite(routeEvent.TrackPosition) || routeEvent.TrackPosition < 0.0)
+                {
+                    topologyValid = false;
+                    diagnostics.Add(Source(routeEvent) +
+                        " Section.Begin の距離が不正です。閉そく現示を無効にします。");
                     current = null;
                     continue;
                 }
@@ -128,10 +138,16 @@ public sealed class BveRouteSignalRuntime
         {
             if (i > 0 && sections[i].StartPosition <
                 sections[i - 1].StartPosition)
-                diagnostics.Add("Section.Begin の距離が昇順ではありません。");
+            {
+                topologyValid = false;
+                diagnostics.Add("Section.Begin の距離が昇順ではありません。閉そく現示を無効にします。");
+            }
             if (i > 0 && Math.Abs(sections[i].StartPosition -
                 sections[i - 1].StartPosition) < 1e-7)
-                diagnostics.Add("同じ距離に複数の Section.Begin があります。");
+            {
+                topologyValid = false;
+                diagnostics.Add("同じ距離に複数の Section.Begin があります。閉そく現示を無効にします。");
+            }
         }
     }
 
@@ -154,7 +170,7 @@ public sealed class BveRouteSignalRuntime
     public int Update(double trainFrontTrackPosition, double trainRearTrackPosition)
     {
         states.Clear();
-        if (sections.Count == 0 ||
+        if (!topologyValid || sections.Count == 0 ||
             double.IsNaN(trainFrontTrackPosition) ||
             double.IsInfinity(trainFrontTrackPosition) ||
             double.IsNaN(trainRearTrackPosition) ||
@@ -246,7 +262,7 @@ public sealed class BveRouteSignalRuntime
         out int absoluteSectionIndex)
     {
         absoluteSectionIndex = -1;
-        if (sections.Count == 0 || double.IsNaN(placementTrackPosition) ||
+        if (!topologyValid || sections.Count == 0 || double.IsNaN(placementTrackPosition) ||
             double.IsInfinity(placementTrackPosition))
             return false;
 
@@ -280,6 +296,11 @@ public sealed class BveRouteSignalRuntime
         }
         state = null;
         return false;
+    }
+
+    private static bool IsFinite(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value);
     }
 
     private static string Source(BveRouteSafetyEvent routeEvent)
