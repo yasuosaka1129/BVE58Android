@@ -1279,6 +1279,15 @@ internal static class Program
         Assert(utf16BeRoute.Commands.Count == 1,
             "UTF-16BE BOM route header was not recognized");
 
+        byte[] utf16NoBom = System.Text.Encoding.Unicode.GetBytes(utf16RouteText);
+        Assert(BveTextEncodingDecoder.IsLikelyUtf16(utf16NoBom),
+            "BOM-less UTF-16 route data was not detected");
+        BveRouteDocument utf16NoBomRoute =
+            BveRouteTextParser.ParseBytes("utf16-no-bom.map", utf16NoBom);
+        Assert(utf16NoBomRoute.Commands.Count == 1 &&
+            utf16NoBomRoute.Header.StartsWith("BveTs Map", StringComparison.Ordinal),
+            "BOM-less UTF-16 route header was not recognized");
+
         BveRouteDocument malformedUtf16Route = BveRouteTextParser.ParseBytes(
             "malformed-utf16.map", new byte[] { 0xFF, 0xFE, 0x42, 0x00, 0x76 });
         Assert(malformedUtf16Route.Commands.Count == 0 &&
