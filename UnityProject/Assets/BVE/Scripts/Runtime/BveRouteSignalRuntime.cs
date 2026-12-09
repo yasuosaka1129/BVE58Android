@@ -308,13 +308,23 @@ public sealed class BveRouteSignalRuntime
     public bool TryGetSectionState(
         int sectionIndex, out BveRouteSignalState state)
     {
-        for (int i = 0; i < states.Count; i++)
+        // States are emitted in section order. Binary search keeps repeated
+        // signal-head lookups logarithmic on routes with thousands of blocks.
+        int low = 0;
+        int high = states.Count - 1;
+        while (low <= high)
         {
-            if (states[i].SectionIndex == sectionIndex)
+            int middle = low + (high - low) / 2;
+            BveRouteSignalState candidate = states[middle];
+            if (candidate.SectionIndex == sectionIndex)
             {
-                state = states[i];
+                state = candidate;
                 return true;
             }
+            if (candidate.SectionIndex < sectionIndex)
+                low = middle + 1;
+            else
+                high = middle - 1;
         }
         state = null;
         return false;
