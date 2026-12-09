@@ -114,6 +114,8 @@ public static class BveStructurePlacementParser
                     result.Diagnostics.Add(Source(command) + " " + diagnostic);
                     continue;
                 }
+                if (string.IsNullOrEmpty(modernPlacement.SourcePath) && document != null)
+                    modernPlacement.SourcePath = document.SourcePath ?? string.Empty;
                 result.Placements.Add(modernPlacement);
                 continue;
             }
