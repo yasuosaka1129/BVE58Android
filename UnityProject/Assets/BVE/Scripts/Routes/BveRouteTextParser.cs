@@ -193,6 +193,12 @@ public static class BveRouteTextParser
 
         try
         {
+            // Some Japanese BVE packages contain BOM-less UTF-16 map files.
+            // Their ASCII header looks like B\\0v\\0e\\0T\\0s\\0 to a byte reader.
+            if (!hasUtf8Bom && !hasUtf16Bom &&
+                BveTextEncodingDecoder.IsLikelyUtf16(bytes))
+                return Parse(sourcePath,
+                    BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j"));
             if (hasUtf8Bom || hasUtf16Bom)
             {
                 // ASCII decoding corrupts UTF-16 headers with embedded NULs.
