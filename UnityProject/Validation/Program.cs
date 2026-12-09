@@ -2648,6 +2648,29 @@ internal static class Program
             "scenario-launched FreeObj was not positioned using track distance and longitudinal offset");
     }
 
+    private sealed class SizedInMemoryScenarioTree : IBveScenarioSelectiveTree, IBveScenarioFileSizeProvider
+    {
+        private readonly Dictionary<string, byte[]> files =
+            new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        public void Add(string path, byte[] bytes) { files[path] = bytes; }
+        public IEnumerable<string> EnumerateRootTextFiles()
+        {
+            foreach (string path in files.Keys)
+                if (path.IndexOf('/') < 0 && path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                    yield return path;
+        }
+        public bool FileExists(string path) { return files.ContainsKey(path); }
+        public IEnumerable<string> EnumerateFilesRecursively() { return files.Keys; }
+        public byte[] ReadAllBytes(string path) { return files[path]; }
+        public bool TryGetFileSize(string path, out long sizeBytes)
+        {
+            byte[] bytes;
+            if (!files.TryGetValue(path, out bytes)) { sizeBytes = -1; return false; }
+            sizeBytes = bytes == null ? 0 : bytes.Length;
+            return true;
+        }
+    }
+
     private sealed class SelectiveInMemoryScenarioTree : IBveScenarioSelectiveTree
     {
         private readonly Dictionary<string, byte[]> files =
@@ -2733,6 +2756,25 @@ internal static class Program
     }
 
 
+
+    private static void TestScenarioScanSkipsOversizedText()
+    {
+        var tree = new SizedInMemoryScenarioTree();
+        tree.Add("huge.txt", new byte[8 * 1024 * 1024 + 1]);
+        tree.Add("valid.txt", Encoding.UTF8.GetBytes(
+            "BveTs Scenario 2.00\\nTitle = Valid\\nRoute = map.txt\\nVehicle = vehicle.txt\\n"));
+        tree.Add("map.txt", Encoding.UTF8.GetBytes("BveTs Map 2.02\\n"));
+        tree.Add("vehicle.txt", Encoding.UTF8.GetBytes("BveTs Vehicle 2.00\\n"));
+        var found = new List<BveScenarioInfo>();
+        var diagnostics = new List<string>();
+        var iterator = BveScenarioCatalog.ScanIncrementally(
+            tree, found, diagnostics, null);
+        while (iterator.MoveNext()) { }
+        Assert(found.Count == 1 && found[0].Title == "Valid",
+            "oversized Scenario TXT prevented valid Scenario files from being scanned");
+        Assert(diagnostics.Exists(x => x.Contains("huge.txt") && x.Contains("8 MB")),
+            "oversized Scenario TXT was not reported in scan diagnostics");
+    }
 
     private static void TestScenarioSessionWorkflow()
     {
