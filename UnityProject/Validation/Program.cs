@@ -3362,11 +3362,27 @@ internal static class Program
         BveTrackRailGeometry geometry;
         Assert(BveTrackGeometryBuilder.TryBuildRail(1, states, 10.0, out geometry),
             "reference rail for Structure scene builder was rejected");
+        var betweenStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, LateralOffset = 4.0, VerticalOffset = 2.0 },
+            new BveRailState { TrackPosition = 100.0, LateralOffset = 4.0, VerticalOffset = 2.0 }
+        };
+        BveTrackRailGeometry betweenGeometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            2, betweenStates, 10.0, out betweenGeometry),
+            "second reference rail for PutBetween was rejected");
 
         var source = new BveStructureModelLoadResult { IsValid = true };
         source.Root = new UnityEngine.GameObject("source");
         var template = new UnityEngine.GameObject("template");
         UnityEngine.Mesh sourceMesh = new UnityEngine.Mesh();
+        sourceMesh.vertices = new[]
+        {
+            new UnityEngine.Vector3(-1.0f, 0.0f, 0.0f),
+            new UnityEngine.Vector3( 1.0f, 0.0f, 0.0f),
+            new UnityEngine.Vector3(-1.0f, 1.0f, 0.0f),
+            new UnityEngine.Vector3( 1.0f, 1.0f, 0.0f)
+        };
         template.AddComponent<UnityEngine.MeshFilter>().sharedMesh = sourceMesh;
         UnityEngine.Material sourceMaterial =
             new UnityEngine.Material(UnityEngine.Shader.Find("Standard"));
@@ -3393,6 +3409,26 @@ internal static class Program
             Y = 0.5,
             Z = 0.0
         });
+        placements.TrackKeyToRailIndex["Right"] = 1;
+        placements.TrackKeyToRailIndex["Left"] = 2;
+        placements.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 3,
+            IsBetween = true,
+            RailKey = "Right",
+            RailKey2 = "Left",
+            BetweenFlag = 0,
+            TrackPosition = 50.0
+        });
+        placements.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 3,
+            IsBetween = true,
+            RailKey = "Right",
+            RailKey2 = "Left",
+            BetweenFlag = 1,
+            TrackPosition = 50.0
+        });
         // A missing rail must be diagnosed without preventing valid placements.
         placements.Placements.Add(new BveStructurePlacement
         {
@@ -3403,11 +3439,11 @@ internal static class Program
 
         BveStructureModelLoadResult placed =
             BveStructurePlacementSceneBuilder.Build(source, placements,
-                new List<BveTrackRailGeometry> { geometry });
+                new List<BveTrackRailGeometry> { geometry, betweenGeometry });
         Assert(placed.IsValid && placed.Root != null &&
-            placed.Models.ContainsKey(3) && placed.Models[3].Count == 2 &&
+            placed.Models.ContainsKey(3) && placed.Models[3].Count == 4 &&
             placed.Diagnostics.Count > 0,
-            "Structure.Put scene builder did not create all valid placements or report the missing rail");
+            "Structure.Put scene builder did not create valid placements, deform PutBetween meshes or report the missing rail");
         UnityEngine.GameObject instance = placed.Models[3][0];
         UnityEngine.MeshFilter filter = instance.GetComponent<UnityEngine.MeshFilter>();
         Assert(filter != null && object.ReferenceEquals(filter.sharedMesh, sourceMesh),
@@ -3421,6 +3457,20 @@ internal static class Program
             Math.Abs(secondInstance.transform.position.y - 0.5f) < 1e-6 &&
             Math.Abs(secondInstance.transform.position.z - 75.0f) < 1e-6,
             "second Structure.Put placement was not independently positioned");
+
+        UnityEngine.MeshFilter betweenFlag0 =
+            placed.Models[3][2].GetComponent<UnityEngine.MeshFilter>();
+        UnityEngine.MeshFilter betweenFlag1 =
+            placed.Models[3][3].GetComponent<UnityEngine.MeshFilter>();
+        Assert(betweenFlag0.sharedMesh != null &&
+            !object.ReferenceEquals(betweenFlag0.sharedMesh, sourceMesh) &&
+            Math.Abs(betweenFlag0.sharedMesh.vertices[1].x - 4.0f) < 1e-5 &&
+            Math.Abs(betweenFlag0.sharedMesh.vertices[1].y - 2.0f) < 1e-5,
+            "PutBetween flag=0 did not deform mesh across both horizontal and vertical rail separation");
+        Assert(betweenFlag1.sharedMesh != null &&
+            Math.Abs(betweenFlag1.sharedMesh.vertices[1].x - 4.0f) < 1e-5 &&
+            Math.Abs(betweenFlag1.sharedMesh.vertices[1].y) < 1e-5,
+            "PutBetween flag=1 did not restrict deformation to the horizontal direction");
     }
 
     private static void TestNoLoadCurrentAtZeroForce()
