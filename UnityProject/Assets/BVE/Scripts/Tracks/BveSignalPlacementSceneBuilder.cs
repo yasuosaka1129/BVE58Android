@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UnityEngine;
 
 /// <summary>
@@ -29,7 +30,9 @@ public static class BveSignalPlacementSceneBuilder
         int createdCount = 0;
         try
         {
-            root = new GameObject("BVE Static Signal Models");
+            root = new GameObject("BVE Signal Models");
+            BveSignalSceneController sceneController =
+                root.AddComponent<BveSignalSceneController>();
             for (int i = 0; i < bindings.Count; i++)
             {
                 BveSignalStructureBinding binding = bindings[i];
@@ -80,6 +83,16 @@ public static class BveSignalPlacementSceneBuilder
                     continue;
                 }
 
+                string signalKey = BuildSignalKey(placement);
+                GameObject aspectRoot = sceneController.GetOrCreateAspectRoot(
+                    signalKey, placement.SectionIndex, binding.Aspect.Index);
+                if (aspectRoot == null)
+                {
+                    Add(diagnostics, Source(placement) +
+                        " 信号機の現示グループを作成できませんでした。");
+                    continue;
+                }
+
                 var modelIndices = new List<int>();
                 modelIndices.AddRange(binding.StructureModelIndices);
                 for (int glareIndex = 0;
@@ -122,7 +135,7 @@ public static class BveSignalPlacementSceneBuilder
                             "Signal " + binding.Aspect.Key + " Structure " +
                             modelIndices[modelIndex] + " Mesh " + templateIndex +
                             " @" + placement.TrackPosition + "m");
-                        instance.transform.SetParent(root.transform, false);
+                        instance.transform.SetParent(aspectRoot.transform, false);
                         instance.transform.position = new Vector3(
                             (float)position.X, (float)position.Y, (float)position.Z);
                         instance.transform.rotation = Quaternion.LookRotation(
@@ -160,6 +173,20 @@ public static class BveSignalPlacementSceneBuilder
             Add(diagnostics, "信号機モデルの3D配置に失敗しました: " + ex.Message);
             return null;
         }
+    }
+
+    private static string BuildSignalKey(BveSignalPlacement placement)
+    {
+        CultureInfo culture = CultureInfo.InvariantCulture;
+        return placement.SectionIndex + "|" +
+            (placement.TrackKey ?? string.Empty) + "|" +
+            placement.TrackPosition.ToString("R", culture) + "|" +
+            placement.X.ToString("R", culture) + "|" +
+            placement.Y.ToString("R", culture) + "|" +
+            placement.Z.ToString("R", culture) + "|" +
+            placement.RotationX.ToString("R", culture) + "|" +
+            placement.RotationY.ToString("R", culture) + "|" +
+            placement.RotationZ.ToString("R", culture);
     }
 
     private static bool TryResolveRail(
