@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+/// <summary>
+/// One named entry from a BveTs Structure List 2.00 file.
+/// </summary>
+public sealed class BveStructureListEntry
+{
+    public string Key;
+    public string ModelPath;
+    public int Index;
+    public string SourcePath;
+    public int LineNumber;
+}
+
+/// <summary>
+/// Parsed BVE 5.8 structure-list document. Index values are stable in file order
+/// and provide an internal bridge to the existing integer-index model pipeline.
+/// </summary>
+public sealed class BveStructureListDocument
+{
+    public string Header;
+    public readonly Dictionary<string, BveStructureListEntry> Entries =
+        new Dictionary<string, BveStructureListEntry>(StringComparer.OrdinalIgnoreCase);
+    public readonly List<string> Diagnostics = new List<string>();
+}
+
+public static class BveStructureListParser
+{
+    private const string HeaderPrefix = "BveTs Structure List 2.00";
+
+    public static BveStructureListDocument Parse(string sourcePath, string text)
+    {
+        var result = new BveStructureListDocument();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            result.Diagnostics.Add("Structure List が空です: " + (sourcePath ?? string.Empty));
+            return result;
+        }
+
+        string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        bool headerFound = false;
+        int nextIndex = 0;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = StripComment(lines[i]).Trim();
+            if (line.Length == 0) continue;
+
+            if (!headerFound)
+            {
+                if (!line.StartsWith(HeaderPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    result.Diagnostics.Add("[" + sourcePath + ":" + (i + 1) +
+                        "] BveTs Structure List 2.00 ヘッダーがありません。");
+                    return result;
+                }
+                result.Header = line;
+                headerFound = true;
+                continue;
+            }
+
+            List<string> fields;
+            string diagnostic;
+            if (!TrySplitCsv(line, out fields, out diagnostic) || fields.Count != 2)
+            {
+                result.Diagnostics.Add("[" + sourcePath + ":" + (i + 1) +
+                    "] Structure List の行は key,path の2項目が必要です。" +
+                    (string.IsNullOrEmpty(diagnostic) ? string.Empty : " " + diagnostic));
+                continue;
+            }
+
+            string key = fields[0].Trim();
+            string modelPath;
+            if (key.Length == 0 || key.Length > 256)
+            {
+                result.Diagnostics.Add("[" + sourcePath + ":" + (i + 1) +
+                    "] Structure List の key が空、または長すぎます。");
+                continue;
+            }
+            if (!BveScenarioReferenceResolver.TryNormalizeTreePath(
+                fields[1].Trim().Replace('\\', '/'), out modelPath))
+            {
+                result.Diagnostics.Add("[" + sourcePath + ":" + (i + 1) +
+                    "] Structure List のモデルパスが不正です: " + fields[1]);
+                continue;
+            }
+            if (result.Entries.ContainsKey(key))
+            {
+                result.Diagnostics.Add("[" + sourcePath + ":" + (i + 1) +
+                    "] Structure List の key が重複しています: " + key);
+                continue;
+            }
+
+            result.Entries.Add(key, new BveStructureListEntry
+            {
+                Key = key,
+                ModelPath = modelPath,
+                Index = nextIndex++,
+                SourcePath = sourcePath ?? string.Empty,
+                LineNumber = i + 1
+            });
+        }
+
+        if (!headerFound)
+            result.Diagnostics.Add("BveTs Structure List 2.00 ヘッダーが見つかりません。");
+        if (result.Entries.Count == 0)
+            result.Diagnostics.Add("有効な Structure List エントリーがありません。");
+        return result;
+    }
+
+    private static string StripComment(string line)
+    {
+        if (line == null) return string.Empty;
+        bool quoted = false;
+        char quote = '\0';
+        for (int i = 0; i < line.Length; i++)
+        {
+            char c = line[i];
+            if ((c == '"' || c == '\'') && (!quoted || c == quote))
+            {
+                if (quoted && i + 1 < line.Length && line[i + 1] == quote)
+                {
+                    i++;
+                    continue;
+                }
+                quoted = !quoted;
+                quote = quoted ? c : '\0';
+            }
+            else if (!quoted && c == '#')
+            {
+                return line.Substring(0, i);
+            }
+        }
+        return line;
+    }
+
+    private static bool TrySplitCsv(string line, out List<string> fields, out string diagnostic)
+    {
+        fields = new List<string>();
+        diagnostic = string.Empty;
+        var current = new StringBuilder();
+        char quote = '\0';
+        for (int i = 0; i < line.Length; i++)
+        {
+            char c = line[i];
+            if (c == '"' || c == '\'')
+            {
+                if (quote == c && i + 1 < line.Length && line[i + 1] == c)
+                {
+                    current.Append(c);
+                    i++;
+                }
+                else if (quote == '\0') quote = c;
+                else if (quote == c) quote = '\0';
+                else current.Append(c);
+            }
+            else if (c == ',' && quote == '\0')
+            {
+                fields.Add(current.ToString().Trim());
+                current.Length = 0;
+            }
+            else current.Append(c);
+        }
+        if (quote != '\0')
+        {
+            diagnostic = "引用符が閉じていません。";
+            return false;
+        }
+        fields.Add(current.ToString().Trim());
+        return true;
+    }
+}
