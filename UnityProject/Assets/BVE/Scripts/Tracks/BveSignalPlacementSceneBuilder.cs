@@ -92,8 +92,14 @@ public static class BveSignalPlacementSceneBuilder
                 for (int modelIndex = 0; modelIndex < modelIndices.Count; modelIndex++)
                 {
                     List<GameObject> templates;
-                    if (!structureModels.Models.TryGetValue(modelIndices[modelIndex], out templates) ||
-                        templates == null || templates.Count == 0 || templates[0] == null)
+                    bool foundTemplate = structureModels.Templates != null &&
+                        structureModels.Templates.TryGetValue(
+                            modelIndices[modelIndex], out templates);
+                    if (!foundTemplate)
+                        foundTemplate = structureModels.Models.TryGetValue(
+                            modelIndices[modelIndex], out templates);
+                    if (!foundTemplate || templates == null ||
+                        templates.Count == 0 || templates[0] == null)
                     {
                         Add(diagnostics, Source(placement) +
                             " 信号機の Structure モデルがありません: " + modelIndices[modelIndex]);
