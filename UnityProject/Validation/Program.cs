@@ -67,6 +67,7 @@ internal static class Program
             TestVehicleMotionModel();
             TestVehicleTrackPose();
             TestVehicleRuntimeController();
+            TestAtsRuntime();
             TestScenarioVehicleRuntimeInitialization();
             TestPassengerMotionRuntime();
             TestVehicleControllerPassengerCurveSway();
@@ -3399,6 +3400,19 @@ internal static class Program
         Assert(!controller.HasBrakeCurrent,
             "runtime controller reported brake current before a brake sample existed");
 
+        controller.SetAtsMode(BveAtsMode.AtsSx);
+        Assert(controller.SetAtsSignalAspect(BveAtsSignalAspect.Stop) &&
+            controller.NotifyAtsStopSignalBeacon(),
+            "ATS-Sx did not trip on a stop-signal beacon");
+        double speedBeforeAtsBrake = controller.MotionState.SpeedMps;
+        controller.SetController(5, 0, 1);
+        Assert(controller.Step(0.1, out diagnostic) &&
+            controller.MotionState.SpeedMps < speedBeforeAtsBrake &&
+            controller.LastPowerSample == null &&
+            controller.LastBrakeSample != null &&
+            Math.Abs(controller.LastBrakeSample.AppliedForceN - 60000.0) < 1e-6,
+            "ATS-Sx did not cut traction and apply the maximum BVE brake curve");
+
         double speedBeforeBveBrake = controller.MotionState.SpeedMps;
         controller.SetController(0, 8, 1);
         Assert(controller.Step(0.5, out diagnostic),
@@ -3408,6 +3422,9 @@ internal static class Program
             controller.LastBrakeSample != null &&
             Math.Abs(controller.LastBrakeSample.TractiveOrBrakeForceN - 60000.0) < 1e-6,
             "runtime controller did not apply the selected BVE Brake.Force value");
+        Assert(controller.SetAtsSignalAspect(BveAtsSignalAspect.Clear) &&
+            controller.ResetAts(),
+            "ATS-Sx did not permit a reset after the train stopped and signal cleared");
 
         var boundaryVehicle = new UnityEngine.GameObject("Route End Vehicle");
         var boundaryController = new BveVehicleRuntimeController();
@@ -3443,6 +3460,48 @@ internal static class Program
             boundaryController.CurrentPose.TrackPosition > reversePosition &&
             boundaryController.CurrentPose.TrackPosition <= 200.0,
             "changing direction at standstill did not preserve the current absolute position");
+    }
+
+
+    private static void TestAtsRuntime()
+    {
+        var atsSx = new BveAtsRuntime();
+        atsSx.SetMode(BveAtsMode.AtsSx);
+        Assert(atsSx.SetSignalAspect(BveAtsSignalAspect.Stop) &&
+            atsSx.NotifyStopSignalBeacon() &&
+            atsSx.IsEmergencyBrakeLatched &&
+            atsSx.IsPowerCutActive,
+            "ATS-Sx did not latch emergency braking at a stop beacon");
+        Assert(!atsSx.TryReset(0.0),
+            "ATS-Sx reset was allowed while the stop signal remained");
+        atsSx.SetSignalAspect(BveAtsSignalAspect.Clear);
+        Assert(!atsSx.TryReset(1.0) && atsSx.TryReset(0.0) &&
+            !atsSx.IsBrakeInterventionActive,
+            "ATS-Sx reset did not require standstill and a clear signal");
+
+        var atsP = new BveAtsRuntime();
+        atsP.SetMode(BveAtsMode.AtsP);
+        Assert(atsP.SetSpeedPattern(0.0, 100.0),
+            "ATS-P rejected a valid stop pattern");
+        atsP.Update(10.0, 1.0);
+        Assert(atsP.PermittedSpeedKph > 50.0 &&
+            atsP.PermittedSpeedKph < 52.0 &&
+            !atsP.IsPatternBrakeActive,
+            "ATS-P permitted-speed pattern was calculated incorrectly");
+        atsP.Update(20.0, 1.0);
+        Assert(atsP.IsPatternBrakeActive &&
+            atsP.IsBrakeInterventionActive &&
+            atsP.IsPowerCutActive,
+            "ATS-P did not intervene when speed exceeded the braking pattern");
+        atsP.Update(10.0, 1.0);
+        Assert(!atsP.IsPatternBrakeActive,
+            "ATS-P did not release pattern intervention below permitted speed");
+        Assert(!atsP.SetSpeedPattern(-1.0, 20.0) &&
+            !atsP.SetSpeedPattern(40.0, double.NaN),
+            "ATS-P accepted an invalid speed pattern");
+        atsP.ClearSpeedPattern();
+        Assert(!atsP.HasSpeedPattern && !atsP.IsPatternBrakeActive,
+            "ATS-P did not clear an obsolete speed pattern");
     }
 
     private static void TestScenarioVehicleRuntimeInitialization()
