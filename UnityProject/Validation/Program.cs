@@ -13,6 +13,7 @@ internal static class Program
             TestCommandChainAndArguments();
             TestFreeObjParser();
             TestRouteParseAndTimeline();
+            TestBveRouteNumericVariables();
             TestScenarioReferenceSafety();
             TestScenarioDefaultVehicleSelection();
             TestScenarioDefaultRouteSelection();
@@ -481,7 +482,33 @@ internal static class Program
         Assert(dottedSelectorValid && dottedSelectorSegments.Count == 2 &&
             dottedSelectorSegments[0].StartsWith(".Track['Right.Side']",
                 StringComparison.Ordinal),
-            "period inside a quoted Track selector was split as a command chain");
+            "period inside a quoted Track sele    private static void TestBveRouteNumericVariables()
+    {
+        BveRouteDocument document = BveRouteTextParser.Parse(
+            "Routes/variables.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "$b=62940;\n" +
+            "$b; .Curve(0)\n" +
+            "63000; .Curve(250)\n");
+
+        Assert(document.Commands.Count == 2 &&
+            document.Commands[0].TrackPosition == 62940.0 &&
+            document.Commands[1].TrackPosition == 63000.0,
+            "numeric BVE map variable was not applied to a route distance marker");
+        Assert(document.Diagnostics.Count == 0,
+            "valid numeric BVE map variable produced a diagnostic");
+
+        BveRouteDocument invalid = BveRouteTextParser.Parse(
+            "Routes/invalid-variables.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "$bad = 1 + 2;\n" +
+            "0; .Curve(0)\n");
+        Assert(invalid.Diagnostics.Count == 1 &&
+            invalid.Diagnostics[0].Contains("数値リテラルのみ対応"),
+            "unsupported BVE variable expression was not reported clearly");
+    }
+
+ctor was split as a command chain");
     }
 
     private static void TestScenarioReferenceSafety()
