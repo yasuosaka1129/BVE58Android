@@ -3886,6 +3886,7 @@ internal static class Program
             "Panel = panel/panel.cfg\n" +
             "Sound = Sound.cfg\n" +
             "Ats64 = Plugins/ats64.dll\n" +
+            "Ats = Plugins/ats.dll\n" +
             "Ats32 = Plugins/ats32.dll\n" +
             "MotorNoise = motor/motor.txt\n" +
             "UnknownKey = ignored.dat\n" +
@@ -3893,14 +3894,27 @@ internal static class Program
         Assert(parsed.Header == "BveTs Vehicle 2.00" &&
             parsed.EncodingName == "shift_jis",
             "Vehicle.txt header or encoding was not parsed");
-        Assert(parsed.References.Count == 7 &&
+        Assert(parsed.References.Count == 8 &&
             parsed.Get("PerformanceCurve") != null &&
             parsed.Get("Parameters") != null &&
             parsed.Get("Sound").OriginalPath == "Sound.cfg" &&
-            parsed.Get("Ats64").OriginalPath == "Plugins/ats64.dll",
+            parsed.Get("Ats64").OriginalPath == "Plugins/ats64.dll" &&
+            parsed.Get("Ats").OriginalPath == "Plugins/ats.dll",
             "Vehicle.txt references were not parsed");
         Assert(parsed.Diagnostics.Count >= 2,
             "unknown or duplicate Vehicle.txt entries were not diagnosed");
+
+        BveVehicleFileDocument legacy = BveVehicleFileParser.Parse(
+            "Hankyu/Vehicle HK5313F_3061.txt",
+            "BveTs Vehicle 1.00\\n" +
+            "PerformanceCurve = Notch/Notch_5300_8_RCPI.txt\\n" +
+            "Parameters = Parameters HK5300_RCPI_8.txt\\n" +
+            "Ats = ATS/5300_8/DetailManager.dll\\n" +
+            "MotorNoise = MotorNoise/5300/MotorNoise.txt\\n");
+        Assert(legacy.Header == "BveTs Vehicle 1.00" &&
+            legacy.Get("Parameters") != null && legacy.Get("PerformanceCurve") != null &&
+            legacy.Get("Ats") != null && legacy.Get("MotorNoise") != null,
+            "Legacy Vehicle 1.00 declarations were not parsed");
 
         BveVehicleFileDocument unsafeFile = BveVehicleFileParser.Parse(
             "Sample/Vehicle/Vehicle.txt",
@@ -3948,6 +3962,21 @@ internal static class Program
         Assert(loaded.Diagnostics.Count == 1 &&
             loaded.Diagnostics[0].Contains("Android"),
             "ATS DLL compatibility limitation was not reported clearly");
+
+        tree.Add("Legacy/Vehicle.txt",
+            "BveTs Vehicle 1.00\\n" +
+            "PerformanceCurve = performance.txt\\n" +
+            "Parameters = parameters.txt\\n" +
+            "Ats = legacy-ats.dll\\n");
+        tree.Add("Legacy/performance.txt", "performance");
+        tree.Add("Legacy/parameters.txt", "parameters");
+        tree.Add("Legacy/legacy-ats.dll", "plugin reference only");
+        BveVehicleFileDocument legacyLoaded =
+            BveVehicleFileLoader.Load(tree, "Legacy/Vehicle.txt");
+        Assert(legacyLoaded.Header == "BveTs Vehicle 1.00" &&
+            legacyLoaded.Get("Ats") != null && legacyLoaded.Get("Ats").Exists &&
+            legacyLoaded.Diagnostics.Exists(d => d.Contains("Android")),
+            "Legacy Vehicle 1.00 or its ATS compatibility warning was not handled");
 
         tree.Add("Sample/Vehicle/Traversal.txt",
             "BveTs Vehicle 2.00:utf-8\n" +
