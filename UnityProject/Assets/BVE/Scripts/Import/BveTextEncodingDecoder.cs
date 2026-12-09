@@ -45,6 +45,16 @@ public static class BveTextEncodingDecoder
         }
     }
 
+    /// <summary>
+    /// Detects common BOM-less UTF-16 text files whose ASCII header appears
+    /// interleaved with NUL bytes. Shared by BVE Scenario, Route and Vehicle readers.
+    /// </summary>
+    public static bool IsLikelyUtf16(byte[] bytes)
+    {
+        return LooksLikeUtf16LittleEndian(bytes) ||
+            LooksLikeUtf16BigEndian(bytes);
+    }
+
     private static bool LooksLikeUtf16LittleEndian(byte[] bytes)
     {
         return LooksLikeUtf16ByteOrder(bytes, true);
