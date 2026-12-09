@@ -159,8 +159,13 @@ public sealed class BveRouteSignalRuntime
         for (int i = 0; i < sections.Count; i++)
         {
             SectionDefinition section = sections[i];
+            // BVE's signal0 is selected when the preceding train is in
+            // this block; signal1 when it is one block ahead, and so on.
+            // If the train is behind this signal, use the farthest configured
+            // aspect (normally Clear).
             int occupiedAhead = occupiedSection >= i
-                ? occupiedSection - i + 1 : 0;
+                ? occupiedSection - i
+                : section.AspectIndexes.Count - 1;
             int slot = Math.Min(occupiedAhead,
                 section.AspectIndexes.Count - 1);
             int aspectIndex = section.AspectIndexes[slot];
