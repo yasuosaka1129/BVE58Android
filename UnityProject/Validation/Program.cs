@@ -3836,6 +3836,33 @@ internal static class Program
             state.OccupiedBlocksAhead == 0 &&
             state.AspectIndex == 0 && state.AspectKey == "Clear",
             "train before the first block did not leave all sections unoccupied");
+        Assert(runtime.Update(double.NaN) == 0 && runtime.States.Count == 0,
+            "invalid train position left stale signal states visible");
+
+        // Long routes can contain thousands of Section.Begin commands. This
+        // regression case exercises the suffix-based lookup used to avoid a
+        // quadratic scan for every simulation frame.
+        var longRouteEvents = new BveRouteSafetyEventCatalog();
+        const int longRouteSectionCount = 4096;
+        for (int i = 0; i < longRouteSectionCount; i++)
+        {
+            longRouteEvents.Events.Add(new BveRouteSafetyEvent
+            {
+                CommandName = "Section.Begin",
+                TrackPosition = i * 10.0,
+                SignalAspectIndexes = new List<int> { 2, 1, 0 }
+            });
+        }
+        var longRouteRuntime = new BveRouteSignalRuntime(
+            longRouteEvents, aspects);
+        Assert(longRouteRuntime.Update(20485.0) == longRouteSectionCount &&
+            longRouteRuntime.TryGetSectionState(0, out state) &&
+            state.OccupiedBlocksAhead == 2048 &&
+            state.AspectKey == "Clear" &&
+            longRouteRuntime.TryGetSectionState(2048, out state) &&
+            state.OccupiedBlocksAhead == 0 &&
+            state.AspectKey == "Stop",
+            "long-route signal calculation returned incorrect occupied-block aspects");
 
         Assert(runtime.TryResolveSectionIndex(150.0, -1, out absoluteBlockIndex) &&
             absoluteBlockIndex == 0,
