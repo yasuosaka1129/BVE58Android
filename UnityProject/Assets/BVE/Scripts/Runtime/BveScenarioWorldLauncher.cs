@@ -17,6 +17,7 @@ public sealed class BveScenarioWorldLoadResult
     public BveVehicleParametersDocument VehicleParameters;
     public BveVehicleMotionConfig VehicleMotionConfig;
     public BveVehiclePerformanceLoader.Result VehiclePerformance;
+    public BveRouteSafetyEventCatalog RouteSafetyEvents;
     public bool WorldRendered;
     public bool VehicleRuntimeStarted;
     public bool VehicleModelLoaded;
@@ -89,6 +90,16 @@ public static class BveScenarioWorldLauncher
             result.Plan.VehicleWeight = 1f;
         }
         result.Route = BveRouteLoader.Load(result.Plan, scenarioTree);
+        if (result.Route != null && result.Route.Success &&
+            result.Route.Document != null)
+        {
+            BveRouteTimeline safetyTimeline =
+                BveRouteTimelineBuilder.Build(result.Route.Document);
+            result.RouteSafetyEvents =
+                BveRouteSafetyEventParser.Parse(safetyTimeline);
+            if (result.RouteSafetyEvents != null)
+                result.Diagnostics.AddRange(result.RouteSafetyEvents.Diagnostics);
+        }
         if (result.Route == null || !result.Route.Success)
         {
             string error = result.Route == null
