@@ -3797,31 +3797,32 @@ internal static class Program
             "Signal.Put section -1 incorrectly resolved before the first block");
         BveRouteSignalState state;
         Assert(runtime.TryGetSectionState(0, out state) &&
-            state.OccupiedBlocksAhead == 1 &&
-            state.AspectIndex == 1 && state.AspectKey == "Caution" &&
-            state.SpeedLimitKph.HasValue && state.SpeedLimitKph.Value == 80.0,
-            "first block signal did not show caution for one occupied block");
-        Assert(runtime.TryGetSectionState(1, out state) &&
             state.OccupiedBlocksAhead == 0 &&
+            state.AspectIndex == 0 && state.AspectKey == "Stop" &&
+            state.SpeedLimitKph.HasValue && state.SpeedLimitKph.Value == 0.0,
+            "signal for the occupied block did not select signal0");
+        Assert(runtime.TryGetSectionState(1, out state) &&
+            state.OccupiedBlocksAhead == 2 &&
             state.AspectIndex == 2 && state.AspectKey == "Clear" &&
             !state.SpeedLimitKph.HasValue,
-            "signal ahead did not show clear with no explicit speed restriction");
+            "signal behind the train did not select the farthest clear aspect");
 
         Assert(runtime.Update(150.0) == 3 &&
             runtime.TryGetSectionState(0, out state) &&
-            state.OccupiedBlocksAhead == 2 &&
-            state.AspectIndex == 0 && state.AspectKey == "Stop" &&
-            state.SpeedLimitKph.HasValue && state.SpeedLimitKph.Value == 0.0,
-            "rear signal did not change to stop when two blocks were occupied");
-        Assert(runtime.TryGetSectionState(1, out state) &&
             state.OccupiedBlocksAhead == 1 &&
-            state.AspectKey == "Caution",
-            "current block signal did not change to caution");
+            state.AspectIndex == 1 && state.AspectKey == "Caution" &&
+            state.SpeedLimitKph.HasValue && state.SpeedLimitKph.Value == 80.0,
+            "signal one block behind the train did not select signal1");
+        Assert(runtime.TryGetSectionState(1, out state) &&
+            state.OccupiedBlocksAhead == 0 &&
+            state.AspectKey == "Stop",
+            "signal for the occupied block did not remain at signal0");
 
         Assert(runtime.Update(100.0) == 3 &&
             runtime.TryGetSectionState(1, out state) &&
-            state.OccupiedBlocksAhead == 1,
-            "block occupancy did not switch at an exact section boundary");
+            state.OccupiedBlocksAhead == 0 &&
+            state.AspectKey == "Stop",
+            "block aspect did not switch at an exact section boundary");
         Assert(runtime.Update(-10.0) == 3 &&
             runtime.TryGetSectionState(0, out state) &&
             state.OccupiedBlocksAhead == 0 &&
