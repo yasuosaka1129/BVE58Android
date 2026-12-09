@@ -3938,7 +3938,8 @@ internal static class Program
             bindings[0].GlareStructureModelIndices.Count == 1 &&
             bindings[0].GlareStructureModelIndices[0] == 8 &&
             bindings[1].HasRenderableStructure &&
-            bindings[1].StructureModelIndices.Count == 0 &&
+            bindings[1].StructureModelIndices.Count == 1 &&
+            bindings[1].StructureModelIndices[0] == 9 &&
             bindingDiagnostics.Count == 0,
             "Signal.Put aspect structures were not linked to loaded structure models");
 
