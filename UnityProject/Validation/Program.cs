@@ -166,6 +166,27 @@ internal static class Program
             "incremental catalog scan did not find the scenario");
         Assert(reportedScenarioPhase && yieldedSteps >= 4,
             "incremental catalog scan did not yield/report progress per item");
+
+        var selectiveTree = new SelectiveInMemoryScenarioTree();
+        selectiveTree.Add("FastStart.txt",
+            "BveTs Scenario\nTitle = Fast Start\n" +
+            "Route = Data/Route.map\nVehicle = Data/Vehicle/Vehicle.txt\n");
+        selectiveTree.Add("Data/Route.map", "BveTs Map 2.02:utf-8\n");
+        selectiveTree.Add("Data/Vehicle/Vehicle.txt", "BveTs Vehicle 2.00:utf-8\n");
+        selectiveTree.Add("Unrelated/NeverRead.txt",
+            "BveTs Scenario\nTitle = Must Not Be Read\n");
+        List<BveScenarioInfo> selectiveResults =
+            BveScenarioCatalog.Scan(selectiveTree, new List<string>());
+        Assert(selectiveResults.Count == 1 &&
+            selectiveResults[0].Title == "Fast Start",
+            "selective scan did not limit Scenario candidates to root TXT files");
+        Assert(selectiveTree.RecursiveEnumerationCount == 0,
+            "selective scan fell back to recursive enumeration");
+        Assert(selectiveTree.ReadPaths.Count == 1 &&
+            selectiveTree.ReadPaths.Contains("FastStart.txt"),
+            "selective scan read unrelated nested text files");
+        Assert(selectiveTree.ExistenceChecks >= 2,
+            "selective scan did not resolve the referenced Route and Vehicle files");
     }
 
     private static void TestPanel2ConfigParser()
@@ -2550,6 +2571,49 @@ internal static class Program
         UnityEngine.GameObject placedFreeObj = world.FreeObjModels.Models[3][0];
         Assert(Math.Abs(placedFreeObj.transform.position.z - 35.0) < 1e-4,
             "scenario-launched FreeObj was not positioned using track distance and longitudinal offset");
+    }
+
+    private sealed class SelectiveInMemoryScenarioTree : IBveScenarioSelectiveTree
+    {
+        private readonly Dictionary<string, byte[]> files =
+            new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        public readonly List<string> ReadPaths = new List<string>();
+        public int RecursiveEnumerationCount;
+        public int ExistenceChecks;
+
+        public void Add(string path, string text)
+        {
+            files[path] = Encoding.UTF8.GetBytes(text);
+        }
+
+        public IEnumerable<string> EnumerateRootTextFiles()
+        {
+            foreach (string path in files.Keys)
+                if (path.IndexOf('/') < 0 &&
+                    path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                    yield return path;
+        }
+
+        public bool FileExists(string relativePath)
+        {
+            ExistenceChecks++;
+            return files.ContainsKey(relativePath);
+        }
+
+        public IEnumerable<string> EnumerateFilesRecursively()
+        {
+            RecursiveEnumerationCount++;
+            return files.Keys;
+        }
+
+        public byte[] ReadAllBytes(string relativePath)
+        {
+            ReadPaths.Add(relativePath);
+            byte[] bytes;
+            if (!files.TryGetValue(relativePath, out bytes))
+                throw new FileNotFoundException(relativePath);
+            return bytes;
+        }
     }
 
     private sealed class InMemoryScenarioTree : IBveScenarioTree
