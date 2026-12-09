@@ -26,18 +26,24 @@ public static class BveStructurePlacementTransform
             return false;
         }
         if (placement == null || !IsFinite(placement.TrackPosition) ||
-            !IsFinite(placement.X) || !IsFinite(placement.Y) || !IsFinite(placement.Z))
+            !IsFinite(placement.X) || !IsFinite(placement.Y) || !IsFinite(placement.Z) ||
+            !IsFinite(placement.Span) || placement.Span < 0.0)
         {
             diagnostic = "Structure.Put の配置値が不正です。";
             return false;
         }
 
+        // In BVE 5.8 the modern Put z value is a distance from the current
+        // route position, not a local tangent offset. Legacy Structure.Put
+        // keeps its historical local-Z behavior.
+        double geometryDistance = placement.TrackPosition +
+            (placement.HasBveOrientation ? placement.Z : 0.0);
         BveRailSample a = null;
         BveRailSample b = null;
-        if (placement.TrackPosition < geometry.Samples[0].TrackPosition - 1e-6 ||
-            placement.TrackPosition > geometry.Samples[geometry.Samples.Count - 1].TrackPosition + 1e-6)
+        if (geometryDistance < geometry.Samples[0].TrackPosition - 1e-6 ||
+            geometryDistance > geometry.Samples[geometry.Samples.Count - 1].TrackPosition + 1e-6)
         {
-            diagnostic = "Structure.Put の距離が Rail geometry の範囲外です。";
+            diagnostic = "Structure.Put の配置距離が Rail geometry の範囲外です。";
             return false;
         }
 
@@ -45,7 +51,7 @@ public static class BveStructurePlacementTransform
         {
             BveRailSample sample = geometry.Samples[i];
             if (sample == null) continue;
-            if (Math.Abs(sample.TrackPosition - placement.TrackPosition) <= 1e-6)
+            if (Math.Abs(sample.TrackPosition - geometryDistance) <= 1e-6)
             {
                 a = sample;
                 b = sample;
@@ -53,8 +59,8 @@ public static class BveStructurePlacementTransform
             }
             if (i + 1 < geometry.Samples.Count &&
                 geometry.Samples[i + 1] != null &&
-                sample.TrackPosition < placement.TrackPosition &&
-                geometry.Samples[i + 1].TrackPosition > placement.TrackPosition)
+                sample.TrackPosition < geometryDistance &&
+                geometry.Samples[i + 1].TrackPosition > geometryDistance)
             {
                 a = sample;
                 b = geometry.Samples[i + 1];
@@ -69,9 +75,21 @@ public static class BveStructurePlacementTransform
         }
 
         double t = ReferenceEquals(a, b) ? 0.0 :
-            (placement.TrackPosition - a.TrackPosition) / (b.TrackPosition - a.TrackPosition);
+            (geometryDistance - a.TrackPosition) / (b.TrackPosition - a.TrackPosition);
         BveRouteVector3 center = Lerp(a.Position, b.Position, t);
         BveRouteVector3 tangent = Lerp(a.Tangent, b.Tangent, t).Normalized;
+        if (placement.HasBveOrientation && placement.Span > 1e-6)
+        {
+            BveRouteVector3 chordStart, chordEnd;
+            double halfSpan = placement.Span * 0.5;
+            if (!TrySamplePosition(geometry, geometryDistance - halfSpan, out chordStart) ||
+                !TrySamplePosition(geometry, geometryDistance + halfSpan, out chordEnd))
+            {
+                diagnostic = "Structure.Put の span に必要な弦の両端が Rail geometry の範囲外です。";
+                return false;
+            }
+            tangent = (chordEnd - chordStart).Normalized;
+        }
         BveRouteVector3 interpolatedNormal = Lerp(a.Normal, b.Normal, t);
 
         if (!IsFiniteVector(center) || !IsFiniteVector(tangent) ||
@@ -161,7 +179,8 @@ public static class BveStructurePlacementTransform
         }
 
         position = center + binormal * placement.X +
-            normal * placement.Y + tangent * placement.Z;
+            normal * placement.Y +
+            (placement.HasBveOrientation ? new BveRouteVector3() : tangent * placement.Z);
         forward = tangent;
         up = normal;
         if (!IsFiniteVector(position))
@@ -170,6 +189,41 @@ public static class BveStructurePlacementTransform
             return false;
         }
         return true;
+    }
+
+    private static bool TrySamplePosition(
+        BveTrackRailGeometry geometry,
+        double distance,
+        out BveRouteVector3 position)
+    {
+        position = new BveRouteVector3();
+        if (geometry == null || geometry.Samples == null ||
+            geometry.Samples.Count == 0 || !IsFinite(distance) ||
+            distance < geometry.Samples[0].TrackPosition - 1e-6 ||
+            distance > geometry.Samples[geometry.Samples.Count - 1].TrackPosition + 1e-6)
+            return false;
+
+        for (int i = 0; i < geometry.Samples.Count; i++)
+        {
+            BveRailSample sample = geometry.Samples[i];
+            if (sample == null) continue;
+            if (Math.Abs(sample.TrackPosition - distance) <= 1e-6)
+            {
+                position = sample.Position;
+                return IsFiniteVector(position);
+            }
+            if (i + 1 >= geometry.Samples.Count || geometry.Samples[i + 1] == null)
+                continue;
+            BveRailSample next = geometry.Samples[i + 1];
+            if (sample.TrackPosition < distance && next.TrackPosition > distance)
+            {
+                double t = (distance - sample.TrackPosition) /
+                    (next.TrackPosition - sample.TrackPosition);
+                position = Lerp(sample.Position, next.Position, t);
+                return IsFiniteVector(position);
+            }
+        }
+        return false;
     }
 
     private static BveRouteVector3 RotateAroundAxis(
