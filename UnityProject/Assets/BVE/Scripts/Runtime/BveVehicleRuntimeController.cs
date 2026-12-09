@@ -29,6 +29,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public BveRouteSafetyEventDispatcher RouteSafetyEventDispatcher { get; private set; }
     public BveRouteSignalRuntime RouteSignalRuntime { get; private set; }
     public BveSignalSceneController SignalSceneController { get; private set; }
+    private int lastAppliedSignalStateRevision = int.MinValue;
     public BveVehicleStepControlState PowerStepState { get; private set; }
     public BveVehicleStepControlState BrakeStepState { get; private set; }
     public BveVehiclePerformanceSample LastPowerSample { get; private set; }
@@ -395,6 +396,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         AtsRuntime = new BveAtsRuntime();
         RouteSignalRuntime = null;
         SignalSceneController = null;
+        lastAppliedSignalStateRevision = int.MinValue;
         AudioRuntime = vehicleObject.GetComponent<BVE.Unity.BveVehicleAudioRuntime>();
         RailGeometry = railGeometry;
         RouteStartTrackPosition = routeStartTrackPosition;
@@ -483,8 +485,12 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         BveSignalSceneController sceneController)
     {
         SignalSceneController = sceneController;
+        lastAppliedSignalStateRevision = int.MinValue;
         if (SignalSceneController != null && RouteSignalRuntime != null)
+        {
             SignalSceneController.ApplyStates(RouteSignalRuntime.States);
+            lastAppliedSignalStateRevision = RouteSignalRuntime.StateRevision;
+        }
     }
 
     public void ConfigureRouteSignalRuntime(
@@ -493,6 +499,12 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     {
         RouteSignalRuntime = catalog == null || signalAspects == null
             ? null : new BveRouteSignalRuntime(catalog, signalAspects);
+        lastAppliedSignalStateRevision = int.MinValue;
+        if (SignalSceneController != null && RouteSignalRuntime != null)
+        {
+            SignalSceneController.ApplyStates(RouteSignalRuntime.States);
+            lastAppliedSignalStateRevision = RouteSignalRuntime.StateRevision;
+        }
     }
 
     public bool SetAtsSpeedPattern(double targetSpeedKph, double distanceMeters)
@@ -536,8 +548,15 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             double trainRearPosition = currentTrackPosition -
                 halfConsistLength * LastTravelDirection;
             RouteSignalRuntime.Update(trainFrontPosition, trainRearPosition);
-            if (SignalSceneController != null)
+            // Signal states only change when the consist crosses a block
+            // boundary. Avoid walking every rendered signal on every physics
+            // tick while the train remains inside the same occupied blocks.
+            if (SignalSceneController != null &&
+                lastAppliedSignalStateRevision != RouteSignalRuntime.StateRevision)
+            {
                 SignalSceneController.ApplyStates(RouteSignalRuntime.States);
+                lastAppliedSignalStateRevision = RouteSignalRuntime.StateRevision;
+            }
         }
         AtsRuntime.Update(MotionState.SpeedMps,
             MotionConfig.MaximumBrakeDecelerationMps2);
