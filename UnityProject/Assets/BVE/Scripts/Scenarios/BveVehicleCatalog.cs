@@ -90,6 +90,62 @@ public static class BveVehicleCatalog
         return entries;
     }
 
+    /// <summary>
+    /// Incremental version used by the Android selection screen. It resolves
+    /// the unique Vehicle references first, then reads at most one Vehicle
+    /// definition per coroutine step so the UI can repaint between files.
+    /// </summary>
+    public static System.Collections.IEnumerator ScanReferencedIncrementally(
+        IBveScenarioTree tree, IList<BveScenarioInfo> scenarios,
+        List<BveVehicleCatalogEntry> entries, IList<string> diagnostics,
+        Action<int, int> reportProgress)
+    {
+        if (tree == null) throw new ArgumentNullException(nameof(tree));
+        if (entries == null) throw new ArgumentNullException(nameof(entries));
+        entries.Clear();
+
+        var referencedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var orderedPaths = new List<string>();
+        if (scenarios != null)
+        {
+            for (int i = 0; i < scenarios.Count; i++)
+            {
+                BveScenarioInfo scenario = scenarios[i];
+                if (scenario == null || scenario.ResolvedVehicles == null)
+                    continue;
+
+                for (int j = 0; j < scenario.ResolvedVehicles.Count; j++)
+                {
+                    BveResolvedReference reference = scenario.ResolvedVehicles[j];
+                    if (reference == null || !reference.Exists ||
+                        string.IsNullOrWhiteSpace(reference.ResolvedPath))
+                        continue;
+
+                    string normalized;
+                    if (BveScenarioReferenceResolver.TryNormalizeTreePath(
+                        reference.ResolvedPath, out normalized) &&
+                        referencedPaths.Add(normalized))
+                        orderedPaths.Add(normalized);
+                }
+            }
+        }
+
+        reportProgress?.Invoke(0, orderedPaths.Count);
+        for (int i = 0; i < orderedPaths.Count; i++)
+        {
+            BveVehicleCatalogEntry entry = ReadReferencedVehicle(
+                tree, orderedPaths[i], diagnostics);
+            if (entry != null) entries.Add(entry);
+            reportProgress?.Invoke(i + 1, orderedPaths.Count);
+            yield return null;
+        }
+
+        entries.Sort(delegate(BveVehicleCatalogEntry a, BveVehicleCatalogEntry b)
+        {
+            return StringComparer.OrdinalIgnoreCase.Compare(a.DisplayName, b.DisplayName);
+        });
+    }
+
     private static BveVehicleCatalogEntry ReadReferencedVehicle(
         IBveScenarioTree tree, string normalizedPath, IList<string> diagnostics)
     {
