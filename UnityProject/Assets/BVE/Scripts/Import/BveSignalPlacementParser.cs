@@ -182,7 +182,7 @@ public static class BveSignalPlacementParser
         string key = value == null ? string.Empty : value.Trim();
         if (key.Length >= 2 &&
             ((key[0] == '"' && key[key.Length - 1] == '"') ||
-             (key[0] == '\'' && key[key.Length - 1] == '\''))
+             (key[0] == '\'' && key[key.Length - 1] == '\'')))
             key = key.Substring(1, key.Length - 2);
         return key;
     }
