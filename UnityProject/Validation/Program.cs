@@ -482,7 +482,10 @@ internal static class Program
         Assert(dottedSelectorValid && dottedSelectorSegments.Count == 2 &&
             dottedSelectorSegments[0].StartsWith(".Track['Right.Side']",
                 StringComparison.Ordinal),
-            "period inside a quoted Track sele    private static void TestBveRouteNumericVariables()
+            "period inside a quoted Track selector was treated as a command separator");
+    }
+
+    private static void TestBveRouteNumericVariables()
     {
         BveRouteDocument document = BveRouteTextParser.Parse(
             "Routes/variables.map",
@@ -506,9 +509,6 @@ internal static class Program
         Assert(invalid.Diagnostics.Count == 1 &&
             invalid.Diagnostics[0].Contains("数値リテラルのみ対応"),
             "unsupported BVE variable expression was not reported clearly");
-    }
-
-ctor was split as a command chain");
     }
 
     private static void TestScenarioReferenceSafety()
