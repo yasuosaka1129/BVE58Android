@@ -238,7 +238,7 @@ public static class BveStructurePlacementParser
             diagnostic = "配置先の trackKey が不正です。";
             return false;
         }
-        int offset = isPut0 ? 1 : 4;
+        int offset = isPut0 ? 1 : 7;
         double x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, span;
         if ((!isPut0 &&
                 (!TryCoordinate(command.Arguments[1], out x) ||
