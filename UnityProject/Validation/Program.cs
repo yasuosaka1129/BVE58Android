@@ -72,6 +72,7 @@ internal static class Program
             TestAtsRuntime();
             TestRouteSafetyEventParser();
             TestRouteSignalRuntime();
+            TestSignalSceneController();
             TestSignalAspectListParser();
             TestSignalPlacementParser();
             TestScenarioVehicleRuntimeInitialization();
@@ -3821,6 +3822,50 @@ internal static class Program
             missingList.Diagnostics.Count > 0 &&
             missingList.Update(50.0) == 0,
             "route signal runtime guessed an aspect list when none was loaded");
+    }
+
+    private static void TestSignalSceneController()
+    {
+        var root = new UnityEngine.GameObject("Signal Scene Test");
+        BveSignalSceneController controller =
+            root.AddComponent<BveSignalSceneController>();
+        UnityEngine.GameObject stop = controller.GetOrCreateAspectRoot(
+            "signal-0", 0, 0);
+        UnityEngine.GameObject caution = controller.GetOrCreateAspectRoot(
+            "signal-0", 0, 1);
+        UnityEngine.GameObject clear = controller.GetOrCreateAspectRoot(
+            "signal-0", 0, 2);
+        Assert(stop != null && caution != null && clear != null &&
+            !stop.activeSelf && !caution.activeSelf && !clear.activeSelf,
+            "signal aspect groups were not initially hidden");
+
+        controller.ApplyStates(new List<BveRouteSignalState>
+        {
+            new BveRouteSignalState
+            {
+                SectionIndex = 0,
+                AspectIndex = 1,
+                AspectKey = "Caution"
+            }
+        });
+        Assert(!stop.activeSelf && caution.activeSelf && !clear.activeSelf,
+            "signal scene did not display only the selected aspect");
+
+        controller.ApplyStates(new List<BveRouteSignalState>
+        {
+            new BveRouteSignalState
+            {
+                SectionIndex = 0,
+                AspectIndex = 0,
+                AspectKey = "Stop"
+            }
+        });
+        Assert(stop.activeSelf && !caution.activeSelf && !clear.activeSelf,
+            "signal scene did not switch from caution to stop");
+
+        controller.ApplyStates(null);
+        Assert(!stop.activeSelf && !caution.activeSelf && !clear.activeSelf,
+            "signal scene did not hide aspects when no runtime state exists");
     }
 
     private static void TestSignalAspectListParser()
