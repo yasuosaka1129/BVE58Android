@@ -3816,6 +3816,20 @@ internal static class Program
             state.AspectKey == "Clear",
             "train before the first block did not leave all sections unoccupied");
 
+        int resolvedSection;
+        Assert(runtime.TryResolveSectionIndex(150.0, -1, out resolvedSection) &&
+            resolvedSection == 0,
+            "Signal.Put relative section -1 was not resolved to the preceding block");
+        Assert(runtime.TryResolveSectionIndex(150.0, 0, out resolvedSection) &&
+            resolvedSection == 1,
+            "Signal.Put relative section 0 was not resolved to the current block");
+        Assert(runtime.TryResolveSectionIndex(150.0, 1, out resolvedSection) &&
+            resolvedSection == 2,
+            "Signal.Put relative section +1 was not resolved to the following block");
+        Assert(!runtime.TryResolveSectionIndex(150.0, 2, out resolvedSection) &&
+            !runtime.TryResolveSectionIndex(-10.0, 0, out resolvedSection),
+            "Signal.Put relative section outside the route was accepted");
+
         var missingList = new BveRouteSignalRuntime(events,
             new BveSignalAspectLoadResult());
         Assert(missingList.SectionCount == 0 &&
