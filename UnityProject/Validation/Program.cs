@@ -72,6 +72,7 @@ internal static class Program
             TestAtsRuntime();
             TestRouteSafetyEventParser();
             TestSignalAspectListParser();
+            TestSignalPlacementParser();
             TestScenarioVehicleRuntimeInitialization();
             TestPassengerMotionRuntime();
             TestVehicleControllerPassengerCurveSway();
@@ -3858,6 +3859,76 @@ internal static class Program
         Assert(noListDiagnostics.Count == 1 &&
             noListDiagnostics[0].Contains("Signal.Load"),
             "missing Signal.Load was not reported when Section.Begin exists");
+    }
+
+    private static void TestSignalPlacementParser()
+    {
+        var tree = new SelectiveInMemoryScenarioTree();
+        tree.Add("Routes/Signals/List.txt",
+            "BveTs Signal Aspects List 2.00:UTF-8\n" +
+            "Stop,red\n" +
+            "Caution,yellow\n");
+
+        BveRouteDocument route = BveRouteTextParser.Parse(
+            "Routes/main.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Signal.Load(\\"Signals/List.txt\\"); " +
+            "Signal['Stop'].Put(0, 'Right', 1, 2);\n" +
+            "100; Signal[\"Caution\"].Put(1, \"Right\", 3, 4, 5, 6, 7, 8, 3, 20)\n");
+        BveSignalPlacementCatalog placements =
+            BveSignalPlacementParser.ParseDocument(route);
+        Assert(placements.Placements.Count == 2 &&
+            placements.Diagnostics.Count == 0,
+            "named Signal.Put commands were not parsed");
+        Assert(placements.Placements[0].SignalAspectKey == "Stop" &&
+            placements.Placements[0].SectionIndex == 0 &&
+            placements.Placements[0].TrackKey == "Right" &&
+            placements.Placements[0].X == 1 &&
+            placements.Placements[0].Y == 2 &&
+            !placements.Placements[0].HasBveOrientation,
+            "four-argument Signal.Put placement values were not preserved");
+        Assert(placements.Placements[1].SignalAspectKey == "Caution" &&
+            placements.Placements[1].SectionIndex == 1 &&
+            placements.Placements[1].TrackKey == "Right" &&
+            placements.Placements[1].X == 3 &&
+            placements.Placements[1].Y == 4 &&
+            placements.Placements[1].Z == 5 &&
+            placements.Placements[1].RotationX == 6 &&
+            placements.Placements[1].RotationY == 7 &&
+            placements.Placements[1].RotationZ == 8 &&
+            placements.Placements[1].Tilt == 3 &&
+            placements.Placements[1].Span == 20 &&
+            placements.Placements[1].HasBveOrientation,
+            "ten-argument Signal.Put placement values were not preserved");
+
+        BveSignalAspectLoadResult aspects =
+            BveSignalAspectListLoader.Load(route, tree);
+        Assert(BveSignalPlacementValidator.Validate(placements, aspects).Count == 0,
+            "valid Signal.Put aspect names were not resolved from Signal.Load");
+
+        BveRouteDocument unknownRoute = BveRouteTextParser.Parse(
+            "Routes/main.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; Signal['Unknown'].Put(0, 'Right', 0, 0)\n");
+        BveSignalPlacementCatalog unknown =
+            BveSignalPlacementParser.ParseDocument(unknownRoute);
+        List<string> unknownDiagnostics =
+            BveSignalPlacementValidator.Validate(unknown, aspects);
+        Assert(unknown.Placements.Count == 1 &&
+            unknownDiagnostics.Count == 1 &&
+            unknownDiagnostics[0].Contains("Unknown"),
+            "unknown Signal.Put aspect key was not diagnosed");
+
+        BveRouteDocument invalidRoute = BveRouteTextParser.Parse(
+            "Routes/main.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; Signal['Stop'].Put(0, 'Right', 0, 0, 0, 0, 0, 0, 4, 10)\n");
+        BveSignalPlacementCatalog invalid =
+            BveSignalPlacementParser.ParseDocument(invalidRoute);
+        Assert(invalid.Placements.Count == 0 &&
+            invalid.Diagnostics.Count == 1 &&
+            invalid.Diagnostics[0].Contains("tilt"),
+            "invalid Signal.Put tilt value was accepted");
     }
 
     private static void TestAtsRuntime()
