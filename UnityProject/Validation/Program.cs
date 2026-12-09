@@ -4020,7 +4020,7 @@ internal static class Program
                 AspectKey = "Restricted"
             }
         });
-        GameObject lateRegisteredAspect = controller.GetOrCreateAspectRoot(
+        UnityEngine.GameObject lateRegisteredAspect = controller.GetOrCreateAspectRoot(
             "signal-0", 0, 3);
         Assert(lateRegisteredAspect != null && lateRegisteredAspect.activeSelf,
             "a newly registered model did not inherit the current active aspect");
