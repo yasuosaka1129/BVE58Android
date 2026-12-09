@@ -14,6 +14,8 @@ public sealed class BveRouteTrackStateResult
     public string SourcePath;
     public Dictionary<int, List<BveRailState>> RailStates =
         new Dictionary<int, List<BveRailState>>();
+    public Dictionary<string, int> TrackKeyToRailIndex =
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     public List<string> Diagnostics = new List<string>();
 }
 
@@ -651,6 +653,9 @@ public static class BveRouteTrackStateInterpreter
 
         if (!railWasExplicitlySelected && result.RailStates.Count == 0)
             result.Diagnostics.Add("Rail/Curve/Gradient の有効な geometry 指定がありません。");
+
+        foreach (KeyValuePair<string, int> pair in namedTrackIndexes)
+            result.TrackKeyToRailIndex[pair.Key] = pair.Value;
 
         return result;
     }
