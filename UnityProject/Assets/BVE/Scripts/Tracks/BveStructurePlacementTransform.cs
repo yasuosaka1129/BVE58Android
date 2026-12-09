@@ -437,7 +437,7 @@ public static class BveStructurePlacementSceneBuilder
                     instance.transform.SetParent(root.transform, false);
                     if (worldSpaceMesh)
                     {
-                        instance.transform.position = Vector3.zero;
+                        instance.transform.position = new Vector3(0.0f, 0.0f, 0.0f);
                         instance.transform.rotation = Quaternion.identity;
                     }
                     else
