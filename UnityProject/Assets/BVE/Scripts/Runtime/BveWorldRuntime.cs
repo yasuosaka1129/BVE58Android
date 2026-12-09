@@ -626,6 +626,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
     private List<Mesh> ownedTrackMeshes = new List<Mesh>();
     private List<Material> ownedTrackMaterials = new List<Material>();
     private List<BveTrackRailGeometry> routeGeometries = new List<BveTrackRailGeometry>();
+    private GameObject signalModelsRoot;
     private static BveWorldRuntime activeInstance;
     private bool hasRouteDepartureTime;
     private float routeDepartureTimeHours;
@@ -681,6 +682,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
             diagnostics.Add("運転中は路線を切り替えられません。先に「路線選択へ」で運転を終了してください。");
             return false;
         }
+
+        ClearSignalModels();
 
         BveStructureLoadCatalog nextStructureCatalog =
             BveStructureLoadParser.ParseDocument(document);
@@ -839,6 +842,43 @@ public sealed class BveWorldRuntime : MonoBehaviour
         if (previousModels != null)
             BveStructureModelLoader.DestroyOwnedResources(previousModels);
         return true;
+    }
+
+    /// <summary>
+    /// Places static Signal.Put heads using the already loaded Structure models.
+    /// Signal aspect changes are not animated in this stage.
+    /// </summary>
+    public bool LoadSignalModels(
+        IList<BveSignalStructureBinding> bindings,
+        out List<string> diagnostics)
+    {
+        diagnostics = new List<string>();
+        ClearSignalModels();
+        if (StructureModels == null || !StructureModels.IsValid)
+        {
+            diagnostics.Add("信号機の Structure モデルが読み込まれていません。");
+            return false;
+        }
+
+        GameObject built = BveSignalPlacementSceneBuilder.Build(
+            StructureModels,
+            null,
+            bindings,
+            StructurePlacementCatalog == null
+                ? null : StructurePlacementCatalog.TrackKeyToRailIndex,
+            routeGeometries,
+            transform,
+            diagnostics);
+        if (built == null) return false;
+        signalModelsRoot = built;
+        return true;
+    }
+
+    private void ClearSignalModels()
+    {
+        if (signalModelsRoot != null)
+            UnityEngine.Object.Destroy(signalModelsRoot);
+        signalModelsRoot = null;
     }
 
     /// <summary>
@@ -1347,6 +1387,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
         }
         ReleasePlayerTrainResources();
 
+        ClearSignalModels();
         ReleaseModelResult(StructureModels);
         ReleaseModelResult(FreeObjModels);
         StructureModels = null;
