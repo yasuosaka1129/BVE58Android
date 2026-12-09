@@ -134,8 +134,11 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             session.AttachPersistedAndroidTreeUri(treeUri);
             PlayerPrefs.SetString(SelectedTreeUriPreferenceKey, treeUri);
             PlayerPrefs.Save();
-            if (!TryApplyCachedCatalog(treeUri))
-                BeginCatalogScan();
+            bool hasCachedCatalog = TryApplyCachedCatalog(treeUri);
+            // Show cached cards immediately, but always reconcile them with a
+            // fresh SAF scan. A cache keyed only by Tree URI can otherwise hide
+            // scenarios added or replaced since the previous launch.
+            BeginCatalogScan(hasCachedCatalog);
         }
         catch (Exception ex)
         {
@@ -252,7 +255,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         BeginCatalogScan();
     }
 
-    private void BeginCatalogScan()
+    private void BeginCatalogScan(bool preserveCurrentCatalog = false)
     {
         if (!session.IsAttached) return;
         if (catalogScanCoroutine != null)
@@ -265,11 +268,14 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             catalogScanCoroutine = null;
         }
         ClearScenarioPreviewCache();
-        scenarioList.SetScenarios(null);
-        selectedScenarioIndex = -1;
-        selectedRouteIndex = 0;
-        selectedVehicleIndex = -1;
-        selectedVehiclePath = string.Empty;
+        if (!preserveCurrentCatalog)
+        {
+            scenarioList.SetScenarios(null);
+            selectedScenarioIndex = -1;
+            selectedRouteIndex = 0;
+            selectedVehicleIndex = -1;
+            selectedVehiclePath = string.Empty;
+        }
         cancelCatalogScan = false;
         catalogScanRunning = true;
         catalogProgress = 0f;
