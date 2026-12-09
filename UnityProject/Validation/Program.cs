@@ -4112,15 +4112,29 @@ internal static class Program
             PowerNotchCount = 5,
             BrakeNotchCount = 8
         };
+        BveRouteDocument signalRouteDocument = BveRouteTextParser.Parse(
+            "route.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Rail(0); Section.Begin(2, 1, 0); Section.SetSpeedLimit(120, 80, 0)\\n" +
+            "100; .Rail(0)\\n");
+        BveRouteSafetyEventCatalog routeSafetyEvents =
+            BveRouteSafetyEventParser.Parse(
+                BveRouteTimelineBuilder.Build(signalRouteDocument));
+        var routeSignalAspects = new BveSignalAspectLoadResult();
+        routeSignalAspects.Lists.Add(BveSignalAspectListParser.Parse(
+            "Signals/Aspects.txt",
+            "BveTs Signal Aspects List 2.00:UTF-8\\n" +
+            "Stop,red\\nCaution,yellow\\nClear,green\\n"));
         var loadResult = new BveScenarioWorldLoadResult
         {
             Plan = new BveScenarioLaunchPlan { RoutePath = "route.map", VehiclePath = "vehicle/Vehicle.txt" },
             Vehicle = new BveVehicleFileDocument(),
             Route = new BveRouteLoadResult
             {
-                Document = BveRouteTextParser.Parse(
-                    "route.map", "BveTs Map 2.02:utf-8\n0; .Rail(0)\n100; .Rail(0)\n")
+                Document = signalRouteDocument
             },
+            RouteSafetyEvents = routeSafetyEvents,
+            SignalAspects = routeSignalAspects,
             WorldRendered = true,
             VehicleParameters = parameters,
             VehicleMotionConfig = new BveVehicleMotionConfig
@@ -4144,6 +4158,11 @@ internal static class Program
             "scenario Dynamics mass or LoadCompensating setting was not connected");
         Assert(controller.VehiclePerformance == performance,
             "scenario PerformanceCurve data was not attached to the runtime");
+        Assert(controller.RouteSafetyEventDispatcher != null &&
+            controller.RouteSignalRuntime != null &&
+            controller.RouteSignalRuntime.SectionCount == 1 &&
+            controller.RouteSignalRuntime.Update(50.0) == 1,
+            "scenario route safety and block signal data were not connected to the vehicle controller");
         Assert(controller.ConsistLayout != null &&
             controller.ConsistLayout.Cars.Count == 3 &&
             !controller.ConsistLayout.Cars[0].IsMotorcar &&
