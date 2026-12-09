@@ -94,19 +94,23 @@ public static class BveVehicleDependencyResolver
         if (!result.HasValidVehicleHeader) return result;
 
         var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
+        var selectiveTree = tree as IBveScenarioSelectiveTree;
+        if (selectiveTree == null)
         {
-            foreach (string path in tree.EnumerateFilesRecursively())
+            try
             {
-                string normalized;
-                if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
-                    available.Add(normalized);
+                foreach (string path in tree.EnumerateFilesRecursively())
+                {
+                    string normalized;
+                    if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
+                        available.Add(normalized);
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            result.Diagnostics.Add("Scenarios 内のファイル一覧を取得できません: " + ex.Message);
-            return result;
+            catch (Exception ex)
+            {
+                result.Diagnostics.Add("Scenarios 内のファイル一覧を取得できません: " + ex.Message);
+                return result;
+            }
         }
 
         var keys = new List<string>();
@@ -124,8 +128,9 @@ public static class BveVehicleDependencyResolver
 
         // The base path is Vehicle.txt, not Scenario.txt. This distinction is
         // important when a vehicle package stores its own files in subfolders.
-        List<BveResolvedReference> resolved =
-            BveScenarioReferenceResolver.Resolve(normalizedVehiclePath, declarations, available);
+        List<BveResolvedReference> resolved = selectiveTree == null
+            ? BveScenarioReferenceResolver.Resolve(normalizedVehiclePath, declarations, available)
+            : BveScenarioReferenceResolver.Resolve(normalizedVehiclePath, declarations, selectiveTree);
         for (int i = 0; i < keys.Count; i++)
         {
             BveResolvedReference reference = i < resolved.Count ? resolved[i] : null;
@@ -142,12 +147,13 @@ public static class BveVehicleDependencyResolver
 
         LoadRequiredDependency(tree, result, "Parameters");
         LoadRequiredDependency(tree, result, "PerformanceCurve");
-        LoadOptionalDependencies(tree, result, available);
+        LoadOptionalDependencies(tree, result, available, selectiveTree);
         return result;
     }
 
     private static void LoadOptionalDependencies(
-        IBveScenarioTree tree, BveVehicleDependencyResult result, ISet<string> available)
+        IBveScenarioTree tree, BveVehicleDependencyResult result, ISet<string> available,
+        IBveScenarioSelectiveTree selectiveTree)
     {
         BveResolvedReference performanceReference;
         if (result.References.TryGetValue("PerformanceCurve", out performanceReference) &&
@@ -178,13 +184,13 @@ public static class BveVehicleDependencyResolver
                     result.Diagnostics.AddRange(result.Panel2.Diagnostics);
                     if (result.Panel2.IsValid)
                     {
-                        VerifyPanelImage(result.Panel2.DaytimeBackgroundPath, available, result.Diagnostics);
-                        VerifyPanelImage(result.Panel2.NighttimeBackgroundPath, available, result.Diagnostics);
+                        VerifyPanelImage(result.Panel2.DaytimeBackgroundPath, available, selectiveTree, result.Diagnostics);
+                        VerifyPanelImage(result.Panel2.NighttimeBackgroundPath, available, selectiveTree, result.Diagnostics);
                         for (int i = 0; i < result.Panel2.Elements.Count; i++)
                         {
                             BvePanel2Element element = result.Panel2.Elements[i];
-                            VerifyPanelImage(element.DaytimeImagePath, available, result.Diagnostics);
-                            VerifyPanelImage(element.NighttimeImagePath, available, result.Diagnostics);
+                            VerifyPanelImage(element.DaytimeImagePath, available, selectiveTree, result.Diagnostics);
+                            VerifyPanelImage(element.NighttimeImagePath, available, selectiveTree, result.Diagnostics);
                         }
                     }
                 }
@@ -213,7 +219,8 @@ public static class BveVehicleDependencyResolver
     }
 
     private static void VerifyPanelImage(
-        string path, ISet<string> available, List<string> diagnostics)
+        string path, ISet<string> available, IBveScenarioSelectiveTree selectiveTree,
+        List<string> diagnostics)
     {
         if (string.IsNullOrEmpty(path)) return;
         string normalized;
@@ -222,8 +229,10 @@ public static class BveVehicleDependencyResolver
             diagnostics.Add("Panel の画像パスが Scenarios の範囲外です: " + path);
             return;
         }
-        if (available == null || !available.Contains(normalized))
-            diagnostics.Add("Panel の画像ファイルが見つかりません: " + normalized);
+        bool exists = selectiveTree != null
+            ? selectiveTree.FileExists(normalized)
+            : available != null && available.Contains(normalized);
+        if (!exists) diagnostics.Add("Panel の画像ファイルが見つかりません: " + normalized);
     }
 
     private static void LoadRequiredDependency(
