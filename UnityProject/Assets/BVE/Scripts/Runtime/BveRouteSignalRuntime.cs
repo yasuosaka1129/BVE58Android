@@ -49,7 +49,7 @@ public sealed class BveRouteSignalRuntime
     public IList<string> Diagnostics { get { return readOnlyDiagnostics; } }
     public int SectionCount { get { return sections.Count; } }
     /// <summary>Increments only when the calculated signal state set changes.</summary>
-    public int StateRevision { get; private set; } }
+    public int StateRevision { get; private set; }
 
     public BveRouteSignalRuntime(
         BveRouteSafetyEventCatalog events,
