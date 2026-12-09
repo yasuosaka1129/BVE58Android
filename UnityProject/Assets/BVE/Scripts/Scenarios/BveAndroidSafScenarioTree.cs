@@ -210,8 +210,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree, IBveScenarioTr
             // JNI calls for large route files and was a major loading bottleneck.
             safReader = new AndroidJavaClass(
                 "com.bve58android.unity.BveSafUnityPlayerActivity");
-            byte[] bytes = safReader.CallStatic<byte[]>(
-                "readDocumentBytes", documentUriString);
+            byte[] bytes = safReader.CallStatic<byte[]>("readDocumentBytes", documentUriString);
             if (bytes == null)
                 throw new IOException("SAF ファイルの読み込み結果が null です: " + normalized);
             if (bytes.Length > 536870912)
