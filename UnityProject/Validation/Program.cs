@@ -488,6 +488,22 @@ internal static class Program
             "BveTs Scenario\nTitle = Test\nRoute = route.map * invalid\n");
         Assert(scenario.Routes.Count == 0, "invalid weighted reference was retained");
 
+        BveScenarioInfo comments = BveScenarioParser.Parse(
+            "comments.txt",
+            "BveTs Scenario 2.00\\n" +
+            "# full-line comment\\n" +
+            "Title = Weighted scenario # trailing comment\\n" +
+            "Route = Maps/First.txt * 2 | Maps/Second.txt ; trailing comment\\n" +
+            "Vehicle = Trains/Vehicle.txt ; trailing comment\\n");
+        Assert(comments.Title == "Weighted scenario" &&
+            comments.Routes.Count == 2 &&
+            comments.Routes[0].Path == "Maps/First.txt" &&
+            comments.Routes[0].Weight == 2f &&
+            comments.Routes[1].Path == "Maps/Second.txt" &&
+            comments.Routes[1].Weight == 1f &&
+            comments.Vehicles.Count == 1,
+            "Scenario # and ; comments were not removed before parsing metadata");
+
         var references = new List<BveScenarioReference>
         {
             new BveScenarioReference { Path = "route.map", Weight = 1f }
