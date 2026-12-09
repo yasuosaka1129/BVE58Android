@@ -194,7 +194,7 @@ public static class BveScenarioLaunchPlanBuilder
                 : "選択した Route の参照先が存在しません。");
             return result;
         }
-        if (!IsValidWeight(route.Weight))
+        if (!IsSelectableWeight(route.Weight))
         {
             result.Diagnostics.Add("選択した Route の重みが不正です。");
             return result;
@@ -225,7 +225,7 @@ public static class BveScenarioLaunchPlanBuilder
                     : "選択した Vehicle の参照先が存在しません。");
                 return result;
             }
-            if (!IsValidWeight(vehicle.Weight))
+            if (!IsSelectableWeight(vehicle.Weight))
             {
                 result.Diagnostics.Add("選択した Vehicle の重みが不正です。");
                 return result;
