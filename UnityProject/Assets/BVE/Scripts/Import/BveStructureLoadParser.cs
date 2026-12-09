@@ -38,9 +38,8 @@ public sealed class BveStructureLoadCatalog
 }
 
 /// <summary>
-/// Parses the Structure.Load(index, filename) declaration subset without
-/// depending on Unity APIs. Placement commands and model loading are separate
-/// stages. The parser intentionally accepts one declaration per input.
+/// Parses legacy Structure.Load(index, filename) declarations and modern
+/// Structure.Load(filePath) structure-list references without Unity APIs.
 /// </summary>
 public static class BveStructureLoadParser
 {
@@ -171,7 +170,8 @@ public static class BveStructureLoadParser
                 inputs.Add(new BveStructureLoadInput
                 {
                     CommandText = raw,
-                    SourcePath = document.SourcePath,
+                    SourcePath = string.IsNullOrEmpty(command.SourcePath)
+                        ? document.SourcePath : command.SourcePath,
                     LineNumber = command.LineNumber,
                     TrackPosition = command.TrackPosition
                 });
