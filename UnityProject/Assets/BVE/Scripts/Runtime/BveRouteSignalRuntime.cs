@@ -193,8 +193,14 @@ public sealed class BveRouteSignalRuntime
                 low < sections[firstOccupiedSection].StartPosition - tolerance ||
                 (firstOccupiedSection + 1 < sections.Count &&
                  low >= sections[firstOccupiedSection + 1].StartPosition - tolerance))
-                return 0;
-            lastOccupiedSection = firstOccupiedSection;
+            {
+                firstOccupiedSection = -1;
+                lastOccupiedSection = -1;
+            }
+            else
+            {
+                lastOccupiedSection = firstOccupiedSection;
+            }
         }
         else
         {
@@ -209,7 +215,10 @@ public sealed class BveRouteSignalRuntime
                 high <= sections[0].StartPosition + tolerance ||
                 firstOccupiedSection >= sections.Count ||
                 firstOccupiedSection > lastOccupiedSection)
-                return 0;
+            {
+                firstOccupiedSection = -1;
+                lastOccupiedSection = -1;
+            }
         }
 
         int nearestOccupiedSection;
