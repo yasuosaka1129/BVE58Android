@@ -3763,7 +3763,7 @@ internal static class Program
     {
         string routeText =
             "BveTs Map 2.02:utf-8\n" +
-            "0; Section.Begin(0, 1, 2); Section.SetSpeedLimit(0, 80, null)\n" +
+            "0; Section.Begin(0, 1, 2); Section.SetSpeedLimit(null, 80, 0)\n" +
             "100; Section.Begin(0, 1, 2); Section.SetSpeedLimit(0, 80, null)\n" +
             "200; Section.Begin(0, 1, 2); Section.SetSpeedLimit(0, 80, null)\n";
         BveRouteDocument route = BveRouteTextParser.Parse(
@@ -3773,7 +3773,7 @@ internal static class Program
         BveSignalAspectListDocument aspectList = BveSignalAspectListParser.Parse(
             "Signals/Aspects.txt",
             "BveTs Signal Aspects List 2.00:UTF-8\n" +
-            "Stop,red\nCaution,yellow\nClear,green\n");
+            "Clear,green\nCaution,yellow\nStop,red\n");
         var aspects = new BveSignalAspectLoadResult();
         aspects.Lists.Add(aspectList);
 
@@ -3798,12 +3798,12 @@ internal static class Program
         BveRouteSignalState state;
         Assert(runtime.TryGetSectionState(0, out state) &&
             state.OccupiedBlocksAhead == 0 &&
-            state.AspectIndex == 0 && state.AspectKey == "Stop" &&
+            state.AspectIndex == 2 && state.AspectKey == "Stop" &&
             state.SpeedLimitKph.HasValue && state.SpeedLimitKph.Value == 0.0,
             "signal for the occupied block did not select signal0");
         Assert(runtime.TryGetSectionState(1, out state) &&
             state.OccupiedBlocksAhead == 2 &&
-            state.AspectIndex == 2 && state.AspectKey == "Clear" &&
+            state.AspectIndex == 0 && state.AspectKey == "Clear" &&
             !state.SpeedLimitKph.HasValue,
             "signal behind the train did not select the farthest clear aspect");
 
@@ -3815,7 +3815,7 @@ internal static class Program
             "signal one block behind the train did not select signal1");
         Assert(runtime.TryGetSectionState(1, out state) &&
             state.OccupiedBlocksAhead == 0 &&
-            state.AspectKey == "Stop",
+            state.AspectIndex == 2 && state.AspectKey == "Stop",
             "signal for the occupied block did not remain at signal0");
 
         Assert(runtime.Update(100.0) == 3 &&
@@ -3825,8 +3825,8 @@ internal static class Program
             "block aspect did not switch at an exact section boundary");
         Assert(runtime.Update(-10.0) == 3 &&
             runtime.TryGetSectionState(0, out state) &&
-            state.OccupiedBlocksAhead == 0 &&
-            state.AspectKey == "Clear",
+            state.OccupiedBlocksAhead == 2 &&
+            state.AspectIndex == 0 && state.AspectKey == "Clear",
             "train before the first block did not leave all sections unoccupied");
 
         Assert(runtime.TryResolveSectionIndex(150.0, -1, out absoluteBlockIndex) &&
@@ -4214,7 +4214,7 @@ internal static class Program
         BveRouteDocument signalRouteDocument = BveRouteTextParser.Parse(
             "route.map",
             "BveTs Map 2.02:utf-8\n" +
-            "0; Section.Begin(0, 1, 2); Section.SetSpeedLimit(0, 80, null)\n" +
+            "0; Section.Begin(0, 1, 2); Section.SetSpeedLimit(null, 80, 0)\n" +
             "100; Section.Begin(0, 1, 2); Section.SetSpeedLimit(0, 80, null)\n");
         BveRouteSafetyEventCatalog routeSafetyEvents =
             BveRouteSafetyEventParser.Parse(
