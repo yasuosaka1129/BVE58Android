@@ -4,9 +4,8 @@ using System.Globalization;
 using System.Text;
 
 /// <summary>
-/// Minimal sequential support for numeric BVE5 map variables.
-/// Expressions beyond a single numeric literal are deliberately diagnosed
-/// rather than evaluated incorrectly.
+/// Sequential BVE5 map variable support for numeric expressions.
+/// Supports +, -, *, /, %, unary signs and parentheses.
 /// </summary>
 public static class BveRouteVariableProcessor
 {
@@ -36,13 +35,14 @@ public static class BveRouteVariableProcessor
         }
 
         string expression = statement.Substring(equals + 1).Trim();
+        string expanded = ExpandNumericVariables(expression, variables);
         double number;
-        if (!double.TryParse(expression, NumberStyles.Float,
-            CultureInfo.InvariantCulture, out number) ||
+        var evaluator = new NumericExpressionParser(expanded);
+        if (!evaluator.TryParse(out number) ||
             double.IsNaN(number) || double.IsInfinity(number))
         {
             diagnostic = "変数 " + name +
-                " の式は現在、有限の数値リテラルのみ対応しています。";
+                " の数式を評価できません。数値、変数、+ - * / %、括弧を確認してください。";
             return false;
         }
 
@@ -93,5 +93,150 @@ public static class BveRouteVariableProcessor
             output.Append(c);
         }
         return output.ToString();
+    }
+
+    private sealed class NumericExpressionParser
+    {
+        private readonly string text;
+        private int position;
+
+        public NumericExpressionParser(string value)
+        {
+            text = value ?? string.Empty;
+        }
+
+        public bool TryParse(out double value)
+        {
+            value = 0.0;
+            try
+            {
+                SkipWhitespace();
+                value = ParseExpression();
+                SkipWhitespace();
+                return position == text.Length &&
+                    !double.IsNaN(value) && !double.IsInfinity(value);
+            }
+            catch (FormatException)
+            {
+                value = 0.0;
+                return false;
+            }
+            catch (DivideByZeroException)
+            {
+                value = 0.0;
+                return false;
+            }
+        }
+
+        private double ParseExpression()
+        {
+            double value = ParseTerm();
+            while (true)
+            {
+                SkipWhitespace();
+                if (Match('+')) value += ParseTerm();
+                else if (Match('-')) value -= ParseTerm();
+                else return value;
+            }
+        }
+
+        private double ParseTerm()
+        {
+            double value = ParseUnary();
+            while (true)
+            {
+                SkipWhitespace();
+                if (Match('*')) value *= ParseUnary();
+                else if (Match('/'))
+                {
+                    double divisor = ParseUnary();
+                    if (divisor == 0.0) throw new DivideByZeroException();
+                    value /= divisor;
+                }
+                else if (Match('%'))
+                {
+                    double divisor = ParseUnary();
+                    if (divisor == 0.0) throw new DivideByZeroException();
+                    value %= divisor;
+                }
+                else return value;
+            }
+        }
+
+        private double ParseUnary()
+        {
+            SkipWhitespace();
+            if (Match('+')) return ParseUnary();
+            if (Match('-')) return -ParseUnary();
+            return ParsePrimary();
+        }
+
+        private double ParsePrimary()
+        {
+            SkipWhitespace();
+            if (Match('('))
+            {
+                double nested = ParseExpression();
+                SkipWhitespace();
+                if (!Match(')')) throw new FormatException();
+                return nested;
+            }
+
+            int start = position;
+            bool hasDigit = false;
+            while (position < text.Length && char.IsDigit(text[position]))
+            {
+                hasDigit = true;
+                position++;
+            }
+            if (position < text.Length && text[position] == '.')
+            {
+                position++;
+                while (position < text.Length && char.IsDigit(text[position]))
+                {
+                    hasDigit = true;
+                    position++;
+                }
+            }
+            if (!hasDigit) throw new FormatException();
+
+            if (position < text.Length &&
+                (text[position] == 'e' || text[position] == 'E'))
+            {
+                int exponentStart = position++;
+                if (position < text.Length &&
+                    (text[position] == '+' || text[position] == '-'))
+                    position++;
+                int digitsStart = position;
+                while (position < text.Length && char.IsDigit(text[position]))
+                    position++;
+                if (digitsStart == position)
+                {
+                    position = exponentStart;
+                    throw new FormatException();
+                }
+            }
+
+            double value;
+            if (!double.TryParse(text.Substring(start, position - start),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
+                double.IsNaN(value) || double.IsInfinity(value))
+                throw new FormatException();
+            return value;
+        }
+
+        private bool Match(char expected)
+        {
+            if (position >= text.Length || text[position] != expected)
+                return false;
+            position++;
+            return true;
+        }
+
+        private void SkipWhitespace()
+        {
+            while (position < text.Length && char.IsWhiteSpace(text[position]))
+                position++;
+        }
     }
 }
