@@ -11,12 +11,14 @@ using UnityEngine;
 /// permission before constructing this class. All returned paths are relative
 /// to that selected tree; this adapter never writes or deletes user files.
 /// </summary>
-public sealed class BveAndroidSafScenarioTree : IBveScenarioTree, IBveScenarioTreeProgress
+public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveScenarioTreeProgress
 {
     private readonly string treeUriString;
     private readonly Dictionary<string, string> documentUris =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     private bool enumerated;
+    private bool rootTextFilesEnumerated;
+    private readonly List<string> rootTextFiles = new List<string>();
     private int currentDirectoryProgressPercent;
     private string currentDirectoryPath = string.Empty;
     public int CurrentDirectoryProgressPercent
@@ -190,6 +192,208 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree, IBveScenarioTr
     }
 #endif
 
+    /// <summary>
+    /// Lists only .txt files directly inside the selected Scenarios folder.
+    /// Subdirectories are deliberately not traversed during home-screen scan.
+    /// </summary>
+    public IEnumerable<string> EnumerateRootTextFiles()
+    {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        return EnumerateRootTextFilesInternal();
+#else
+        throw new PlatformNotSupportedException(
+            "Scenarios の SAF 列挙は Android Player 上でのみ利用できます。");
+#endif
+    }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+    private IEnumerable<string> EnumerateRootTextFilesInternal()
+    {
+        if (rootTextFilesEnumerated)
+        {
+            for (int i = 0; i < rootTextFiles.Count; i++)
+                yield return rootTextFiles[i];
+            yield break;
+        }
+
+        AndroidJavaObject activity = null;
+        AndroidJavaObject treeUri = null;
+        AndroidJavaObject resolver = null;
+        AndroidJavaObject childrenUri = null;
+        AndroidJavaObject cursor = null;
+        AndroidJavaClass uriClass = null;
+        AndroidJavaClass documents = null;
+        rootTextFiles.Clear();
+        try
+        {
+            activity = GetActivity();
+            resolver = activity.Call<AndroidJavaObject>("getContentResolver");
+            uriClass = new AndroidJavaClass("android.net.Uri");
+            treeUri = uriClass.CallStatic<AndroidJavaObject>("parse", treeUriString);
+            documents = new AndroidJavaClass("android.provider.DocumentsContract");
+            string rootId = documents.CallStatic<string>("getTreeDocumentId", treeUri);
+            childrenUri = documents.CallStatic<AndroidJavaObject>(
+                "buildChildDocumentsUriUsingTree", treeUri, rootId);
+            string[] projection = { "document_id", "_display_name", "mime_type" };
+            cursor = resolver.Call<AndroidJavaObject>(
+                "query", childrenUri, projection, null, null, null);
+            if (cursor == null)
+                throw new IOException("Scenarios 直下のファイル一覧を取得できません。");
+            int idColumn = cursor.Call<int>("getColumnIndex", "document_id");
+            int nameColumn = cursor.Call<int>("getColumnIndex", "_display_name");
+            int typeColumn = cursor.Call<int>("getColumnIndex", "mime_type");
+            if (idColumn < 0 || nameColumn < 0 || typeColumn < 0)
+                throw new IOException("SAF provider が必要なファイル情報を返しません。");
+
+            int count = cursor.Call<int>("getCount");
+            int position = 0;
+            while (cursor.Call<bool>("moveToNext"))
+            {
+                position++;
+                currentDirectoryPath = string.Empty;
+                currentDirectoryProgressPercent = count <= 0 ? 100 :
+                    Math.Min(100, position * 100 / count);
+                string documentId = cursor.Call<string>("getString", idColumn);
+                string name = cursor.Call<string>("getString", nameColumn);
+                string mimeType = cursor.Call<string>("getString", typeColumn);
+                if (string.IsNullOrWhiteSpace(documentId) ||
+                    string.IsNullOrWhiteSpace(name) ||
+                    string.Equals(mimeType, "vnd.android.document/directory",
+                        StringComparison.OrdinalIgnoreCase) ||
+                    !name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                AndroidJavaObject documentUri = documents.CallStatic<AndroidJavaObject>(
+                    "buildDocumentUriUsingTree", treeUri, documentId);
+                if (documentUri == null) continue;
+                string uriString;
+                try { uriString = documentUri.Call<string>("toString"); }
+                finally { documentUri.Dispose(); }
+
+                string normalized;
+                if (!TryNormalizeRelativePath(name, out normalized)) continue;
+                documentUris[normalized] = uriString;
+                rootTextFiles.Add(normalized);
+                yield return normalized;
+            }
+            rootTextFilesEnumerated = true;
+        }
+        finally
+        {
+            if (cursor != null) cursor.Dispose();
+            if (childrenUri != null) childrenUri.Dispose();
+            if (documents != null) documents.Dispose();
+            if (uriClass != null) uriClass.Dispose();
+            if (treeUri != null) treeUri.Dispose();
+            if (resolver != null) resolver.Dispose();
+            if (activity != null) activity.Dispose();
+            if (!rootTextFilesEnumerated) rootTextFiles.Clear();
+        }
+    }
+#endif
+
+    /// <summary>Checks one exact Scenarios-relative path without indexing sibling folders.</summary>
+    public bool FileExists(string relativePath)
+    {
+#if UNITY_ANDROID && !UNITY_EDITOR
+        string normalized;
+        if (!TryNormalizeRelativePath(relativePath, out normalized)) return false;
+        if (documentUris.ContainsKey(normalized)) return true;
+        string uri = ResolveDocumentUri(normalized);
+        if (string.IsNullOrEmpty(uri)) return false;
+        documentUris[normalized] = uri;
+        return true;
+#else
+        throw new PlatformNotSupportedException(
+            "Scenarios の SAF 読み込みは Android Player 上でのみ利用できます。");
+#endif
+    }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+    private string ResolveDocumentUri(string normalizedPath)
+    {
+        string[] segments = normalizedPath.Split('/');
+        AndroidJavaObject activity = null;
+        AndroidJavaObject resolver = null;
+        AndroidJavaObject treeUri = null;
+        AndroidJavaClass uriClass = null;
+        AndroidJavaClass documents = null;
+        try
+        {
+            activity = GetActivity();
+            resolver = activity.Call<AndroidJavaObject>("getContentResolver");
+            uriClass = new AndroidJavaClass("android.net.Uri");
+            treeUri = uriClass.CallStatic<AndroidJavaObject>("parse", treeUriString);
+            documents = new AndroidJavaClass("android.provider.DocumentsContract");
+            string parentId = documents.CallStatic<string>("getTreeDocumentId", treeUri);
+
+            for (int segmentIndex = 0; segmentIndex < segments.Length; segmentIndex++)
+            {
+                AndroidJavaObject childrenUri = null;
+                AndroidJavaObject cursor = null;
+                try
+                {
+                    childrenUri = documents.CallStatic<AndroidJavaObject>(
+                        "buildChildDocumentsUriUsingTree", treeUri, parentId);
+                    string[] projection = { "document_id", "_display_name", "mime_type" };
+                    cursor = resolver.Call<AndroidJavaObject>(
+                        "query", childrenUri, projection, null, null, null);
+                    if (cursor == null) return null;
+                    int idColumn = cursor.Call<int>("getColumnIndex", "document_id");
+                    int nameColumn = cursor.Call<int>("getColumnIndex", "_display_name");
+                    int typeColumn = cursor.Call<int>("getColumnIndex", "mime_type");
+                    if (idColumn < 0 || nameColumn < 0 || typeColumn < 0) return null;
+
+                    bool found = false;
+                    while (cursor.Call<bool>("moveToNext"))
+                    {
+                        string name = cursor.Call<string>("getString", nameColumn);
+                        if (!string.Equals(name, segments[segmentIndex],
+                            StringComparison.OrdinalIgnoreCase)) continue;
+                        string documentId = cursor.Call<string>("getString", idColumn);
+                        string mimeType = cursor.Call<string>("getString", typeColumn);
+                        bool isDirectory = string.Equals(mimeType,
+                            "vnd.android.document/directory", StringComparison.OrdinalIgnoreCase);
+                        bool isLast = segmentIndex == segments.Length - 1;
+                        if (isLast)
+                        {
+                            if (isDirectory || string.IsNullOrWhiteSpace(documentId)) return null;
+                            using (AndroidJavaObject documentUri =
+                                documents.CallStatic<AndroidJavaObject>(
+                                    "buildDocumentUriUsingTree", treeUri, documentId))
+                                return documentUri == null ? null :
+                                    documentUri.Call<string>("toString");
+                        }
+                        if (!isDirectory || string.IsNullOrWhiteSpace(documentId)) return null;
+                        parentId = documentId;
+                        found = true;
+                        break;
+                    }
+                    if (!found) return null;
+                }
+                finally
+                {
+                    if (cursor != null) cursor.Dispose();
+                    if (childrenUri != null) childrenUri.Dispose();
+                }
+            }
+            return null;
+        }
+        catch (AndroidJavaException ex)
+        {
+            throw new IOException("参照先のファイル情報を取得できません: " + normalizedPath, ex);
+        }
+        finally
+        {
+            if (documents != null) documents.Dispose();
+            if (uriClass != null) uriClass.Dispose();
+            if (treeUri != null) treeUri.Dispose();
+            if (resolver != null) resolver.Dispose();
+            if (activity != null) activity.Dispose();
+        }
+    }
+#endif
+
     public byte[] ReadAllBytes(string relativePath)
     {
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -197,10 +401,14 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioTree, IBveScenarioTr
         if (!TryNormalizeRelativePath(relativePath, out normalized))
             throw new IOException("Scenarios 外を指す不正な相対パスです: " + relativePath);
 
-        EnsureEnumerated();
         string documentUriString;
         if (!documentUris.TryGetValue(normalized, out documentUriString))
-            throw new FileNotFoundException("Scenarios 内にファイルがありません: " + normalized);
+        {
+            documentUriString = ResolveDocumentUri(normalized);
+            if (string.IsNullOrEmpty(documentUriString))
+                throw new FileNotFoundException("Scenarios 内にファイルがありません: " + normalized);
+            documentUris[normalized] = documentUriString;
+        }
 
         AndroidJavaClass safReader = null;
         try
