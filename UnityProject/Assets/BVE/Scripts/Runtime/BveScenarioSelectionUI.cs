@@ -380,9 +380,65 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         try
         {
             catalogPhase = "車両ファイルを確認中";
-            catalogProgress = 95f;
+            catalogProgress = 90f;
             RefreshCatalogProgressUI();
             session.ApplyScenarioCatalogResults(found, diagnostics);
+
+            var scannedVehicles = new List<BveVehicleCatalogEntry>();
+            var vehicleDiagnostics = new List<string>();
+            System.Collections.IEnumerator vehicleScan =
+                BveVehicleCatalog.ScanReferencedIncrementally(
+                    session.AttachedTree, found, scannedVehicles, vehicleDiagnostics,
+                    (completed, total) =>
+                    {
+                        catalogPhase = "車両ファイルを確認中";
+                        catalogCompleted = completed;
+                        catalogTotal = total;
+                        catalogProgress = total <= 0 ? 95f :
+                            90f + 5f * completed / total;
+                    });
+
+            while (!cancelCatalogScan)
+            {
+                bool hasNext;
+                try { hasNext = vehicleScan.MoveNext(); }
+                catch (Exception ex)
+                {
+                    failed = true;
+                    failureMessage = ex.Message;
+                    Debug.LogException(ex);
+                    break;
+                }
+
+                if (!hasNext) break;
+                RefreshCatalogProgressUI();
+                yield return null;
+            }
+
+            var vehicleDisposable = vehicleScan as IDisposable;
+            if (vehicleDisposable != null) vehicleDisposable.Dispose();
+
+            if (cancelCatalogScan)
+            {
+                catalogScanRunning = false;
+                catalogScanCoroutine = null;
+                statusMessage = "Scenarios の読み込みをキャンセルしました。";
+                catalogPhase = string.Empty;
+                RefreshToolkitUI();
+                yield break;
+            }
+            if (failed)
+            {
+                catalogScanRunning = false;
+                catalogScanCoroutine = null;
+                scenarioList.SetScenarios(null);
+                statusMessage = "Vehicle ファイルを確認できません: " + failureMessage;
+                catalogPhase = string.Empty;
+                RefreshToolkitUI();
+                yield break;
+            }
+
+            session.ApplyVehicleCatalogResults(scannedVehicles, vehicleDiagnostics);
             ApplyCatalogResults(new List<BveScenarioInfo>(session.Scenarios));
             BveScenarioCatalogCache.Save(
                 PlayerPrefs.GetString(SelectedTreeUriPreferenceKey, string.Empty),
