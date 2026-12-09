@@ -3814,6 +3814,12 @@ internal static class Program
             state.AspectIndex == 0 && state.AspectKey == "Clear" &&
             !state.SpeedLimitKph.HasValue,
             "signal ahead of the train did not select the farthest clear aspect");
+        BveRouteSignalState cachedFirstState;
+        Assert(runtime.TryGetSectionState(0, out cachedFirstState) &&
+            runtime.Update(60.0) == 3 &&
+            runtime.TryGetSectionState(0, out state) &&
+            object.ReferenceEquals(cachedFirstState, state),
+            "signal states were rebuilt while the consist remained in the same blocks");
 
         Assert(runtime.Update(150.0) == 3 &&
             runtime.TryGetSectionState(0, out state) &&
