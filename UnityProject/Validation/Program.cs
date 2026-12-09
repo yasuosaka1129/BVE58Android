@@ -525,6 +525,28 @@ internal static class Program
         scenario.ResolvedRoutes[1].Weight = float.NaN;
         Assert(BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(scenario) == -1,
             "automatic Route selection accepted an invalid weight");
+
+        var weightedRoutes = new List<BveResolvedReference>
+        {
+            new BveResolvedReference { ResolvedPath = "R0", Exists = true, Weight = 40f },
+            new BveResolvedReference { ResolvedPath = "R1", Exists = true, Weight = 40f },
+            new BveResolvedReference { ResolvedPath = "R2", Exists = true, Weight = 10f },
+            new BveResolvedReference { ResolvedPath = "R3", Exists = true, Weight = 6f },
+            new BveResolvedReference { ResolvedPath = "R4", Exists = true, Weight = 4f }
+        };
+        Assert(BveScenarioLaunchPlanBuilder.GetWeightedIndex(weightedRoutes, 0.0) == 0 &&
+            BveScenarioLaunchPlanBuilder.GetWeightedIndex(weightedRoutes, 0.799) == 1 &&
+            BveScenarioLaunchPlanBuilder.GetWeightedIndex(weightedRoutes, 0.85) == 2 &&
+            BveScenarioLaunchPlanBuilder.GetWeightedIndex(weightedRoutes, 0.97) == 4,
+            "Route candidates were not selected using their declared BVE weights");
+        weightedRoutes[0].Weight = 0f;
+        Assert(BveScenarioLaunchPlanBuilder.GetWeightedIndex(weightedRoutes, 0.0) == 1,
+            "zero-weight Route candidate was selected");
+        weightedRoutes[1].Exists = false;
+        Assert(BveScenarioLaunchPlanBuilder.GetWeightedIndex(weightedRoutes, 0.0) == 2,
+            "missing Route candidate was not excluded from weighted selection");
+        Assert(BveScenarioLaunchPlanBuilder.GetWeightedIndex(weightedRoutes, 1.0) == -1,
+            "weighted selection accepted a sample outside [0, 1)");
     }
 
     private static void TestScenarioDefaultVehicleSelection()
@@ -560,6 +582,19 @@ internal static class Program
         scenario.ResolvedVehicles[0].Weight = float.NaN;
         Assert(BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario) == -1,
             "Vehicle candidate with invalid weight should not be auto-selected");
+
+        var weightedVehicles = new BveScenarioInfo();
+        weightedVehicles.ResolvedVehicles.Add(new BveResolvedReference
+        {
+            ResolvedPath = "Train/A.txt", Exists = true, Weight = 3f
+        });
+        weightedVehicles.ResolvedVehicles.Add(new BveResolvedReference
+        {
+            ResolvedPath = "Train/B.txt", Exists = true, Weight = 1f
+        });
+        Assert(BveScenarioLaunchPlanBuilder.GetWeightedRandomVehicleIndex(
+            weightedVehicles, new FixedSampleRandom(0.8)) == 1,
+            "Vehicle candidate was not selected using its declared weight");
     }
 
     private static void TestIndependentRailGeometry()
@@ -4420,6 +4455,13 @@ internal static class Program
             config, stopped, 5, 0, 2, 0.1,
             out moving, out diagnostic),
             "invalid direction value was accepted");
+    }
+
+    private sealed class FixedSampleRandom : Random
+    {
+        private readonly double sample;
+        public FixedSampleRandom(double value) { sample = value; }
+        public override double NextDouble() { return sample; }
     }
 
     private static void Assert(bool condition, string message)
