@@ -194,7 +194,23 @@ public sealed class BveScenarioSession
         if (scanned != null) scenarios.AddRange(scanned);
         scenarioCatalogDiagnostics.Clear();
         if (diagnostics != null) scenarioCatalogDiagnostics.AddRange(diagnostics);
-        RefreshVehicleCatalog();
+        vehicleFiles.Clear();
+        vehicleCatalogDiagnostics.Clear();
+        vehiclePicker.SetEntries(null);
+    }
+
+    /// <summary>
+    /// Publishes Vehicle validation results after the incremental scan finishes.
+    /// </summary>
+    public void ApplyVehicleCatalogResults(
+        IList<BveVehicleCatalogEntry> scannedVehicles,
+        IList<string> diagnostics)
+    {
+        vehicleFiles.Clear();
+        if (scannedVehicles != null) vehicleFiles.AddRange(scannedVehicles);
+        vehicleCatalogDiagnostics.Clear();
+        if (diagnostics != null) vehicleCatalogDiagnostics.AddRange(diagnostics);
+        vehiclePicker.SetEntries(vehicleFiles);
         FilterSelectableScenarios();
     }
 
