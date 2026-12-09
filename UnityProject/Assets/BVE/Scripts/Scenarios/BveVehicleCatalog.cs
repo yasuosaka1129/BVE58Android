@@ -28,7 +28,7 @@ public sealed class BveVehicleCatalogEntry
 }
 
 /// <summary>
-/// Discovers BveTs Vehicle 2.00 files in the selected Scenarios tree.
+/// Discovers BveTs Vehicle 1.00 and 2.00 files in the selected Scenarios tree.
 /// This is a read-only index; it does not execute ATS plugins or load models.
 /// </summary>
 public static class BveVehicleCatalog
@@ -186,9 +186,7 @@ public static class BveVehicleCatalog
             return null;
         }
 
-        if (document == null || !string.Equals(
-            document.Header, "BveTs Vehicle 2.00",
-            StringComparison.OrdinalIgnoreCase))
+        if (document == null || !BveVehicleFileParser.IsSupportedHeader(document.Header))
         {
             if (diagnostics != null)
             {
@@ -280,7 +278,7 @@ public static class BveVehicleCatalog
     }
 
     /// <summary>
-    /// BVE Vehicle 2.00 declares its own character encoding in the first-line
+    /// BVE Vehicle files declare their character encoding in the first-line
     /// header. The previous implementation guessed Windows-31J for every
     /// vehicle file, which mis-decoded valid UTF-8/other declared encodings.
     /// A BOM takes precedence; otherwise the header's encoding is authoritative.
@@ -388,8 +386,7 @@ public static class BveVehicleCatalog
                 string decoded = DecodeVehicleText(bytes);
                 BveVehicleFileDocument document =
                     BveVehicleFileParser.Parse(normalized, decoded);
-                if (!string.Equals(document.Header, "BveTs Vehicle 2.00",
-                    StringComparison.OrdinalIgnoreCase))
+                if (!BveVehicleFileParser.IsSupportedHeader(document.Header))
                     continue;
 
                 string directory = GetDirectory(normalized);
