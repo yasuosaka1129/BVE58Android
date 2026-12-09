@@ -11,7 +11,6 @@ public static class BveSignalPlacementSceneBuilder
 {
     public static GameObject Build(
         BveStructureModelLoadResult structureModels,
-        BveSignalPlacementCatalog placements,
         IList<BveSignalStructureBinding> bindings,
         Dictionary<string, int> trackKeyToRailIndex,
         IList<BveTrackRailGeometry> railGeometries,
@@ -23,8 +22,7 @@ public static class BveSignalPlacementSceneBuilder
             Add(diagnostics, "信号機の元になる Structure モデルがありません。");
             return null;
         }
-        if (placements == null || placements.Placements == null ||
-            bindings == null || bindings.Count == 0)
+        if (bindings == null || bindings.Count == 0)
             return null;
 
         GameObject root = null;
