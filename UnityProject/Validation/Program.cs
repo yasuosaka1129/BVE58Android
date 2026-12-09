@@ -3872,7 +3872,7 @@ internal static class Program
         BveRouteDocument route = BveRouteTextParser.Parse(
             "Routes/main.map",
             "BveTs Map 2.02:utf-8\n" +
-            "0; .Signal.Load(\\"Signals/List.txt\\"); " +
+            "0; .Signal.Load(\"Signals/List.txt\"); " +
             "Signal['Stop'].Put(0, 'Right', 1, 2);\n" +
             "100; Signal[\"Caution\"].Put(1, \"Right\", 3, 4, 5, 6, 7, 8, 3, 20)\n");
         BveSignalPlacementCatalog placements =
