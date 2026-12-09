@@ -3827,9 +3827,9 @@ internal static class Program
 
         BveRouteDocument validSignalRoute = BveRouteTextParser.Parse(
             "Routes/main.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Signal.Load(\\"Signals/List.txt\\"); Section.Begin(0, 2); " +
-            "Section.SetSpeedLimit(15, null, 50)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Signal.Load(\"Signals/List.txt\"); Section.Begin(0, 2); " +
+            "Section.SetSpeedLimit(15, null, 50)\n");
         BveRouteSafetyEventCatalog validEvents =
             BveRouteSafetyEventParser.Parse(
                 BveRouteTimelineBuilder.Build(validSignalRoute));
@@ -3838,8 +3838,8 @@ internal static class Program
 
         BveRouteDocument invalidSignalRoute = BveRouteTextParser.Parse(
             "Routes/main.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Section.Begin(0, 3); Section.SetSpeedLimit(15, 30)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Section.Begin(0, 3); Section.SetSpeedLimit(15, 30)\n");
         BveRouteSafetyEventCatalog invalidEvents =
             BveRouteSafetyEventParser.Parse(
                 BveRouteTimelineBuilder.Build(invalidSignalRoute));
