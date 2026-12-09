@@ -16,6 +16,8 @@ public sealed class BveSignalStructureBinding
     public List<int> GlareStructureModelIndices = new List<int>();
     public List<string> MissingStructureKeys = new List<string>();
     public bool HasRenderableStructure;
+    public int ResolvedSectionIndex = -1;
+    public bool HasResolvedSection;
 }
 
 /// <summary>Resolves Signal.Put aspect keys and structure keys to loaded models.</summary>
@@ -25,6 +27,16 @@ public static class BveSignalStructureResolver
         BveSignalPlacementCatalog placements,
         BveSignalAspectLoadResult signalAspects,
         BveStructureModelLoadResult structureModels,
+        List<string> diagnostics)
+    {
+        return Resolve(placements, signalAspects, structureModels, null, diagnostics);
+    }
+
+    public static List<BveSignalStructureBinding> Resolve(
+        BveSignalPlacementCatalog placements,
+        BveSignalAspectLoadResult signalAspects,
+        BveStructureModelLoadResult structureModels,
+        BveRouteSignalRuntime signalRuntime,
         List<string> diagnostics)
     {
         var result = new List<BveSignalStructureBinding>();
@@ -58,6 +70,16 @@ public static class BveSignalStructureResolver
             }
 
             var binding = new BveSignalStructureBinding { Placement = placement };
+            if (signalRuntime != null)
+            {
+                binding.HasResolvedSection = signalRuntime.TryResolveSectionIndex(
+                    placement.TrackPosition, placement.SectionIndex,
+                    out binding.ResolvedSectionIndex);
+                if (!binding.HasResolvedSection)
+                    AddDiagnostic(diagnostics, Source(placement) +
+                        " Signal.Put の相対閉そくインデックスを解決できません: " +
+                        placement.SectionIndex);
+            }
             result.Add(binding);
             if (matchCount == 0)
             {
