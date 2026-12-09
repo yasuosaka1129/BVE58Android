@@ -410,6 +410,21 @@ internal static class Program
         Assert(timeline.Positions[0].Commands[0].CommandName == "Rail",
             "same-position command order changed");
 
+        BveRouteDocument declarationsBeforeDistance = BveRouteTextParser.Parse(
+            "hankyu-style.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "With Structure\n" +
+            ".Structure.Load(0, \"objects/platform.csv\")\n" +
+            "With Track\n" +
+            "0; .Rail(0).Curve(0)\n" +
+            "100; .Rail(0).Curve(500)\n");
+        Assert(declarationsBeforeDistance.Commands.Count == 6 &&
+            declarationsBeforeDistance.Commands[0].TrackPosition == 0.0 &&
+            declarationsBeforeDistance.Commands[1].CommandName == "Structure.Load" &&
+            declarationsBeforeDistance.Commands[2].CommandName == "With Track" &&
+            declarationsBeforeDistance.Diagnostics.Count == 0,
+            "valid BVE declarations before the first distance marker were rejected");
+
         BveRouteDocument malformedChain = BveRouteTextParser.Parse(
             "malformed-chain.map",
             "BveTs Map 2.02:utf-8\n" +
