@@ -32,6 +32,8 @@ public sealed class BveStructureLoadCatalog
         new Dictionary<int, BveStructureLoadDeclaration>();
     public readonly List<BveStructureListReference> StructureLists =
         new List<BveStructureListReference>();
+    public readonly Dictionary<string, int> KeyToIndex =
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     public readonly List<string> Diagnostics = new List<string>();
 }
 
