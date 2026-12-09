@@ -3783,17 +3783,17 @@ internal static class Program
 
         Assert(runtime.Update(50.0) == 3,
             "route signal runtime did not calculate every signal state");
-        int resolvedSection;
-        Assert(runtime.TryResolveSectionIndex(50.0, 0, out resolvedSection) &&
-            resolvedSection == 0,
+        int absoluteBlockIndex;
+        Assert(runtime.TryResolveSectionIndex(50.0, 0, out absoluteBlockIndex) &&
+            absoluteBlockIndex == 0,
             "Signal.Put section 0 did not resolve to the containing block");
-        Assert(runtime.TryResolveSectionIndex(50.0, 1, out resolvedSection) &&
-            resolvedSection == 1,
+        Assert(runtime.TryResolveSectionIndex(50.0, 1, out absoluteBlockIndex) &&
+            absoluteBlockIndex == 1,
             "Signal.Put section 1 did not resolve to the next block");
-        Assert(runtime.TryResolveSectionIndex(150.0, 0, out resolvedSection) &&
-            resolvedSection == 1,
+        Assert(runtime.TryResolveSectionIndex(150.0, 0, out absoluteBlockIndex) &&
+            absoluteBlockIndex == 1,
             "Signal.Put section 0 at a later distance did not resolve to its containing block");
-        Assert(!runtime.TryResolveSectionIndex(50.0, -1, out resolvedSection),
+        Assert(!runtime.TryResolveSectionIndex(50.0, -1, out absoluteBlockIndex),
             "Signal.Put section -1 incorrectly resolved before the first block");
         BveRouteSignalState state;
         Assert(runtime.TryGetSectionState(0, out state) &&
@@ -3828,17 +3828,17 @@ internal static class Program
             state.AspectKey == "Clear",
             "train before the first block did not leave all sections unoccupied");
 
-        Assert(runtime.TryResolveSectionIndex(150.0, -1, out resolvedSection) &&
-            resolvedSection == 0,
+        Assert(runtime.TryResolveSectionIndex(150.0, -1, out absoluteBlockIndex) &&
+            absoluteBlockIndex == 0,
             "Signal.Put relative section -1 was not resolved to the preceding block");
-        Assert(runtime.TryResolveSectionIndex(150.0, 0, out resolvedSection) &&
-            resolvedSection == 1,
+        Assert(runtime.TryResolveSectionIndex(150.0, 0, out absoluteBlockIndex) &&
+            absoluteBlockIndex == 1,
             "Signal.Put relative section 0 was not resolved to the current block");
-        Assert(runtime.TryResolveSectionIndex(150.0, 1, out resolvedSection) &&
-            resolvedSection == 2,
+        Assert(runtime.TryResolveSectionIndex(150.0, 1, out absoluteBlockIndex) &&
+            absoluteBlockIndex == 2,
             "Signal.Put relative section +1 was not resolved to the following block");
-        Assert(!runtime.TryResolveSectionIndex(150.0, 2, out resolvedSection) &&
-            !runtime.TryResolveSectionIndex(-10.0, 0, out resolvedSection),
+        Assert(!runtime.TryResolveSectionIndex(150.0, 2, out absoluteBlockIndex) &&
+            !runtime.TryResolveSectionIndex(-10.0, 0, out absoluteBlockIndex),
             "Signal.Put relative section outside the route was accepted");
 
         var signalPlacements = new BveSignalPlacementCatalog();
