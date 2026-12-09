@@ -3762,7 +3762,7 @@ internal static class Program
     {
         string routeText =
             "BveTs Map 2.02:utf-8\n" +
-            "0; Section.Begin(2, 1, 0); Section.SetSpeedLimit(120, 80, 0)\n" +
+            "0; Section.Begin(2, 1, 0); Section.SetSpeedLimit(0, 80, null)\n" +
             "100; Section.Begin(2, 1, 0); Section.SetSpeedLimit(120, 80, 0)\n" +
             "200; Section.Begin(2, 1, 0); Section.SetSpeedLimit(120, 80, 0)\n";
         BveRouteDocument route = BveRouteTextParser.Parse(
@@ -3791,14 +3791,14 @@ internal static class Program
         Assert(runtime.TryGetSectionState(1, out state) &&
             state.OccupiedBlocksAhead == 0 &&
             state.AspectIndex == 2 && state.AspectKey == "Clear" &&
-            state.SpeedLimitKph.HasValue && state.SpeedLimitKph.Value == 0.0,
-            "signal ahead did not show clear when no blocks were occupied");
+            !state.SpeedLimitKph.HasValue,
+            "signal ahead did not show clear with no explicit speed restriction");
 
         Assert(runtime.Update(150.0) == 3 &&
             runtime.TryGetSectionState(0, out state) &&
             state.OccupiedBlocksAhead == 2 &&
             state.AspectIndex == 0 && state.AspectKey == "Stop" &&
-            state.SpeedLimitKph.HasValue && state.SpeedLimitKph.Value == 120.0,
+            state.SpeedLimitKph.HasValue && state.SpeedLimitKph.Value == 0.0,
             "rear signal did not change to stop when two blocks were occupied");
         Assert(runtime.TryGetSectionState(1, out state) &&
             state.OccupiedBlocksAhead == 1 &&
@@ -4115,7 +4115,7 @@ internal static class Program
         BveRouteDocument signalRouteDocument = BveRouteTextParser.Parse(
             "route.map",
             "BveTs Map 2.02:utf-8\\n" +
-            "0; .Rail(0); Section.Begin(2, 1, 0); Section.SetSpeedLimit(120, 80, 0)\\n" +
+            "0; .Rail(0); Section.Begin(2, 1, 0); Section.SetSpeedLimit(0, 80, null)\\n" +
             "100; .Rail(0)\\n");
         BveRouteSafetyEventCatalog routeSafetyEvents =
             BveRouteSafetyEventParser.Parse(
