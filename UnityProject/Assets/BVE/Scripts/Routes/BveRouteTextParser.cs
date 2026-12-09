@@ -58,6 +58,7 @@ public static class BveRouteTextParser
         string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         bool headerFound = false;
         double currentPosition = 0.0;
+        var routeVariables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         for (int lineIndex = 0; lineIndex < lines.Length; lineIndex++)
         {
@@ -85,6 +86,20 @@ public static class BveRouteTextParser
             {
                 string statement = statements[statementIndex].Trim();
                 if (statement.Length == 0) continue;
+
+                string variableDiagnostic;
+                if (BveRouteVariableProcessor.TryApplyNumericAssignment(
+                    statement, routeVariables, out variableDiagnostic))
+                    continue;
+                if (!string.IsNullOrEmpty(variableDiagnostic))
+                {
+                    document.Diagnostics.Add("行 " +
+                        (lineIndex + 1).ToString(CultureInfo.InvariantCulture) +
+                        ": " + variableDiagnostic);
+                    continue;
+                }
+                statement = BveRouteVariableProcessor.ExpandNumericVariables(
+                    statement, routeVariables);
 
                 double distance;
                 if (TryParseDistance(statement, out distance))
