@@ -39,6 +39,7 @@ internal static class Program
             TestBveRouteTimetableParser();
             TestWorldRuntimeRoutePipeline();
             TestScenarioToWorldLaunch();
+            TestScenarioScanSkipsOversizedText();
             TestScenarioSessionWorkflow();
             TestManualVehicleCatalogSelection();
             TestVehiclePickerModel();
@@ -2762,9 +2763,9 @@ internal static class Program
         var tree = new SizedInMemoryScenarioTree();
         tree.Add("huge.txt", new byte[8 * 1024 * 1024 + 1]);
         tree.Add("valid.txt", Encoding.UTF8.GetBytes(
-            "BveTs Scenario 2.00\\nTitle = Valid\\nRoute = map.txt\\nVehicle = vehicle.txt\\n"));
-        tree.Add("map.txt", Encoding.UTF8.GetBytes("BveTs Map 2.02\\n"));
-        tree.Add("vehicle.txt", Encoding.UTF8.GetBytes("BveTs Vehicle 2.00\\n"));
+            "BveTs Scenario 2.00\nTitle = Valid\nRoute = map.txt\nVehicle = vehicle.txt\n"));
+        tree.Add("map.txt", Encoding.UTF8.GetBytes("BveTs Map 2.02\n"));
+        tree.Add("vehicle.txt", Encoding.UTF8.GetBytes("BveTs Vehicle 2.00\n"));
         var found = new List<BveScenarioInfo>();
         var diagnostics = new List<string>();
         var iterator = BveScenarioCatalog.ScanIncrementally(
