@@ -512,8 +512,19 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             statusMessage = found.Count + " 件のシナリオを読み込みました。";
             if (excludedDiagnostics.Count > 0)
+            {
                 statusMessage += " 条件不一致で " + excludedDiagnostics.Count +
                     " 件を除外しました。";
+                // Keep the actual rejection reasons visible even when some
+                // scenarios remain. Otherwise a whole route package can vanish
+                // behind a count-only message and the cause cannot be diagnosed
+                // on an Android device without attaching a debugger.
+                for (int i = 0; i < Math.Min(excludedDiagnostics.Count, 5); i++)
+                    statusMessage += "\n" + excludedDiagnostics[i];
+                if (excludedDiagnostics.Count > 5)
+                    statusMessage += "\nほか " + (excludedDiagnostics.Count - 5) +
+                        " 件も同じ条件で除外されています。";
+            }
         }
     }
 
