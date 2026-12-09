@@ -84,9 +84,10 @@ def main():
     require("Screen.orientation = ScreenOrientation.LandscapeLeft" in ui,
             "Scenario selection UI must request landscape orientation")
     require("選択したシナリオで運転開始" in ui and
-            "GetDefaultRouteIndex(scenario)" in ui and
-            "GetDefaultVehicleIndex(scenario)" in ui,
-            "Scenario selection must start the selected Scenario with its declared Route/Vehicle pair")
+            "GetWeightedRandomRouteIndex(" in ui and
+            "GetWeightedRandomVehicleIndex(" in ui and
+            "scenario, selectionRandom" in ui,
+            "Scenario selection must start the selected Scenario with BVE weighted Route/Vehicle candidates")
     require("車両データが未指定です。" not in ui and
             "車両ファイル検索" not in ui and
             "Vehicle.txt を選択してください。" not in ui,
