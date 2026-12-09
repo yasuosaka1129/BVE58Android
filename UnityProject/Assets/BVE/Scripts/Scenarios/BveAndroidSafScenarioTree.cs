@@ -11,11 +11,13 @@ using UnityEngine;
 /// permission before constructing this class. All returned paths are relative
 /// to that selected tree; this adapter never writes or deletes user files.
 /// </summary>
-public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveScenarioTreeProgress
+public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveScenarioTreeProgress, IBveScenarioFileSizeProvider
 {
     private readonly string treeUriString;
     private readonly Dictionary<string, string> documentUris =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, long> documentSizes =
+        new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
 #if UNITY_ANDROID && !UNITY_EDITOR
     private sealed class SafChildEntry
     {
@@ -135,7 +137,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveS
             resolver = activity.Call<AndroidJavaObject>("getContentResolver");
             childrenUri = documents.CallStatic<AndroidJavaObject>(
                 "buildChildDocumentsUriUsingTree", treeUri, parentDocumentId);
-            string[] projection = { "document_id", "_display_name", "mime_type" };
+            string[] projection = { "document_id", "_display_name", "mime_type", "_size" };
             cursor = resolver.Call<AndroidJavaObject>(
                 "query", childrenUri, projection, null, null, null);
             if (cursor == null)
@@ -144,6 +146,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveS
             int idColumn = cursor.Call<int>("getColumnIndex", "document_id");
             int nameColumn = cursor.Call<int>("getColumnIndex", "_display_name");
             int typeColumn = cursor.Call<int>("getColumnIndex", "mime_type");
+            int sizeColumn = cursor.Call<int>("getColumnIndex", "_size");
             if (idColumn < 0 || nameColumn < 0 || typeColumn < 0)
                 throw new IOException("SAF provider が必要なファイル情報を返しません。");
 
@@ -160,6 +163,8 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveS
                 string documentId = cursor.Call<string>("getString", idColumn);
                 string displayName = cursor.Call<string>("getString", nameColumn);
                 string mimeType = cursor.Call<string>("getString", typeColumn);
+                long sizeBytes = sizeColumn >= 0 && !cursor.Call<bool>("isNull", sizeColumn)
+                    ? cursor.Call<long>("getLong", sizeColumn) : -1L;
                 if (string.IsNullOrWhiteSpace(documentId) ||
                     string.IsNullOrWhiteSpace(displayName) ||
                     displayName == "." || displayName == ".." ||
@@ -285,6 +290,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveS
                 string normalized;
                 if (!TryNormalizeRelativePath(name, out normalized)) continue;
                 documentUris[normalized] = uriString;
+                if (sizeBytes >= 0) documentSizes[normalized] = sizeBytes;
                 rootTextFiles.Add(normalized);
                 yield return normalized;
             }
@@ -303,6 +309,14 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveS
         }
     }
 #endif
+
+    public bool TryGetFileSize(string relativePath, out long sizeBytes)
+    {
+        string normalized;
+        sizeBytes = -1L;
+        if (!TryNormalizeRelativePath(relativePath, out normalized)) return false;
+        return documentSizes.TryGetValue(normalized, out sizeBytes);
+    }
 
     /// <summary>Checks one exact Scenarios-relative path without indexing sibling folders.</summary>
     public bool FileExists(string relativePath)
