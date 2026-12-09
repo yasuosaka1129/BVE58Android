@@ -40,6 +40,12 @@ public static class BveSignalPlacementSceneBuilder
                 if (binding == null || placement == null ||
                     !binding.HasRenderableStructure || binding.Aspect == null)
                     continue;
+                if (!binding.HasResolvedSection)
+                {
+                    Add(diagnostics, Source(placement) +
+                        " Signal.Put の関連閉そくが未解決のため、信号機を配置しません。");
+                    continue;
+                }
 
                 int railIndex;
                 if (!TryResolveRail(placement.TrackKey, trackKeyToRailIndex, out railIndex))
@@ -85,7 +91,7 @@ public static class BveSignalPlacementSceneBuilder
 
                 string signalKey = BuildSignalKey(placement);
                 GameObject aspectRoot = sceneController.GetOrCreateAspectRoot(
-                    signalKey, placement.SectionIndex, binding.Aspect.Index);
+                    signalKey, binding.ResolvedSectionIndex, binding.Aspect.Index);
                 if (aspectRoot == null)
                 {
                     Add(diagnostics, Source(placement) +
