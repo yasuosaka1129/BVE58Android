@@ -16,6 +16,18 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveS
     private readonly string treeUriString;
     private readonly Dictionary<string, string> documentUris =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+#if UNITY_ANDROID && !UNITY_EDITOR
+    private sealed class SafChildEntry
+    {
+        public string DocumentId;
+        public string Uri;
+        public bool IsDirectory;
+    }
+
+    // Cache only directories actually needed by Scenario references.
+    private readonly Dictionary<string, Dictionary<string, SafChildEntry>> childDirectoryCache =
+        new Dictionary<string, Dictionary<string, SafChildEntry>>(StringComparer.Ordinal);
+#endif
     private bool enumerated;
     private bool rootTextFilesEnumerated;
     private readonly List<string> rootTextFiles = new List<string>();
@@ -329,53 +341,22 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveS
 
             for (int segmentIndex = 0; segmentIndex < segments.Length; segmentIndex++)
             {
-                AndroidJavaObject childrenUri = null;
-                AndroidJavaObject cursor = null;
-                try
+                Dictionary<string, SafChildEntry> children;
+                if (!childDirectoryCache.TryGetValue(parentId, out children))
                 {
-                    childrenUri = documents.CallStatic<AndroidJavaObject>(
-                        "buildChildDocumentsUriUsingTree", treeUri, parentId);
-                    string[] projection = { "document_id", "_display_name", "mime_type" };
-                    cursor = resolver.Call<AndroidJavaObject>(
-                        "query", childrenUri, projection, null, null, null);
-                    if (cursor == null) return null;
-                    int idColumn = cursor.Call<int>("getColumnIndex", "document_id");
-                    int nameColumn = cursor.Call<int>("getColumnIndex", "_display_name");
-                    int typeColumn = cursor.Call<int>("getColumnIndex", "mime_type");
-                    if (idColumn < 0 || nameColumn < 0 || typeColumn < 0) return null;
+                    children = QueryChildDirectory(resolver, treeUri, documents, parentId);
+                    childDirectoryCache[parentId] = children;
+                }
 
-                    bool found = false;
-                    while (cursor.Call<bool>("moveToNext"))
-                    {
-                        string name = cursor.Call<string>("getString", nameColumn);
-                        if (!string.Equals(name, segments[segmentIndex],
-                            StringComparison.OrdinalIgnoreCase)) continue;
-                        string documentId = cursor.Call<string>("getString", idColumn);
-                        string mimeType = cursor.Call<string>("getString", typeColumn);
-                        bool isDirectory = string.Equals(mimeType,
-                            "vnd.android.document/directory", StringComparison.OrdinalIgnoreCase);
-                        bool isLast = segmentIndex == segments.Length - 1;
-                        if (isLast)
-                        {
-                            if (isDirectory || string.IsNullOrWhiteSpace(documentId)) return null;
-                            using (AndroidJavaObject documentUri =
-                                documents.CallStatic<AndroidJavaObject>(
-                                    "buildDocumentUriUsingTree", treeUri, documentId))
-                                return documentUri == null ? null :
-                                    documentUri.Call<string>("toString");
-                        }
-                        if (!isDirectory || string.IsNullOrWhiteSpace(documentId)) return null;
-                        parentId = documentId;
-                        found = true;
-                        break;
-                    }
-                    if (!found) return null;
-                }
-                finally
-                {
-                    if (cursor != null) cursor.Dispose();
-                    if (childrenUri != null) childrenUri.Dispose();
-                }
+                SafChildEntry entry;
+                if (!children.TryGetValue(segments[segmentIndex], out entry))
+                    return null;
+
+                bool isLast = segmentIndex == segments.Length - 1;
+                if (isLast) return entry.IsDirectory ? null : entry.Uri;
+                if (!entry.IsDirectory || string.IsNullOrWhiteSpace(entry.DocumentId))
+                    return null;
+                parentId = entry.DocumentId;
             }
             return null;
         }
@@ -392,6 +373,66 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveS
             if (activity != null) activity.Dispose();
         }
     }
+
+    private Dictionary<string, SafChildEntry> QueryChildDirectory(
+        AndroidJavaObject resolver, AndroidJavaObject treeUri,
+        AndroidJavaClass documents, string parentDocumentId)
+    {
+        var children = new Dictionary<string, SafChildEntry>(
+            StringComparer.OrdinalIgnoreCase);
+        AndroidJavaObject childrenUri = null;
+        AndroidJavaObject cursor = null;
+        try
+        {
+            childrenUri = documents.CallStatic<AndroidJavaObject>(
+                "buildChildDocumentsUriUsingTree", treeUri, parentDocumentId);
+            string[] projection = { "document_id", "_display_name", "mime_type" };
+            cursor = resolver.Call<AndroidJavaObject>(
+                "query", childrenUri, projection, null, null, null);
+            if (cursor == null)
+                throw new IOException("Scenarios のフォルダー内容を取得できません: " + parentDocumentId);
+
+            int idColumn = cursor.Call<int>("getColumnIndex", "document_id");
+            int nameColumn = cursor.Call<int>("getColumnIndex", "_display_name");
+            int typeColumn = cursor.Call<int>("getColumnIndex", "mime_type");
+            if (idColumn < 0 || nameColumn < 0 || typeColumn < 0)
+                throw new IOException("SAF provider が必要なファイル情報を返しません。");
+
+            while (cursor.Call<bool>("moveToNext"))
+            {
+                string documentId = cursor.Call<string>("getString", idColumn);
+                string name = cursor.Call<string>("getString", nameColumn);
+                string mimeType = cursor.Call<string>("getString", typeColumn);
+                if (string.IsNullOrWhiteSpace(documentId) ||
+                    string.IsNullOrWhiteSpace(name) || name == "." || name == ".." ||
+                    name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0)
+                    continue;
+
+                bool isDirectory = string.Equals(mimeType,
+                    "vnd.android.document/directory", StringComparison.OrdinalIgnoreCase);
+                AndroidJavaObject documentUri = documents.CallStatic<AndroidJavaObject>(
+                    "buildDocumentUriUsingTree", treeUri, documentId);
+                if (documentUri == null) continue;
+                string uriString;
+                try { uriString = documentUri.Call<string>("toString"); }
+                finally { documentUri.Dispose(); }
+
+                children[name] = new SafChildEntry
+                {
+                    DocumentId = documentId,
+                    Uri = uriString,
+                    IsDirectory = isDirectory
+                };
+            }
+            return children;
+        }
+        finally
+        {
+            if (cursor != null) cursor.Dispose();
+            if (childrenUri != null) childrenUri.Dispose();
+        }
+    }
+
 #endif
 
     public byte[] ReadAllBytes(string relativePath)
