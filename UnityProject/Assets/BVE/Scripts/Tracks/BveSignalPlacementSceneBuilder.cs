@@ -99,7 +99,7 @@ public static class BveSignalPlacementSceneBuilder
                         foundTemplate = structureModels.Models.TryGetValue(
                             modelIndices[modelIndex], out templates);
                     if (!foundTemplate || templates == null ||
-                        templates.Count == 0 || templates[0] == null)
+                        templates.Count == 0)
                     {
                         Add(diagnostics, Source(placement) +
                             " 信号機の Structure モデルがありません: " + modelIndices[modelIndex]);
