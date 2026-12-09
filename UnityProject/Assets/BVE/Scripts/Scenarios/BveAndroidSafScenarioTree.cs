@@ -259,6 +259,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveS
             int idColumn = cursor.Call<int>("getColumnIndex", "document_id");
             int nameColumn = cursor.Call<int>("getColumnIndex", "_display_name");
             int typeColumn = cursor.Call<int>("getColumnIndex", "mime_type");
+            int sizeColumn = cursor.Call<int>("getColumnIndex", "_size");
             if (idColumn < 0 || nameColumn < 0 || typeColumn < 0)
                 throw new IOException("SAF provider が必要なファイル情報を返しません。");
 
@@ -273,6 +274,8 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveS
                 string documentId = cursor.Call<string>("getString", idColumn);
                 string name = cursor.Call<string>("getString", nameColumn);
                 string mimeType = cursor.Call<string>("getString", typeColumn);
+                long sizeBytes = sizeColumn >= 0 && !cursor.Call<bool>("isNull", sizeColumn)
+                    ? cursor.Call<long>("getLong", sizeColumn) : -1L;
                 if (string.IsNullOrWhiteSpace(documentId) ||
                     string.IsNullOrWhiteSpace(name) ||
                     string.Equals(mimeType, "vnd.android.document/directory",
