@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 
 /// <summary>
-/// Parsed references from the official BveTs Vehicle 2.00 file format.
+/// Parsed references from BveTs Vehicle 1.00 and 2.00 files.
 /// This stage resolves file declarations only; it does not execute ATS plugins.
 /// </summary>
 [Serializable]
@@ -42,8 +42,14 @@ public static class BveVehicleFileParser
         new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "PerformanceCurve", "Parameters", "Panel", "Sound",
-            "Ats64", "Ats32", "MotorNoise"
+            "Ats", "Ats64", "Ats32", "MotorNoise"
         };
+
+    public static bool IsSupportedHeader(string header)
+    {
+        return string.Equals(header, "BveTs Vehicle 1.00", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(header, "BveTs Vehicle 2.00", StringComparison.OrdinalIgnoreCase);
+    }
 
     public static BveVehicleFileDocument Parse(string sourcePath, string text)
     {
@@ -79,7 +85,7 @@ public static class BveVehicleFileParser
 
         int colon = headerText.IndexOf(':');
         string format = colon < 0 ? headerText : headerText.Substring(0, colon);
-        if (!string.Equals(format.Trim(), "BveTs Vehicle 2.00", StringComparison.OrdinalIgnoreCase))
+        if (!IsSupportedHeader(format.Trim()))
         {
             result.Diagnostics.Add("未対応の車両ファイルヘッダーです: " + headerText);
             return result;
