@@ -70,6 +70,7 @@ internal static class Program
             TestVehicleTrackPose();
             TestVehicleRuntimeController();
             TestAtsRuntime();
+            TestRouteSafetyEventParser();
             TestScenarioVehicleRuntimeInitialization();
             TestPassengerMotionRuntime();
             TestVehicleControllerPassengerCurveSway();
@@ -3680,6 +3681,70 @@ internal static class Program
             "changing direction at standstill did not preserve the current absolute position");
     }
 
+
+    private static void TestRouteSafetyEventParser()
+    {
+        string map =
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; Section.Begin(0, 1, 2); Section.SetSpeedLimit(25, null, 80); Beacon.Put(3, 0, 123);\\n" +
+            "100; Beacon.Put(4, 1, -7);\\n" +
+            "200; Beacon.Put(2, 0, invalid);\\n";
+        BveRouteDocument document = BveRouteTextParser.Parse("Routes/Safety.map", map);
+        BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
+        BveRouteSafetyEventCatalog catalog = BveRouteSafetyEventParser.Parse(timeline);
+
+        Assert(catalog.Events.Count == 4,
+            "route safety parser did not retain Section and valid Beacon events");
+        Assert(catalog.Events[0].CommandName == "Section.Begin" &&
+            catalog.Events[0].SignalAspectIndexes.Count == 3 &&
+            catalog.Events[0].SignalAspectIndexes[2] == 2,
+            "Section.Begin signal aspect indexes were not preserved");
+        Assert(catalog.Events[1].CommandName == "Section.SetSpeedLimit" &&
+            catalog.Events[1].SignalSpeedLimitsKph.Count == 3 &&
+            catalog.Events[1].SignalSpeedLimitsKph[0].Value == 25.0 &&
+            !catalog.Events[1].SignalSpeedLimitsKph[1].HasValue &&
+            catalog.Events[1].SignalSpeedLimitsKph[2].Value == 80.0,
+            "Section.SetSpeedLimit numeric/null entries were not preserved");
+        Assert(catalog.Events[2].CommandName == "Beacon.Put" &&
+            catalog.Events[2].Type == 3 && catalog.Events[2].Section == 0 &&
+            catalog.Events[2].SendData == 123 &&
+            catalog.Events[2].TrackPosition == 0.0,
+            "Beacon.Put first event values or zero-distance position were not preserved");
+        Assert(catalog.Events[3].Type == 4 &&
+            catalog.Events[3].Section == 1 &&
+            catalog.Events[3].SendData == -7 &&
+            catalog.Events[3].TrackPosition == 100.0,
+            "Beacon.Put second event values or distance were not preserved");
+        Assert(catalog.Diagnostics.Count == 1 &&
+            catalog.Diagnostics[0].Contains("Beacon.Put"),
+            "invalid Beacon.Put did not produce a route-line diagnostic");
+
+        var ats = new BveAtsRuntime();
+        var received = new List<int>();
+        ats.RouteBeaconReceived += delegate(int type, int section, int data)
+        {
+            received.Add(type * 100000 + section * 1000 + data);
+        };
+        var dispatcher = new BveRouteSafetyEventDispatcher(catalog);
+        Assert(dispatcher.AdvanceTo(0.0, ats) == 1 &&
+            ats.RouteBeaconCount == 1 && ats.LastRouteBeaconType == 3 &&
+            ats.LastRouteBeaconSection == 0 && ats.LastRouteBeaconSendData == 123,
+            "route dispatcher did not deliver a beacon at the initial position");
+        Assert(dispatcher.AdvanceTo(100.0, ats) == 1 &&
+            ats.RouteBeaconCount == 2 && ats.LastRouteBeaconType == 4 &&
+            ats.LastRouteBeaconSection == 1 && ats.LastRouteBeaconSendData == -7,
+            "route dispatcher did not deliver a beacon when crossing its position");
+        Assert(dispatcher.AdvanceTo(100.0, ats) == 0 &&
+            dispatcher.AdvanceTo(150.0, ats) == 0 &&
+            ats.RouteBeaconCount == 2 && received.Count == 2,
+            "route dispatcher delivered the same beacon more than once");
+        Assert(dispatcher.AdvanceTo(90.0, ats) == 0,
+            "route dispatcher accepted backwards route movement");
+        dispatcher.Reset();
+        Assert(dispatcher.AdvanceTo(100.0, ats) == 2 &&
+            ats.RouteBeaconCount == 4,
+            "route dispatcher did not replay events after an explicit reset");
+    }
 
     private static void TestAtsRuntime()
     {
