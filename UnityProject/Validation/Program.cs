@@ -3978,6 +3978,35 @@ internal static class Program
                 75.0, 0, out absoluteBlockIndex),
             "unordered block boundaries were used for signal rendering or placement");
 
+        // Invalid aspect references can leave gaps in the emitted state list.
+        // Lookup must still find later sections without assuming dense indices.
+        var sparseStateEvents = new BveRouteSafetyEventCatalog();
+        sparseStateEvents.Events.Add(new BveRouteSafetyEvent
+        {
+            CommandName = "Section.Begin",
+            TrackPosition = 0.0,
+            SignalAspectIndexes = new List<int> { 2, 1, 0 }
+        });
+        sparseStateEvents.Events.Add(new BveRouteSafetyEvent
+        {
+            CommandName = "Section.Begin",
+            TrackPosition = 10.0,
+            SignalAspectIndexes = new List<int> { 99, 1, 0 }
+        });
+        sparseStateEvents.Events.Add(new BveRouteSafetyEvent
+        {
+            CommandName = "Section.Begin",
+            TrackPosition = 20.0,
+            SignalAspectIndexes = new List<int> { 2, 1, 0 }
+        });
+        var sparseStateRuntime = new BveRouteSignalRuntime(
+            sparseStateEvents, aspects);
+        Assert(sparseStateRuntime.Update(15.0) == 2 &&
+            sparseStateRuntime.TryGetSectionState(0, out state) &&
+            !sparseStateRuntime.TryGetSectionState(1, out state) &&
+            sparseStateRuntime.TryGetSectionState(2, out state),
+            "binary search failed when invalid signal references left a gap in section states");
+
         var missingList = new BveRouteSignalRuntime(events,
             new BveSignalAspectLoadResult());
         Assert(missingList.SectionCount == 0 &&
