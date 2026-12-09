@@ -38,6 +38,11 @@ public sealed class BveAtsRuntime
     public double TargetSpeedKph { get; private set; }
     public double DistanceToTargetM { get; private set; }
     public double PermittedSpeedKph { get; private set; }
+    public int RouteBeaconCount { get; private set; }
+    public int LastRouteBeaconType { get; private set; }
+    public int LastRouteBeaconSection { get; private set; }
+    public int LastRouteBeaconSendData { get; private set; }
+    public event Action<int, int, int> RouteBeaconReceived;
     public string Status
     {
         get
@@ -92,6 +97,23 @@ public sealed class BveAtsRuntime
             return false;
         IsEmergencyBrakeLatched = true;
         IsPatternBrakeActive = false;
+        return true;
+    }
+
+    /// <summary>
+    /// Delivers the exact data from a BVE Beacon.Put event. Beacon type
+    /// meanings are vehicle/plugin-specific, so this method records and
+    /// forwards the values without inventing a type-to-ATS mapping.
+    /// </summary>
+    public bool NotifyRouteBeacon(int type, int section, int sendData)
+    {
+        LastRouteBeaconType = type;
+        LastRouteBeaconSection = section;
+        LastRouteBeaconSendData = sendData;
+        RouteBeaconCount++;
+        Action<int, int, int> handler = RouteBeaconReceived;
+        if (handler != null)
+            handler(type, section, sendData);
         return true;
     }
 
