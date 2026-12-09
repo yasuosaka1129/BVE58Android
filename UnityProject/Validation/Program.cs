@@ -3911,6 +3911,7 @@ internal static class Program
         var modelCatalog = new BveStructureModelLoadResult();
         modelCatalog.StructureKeyToIndex["red"] = 7;
         modelCatalog.StructureKeyToIndex["glare-red"] = 8;
+        modelCatalog.StructureKeyToIndex["yellow"] = 9;
         modelCatalog.Models[7] = new List<UnityEngine.GameObject>
         {
             new UnityEngine.GameObject("red signal model")
@@ -3918,6 +3919,10 @@ internal static class Program
         modelCatalog.Models[8] = new List<UnityEngine.GameObject>
         {
             new UnityEngine.GameObject("red glare model")
+        };
+        modelCatalog.Models[9] = new List<UnityEngine.GameObject>
+        {
+            new UnityEngine.GameObject("yellow signal model")
         };
         // The fixture above has a primary structure but no glare row. Add the
         // glare key explicitly to verify both model lists are resolved.
