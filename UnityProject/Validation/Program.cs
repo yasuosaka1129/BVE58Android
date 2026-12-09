@@ -4157,14 +4157,19 @@ internal static class Program
             PowerNotchCount = 5,
             BrakeNotchCount = 8
         };
+        // Keep this route fixture focused on safety command parsing.
+        // Track geometry is supplied independently to the vehicle controller.
         BveRouteDocument signalRouteDocument = BveRouteTextParser.Parse(
             "route.map",
-            "BveTs Map 2.02:utf-8\n" +
-            "0; .Rail(0); Section.Begin(2, 1, 0); Section.SetSpeedLimit(0, 80, null)\n" +
-            "100; .Rail(0)\n");
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; Section.Begin(2, 1, 0); Section.SetSpeedLimit(0, 80, null)\\n" +
+            "100; Section.Begin(2, 1, 0); Section.SetSpeedLimit(0, 80, null)\\n");
         BveRouteSafetyEventCatalog routeSafetyEvents =
             BveRouteSafetyEventParser.Parse(
                 BveRouteTimelineBuilder.Build(signalRouteDocument));
+        Assert(routeSafetyEvents.Events.Count == 4,
+            "scenario fixture did not preserve Section.Begin and speed-limit events: " +
+            routeSafetyEvents.Events.Count);
         var routeSignalAspects = new BveSignalAspectLoadResult();
         routeSignalAspects.Lists.Add(BveSignalAspectListParser.Parse(
             "Signals/Aspects.txt",
