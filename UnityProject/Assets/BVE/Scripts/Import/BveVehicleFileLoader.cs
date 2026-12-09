@@ -40,10 +40,16 @@ public static class BveVehicleFileLoader
         string header;
         try
         {
-            if (BveTextEncodingDecoder.IsLikelyUtf16(bytes))
+            bool hasBom = (bytes.Length >= 3 &&
+                bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) ||
+                (bytes.Length >= 2 &&
+                ((bytes[0] == 0xFF && bytes[1] == 0xFE) ||
+                 (bytes[0] == 0xFE && bytes[1] == 0xFF)));
+            if (hasBom || BveTextEncodingDecoder.IsLikelyUtf16(bytes))
             {
-                string utf16Text = BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
-                return BveVehicleFileParser.Parse(normalizedPath, utf16Text);
+                string detectedText =
+                    BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
+                return BveVehicleFileParser.Parse(normalizedPath, detectedText);
             }
 
             int offset = bytes.Length >= 3 && bytes[0] == 0xEF &&
