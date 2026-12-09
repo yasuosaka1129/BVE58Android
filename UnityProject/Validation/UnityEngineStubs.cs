@@ -179,8 +179,9 @@ namespace UnityEngine
             new Dictionary<Type, object>();
         public Transform transform { get; } = new Transform();
         public string tag;
+        public bool activeSelf { get; private set; } = true;
         public GameObject(string name) { }
-        public void SetActive(bool active) { }
+        public void SetActive(bool active) { activeSelf = active; }
         public T AddComponent<T>() where T : new()
         {
             T component = new T();
