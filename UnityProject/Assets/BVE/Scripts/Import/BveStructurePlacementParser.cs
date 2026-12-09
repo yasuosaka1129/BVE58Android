@@ -309,7 +309,7 @@ public static class BveStructurePlacementParser
         key = value == null ? string.Empty : value.Trim();
         if (key.Length >= 2 &&
             ((key[0] == '"' && key[key.Length - 1] == '"') ||
-             (key[0] == '\'' && key[key.Length - 1] == '\''))
+             (key[0] == '\'' && key[key.Length - 1] == '\'')))
             key = key.Substring(1, key.Length - 2);
         return key.Length > 0 && key.Length <= 256;
     }
