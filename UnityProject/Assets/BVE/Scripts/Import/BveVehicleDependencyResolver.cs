@@ -295,6 +295,8 @@ public static class BveVehicleDependencyResolver
              (bytes[0] == 0xFE && bytes[1] == 0xFF)));
         if (hasBom)
             return BveTextEncodingDecoder.DecodeAuto(bytes, "utf-8");
+        if (BveTextEncodingDecoder.IsLikelyUtf16(bytes))
+            return BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
 
         int lineEnd = 0;
         while (lineEnd < bytes.Length && bytes[lineEnd] != 0x0A &&
