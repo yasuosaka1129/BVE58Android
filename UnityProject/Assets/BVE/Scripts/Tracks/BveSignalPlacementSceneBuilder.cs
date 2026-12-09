@@ -106,38 +106,44 @@ public static class BveSignalPlacementSceneBuilder
                         continue;
                     }
 
-                    GameObject template = templates[0];
-                    MeshFilter sourceFilter = template.GetComponent<MeshFilter>();
-                    MeshRenderer sourceRenderer = template.GetComponent<MeshRenderer>();
-                    if (sourceFilter == null || sourceFilter.sharedMesh == null)
+                    for (int templateIndex = 0;
+                        templateIndex < templates.Count; templateIndex++)
                     {
-                        Add(diagnostics, Source(placement) +
-                            " 信号機モデルに MeshFilter がありません: " + modelIndices[modelIndex]);
-                        continue;
+                        GameObject template = templates[templateIndex];
+                        if (template == null) continue;
+                        MeshFilter sourceFilter = template.GetComponent<MeshFilter>();
+                        MeshRenderer sourceRenderer = template.GetComponent<MeshRenderer>();
+                        if (sourceFilter == null || sourceFilter.sharedMesh == null)
+                        {
+                            Add(diagnostics, Source(placement) +
+                                " 信号機モデルに MeshFilter がありません: " + modelIndices[modelIndex]);
+                            continue;
+                        }
+
+                        var instance = new GameObject(
+                            "Signal " + binding.Aspect.Key + " Structure " +
+                            modelIndices[modelIndex] + " Mesh " + templateIndex +
+                            " @" + placement.TrackPosition + "m");
+                        instance.transform.SetParent(root.transform, false);
+                        instance.transform.position = new Vector3(
+                            (float)position.X, (float)position.Y, (float)position.Z);
+                        instance.transform.rotation = Quaternion.LookRotation(
+                            new Vector3((float)forward.X, (float)forward.Y, (float)forward.Z),
+                            new Vector3((float)up.X, (float)up.Y, (float)up.Z));
+                        if (placement.HasBveOrientation)
+                            instance.transform.rotation =
+                                instance.transform.rotation * Quaternion.Euler(
+                                    (float)placement.RotationX,
+                                    (float)placement.RotationY,
+                                    (float)placement.RotationZ);
+
+                        instance.AddComponent<MeshFilter>().sharedMesh = sourceFilter.sharedMesh;
+                        MeshRenderer renderer = instance.AddComponent<MeshRenderer>();
+                        if (sourceRenderer != null)
+                            renderer.sharedMaterials = sourceRenderer.sharedMaterials;
+                        BveShadowRuntime.ConfigureRenderer(renderer);
+                        createdCount++;
                     }
-
-                    var instance = new GameObject(
-                        "Signal " + binding.Aspect.Key + " Structure " +
-                        modelIndices[modelIndex] + " @" + placement.TrackPosition + "m");
-                    instance.transform.SetParent(root.transform, false);
-                    instance.transform.position = new Vector3(
-                        (float)position.X, (float)position.Y, (float)position.Z);
-                    instance.transform.rotation = Quaternion.LookRotation(
-                        new Vector3((float)forward.X, (float)forward.Y, (float)forward.Z),
-                        new Vector3((float)up.X, (float)up.Y, (float)up.Z));
-                    if (placement.HasBveOrientation)
-                        instance.transform.rotation =
-                            instance.transform.rotation * Quaternion.Euler(
-                                (float)placement.RotationX,
-                                (float)placement.RotationY,
-                                (float)placement.RotationZ);
-
-                    instance.AddComponent<MeshFilter>().sharedMesh = sourceFilter.sharedMesh;
-                    MeshRenderer renderer = instance.AddComponent<MeshRenderer>();
-                    if (sourceRenderer != null)
-                        renderer.sharedMaterials = sourceRenderer.sharedMaterials;
-                    BveShadowRuntime.ConfigureRenderer(renderer);
-                    createdCount++;
                 }
             }
 
