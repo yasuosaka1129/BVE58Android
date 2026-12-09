@@ -25,6 +25,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public int LastTravelDirection { get; private set; }
     public BVE.Unity.BveVehicleAudioRuntime AudioRuntime { get; private set; }
     public BveVehiclePerformanceLoader.Result VehiclePerformance { get; private set; }
+    public BveAtsRuntime AtsRuntime { get; private set; }
     public BveVehicleStepControlState PowerStepState { get; private set; }
     public BveVehicleStepControlState BrakeStepState { get; private set; }
     public BveVehiclePerformanceSample LastPowerSample { get; private set; }
@@ -385,6 +386,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             return false;
 
         VehicleObject = vehicleObject;
+        AtsRuntime = new BveAtsRuntime();
         AudioRuntime = vehicleObject.GetComponent<BVE.Unity.BveVehicleAudioRuntime>();
         RailGeometry = railGeometry;
         RouteStartTrackPosition = routeStartTrackPosition;
@@ -445,6 +447,36 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         Direction = direction;
     }
 
+    public void SetAtsMode(BveAtsMode mode)
+    {
+        if (AtsRuntime == null) AtsRuntime = new BveAtsRuntime();
+        AtsRuntime.SetMode(mode);
+    }
+
+    public bool SetAtsSignalAspect(BveAtsSignalAspect aspect)
+    {
+        if (AtsRuntime == null) AtsRuntime = new BveAtsRuntime();
+        return AtsRuntime.SetSignalAspect(aspect);
+    }
+
+    public bool NotifyAtsStopSignalBeacon()
+    {
+        if (AtsRuntime == null) AtsRuntime = new BveAtsRuntime();
+        return AtsRuntime.NotifyStopSignalBeacon();
+    }
+
+    public bool SetAtsSpeedPattern(double targetSpeedKph, double distanceMeters)
+    {
+        if (AtsRuntime == null) AtsRuntime = new BveAtsRuntime();
+        return AtsRuntime.SetSpeedPattern(targetSpeedKph, distanceMeters);
+    }
+
+    public bool ResetAts()
+    {
+        return AtsRuntime != null && MotionState != null &&
+            AtsRuntime.TryReset(MotionState.SpeedMps);
+    }
+
     /// <summary>Advances motion and updates the visible vehicle transform atomically.</summary>
     public bool Step(double deltaTimeSeconds, out string diagnostic)
     {
@@ -455,6 +487,14 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             diagnostic = "車両ランタイムが初期化されていません。";
             return false;
         }
+
+        if (AtsRuntime == null) AtsRuntime = new BveAtsRuntime();
+        AtsRuntime.Update(MotionState.SpeedMps,
+            MotionConfig.MaximumBrakeDecelerationMps2);
+        bool atsBrakeOverride = AtsRuntime.IsBrakeInterventionActive;
+        int effectivePowerNotch = atsBrakeOverride ? 0 : PowerNotch;
+        int effectiveBrakeNotch = atsBrakeOverride
+            ? MotionConfig.BrakeNotchCount : BrakeNotch;
 
         BveVehicleStepControlState nextPowerStep = PowerStepState;
         BveVehicleStepControlState nextBrakeStep = BrakeStepState;
@@ -467,7 +507,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             {
                 if (nextPowerStep == null) nextPowerStep = new BveVehicleStepControlState();
                 if (!BveVehicleStepController.TryAdvance(
-                    powerParameters, nextPowerStep, PowerNotch, deltaTimeSeconds,
+                    powerParameters, nextPowerStep, effectivePowerNotch, deltaTimeSeconds,
                     out nextPowerStep, out diagnostic))
                     return false;
             }
@@ -479,14 +519,14 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             {
                 if (nextBrakeStep == null) nextBrakeStep = new BveVehicleStepControlState();
                 if (!BveVehicleStepController.TryAdvance(
-                    brakeParameters, nextBrakeStep, BrakeNotch, deltaTimeSeconds,
+                    brakeParameters, nextBrakeStep, effectiveBrakeNotch, deltaTimeSeconds,
                     out nextBrakeStep, out diagnostic))
                     return false;
             }
             else if (nextBrakeStep == null)
                 nextBrakeStep = new BveVehicleStepControlState();
 
-            if (PowerNotch > 0 &&
+            if (effectivePowerNotch > 0 &&
                 !BveVehiclePerformanceEvaluator.TryEvaluate(
                     VehiclePerformance, "Power",
                     MotionState.SpeedMps * 3.6,
@@ -494,7 +534,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
                     LoadCompensatingEnabled ? LoadCompensationRatio : 0.0,
                     out nextPowerSample, out diagnostic))
                 return false;
-            if (BrakeNotch > 0 &&
+            if (effectiveBrakeNotch > 0 &&
                 !BveVehiclePerformanceEvaluator.TryEvaluate(
                     VehiclePerformance, "Brake",
                     MotionState.SpeedMps * 3.6,
@@ -517,7 +557,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
                 return false;
         }
         else if (!BveVehicleMotionModel.TryStep(
-            MotionConfig, MotionState, PowerNotch, BrakeNotch,
+            MotionConfig, MotionState, effectivePowerNotch, effectiveBrakeNotch,
             Direction, deltaTimeSeconds, out nextState, out diagnostic))
             return false;
 
