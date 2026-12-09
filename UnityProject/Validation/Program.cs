@@ -3863,6 +3863,16 @@ internal static class Program
             state.OccupiedBlocksAhead == 0 &&
             state.AspectKey == "Stop",
             "long-route signal calculation returned incorrect occupied-block aspects");
+        Assert(longRouteRuntime.Update(100.0, 20485.0) == longRouteSectionCount &&
+            longRouteRuntime.TryGetSectionState(0, out state) &&
+            state.AspectKey == "Clear" &&
+            longRouteRuntime.TryGetSectionState(10, out state) &&
+            state.AspectKey == "Stop" &&
+            longRouteRuntime.TryGetSectionState(2048, out state) &&
+            state.AspectKey == "Stop" &&
+            longRouteRuntime.TryGetSectionState(2049, out state) &&
+            state.AspectKey == "Clear",
+            "long-route consist interval did not resolve its first and last occupied blocks");
 
         Assert(runtime.TryResolveSectionIndex(150.0, -1, out absoluteBlockIndex) &&
             absoluteBlockIndex == 0,
@@ -4000,6 +4010,20 @@ internal static class Program
         });
         Assert(stop.activeSelf && !caution.activeSelf && !clear.activeSelf,
             "signal scene did not switch from caution to stop");
+
+        controller.ApplyStates(new List<BveRouteSignalState>
+        {
+            new BveRouteSignalState
+            {
+                SectionIndex = 0,
+                AspectIndex = 3,
+                AspectKey = "Restricted"
+            }
+        });
+        GameObject lateRegisteredAspect = controller.GetOrCreateAspectRoot(
+            "signal-0", 0, 3);
+        Assert(lateRegisteredAspect != null && lateRegisteredAspect.activeSelf,
+            "a newly registered model did not inherit the current active aspect");
 
         controller.ApplyStates(null);
         Assert(!stop.activeSelf && !caution.activeSelf && !clear.activeSelf,
