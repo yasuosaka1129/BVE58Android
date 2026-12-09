@@ -80,15 +80,12 @@ public static class BveStructurePlacementTransform
         BveRouteVector3 tangent = Lerp(a.Tangent, b.Tangent, t).Normalized;
         if (placement.HasBveOrientation && placement.Span > 1e-6)
         {
-            BveRouteVector3 chordStart, chordEnd;
-            double halfSpan = placement.Span * 0.5;
-            if (!TrySamplePosition(geometry, geometryDistance - halfSpan, out chordStart) ||
-                !TrySamplePosition(geometry, geometryDistance + halfSpan, out chordEnd))
+            if (!TrySampleChordTangent(
+                geometry, geometryDistance, placement.Span, out tangent))
             {
-                diagnostic = "Structure.Put の span に必要な弦の両端が Rail geometry の範囲外です。";
+                diagnostic = "Structure.Put の span に指定された長さの弦を Rail geometry 内で作成できません。";
                 return false;
             }
-            tangent = (chordEnd - chordStart).Normalized;
         }
         BveRouteVector3 interpolatedNormal = Lerp(a.Normal, b.Normal, t);
 
@@ -189,6 +186,53 @@ public static class BveStructurePlacementTransform
             return false;
         }
         return true;
+    }
+
+    private static bool TrySampleChordTangent(
+        BveTrackRailGeometry geometry,
+        double centerDistance,
+        double chordLength,
+        out BveRouteVector3 tangent)
+    {
+        tangent = new BveRouteVector3();
+        if (geometry == null || geometry.Samples == null ||
+            geometry.Samples.Count == 0 || !IsFinite(chordLength) || chordLength <= 0.0)
+            return false;
+
+        double minDistance = geometry.Samples[0].TrackPosition;
+        double maxDistance = geometry.Samples[geometry.Samples.Count - 1].TrackPosition;
+        double availableHalfArc = Math.Min(
+            centerDistance - minDistance, maxDistance - centerDistance);
+        if (availableHalfArc <= 0.0) return false;
+
+        double low = 0.0;
+        double high = Math.Min(chordLength, availableHalfArc);
+        BveRouteVector3 start, end;
+        if (!TrySamplePosition(geometry, centerDistance - high, out start) ||
+            !TrySamplePosition(geometry, centerDistance + high, out end) ||
+            (end - start).Magnitude < chordLength - 1e-5)
+            return false;
+
+        // Find the arc half-length whose endpoint separation equals the
+        // requested chord length. This avoids treating span as an arc length
+        // on curved track.
+        for (int i = 0; i < 40; i++)
+        {
+            double middle = (low + high) * 0.5;
+            if (!TrySamplePosition(geometry, centerDistance - middle, out start) ||
+                !TrySamplePosition(geometry, centerDistance + middle, out end))
+                return false;
+            double measuredChord = (end - start).Magnitude;
+            if (measuredChord < chordLength) low = middle;
+            else high = middle;
+        }
+
+        double halfArc = (low + high) * 0.5;
+        if (!TrySamplePosition(geometry, centerDistance - halfArc, out start) ||
+            !TrySamplePosition(geometry, centerDistance + halfArc, out end))
+            return false;
+        tangent = (end - start).Normalized;
+        return IsFiniteVector(tangent) && tangent.Magnitude > 0.5;
     }
 
     private static bool TrySamplePosition(
