@@ -296,6 +296,7 @@ public sealed class BveScenarioSession
         if (scenario == null)
             return "シナリオ情報がありません。";
 
+        var failures = new List<string>();
         int usableRoutes = 0;
         if (scenario.Routes != null && scenario.ResolvedRoutes != null &&
             scenario.ResolvedRoutes.Count == scenario.Routes.Count)
