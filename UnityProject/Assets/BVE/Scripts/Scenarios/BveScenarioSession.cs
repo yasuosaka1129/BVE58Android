@@ -330,7 +330,44 @@ public sealed class BveScenarioSession
             }
         }
         if (usableVehicles == 0)
-            failures.Add("利用できる BveTs Vehicle 2.00 形式の Vehicle 候補がありません。");
+        {
+            string vehicleFailure = "利用できる BveTs Vehicle 2.00 形式の Vehicle 候補がありません。";
+            var details = new List<string>();
+            if (scenario.Vehicles != null)
+            {
+                for (int i = 0; i < scenario.Vehicles.Count && details.Count < 4; i++)
+                {
+                    BveScenarioReference declared = scenario.Vehicles[i];
+                    BveResolvedReference resolved = scenario.ResolvedVehicles != null &&
+                        i < scenario.ResolvedVehicles.Count
+                        ? scenario.ResolvedVehicles[i] : null;
+                    string path = resolved != null && !string.IsNullOrWhiteSpace(resolved.ResolvedPath)
+                        ? resolved.ResolvedPath
+                        : (declared == null ? "(参照先不明)" : declared.Path);
+                    string reason = resolved == null
+                        ? "参照結果がありません。"
+                        : (!resolved.Exists
+                            ? (resolved.Diagnostic ?? "参照先を確認できません。")
+                            : "ファイルは見つかりましたが、Vehicle 2.00 として登録されませんでした。");
+
+                    // Include the parser/decoder's concrete diagnostic when available.
+                    for (int d = 0; d < vehicleCatalogDiagnostics.Count; d++)
+                    {
+                        string diagnostic = vehicleCatalogDiagnostics[d];
+                        if (!string.IsNullOrEmpty(diagnostic) &&
+                            diagnostic.IndexOf(path, StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            reason = diagnostic;
+                            break;
+                        }
+                    }
+                    details.Add("Vehicle確認: " + path + " / " + reason);
+                }
+            }
+            if (details.Count > 0)
+                vehicleFailure += " " + string.Join(" | ", details.ToArray());
+            failures.Add(vehicleFailure);
+        }
 
         return failures.Count == 0 ? string.Empty :
             string.Join(" / ", failures.ToArray());
