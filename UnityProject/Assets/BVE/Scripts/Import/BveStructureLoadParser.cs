@@ -19,10 +19,19 @@ public sealed class BveStructureLoadDeclaration
     public double TrackPosition;
 }
 
+public sealed class BveStructureListReference
+{
+    public string ListPath;
+    public string SourcePath;
+    public int LineNumber;
+}
+
 public sealed class BveStructureLoadCatalog
 {
     public readonly Dictionary<int, BveStructureLoadDeclaration> Declarations =
         new Dictionary<int, BveStructureLoadDeclaration>();
+    public readonly List<BveStructureListReference> StructureLists =
+        new List<BveStructureListReference>();
     public readonly List<string> Diagnostics = new List<string>();
 }
 
@@ -48,6 +57,19 @@ public static class BveStructureLoadParser
 
         foreach (BveStructureLoadInput input in inputs)
         {
+            BveStructureListReference listReference;
+            string listDiagnostic;
+            if (TryParseListReference(input, out listReference, out listDiagnostic))
+            {
+                catalog.StructureLists.Add(listReference);
+                continue;
+            }
+            if (!string.IsNullOrEmpty(listDiagnostic))
+            {
+                catalog.Diagnostics.Add(listDiagnostic);
+                continue;
+            }
+
             BveStructureLoadDeclaration declaration;
             string diagnostic;
             if (!TryParse(input, out declaration, out diagnostic))
@@ -66,6 +88,58 @@ public static class BveStructureLoadParser
             catalog.Declarations.Add(declaration.Index, declaration);
         }
         return catalog;
+    }
+
+    private static bool TryParseListReference(
+        BveStructureLoadInput input,
+        out BveStructureListReference reference,
+        out string diagnostic)
+    {
+        reference = null;
+        diagnostic = string.Empty;
+        if (input == null || string.IsNullOrWhiteSpace(input.CommandText))
+            return false;
+
+        string text = input.CommandText.Trim();
+        if (text.StartsWith(".", StringComparison.Ordinal))
+            text = text.Substring(1).TrimStart();
+        const string name = "Structure.Load";
+        if (!text.StartsWith(name, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        int open = name.Length;
+        while (open < text.Length && char.IsWhiteSpace(text[open])) open++;
+        if (open >= text.Length || text[open] != '(') return false;
+
+        int close;
+        List<string> arguments;
+        if (!TryReadArguments(text, open, out close, out arguments, out diagnostic))
+        {
+            diagnostic = FormatSource(input) + " " + diagnostic;
+            return false;
+        }
+        if (close != text.Length - 1)
+        {
+            diagnostic = FormatSource(input) +
+                " Structure.Load の後ろに未対応の文字列があります。";
+            return false;
+        }
+        if (arguments.Count != 1) return false;
+
+        string path;
+        if (!TryNormalizeModelPath(arguments[0], out path, out diagnostic))
+        {
+            diagnostic = FormatSource(input) + " " + diagnostic;
+            return false;
+        }
+
+        reference = new BveStructureListReference
+        {
+            ListPath = path,
+            SourcePath = input.SourcePath ?? string.Empty,
+            LineNumber = input.LineNumber
+        };
+        return true;
     }
 
     public static BveStructureLoadCatalog ParseDocument(BveRouteDocument document)
@@ -264,7 +338,7 @@ public static class BveStructureLoadParser
         if (arguments.Count != 2)
         {
             diagnostic = FormatSource(input) +
-                " Structure.Load は index と filename の2引数が必要です。";
+                " Structure.Load は旧形式なら index と filename の2引数、BVE 5.8形式なら filename の1引数が必要です。";
             return false;
         }
 
