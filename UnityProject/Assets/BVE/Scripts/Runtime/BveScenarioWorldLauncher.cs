@@ -227,12 +227,14 @@ public static class BveScenarioWorldLauncher
         }
 
         // Resolve each Signal.Put placement to the named models loaded from
-        // Signal.Load / Structure.Load. This does not yet create animated
-        // signal heads or calculate live aspects from section occupancy.
+        // Signal.Load / Structure.Load and map its relative section reference
+        // to the route's absolute block topology. Live aspects are updated by
+        // the vehicle controller while the train moves.
         if (result.SignalPlacements != null)
         {
             var routeSignalTopology = new BveRouteSignalRuntime(
                 result.RouteSafetyEvents, result.SignalAspects);
+            result.Diagnostics.AddRange(routeSignalTopology.Diagnostics);
             result.SignalStructureBindings = BveSignalStructureResolver.Resolve(
                 result.SignalPlacements,
                 result.SignalAspects,
