@@ -252,43 +252,60 @@ public sealed class BveScenarioSession
         if (scenario == null)
             return "シナリオ情報がありません。";
 
+        var failures = new List<string>();
         if (scenario.Routes == null || scenario.Routes.Count == 0 ||
             scenario.ResolvedRoutes == null ||
             scenario.ResolvedRoutes.Count != scenario.Routes.Count)
-            return "Route の参照がありません、または解決できません。";
-
-        for (int i = 0; i < scenario.ResolvedRoutes.Count; i++)
+            failures.Add("Route の参照がありません、または候補数が一致しません。");
+        else
         {
-            BveResolvedReference route = scenario.ResolvedRoutes[i];
-            if (route == null || !route.Exists ||
-                string.IsNullOrWhiteSpace(route.ResolvedPath) ||
-                float.IsNaN(route.Weight) || float.IsInfinity(route.Weight) ||
-                route.Weight < 0f)
-                return route != null && !string.IsNullOrEmpty(route.Diagnostic)
-                    ? route.Diagnostic : "Route の参照先が不足しています。";
+            for (int i = 0; i < scenario.ResolvedRoutes.Count; i++)
+            {
+                BveResolvedReference route = scenario.ResolvedRoutes[i];
+                if (route != null && route.Exists &&
+                    !string.IsNullOrWhiteSpace(route.ResolvedPath) &&
+                    !float.IsNaN(route.Weight) && !float.IsInfinity(route.Weight) &&
+                    route.Weight >= 0f)
+                    continue;
+
+                string detail = route == null ? string.Empty : route.Diagnostic;
+                if (string.IsNullOrEmpty(detail))
+                    detail = "Route: " + (route == null
+                        ? scenario.Routes[i].Path : route.OriginalPath);
+                failures.Add(detail);
+            }
         }
 
         if (scenario.Vehicles == null || scenario.Vehicles.Count == 0 ||
             scenario.ResolvedVehicles == null ||
             scenario.ResolvedVehicles.Count != scenario.Vehicles.Count)
-            return "Vehicle の指定がありません、または解決できません。";
-
-        for (int i = 0; i < scenario.ResolvedVehicles.Count; i++)
+            failures.Add("Vehicle の指定がありません、または候補数が一致しません。");
+        else
         {
-            BveResolvedReference vehicle = scenario.ResolvedVehicles[i];
-            if (vehicle == null || !vehicle.Exists ||
-                string.IsNullOrWhiteSpace(vehicle.ResolvedPath) ||
-                float.IsNaN(vehicle.Weight) || float.IsInfinity(vehicle.Weight) ||
-                vehicle.Weight < 0f)
-                return vehicle != null && !string.IsNullOrEmpty(vehicle.Diagnostic)
-                    ? vehicle.Diagnostic : "Vehicle の参照先が不足しています。";
+            for (int i = 0; i < scenario.ResolvedVehicles.Count; i++)
+            {
+                BveResolvedReference vehicle = scenario.ResolvedVehicles[i];
+                if (vehicle == null || !vehicle.Exists ||
+                    string.IsNullOrWhiteSpace(vehicle.ResolvedPath) ||
+                    float.IsNaN(vehicle.Weight) || float.IsInfinity(vehicle.Weight) ||
+                    vehicle.Weight < 0f)
+                {
+                    string detail = vehicle == null ? string.Empty : vehicle.Diagnostic;
+                    if (string.IsNullOrEmpty(detail))
+                        detail = "Vehicle: " + (vehicle == null
+                            ? scenario.Vehicles[i].Path : vehicle.OriginalPath);
+                    failures.Add(detail);
+                    continue;
+                }
 
-            if (!BveVehicleCatalog.ContainsPath(vehicleFiles, vehicle.ResolvedPath))
-                return "有効な BveTs Vehicle 2.00 形式の Vehicle.txt がありません: " +
-                    vehicle.ResolvedPath;
+                if (!BveVehicleCatalog.ContainsPath(vehicleFiles, vehicle.ResolvedPath))
+                    failures.Add("有効な BveTs Vehicle 2.00 形式の Vehicle.txt がありません: " +
+                        vehicle.ResolvedPath);
+            }
         }
 
-        return string.Empty;
+        return failures.Count == 0 ? string.Empty :
+            string.Join(" / ", failures.ToArray());
     }
 
     /// <summary>
