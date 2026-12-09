@@ -1472,8 +1472,13 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             return;
         }
 
-        int routeIndex = BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(scenario);
-        int vehicleIndex = BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(scenario);
+        // BVE 5.8 chooses one Route and one Vehicle independently at
+        // scenario start, using each candidate's declared weight.
+        var selectionRandom = new System.Random();
+        int routeIndex = BveScenarioLaunchPlanBuilder.GetWeightedRandomRouteIndex(
+            scenario, selectionRandom);
+        int vehicleIndex = BveScenarioLaunchPlanBuilder.GetWeightedRandomVehicleIndex(
+            scenario, selectionRandom);
         if (routeIndex < 0 || vehicleIndex < 0)
         {
             statusMessage = "このシナリオはRouteまたはVehicleの参照先が不足しているため起動できません。";
