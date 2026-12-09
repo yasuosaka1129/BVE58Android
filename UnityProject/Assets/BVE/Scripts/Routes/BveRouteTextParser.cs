@@ -58,7 +58,6 @@ public static class BveRouteTextParser
         string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         bool headerFound = false;
         double currentPosition = 0.0;
-        bool hasPosition = false;
 
         for (int lineIndex = 0; lineIndex < lines.Length; lineIndex++)
         {
@@ -98,17 +97,14 @@ public static class BveRouteTextParser
                     }
 
                     currentPosition = distance;
-                    hasPosition = true;
                     continue;
                 }
 
-                if (!hasPosition)
-                {
-                    document.Diagnostics.Add("コマンドより前に距離指定がありません（行 " +
-                        (lineIndex + 1).ToString(CultureInfo.InvariantCulture) + "）。");
-                    continue;
-                }
-
+                // BVE map files may declare global settings and command
+                // context (for example, With Structure / Structure.Load)
+                // before the first explicit distance marker. BVE's initial
+                // track position is zero, so retain those commands at 0 m
+                // instead of rejecting them as malformed.
                 List<string> chainSegments;
                 string chainDiagnostic;
                 bool chainValid = BveRouteCommandChainTokenizer.TrySplit(
