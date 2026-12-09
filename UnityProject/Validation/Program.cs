@@ -71,6 +71,7 @@ internal static class Program
             TestVehicleRuntimeController();
             TestAtsRuntime();
             TestRouteSafetyEventParser();
+            TestRouteSignalRuntime();
             TestSignalAspectListParser();
             TestSignalPlacementParser();
             TestScenarioVehicleRuntimeInitialization();
@@ -3755,6 +3756,71 @@ internal static class Program
         Assert(dispatcher.AdvanceTo(0.0, ats) == 0 &&
             ats.RouteBeaconCount == 5,
             "route dispatcher duplicated a reverse-direction beacon");
+    }
+
+    private static void TestRouteSignalRuntime()
+    {
+        string routeText =
+            "BveTs Map 2.02:utf-8\n" +
+            "0; Section.Begin(2, 1, 0); Section.SetSpeedLimit(120, 80, 0)\n" +
+            "100; Section.Begin(2, 1, 0); Section.SetSpeedLimit(120, 80, 0)\n" +
+            "200; Section.Begin(2, 1, 0); Section.SetSpeedLimit(120, 80, 0)\n";
+        BveRouteDocument route = BveRouteTextParser.Parse(
+            "Routes/Blocks.map", routeText);
+        BveRouteSafetyEventCatalog events = BveRouteSafetyEventParser.Parse(
+            BveRouteTimelineBuilder.Build(route));
+        BveSignalAspectListDocument aspectList = BveSignalAspectListParser.Parse(
+            "Signals/Aspects.txt",
+            "BveTs Signal Aspects List 2.00:UTF-8\n" +
+            "Stop,red\nCaution,yellow\nClear,green\n");
+        var aspects = new BveSignalAspectLoadResult();
+        aspects.Lists.Add(aspectList);
+
+        var runtime = new BveRouteSignalRuntime(events, aspects);
+        Assert(runtime.SectionCount == 3 && runtime.Diagnostics.Count == 0,
+            "route signal runtime did not build three valid block sections");
+
+        Assert(runtime.Update(50.0) == 3,
+            "route signal runtime did not calculate every signal state");
+        BveRouteSignalState state;
+        Assert(runtime.TryGetSectionState(0, out state) &&
+            state.OccupiedBlocksAhead == 1 &&
+            state.AspectIndex == 1 && state.AspectKey == "Caution" &&
+            state.SpeedLimitKph.HasValue && state.SpeedLimitKph.Value == 80.0,
+            "first block signal did not show caution for one occupied block");
+        Assert(runtime.TryGetSectionState(1, out state) &&
+            state.OccupiedBlocksAhead == 0 &&
+            state.AspectIndex == 2 && state.AspectKey == "Clear" &&
+            state.SpeedLimitKph.HasValue && state.SpeedLimitKph.Value == 0.0,
+            "signal ahead did not show clear when no blocks were occupied");
+
+        Assert(runtime.Update(150.0) == 3 &&
+            runtime.TryGetSectionState(0, out state) &&
+            state.OccupiedBlocksAhead == 2 &&
+            state.AspectIndex == 0 && state.AspectKey == "Stop" &&
+            state.SpeedLimitKph.HasValue && state.SpeedLimitKph.Value == 120.0,
+            "rear signal did not change to stop when two blocks were occupied");
+        Assert(runtime.TryGetSectionState(1, out state) &&
+            state.OccupiedBlocksAhead == 1 &&
+            state.AspectKey == "Caution",
+            "current block signal did not change to caution");
+
+        Assert(runtime.Update(100.0) == 3 &&
+            runtime.TryGetSectionState(1, out state) &&
+            state.OccupiedBlocksAhead == 1,
+            "block occupancy did not switch at an exact section boundary");
+        Assert(runtime.Update(-10.0) == 3 &&
+            runtime.TryGetSectionState(0, out state) &&
+            state.OccupiedBlocksAhead == 0 &&
+            state.AspectKey == "Clear",
+            "train before the first block did not leave all sections unoccupied");
+
+        var missingList = new BveRouteSignalRuntime(events,
+            new BveSignalAspectLoadResult());
+        Assert(missingList.SectionCount == 0 &&
+            missingList.Diagnostics.Count > 0 &&
+            missingList.Update(50.0) == 0,
+            "route signal runtime guessed an aspect list when none was loaded");
     }
 
     private static void TestSignalAspectListParser()
