@@ -363,6 +363,25 @@ public static class BveStructurePlacementSceneBuilder
             root = new GameObject("BVE Placed Structure World");
             BveDistanceLodController lodManager =
                 root.AddComponent<BveDistanceLodController>();
+
+            // Keep the original model meshes as hidden templates. Signal.Put
+            // refers to Structure List keys directly and must still be able
+            // to instantiate those models even when no Structure.Put uses them.
+            foreach (System.Collections.Generic.KeyValuePair<int, System.Collections.Generic.List<GameObject>> pair
+                in source.Models)
+            {
+                if (pair.Value == null) continue;
+                result.Templates[pair.Key] = pair.Value;
+                for (int templateIndex = 0; templateIndex < pair.Value.Count; templateIndex++)
+                {
+                    GameObject template = pair.Value[templateIndex];
+                    if (template == null) continue;
+                    template.transform.SetParent(root.transform, false);
+                    MeshRenderer templateRenderer = template.GetComponent<MeshRenderer>();
+                    if (templateRenderer != null) templateRenderer.enabled = false;
+                }
+            }
+
             for (int i = 0; i < placements.Placements.Count; i++)
             {
                 BveStructurePlacement placement = placements.Placements[i];
@@ -511,7 +530,7 @@ public static class BveStructurePlacementSceneBuilder
             }
 
             result.Root = root;
-            result.IsValid = result.Models.Count > 0;
+            result.IsValid = result.Templates.Count > 0 || result.Models.Count > 0;
             if (!result.IsValid)
             {
                 UnityEngine.Object.Destroy(root);
