@@ -1025,6 +1025,13 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 return false;
             }
 
+            // This path initializes the controller directly (rather than via
+            // InitializeFromScenarioLoadResult), so route safety and block
+            // signal runtimes must be attached explicitly here.
+            controller.ConfigureRouteSafetyEvents(loadResult.RouteSafetyEvents);
+            controller.ConfigureRouteSignalRuntime(
+                loadResult.RouteSafetyEvents, loadResult.SignalAspects);
+
             if (loadResult.VehiclePerformance != null)
             {
                 // Initialize first so the controller's fresh-run reset does
