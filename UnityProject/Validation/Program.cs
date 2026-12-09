@@ -3830,6 +3830,32 @@ internal static class Program
             !runtime.TryResolveSectionIndex(-10.0, 0, out resolvedSection),
             "Signal.Put relative section outside the route was accepted");
 
+        var signalPlacements = new BveSignalPlacementCatalog();
+        signalPlacements.Placements.Add(new BveSignalPlacement
+        {
+            SignalAspectKey = "Stop",
+            SectionIndex = -1,
+            TrackPosition = 150.0,
+            TrackKey = "0"
+        });
+        signalPlacements.Placements.Add(new BveSignalPlacement
+        {
+            SignalAspectKey = "Clear",
+            SectionIndex = 2,
+            TrackPosition = 150.0,
+            TrackKey = "0"
+        });
+        var signalBindingDiagnostics = new List<string>();
+        List<BveSignalStructureBinding> signalBindings =
+            BveSignalStructureResolver.Resolve(
+                signalPlacements, aspects, null, runtime,
+                signalBindingDiagnostics);
+        Assert(signalBindings.Count == 2 &&
+            signalBindings[0].HasResolvedSection &&
+            signalBindings[0].ResolvedSectionIndex == 0 &&
+            !signalBindings[1].HasResolvedSection,
+            "Signal.Put bindings did not resolve relative block indices to absolute sections");
+
         var missingList = new BveRouteSignalRuntime(events,
             new BveSignalAspectLoadResult());
         Assert(missingList.SectionCount == 0 &&
