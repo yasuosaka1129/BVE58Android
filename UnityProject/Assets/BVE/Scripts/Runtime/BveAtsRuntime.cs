@@ -42,8 +42,8 @@ public sealed class BveAtsRuntime
     {
         get
         {
-            if (Mode == BveAtsMode.Disabled) return "ATS: 切";
             if (IsEmergencyBrakeLatched) return "ATS-Sx: 非常制動";
+            if (Mode == BveAtsMode.Disabled) return "ATS: 切";
             if (IsPatternBrakeActive) return "ATS-P: パターン超過・制動";
             if (Mode == BveAtsMode.AtsP && HasSpeedPattern)
                 return "ATS-P: 許容 " + PermittedSpeedKph.ToString("0.0") + " km/h";
