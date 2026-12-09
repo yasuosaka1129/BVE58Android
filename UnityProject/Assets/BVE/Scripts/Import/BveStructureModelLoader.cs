@@ -15,6 +15,10 @@ public sealed class BveStructureModelLoadResult
     public GameObject Root;
     public readonly Dictionary<int, List<GameObject>> Models =
         new Dictionary<int, List<GameObject>>();
+    // Unplaced source meshes are retained for Signal.Put, whose model
+    // references are independent of ordinary Structure.Put scenery.
+    public readonly Dictionary<int, List<GameObject>> Templates =
+        new Dictionary<int, List<GameObject>>();
     public readonly Dictionary<string, int> StructureKeyToIndex =
         new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     public readonly List<string> Diagnostics = new List<string>();
