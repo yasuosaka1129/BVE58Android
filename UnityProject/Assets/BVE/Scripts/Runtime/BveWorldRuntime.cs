@@ -731,6 +731,11 @@ public sealed class BveWorldRuntime : MonoBehaviour
         BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
         BveRouteTrackStateResult interpreted =
             BveRouteTrackStateInterpreter.Interpret(timeline);
+        if (nextPlacementCatalog != null && interpreted.TrackKeyToRailIndex != null)
+        {
+            foreach (KeyValuePair<string, int> trackPair in interpreted.TrackKeyToRailIndex)
+                nextPlacementCatalog.TrackKeyToRailIndex[trackPair.Key] = trackPair.Value;
+        }
         diagnostics.AddRange(document.Diagnostics);
         diagnostics.AddRange(timeline.Diagnostics);
         diagnostics.AddRange(interpreted.Diagnostics);
