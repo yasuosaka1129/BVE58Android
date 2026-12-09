@@ -3842,6 +3842,27 @@ internal static class Program
             !runtime.TryResolveSectionIndex(-10.0, 0, out absoluteBlockIndex),
             "Signal.Put relative section outside the route was accepted");
 
+        Assert(runtime.Update(90.0, 110.0) == 3 &&
+            runtime.TryGetSectionState(0, out state) &&
+            state.AspectKey == "Stop" &&
+            runtime.TryGetSectionState(1, out state) &&
+            state.AspectKey == "Stop" &&
+            runtime.TryGetSectionState(2, out state) &&
+            state.AspectKey == "Clear",
+            "a consist spanning a block boundary did not occupy both blocks");
+        Assert(runtime.Update(110.0, 190.0) == 3 &&
+            runtime.TryGetSectionState(0, out state) &&
+            state.AspectKey == "Caution" &&
+            runtime.TryGetSectionState(1, out state) &&
+            state.AspectKey == "Stop",
+            "signal aspects did not update after the consist rear cleared the previous block");
+        Assert(runtime.Update(0.0, 100.0) == 3 &&
+            runtime.TryGetSectionState(0, out state) &&
+            state.AspectKey == "Stop" &&
+            runtime.TryGetSectionState(1, out state) &&
+            state.AspectKey == "Clear",
+            "a consist ending exactly at a block boundary occupied the next block");
+
         var signalPlacements = new BveSignalPlacementCatalog();
         signalPlacements.Placements.Add(new BveSignalPlacement
         {
