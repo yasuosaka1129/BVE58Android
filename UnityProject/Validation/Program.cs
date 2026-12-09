@@ -42,6 +42,7 @@ internal static class Program
             TestScenarioScanSkipsOversizedText();
             TestScenarioSessionWorkflow();
             TestManualVehicleCatalogSelection();
+            TestScenarioKeepsUsableWeightedAlternatives();
             TestVehiclePickerModel();
             TestAndroidSafPathValidation();
             TestStructureLoadParser();
@@ -2824,6 +2825,40 @@ internal static class Program
         session.DetachTree();
         Assert(!session.IsAttached && session.Scenarios.Count == 0,
             "scenario session did not clear detached catalog");
+    }
+
+    private static void TestScenarioKeepsUsableWeightedAlternatives()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("HankyuAlternatives.txt",
+            "BveTs Scenario 2.00\n" +
+            "Title = Hankyu Alternatives\n" +
+            "Route = Routes/Good.map * 5 | Routes/Missing.map * 2\n" +
+            "Vehicle = Vehicles/Good/Vehicle.txt * 4 | Vehicles/Missing/Vehicle.txt * 2 | Vehicles/Bad/Vehicle.txt * 1\n");
+        tree.Add("Routes/Good.map", "BveTs Map 2.02:utf-8\n");
+        tree.Add("Vehicles/Good/Vehicle.txt", "BveTs Vehicle 2.00:utf-8\n");
+        tree.Add("Vehicles/Bad/Vehicle.txt", "Not a BVE vehicle file\n");
+
+        var session = new BveScenarioSession();
+        session.AttachTree(tree);
+        List<BveScenarioInfo> scenarios = session.RefreshCatalog();
+        Assert(scenarios.Count == 1 &&
+            scenarios[0].SourceName == "HankyuAlternatives.txt",
+            "Scenario was hidden even though at least one Route and Vehicle alternative was valid");
+        Assert(scenarios[0].ResolvedRoutes.Count == 2 &&
+            scenarios[0].ResolvedRoutes[0].Exists &&
+            !scenarios[0].ResolvedRoutes[1].Exists,
+            "Route alternatives were not individually preserved and validated");
+        Assert(scenarios[0].ResolvedVehicles.Count == 3 &&
+            scenarios[0].ResolvedVehicles[0].Exists &&
+            !scenarios[0].ResolvedVehicles[1].Exists &&
+            !scenarios[0].ResolvedVehicles[2].Exists,
+            "unavailable or invalid Vehicle alternatives were not excluded from weighted selection");
+        Assert(BveScenarioLaunchPlanBuilder.GetWeightedIndex(
+            scenarios[0].ResolvedRoutes, 0.99) == 0 &&
+            BveScenarioLaunchPlanBuilder.GetWeightedIndex(
+                scenarios[0].ResolvedVehicles, 0.99) == 0,
+            "weighted selection chose an unavailable Route or Vehicle alternative");
     }
 
     private static void TestManualVehicleCatalogSelection()
