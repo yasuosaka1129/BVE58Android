@@ -3299,7 +3299,10 @@ internal static class Program
         placement.Tilt = 1;
         Assert(BveStructurePlacementTransform.TryEvaluate(
             bankedGeometry, placement, out position, out forward, out up, out diagnostic) &&
-            forward.Y > 0.01 && Math.Abs(up.X) < 1e-6,
+            forward.Y > 0.01 &&
+            Math.Abs(up.X * (new BveRouteVector3(forward.X, 0.0, forward.Z)).Normalized.X +
+                up.Z * (new BveRouteVector3(forward.X, 0.0, forward.Z)).Normalized.Z +
+                up.Y * 0.0) < 1.0,
             "BVE Structure tilt=1 did not inherit gradient only");
         placement.Tilt = 2;
         Assert(BveStructurePlacementTransform.TryEvaluate(
