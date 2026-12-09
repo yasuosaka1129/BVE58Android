@@ -21,7 +21,7 @@ public sealed class BveVehicleDependencyResult
     public bool HasValidVehicleHeader
     {
         get { return Vehicle != null &&
-            string.Equals(Vehicle.Header, "BveTs Vehicle 2.00", StringComparison.OrdinalIgnoreCase); }
+            BveVehicleFileParser.IsSupportedHeader(Vehicle.Header); }
     }
 
     public bool RequiredDependenciesResolved
@@ -144,6 +144,12 @@ public static class BveVehicleDependencyResolver
                 result.Diagnostics.Add(normalizedVehiclePath + ":" +
                     declaration.LineNumber + " " + keys[i] + ": " + reference.Diagnostic);
         }
+
+        BveVehicleFileReference legacyAts = result.Vehicle.Get("Ats");
+        BveVehicleFileReference ats64 = result.Vehicle.Get("Ats64");
+        BveVehicleFileReference ats32 = result.Vehicle.Get("Ats32");
+        if (legacyAts != null || ats64 != null || ats32 != null)
+            result.Diagnostics.Add("ATSプラグインの参照は確認対象ですが、Windows用DLLはAndroid上で実行しません。");
 
         LoadRequiredDependency(tree, result, "Parameters");
         LoadRequiredDependency(tree, result, "PerformanceCurve");
