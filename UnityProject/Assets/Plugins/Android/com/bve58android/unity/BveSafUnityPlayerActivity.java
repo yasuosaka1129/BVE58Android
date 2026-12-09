@@ -1,7 +1,12 @@
 package com.bve58android.unity;
 
 import android.content.Intent;
+import android.content.ContentResolver;
 import android.net.Uri;
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 
 import com.unity3d.player.UnityPlayerForGameActivity;
 import com.unity3d.player.UnityPlayerGameActivity;
@@ -31,6 +36,44 @@ public final class BveSafUnityPlayerActivity extends UnityPlayerGameActivity {
             }
         });
         return true;
+    }
+
+    /**
+     * Reads a SAF document using buffered Java I/O. Returning one byte[] keeps
+     * per-byte stream operations out of the Unity/JNI bridge; the old C# loop
+     * crossed JNI once for every byte and became extremely slow on route files.
+     */
+    public static byte[] readDocumentBytes(String documentUriString)
+            throws IOException {
+        final android.app.Activity activity =
+                UnityPlayerForGameActivity.currentActivity;
+        if (activity == null) {
+            throw new IOException("Unity の Android Activity が利用できません。");
+        }
+        if (documentUriString == null || documentUriString.length() == 0) {
+            throw new IOException("SAF document URI が空です。");
+        }
+
+        Uri documentUri = Uri.parse(documentUriString);
+        ContentResolver resolver = activity.getContentResolver();
+        try (InputStream input = new BufferedInputStream(
+                     resolver.openInputStream(documentUri), 64 * 1024);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            if (input == null) {
+                throw new IOException("SAF document を開けません: " + documentUriString);
+            }
+            byte[] buffer = new byte[64 * 1024];
+            int total = 0;
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > 536870912) {
+                    throw new IOException("SAF document exceeds 512 MB.");
+                }
+                output.write(buffer, 0, count);
+            }
+            return output.toByteArray();
+        }
     }
 
     @Override
