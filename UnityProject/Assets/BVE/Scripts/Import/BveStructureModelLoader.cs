@@ -15,6 +15,8 @@ public sealed class BveStructureModelLoadResult
     public GameObject Root;
     public readonly Dictionary<int, List<GameObject>> Models =
         new Dictionary<int, List<GameObject>>();
+    public readonly Dictionary<string, int> StructureKeyToIndex =
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     public readonly List<string> Diagnostics = new List<string>();
     public readonly List<Texture2D> Textures = new List<Texture2D>();
     public readonly List<Mesh> Meshes = new List<Mesh>();
@@ -141,6 +143,9 @@ public static class BveStructureModelLoader
                 }
             }
         }
+
+        foreach (KeyValuePair<string, int> keyPair in catalog.KeyToIndex)
+            result.StructureKeyToIndex[keyPair.Key] = keyPair.Value;
 
         GameObject root = null;
         try
