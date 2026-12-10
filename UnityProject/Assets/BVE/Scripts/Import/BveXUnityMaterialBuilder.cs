@@ -31,14 +31,18 @@ public static class BveXUnityMaterialBuilder
             return false;
         }
 
-        Shader shader = Shader.Find("Standard");
-        if (shader == null)
-            shader = Shader.Find("Diffuse");
-        if (shader == null)
+        Material probeMaterial;
+        string shaderDiagnostic;
+        if (!BveRuntimeMaterialUtility.TryCreateMaterial(
+            "BVE .x Material Probe", Color.white,
+            out probeMaterial, out shaderDiagnostic))
         {
-            diagnostics.Add("Unityで利用可能な標準シェーダーが見つかりません。");
+            diagnostics.Add(shaderDiagnostic);
             return false;
         }
+        Shader shader = probeMaterial.shader;
+        UnityEngine.Object.Destroy(probeMaterial);
+        diagnostics.Add(shaderDiagnostic);
 
         int count = source.Materials == null || source.Materials.Count == 0
             ? 1 : source.Materials.Count;
