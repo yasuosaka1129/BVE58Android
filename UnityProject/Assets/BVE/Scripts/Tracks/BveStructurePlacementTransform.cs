@@ -394,6 +394,7 @@ public static class BveStructurePlacementSceneBuilder
                 }
             }
 
+            result.TotalPlacementCommandCount = placements.Placements.Count;
             for (int i = 0; i < placements.Placements.Count; i++)
             {
                 BveStructurePlacement placement = placements.Placements[i];
@@ -538,8 +539,14 @@ public static class BveStructurePlacementSceneBuilder
                         result.Models[resolvedStructureIndex] =
                             new System.Collections.Generic.List<GameObject>();
                     result.Models[resolvedStructureIndex].Add(instance);
+                    result.CreatedMeshInstanceCount++;
                 }
             }
+
+            if (result.TotalPlacementCommandCount > 0)
+                result.Diagnostics.Add("ストラクチャ配置結果: " +
+                    result.CreatedMeshInstanceCount + " Mesh instances / " +
+                    result.TotalPlacementCommandCount + " placement commands。");
 
             result.Root = root;
             result.IsValid = result.Templates.Count > 0 || result.Models.Count > 0;
