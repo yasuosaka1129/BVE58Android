@@ -119,12 +119,14 @@ public static class BveStructureModelLoader
         }
 
         HashSet<string> availablePaths;
-        if (indexedPaths is HashSet<string>)
+        HashSet<string> indexedHashSet = indexedPaths as HashSet<string>;
+        if (indexedHashSet != null &&
+            indexedHashSet.Comparer.Equals(StringComparer.OrdinalIgnoreCase))
         {
             // The runtime shares one immutable-for-the-duration-of-load index
             // between Structure and FreeObj. Reuse it instead of allocating a
             // second HashSet containing every path in a large Scenarios tree.
-            availablePaths = (HashSet<string>)indexedPaths;
+            availablePaths = indexedHashSet;
         }
         else if (indexedPaths != null)
         {
