@@ -1734,6 +1734,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
         GameObject railGroup = new GameObject(
             "BVE Rail Group " + geometry.RailIndex);
         railGroup.transform.SetParent(replacementRoot.transform, false);
+        bool completedSuccessfully = false;
         try
         {
             int start = 0;
@@ -1844,27 +1845,29 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 diagnostics.Add("バラスト: " + ballastDiagnostic);
             }
 
+            completedSuccessfully = true;
             completed(true);
         }
-        catch (Exception ex)
+        finally
         {
-            UnityEngine.Object.Destroy(railGroup);
-            for (int i = replacementMeshes.Count - 1; i >= meshStart; i--)
+            // Iterator disposal (including coroutine cancellation) must not
+            // leave partially generated meshes or a detached rail hierarchy.
+            if (!completedSuccessfully)
             {
-                if (replacementMeshes[i] != null)
-                    UnityEngine.Object.Destroy(replacementMeshes[i]);
-                replacementMeshes.RemoveAt(i);
+                UnityEngine.Object.Destroy(railGroup);
+                for (int i = replacementMeshes.Count - 1; i >= meshStart; i--)
+                {
+                    if (replacementMeshes[i] != null)
+                        UnityEngine.Object.Destroy(replacementMeshes[i]);
+                    replacementMeshes.RemoveAt(i);
+                }
+                for (int i = replacementMaterials.Count - 1; i >= materialStart; i--)
+                {
+                    if (replacementMaterials[i] != null)
+                        UnityEngine.Object.Destroy(replacementMaterials[i]);
+                    replacementMaterials.RemoveAt(i);
+                }
             }
-            for (int i = replacementMaterials.Count - 1; i >= materialStart; i--)
-            {
-                if (replacementMaterials[i] != null)
-                    UnityEngine.Object.Destroy(replacementMaterials[i]);
-                replacementMaterials.RemoveAt(i);
-            }
-            diagnostics.Add(
-                "Rail " + geometry.RailIndex +
-                " の分割メッシュ生成に失敗しました: " + ex.Message);
-            completed(false);
         }
     }
 
