@@ -319,6 +319,109 @@ public static class BveStructurePlacementTransform
 /// </summary>
 public static class BveStructurePlacementSceneBuilder
 {
+    /// <summary>
+    /// Builds placed scenery in bounded batches. Each batch is a child root with
+    /// its own shared LOD controller, so the Unity-heavy instantiation work is
+    /// spread across frames instead of blocking one long frame.
+    /// </summary>
+    public static System.Collections.IEnumerator BuildIncrementally(
+        BveStructureModelLoadResult source,
+        BveStructurePlacementCatalog placements,
+        System.Collections.Generic.IList<BveTrackRailGeometry> railGeometries,
+        System.Action<int, int> progress,
+        System.Action<BveStructureModelLoadResult> completed)
+    {
+        if (progress == null) progress = delegate { };
+        if (completed == null) completed = delegate { };
+        var result = new BveStructureModelLoadResult();
+        if (source != null)
+        {
+            foreach (System.Collections.Generic.KeyValuePair<string, int> pair
+                in source.StructureKeyToIndex)
+                result.StructureKeyToIndex[pair.Key] = pair.Value;
+            if (source.Textures != null) result.Textures.AddRange(source.Textures);
+            if (source.Meshes != null) result.Meshes.AddRange(source.Meshes);
+            if (source.Materials != null) result.Materials.AddRange(source.Materials);
+            if (source.Diagnostics != null) result.Diagnostics.AddRange(source.Diagnostics);
+        }
+        if (source == null || !source.IsValid || source.Models == null)
+        {
+            result.Diagnostics.Add("配置元のStructureモデルがありません。");
+            completed(result);
+            yield break;
+        }
+        if (placements == null || placements.Placements == null)
+        {
+            result.Diagnostics.Add("Structure.Put カタログがありません。");
+            completed(result);
+            yield break;
+        }
+
+        GameObject root = new GameObject("BVE Placed Structure World (Incremental)");
+        int total = placements.Placements.Count;
+        const int batchSize = 32;
+        result.TotalPlacementCommandCount = total;
+        int batchCount = Math.Max(1, (total + batchSize - 1) / batchSize);
+        for (int batchIndex = 0; batchIndex < batchCount; batchIndex++)
+        {
+            int first = batchIndex * batchSize;
+            int end = Math.Min(total, first + batchSize);
+            var batch = new BveStructurePlacementCatalog();
+            foreach (System.Collections.Generic.KeyValuePair<string, int> pair
+                in placements.TrackKeyToRailIndex)
+                batch.TrackKeyToRailIndex[pair.Key] = pair.Value;
+            batch.Diagnostics.AddRange(placements.Diagnostics);
+            for (int i = first; i < end; i++)
+                batch.Placements.Add(placements.Placements[i]);
+
+            BveStructureModelLoadResult part = Build(source, batch, railGeometries);
+            if (part != null)
+            {
+                if (part.Diagnostics != null) result.Diagnostics.AddRange(part.Diagnostics);
+                if (part.Root != null)
+                    part.Root.transform.SetParent(root.transform, false);
+                if (part.Templates != null)
+                {
+                    foreach (System.Collections.Generic.KeyValuePair<int,
+                        System.Collections.Generic.List<GameObject>> pair in part.Templates)
+                        result.Templates[pair.Key] = pair.Value;
+                }
+                if (part.Models != null)
+                {
+                    foreach (System.Collections.Generic.KeyValuePair<int,
+                        System.Collections.Generic.List<GameObject>> pair in part.Models)
+                    {
+                        System.Collections.Generic.List<GameObject> combined;
+                        if (!result.Models.TryGetValue(pair.Key, out combined))
+                        {
+                            combined = new System.Collections.Generic.List<GameObject>();
+                            result.Models[pair.Key] = combined;
+                        }
+                        if (pair.Value != null) combined.AddRange(pair.Value);
+                    }
+                }
+                result.CreatedMeshInstanceCount += part.CreatedMeshInstanceCount;
+            }
+
+            progress(end, total);
+            // Yield after every batch, including an empty-placement template pass.
+            yield return null;
+        }
+
+        if (total > 0)
+            result.Diagnostics.Add("ストラクチャ配置結果: " +
+                result.CreatedMeshInstanceCount + " Mesh instances / " +
+                total + " placement commands。");
+        result.Root = root;
+        result.IsValid = result.Templates.Count > 0 || result.Models.Count > 0;
+        if (!result.IsValid)
+        {
+            UnityEngine.Object.Destroy(root);
+            result.Root = null;
+        }
+        completed(result);
+    }
+
     public static BveStructureModelLoadResult BuildFreeObj(
         BveStructureModelLoadResult source,
         BveFreeObjCatalog freeObjects,
