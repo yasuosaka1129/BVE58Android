@@ -67,6 +67,295 @@ public static class BveXModelParser
         public int Line;
     }
 
+    /// <summary>
+    /// Parses uncompressed binary DirectX .x files (bin, 32-bit or 64-bit
+    /// floating-point payloads) as well as the existing text format.
+    /// Compressed tzip/bzip containers are rejected with an explicit diagnostic.
+    /// </summary>
+    public static BveXModel Parse(byte[] data)
+    {
+        if (data == null || data.Length == 0)
+        {
+            var empty = new BveXModel();
+            empty.Diagnostics.Add("Xモデルファイルが空です。");
+            return empty;
+        }
+        if (data.Length < 16)
+        {
+            var shortHeader = new BveXModel();
+            shortHeader.Diagnostics.Add("DirectX .x ヘッダーが16バイト未満です。");
+            return shortHeader;
+        }
+
+        string header = System.Text.Encoding.ASCII.GetString(data, 0, 16);
+        if (!header.StartsWith("xof ", StringComparison.OrdinalIgnoreCase))
+        {
+            var invalid = new BveXModel();
+            invalid.Diagnostics.Add("DirectX .x ヘッダーがありません。");
+            return invalid;
+        }
+        if (header.IndexOf("txt", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            string text;
+            try
+            {
+                text = BveTextEncodingDecoder.DecodeAuto(data, "windows-31j");
+            }
+            catch (Exception ex)
+            {
+                var decodeError = new BveXModel();
+                decodeError.Diagnostics.Add("テキスト .x の文字コードを変換できません: " + ex.Message);
+                return decodeError;
+            }
+            return Parse(text);
+        }
+        if (header.IndexOf("tzip", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            header.IndexOf("bzip", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            var compressed = new BveXModel();
+            compressed.Diagnostics.Add("圧縮 .x（tzip/bzip）は未対応です。非圧縮のbinまたはtxt形式が必要です。");
+            return compressed;
+        }
+        if (header.IndexOf("bin", StringComparison.OrdinalIgnoreCase) < 0)
+        {
+            var unsupported = new BveXModel();
+            unsupported.Diagnostics.Add("未対応のDirectX .x形式です: " + header.Trim());
+            return unsupported;
+        }
+
+        bool doublePrecision;
+        string floatWidth = header.Substring(12, 4);
+        if (floatWidth == "0032") doublePrecision = false;
+        else if (floatWidth == "0064") doublePrecision = true;
+        else
+        {
+            var widthError = new BveXModel();
+            widthError.Diagnostics.Add("バイナリ .x の浮動小数点幅が0032/0064ではありません。");
+            return widthError;
+        }
+
+        string decoded;
+        string diagnostic;
+        if (!TryDecodeBinaryTokens(data, 16, doublePrecision,
+            out decoded, out diagnostic))
+        {
+            var binaryError = new BveXModel();
+            binaryError.Header = header.Trim();
+            binaryError.Diagnostics.Add(diagnostic);
+            return binaryError;
+        }
+        return Parse("xof 0303txt " + floatWidth + "\n" + decoded);
+    }
+
+    private static bool TryDecodeBinaryTokens(
+        byte[] data, int offset, bool doublePrecision,
+        out string text, out string diagnostic)
+    {
+        text = string.Empty;
+        diagnostic = string.Empty;
+        var output = new System.Text.StringBuilder();
+        int position = offset;
+        int tokenCount = 0;
+        const int maximumTokens = 2000000;
+        const int maximumListValues = 2000000;
+        const int maximumStringBytes = 1024 * 1024;
+
+        while (position < data.Length)
+        {
+            if (position + 2 > data.Length)
+            {
+                diagnostic = "バイナリ .x のトークンIDが途中で切れています。";
+                return false;
+            }
+            ushort token = ReadUInt16(data, ref position);
+            tokenCount++;
+            if (tokenCount > maximumTokens)
+            {
+                diagnostic = "バイナリ .x のトークン数が上限を超えています。";
+                return false;
+            }
+
+            switch (token)
+            {
+                case 1: // NAME
+                case 2: // STRING
+                {
+                    uint length;
+                    if (!TryReadUInt32(data, ref position, out length) ||
+                        length > maximumStringBytes || length > data.Length - position)
+                    {
+                        diagnostic = "バイナリ .x の文字列長が不正です。";
+                        return false;
+                    }
+                    string value = System.Text.Encoding.UTF8.GetString(
+                        data, position, (int)length);
+                    position += (int)length;
+                    value = value.TrimEnd('\0');
+                    if (value.IndexOf('"') >= 0 || value.IndexOf('\n') >= 0 ||
+                        value.IndexOf('\r') >= 0)
+                    {
+                        diagnostic = "バイナリ .x の名前または文字列に未対応の引用符・改行があります。";
+                        return false;
+                    }
+                    if (token == 2) output.Append('"').Append(value).Append('"');
+                    else output.Append(value);
+                    output.Append(' ');
+                    break;
+                }
+                case 3: // INTEGER
+                {
+                    int value;
+                    if (!TryReadInt32(data, ref position, out value))
+                    {
+                        diagnostic = "バイナリ .x の整数値が途中で切れています。";
+                        return false;
+                    }
+                    output.Append(value.ToString(CultureInfo.InvariantCulture)).Append(' ');
+                    break;
+                }
+                case 5: // GUID
+                {
+                    if (position + 16 > data.Length)
+                    {
+                        diagnostic = "バイナリ .x のGUIDが途中で切れています。";
+                        return false;
+                    }
+                    byte[] guidBytes = new byte[16];
+                    Buffer.BlockCopy(data, position, guidBytes, 0, 16);
+                    position += 16;
+                    output.Append(new Guid(guidBytes).ToString("D")).Append(' ');
+                    break;
+                }
+                case 6: // INTEGER_LIST
+                {
+                    uint count;
+                    if (!TryReadUInt32(data, ref position, out count) ||
+                        count > maximumListValues || count > (data.Length - position) / 4)
+                    {
+                        diagnostic = "バイナリ .x の整数配列長が不正です。";
+                        return false;
+                    }
+                    for (uint i = 0; i < count; i++)
+                    {
+                        int value;
+                        if (!TryReadInt32(data, ref position, out value))
+                        {
+                            diagnostic = "バイナリ .x の整数配列が途中で切れています。";
+                            return false;
+                        }
+                        output.Append(value.ToString(CultureInfo.InvariantCulture)).Append(' ');
+                    }
+                    break;
+                }
+                case 7: // FLOAT_LIST
+                {
+                    uint count;
+                    int width = doublePrecision ? 8 : 4;
+                    if (!TryReadUInt32(data, ref position, out count) ||
+                        count > maximumListValues ||
+                        count > (uint)((data.Length - position) / width))
+                    {
+                        diagnostic = "バイナリ .x の浮動小数点配列長が不正です。";
+                        return false;
+                    }
+                    for (uint i = 0; i < count; i++)
+                    {
+                        double value;
+                        if (doublePrecision)
+                        {
+                            if (position + 8 > data.Length)
+                            {
+                                diagnostic = "バイナリ .x の倍精度配列が途中で切れています。";
+                                return false;
+                            }
+                            value = BitConverter.ToDouble(data, position);
+                            position += 8;
+                        }
+                        else
+                        {
+                            if (position + 4 > data.Length)
+                            {
+                                diagnostic = "バイナリ .x の単精度配列が途中で切れています。";
+                                return false;
+                            }
+                            value = BitConverter.ToSingle(data, position);
+                            position += 4;
+                        }
+                        if (double.IsNaN(value) || double.IsInfinity(value))
+                        {
+                            diagnostic = "バイナリ .x に有限でない座標値があります。";
+                            return false;
+                        }
+                        output.Append(value.ToString("R", CultureInfo.InvariantCulture)).Append(' ');
+                    }
+                    break;
+                }
+                case 10: output.Append("{ "); break;
+                case 11: output.Append("} "); break;
+                case 12: output.Append("( "); break;
+                case 13: output.Append(") "); break;
+                case 14: output.Append("[ "); break;
+                case 15: output.Append("] "); break;
+                case 16: output.Append("< "); break;
+                case 17: output.Append("> "); break;
+                case 18: output.Append(". "); break;
+                case 19: output.Append(", "); break;
+                case 20: output.Append("; "); break;
+                case 31: output.Append("template "); break;
+                case 40: output.Append("WORD "); break;
+                case 41: output.Append("DWORD "); break;
+                case 42: output.Append("FLOAT "); break;
+                case 43: output.Append("DOUBLE "); break;
+                case 44: output.Append("CHAR "); break;
+                case 45: output.Append("UCHAR "); break;
+                case 46: output.Append("SWORD "); break;
+                case 47: output.Append("SDWORD "); break;
+                case 48: output.Append("VOID "); break;
+                case 49: output.Append("LPSTR "); break;
+                case 50: output.Append("UNICODE "); break;
+                case 51: output.Append("CSTRING "); break;
+                case 52: output.Append("array "); break;
+                default:
+                    diagnostic = "未対応のバイナリ .x トークンIDです: " + token;
+                    return false;
+            }
+        }
+
+        text = output.ToString();
+        return true;
+    }
+
+    private static ushort ReadUInt16(byte[] data, ref int position)
+    {
+        ushort value = (ushort)(data[position] | (data[position + 1] << 8));
+        position += 2;
+        return value;
+    }
+
+    private static bool TryReadUInt32(byte[] data, ref int position, out uint value)
+    {
+        value = 0;
+        if (position + 4 > data.Length) return false;
+        value = (uint)(data[position] |
+            (data[position + 1] << 8) |
+            (data[position + 2] << 16) |
+            (data[position + 3] << 24));
+        position += 4;
+        return true;
+    }
+
+    private static bool TryReadInt32(byte[] data, ref int position, out int value)
+    {
+        uint raw;
+        if (!TryReadUInt32(data, ref position, out raw))
+        {
+            value = 0;
+            return false;
+        }
+        value = unchecked((int)raw);
+        return true;
+    }
+
     public static BveXModel Parse(string text)
     {
         var model = new BveXModel();
