@@ -1668,6 +1668,18 @@ internal static class Program
             out texture, out diagnostic),
             "JPEG texture was not accepted by the texture loader");
 
+        byte[] bmpFixture = CreateBmpFixture();
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/platform.bmp", bmpFixture, out texture, out diagnostic),
+            "24-bit BMP texture failed to decode: " + diagnostic);
+        Assert(texture != null && texture.width == 2 && texture.height == 1,
+            "BMP texture dimensions were not preserved");
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels.Length == 2 &&
+            decodedPixels[0].r > 0.99f && decodedPixels[0].g < 0.01f &&
+            decodedPixels[1].g > 0.99f && decodedPixels[1].r < 0.01f,
+            "BMP BGR pixels or row orientation were decoded incorrectly");
+
         string[] supportedDdsFormats = { "DXT1", "DXT3", "DXT5" };
         for (int i = 0; i < supportedDdsFormats.Length; i++)
         {
@@ -1896,6 +1908,34 @@ internal static class Program
         Assert(!model.IsValid, "empty text .x document was accepted");
     }
 
+
+    private static byte[] CreateBmpFixture()
+    {
+        using (var stream = new MemoryStream())
+        using (var writer = new BinaryWriter(stream))
+        {
+            writer.Write((ushort)0x4d42); // BM
+            writer.Write((uint)62); // file size
+            writer.Write((ushort)0);
+            writer.Write((ushort)0);
+            writer.Write((uint)54); // pixel-data offset
+            writer.Write((uint)40); // BITMAPINFOHEADER
+            writer.Write(2); // width
+            writer.Write(1); // bottom-up height
+            writer.Write((ushort)1); // planes
+            writer.Write((ushort)24); // bits per pixel
+            writer.Write((uint)0); // BI_RGB
+            writer.Write((uint)8); // padded row size
+            writer.Write(2835);
+            writer.Write(2835);
+            writer.Write((uint)0);
+            writer.Write((uint)0);
+            // Pixel 0: red, pixel 1: green (BMP stores B,G,R).
+            writer.Write(new byte[] { 0, 0, 255, 0, 255, 0, 0, 0 });
+            writer.Flush();
+            return stream.ToArray();
+        }
+    }
 
     private static byte[] CreateBinaryXFixture(bool doublePrecision)
     {
