@@ -1210,28 +1210,24 @@ internal static class Program
                 BveRouteTimelineBuilder.Build(relativeHorizontalRadiusDocument));
         List<BveRailState> relativeHorizontalRadiusStates =
             relativeHorizontalRadiusResult.RailStates[1];
-        Assert(relativeHorizontalRadiusResult.Diagnostics.Exists(
-            diagnostic => diagnostic.Contains("RadiusV") && diagnostic.Contains("未対応")),
-            "Track[key].Position RadiusV was not reported as unsupported");
-        BveRouteDocument tinyRelativeVerticalPositionDocument = BveRouteTextParser.Parse(
-            "named-track-tiny-relative-vertical-position.map",
-            "BveTs Map 2.02:utf-8\n" +
-            "0; .Track['TinyVertical'].Position(0, 0, 0, 0.0000000001)\n");
-        BveRouteTrackStateResult tinyRelativeVerticalPositionResult =
-            BveRouteTrackStateInterpreter.Interpret(
-                BveRouteTimelineBuilder.Build(tinyRelativeVerticalPositionDocument));
-        Assert(tinyRelativeVerticalPositionResult.Diagnostics.Exists(
-            diagnostic => diagnostic.Contains("RadiusV") && diagnostic.Contains("未対応")),
-            "small nonzero Track[key].Position RadiusV was not reported as unsupported");
+        Assert(relativeHorizontalRadiusResult.Diagnostics.Count == 0,
+            "Track[key].Position RadiusV was still reported as unsupported");
         Assert(relativeHorizontalRadiusStates.Count == 2 &&
             Math.Abs(relativeHorizontalRadiusStates[0].RelativeHorizontalRadius - 500.0) < 1e-9 &&
             Math.Abs(relativeHorizontalRadiusStates[0].RelativeVerticalRadius - 750.0) < 1e-9,
             "Track[key].Position did not retain RadiusH and RadiusV independently");
+        double expectedRelativeHeading = Math.Sin(10.0 / 250.0);
+        double expectedRelativeGrade = 10.0 / 750.0;
+        double expectedRelativeTangentX = expectedRelativeHeading /
+            Math.Sqrt(1.0 + expectedRelativeGrade * expectedRelativeGrade);
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             1, relativeHorizontalRadiusStates, 10.0, out geometry) &&
             Math.Abs(geometry.Samples[1].Tangent.X -
-                Math.Sin(10.0 / 250.0)) < 1e-6,
-            "relative RadiusH was not added to the player-rail curvature");
+                expectedRelativeTangentX) < 1e-6 &&
+            Math.Abs(geometry.Samples[1].Tangent.Y -
+                expectedRelativeGrade /
+                    Math.Sqrt(1.0 + expectedRelativeGrade * expectedRelativeGrade)) < 1e-6,
+            "relative RadiusH/RadiusV were not combined into the other-rail tangent");
 
         BveRouteDocument relativeHorizontalXInterpolateDocument = BveRouteTextParser.Parse(
             "named-track-relative-horizontal-x-interpolate.map",
