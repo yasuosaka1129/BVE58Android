@@ -141,9 +141,11 @@ public static class BveVehicleConsistModelAssetLoader
                     string extension = System.IO.Path.GetExtension(resolved.ResolvedPath);
                     if (!string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase) &&
                         !string.Equals(extension, ".jpg", StringComparison.OrdinalIgnoreCase) &&
-                        !string.Equals(extension, ".jpeg", StringComparison.OrdinalIgnoreCase))
+                        !string.Equals(extension, ".jpeg", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(extension, ".bmp", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(extension, ".dds", StringComparison.OrdinalIgnoreCase))
                     {
-                        diagnostics.Add("未対応の車両テクスチャ形式です（PNG/JPEGのみ）: " +
+                        diagnostics.Add("未対応の車両テクスチャ形式です（PNG/JPEG/BMP/DDS）: " +
                             resolved.ResolvedPath);
                         continue;
                     }
