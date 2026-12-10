@@ -386,6 +386,14 @@ public static class BveStructurePlacementSceneBuilder
             }
         }
 
+        // Cache template components once. A single template can be instantiated
+        // hundreds or thousands of times along a route; repeated GetComponent
+        // calls inside the placement loop add avoidable main-thread overhead.
+        var templateFilters =
+            new System.Collections.Generic.Dictionary<GameObject, MeshFilter>();
+        var templateRenderers =
+            new System.Collections.Generic.Dictionary<GameObject, MeshRenderer>();
+
         GameObject root = null;
         try
         {
@@ -406,8 +414,14 @@ public static class BveStructurePlacementSceneBuilder
                     GameObject template = pair.Value[templateIndex];
                     if (template == null) continue;
                     template.transform.SetParent(root.transform, false);
+                    MeshFilter templateFilter = template.GetComponent<MeshFilter>();
                     MeshRenderer templateRenderer = template.GetComponent<MeshRenderer>();
-                    if (templateRenderer != null) templateRenderer.enabled = false;
+                    if (templateFilter != null) templateFilters[template] = templateFilter;
+                    if (templateRenderer != null)
+                    {
+                        templateRenderers[template] = templateRenderer;
+                        templateRenderer.enabled = false;
+                    }
                 }
             }
 
@@ -494,8 +508,10 @@ public static class BveStructurePlacementSceneBuilder
                 {
                     GameObject template = templates[meshIndex];
                     if (template == null) continue;
-                    MeshFilter sourceFilter = template.GetComponent<MeshFilter>();
-                    MeshRenderer sourceRenderer = template.GetComponent<MeshRenderer>();
+                    MeshFilter sourceFilter;
+                    templateFilters.TryGetValue(template, out sourceFilter);
+                    MeshRenderer sourceRenderer;
+                    templateRenderers.TryGetValue(template, out sourceRenderer);
                     if (sourceFilter == null || sourceFilter.sharedMesh == null)
                     {
                         result.Diagnostics.Add("Structure.Load(" + resolvedStructureIndex +
