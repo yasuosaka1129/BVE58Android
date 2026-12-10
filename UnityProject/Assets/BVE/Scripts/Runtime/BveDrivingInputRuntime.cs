@@ -20,7 +20,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private int brakeNotch;
     private int direction = 1;
     private string lastDiagnostic = string.Empty;
-    private bool cabView;
+    private bool cabView = true;
+    private bool placeholderTrainVisible = true;
+    private Renderer placeholderTrainRenderer;
     private bool simulationPaused;
     private BvePanel2ConfigDocument panel2Config;
     private readonly Dictionary<string, Texture2D> panelTextures =
@@ -188,6 +190,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         IBveScenarioTree scenarioTree = null)
     {
         controller = vehicleController;
+        placeholderTrainRenderer = GetComponent<Renderer>();
+        UpdatePlaceholderTrainVisibility();
         panel2Config = panelConfig != null && panelConfig.IsValid ? panelConfig : null;
         if (controller != null)
             controller.SetController(powerNotch, brakeNotch, direction);
@@ -308,6 +312,23 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         UpdateCamera();
     }
 
+    /// <summary>
+    /// Keeps the generic preview body hidden when a real consist model is
+    /// loaded. In cab view the preview body is hidden so it cannot block the
+    /// driver's forward view from inside the vehicle.
+    /// </summary>
+    public void SetPlaceholderTrainVisible(bool visible)
+    {
+        placeholderTrainVisible = visible;
+        UpdatePlaceholderTrainVisibility();
+    }
+
+    private void UpdatePlaceholderTrainVisibility()
+    {
+        if (placeholderTrainRenderer != null)
+            placeholderTrainRenderer.enabled = placeholderTrainVisible && !cabView;
+    }
+
     private void Update()
     {
         if (controller == null || controller.MotionState == null)
@@ -335,7 +356,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.R) && controller.MotionState.SpeedMps < 0.05)
             direction = -direction;
         if (Input.GetKeyDown(KeyCode.V))
+        {
             cabView = !cabView;
+            UpdatePlaceholderTrainVisibility();
+        }
         if (Input.GetKeyDown(KeyCode.A))
             controller.ResetAts();
 
