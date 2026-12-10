@@ -835,7 +835,11 @@ internal static class Program
         List<BveRailState> rail0 = interpreted.RailStates[0];
         List<BveRailState> rail1 = interpreted.RailStates[1];
         Assert(rail0.Count == 2, "rail 0 state transitions are incorrect");
-        Assert(rail1.Count == 1, "rail 1 state transitions are incorrect");
+        Assert(rail1.Count == 2 &&
+            Math.Abs(rail1[1].TrackPosition - 200.0) < 1e-9 &&
+            Math.Abs(rail1[1].CurveRadius) < 1e-9 &&
+            Math.Abs(rail1[1].Cant) < 1e-9,
+            "rail 1 did not receive the player's later Curve.End update");
         Assert(Math.Abs(rail0[0].CurveRadius - 500.0) < 1e-9,
             "rail 0 curve radius was not interpreted");
         Assert(Math.Abs(rail0[0].Cant - 0.10) < 1e-9 &&
