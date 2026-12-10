@@ -88,7 +88,7 @@ public static class BveAssetFormatRegistry
             StringComparer.OrdinalIgnoreCase);
 
         Add(result, BveAssetKind.Model, BveAssetSupportLevel.RuntimePartial,
-            "DirectX 3Dモデル（テキスト/非圧縮バイナリ）", "テキスト形式と非圧縮bin形式（32/64bit）の .x について、対応済みMesh・法線・UV・基本材質を解析しUnity Mesh生成と一部テクスチャ適用ができます。圧縮tzip/bzip、未対応テンプレート、全材質機能、アニメーション、BVE5.8との描画完全一致は未対応です。",
+            "DirectX 3Dモデル（テキスト/非圧縮バイナリ）", "テキスト形式とバイナリ形式（非圧縮bin 32/64bit）の .x について、対応済みMesh・法線・UV・基本材質を解析しUnity Mesh生成と一部テクスチャ適用ができます。圧縮tzip/bzip、未対応テンプレート、全材質機能、アニメーション、BVE5.8との描画完全一致は未対応です。",
             ".x");
         Add(result, BveAssetKind.Model, BveAssetSupportLevel.RecognizedOnly,
             "その他の3Dモデル", "この形式のモデルパーサーと描画処理は未実装です。",
