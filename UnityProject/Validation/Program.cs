@@ -1865,6 +1865,26 @@ internal static class Program
             Math.Abs(binary64.Meshes[0].Vertices[2].Y - 1.0f) < 1e-6,
             "uncompressed 64-bit binary .x mesh was not imported");
 
+        var binaryScenarioTree = new InMemoryScenarioTree();
+        binaryScenarioTree.AddBytes(
+            "Scenery/BinaryPlatform.x", CreateBinaryXFixture(false));
+        var binaryStructureCatalog = new BveStructureLoadCatalog();
+        binaryStructureCatalog.Declarations[12] = new BveStructureLoadDeclaration
+        {
+            Index = 12,
+            ModelPath = "BinaryPlatform.x",
+            SourcePath = "Scenery/route.map"
+        };
+        BveStructureModelLoadResult binaryStructure =
+            BveStructureModelLoader.Load(binaryStructureCatalog, binaryScenarioTree);
+        Assert(binaryStructure.IsValid && binaryStructure.Models.ContainsKey(12) &&
+            binaryStructure.Models[12].Count == 1 &&
+            binaryStructure.Models[12][0].GetComponent<UnityEngine.MeshFilter>() != null,
+            "Structure.Load did not create a Unity object from binary .x bytes");
+        if (binaryStructure.Root != null)
+            UnityEngine.Object.Destroy(binaryStructure.Root);
+        BveStructureModelLoader.DestroyOwnedResources(binaryStructure);
+
         byte[] truncatedBinary = CreateBinaryXFixture(false);
         Array.Resize(ref truncatedBinary, truncatedBinary.Length - 3);
         BveXModel truncated = BveXModelParser.Parse(truncatedBinary);
