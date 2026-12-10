@@ -34,9 +34,43 @@ public sealed class BveStructureModelLoadResult
 
 public static class BveStructureModelLoader
 {
+    public static HashSet<string> BuildAssetPathIndex(
+        IBveScenarioTree scenarioTree, IList<string> diagnostics)
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (scenarioTree == null)
+        {
+            if (diagnostics != null) diagnostics.Add("Scenarios フォルダーが接続されていません。");
+            return paths;
+        }
+        try
+        {
+            foreach (string path in scenarioTree.EnumerateFilesRecursively())
+            {
+                string normalized;
+                if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
+                    paths.Add(normalized);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (diagnostics != null)
+                diagnostics.Add("Scenarios の素材一覧を取得できません: " + ex.Message);
+        }
+        return paths;
+    }
+
     public static BveStructureModelLoadResult Load(
         BveFreeObjCatalog catalog,
         IBveScenarioTree scenarioTree)
+    {
+        return Load(catalog, scenarioTree, null);
+    }
+
+    public static BveStructureModelLoadResult Load(
+        BveFreeObjCatalog catalog,
+        IBveScenarioTree scenarioTree,
+        ISet<string> indexedPaths)
     {
         if (catalog == null)
         {
@@ -55,7 +89,7 @@ public static class BveStructureModelLoader
                 SourcePath = item.SourcePath, LineNumber = item.LineNumber
             };
         }
-        BveStructureModelLoadResult result = Load(converted, scenarioTree);
+        BveStructureModelLoadResult result = Load(converted, scenarioTree, indexedPaths);
         if (result != null) result.Diagnostics.InsertRange(0, catalog.Diagnostics);
         return result;
     }
@@ -63,6 +97,14 @@ public static class BveStructureModelLoader
     public static BveStructureModelLoadResult Load(
         BveStructureLoadCatalog catalog,
         IBveScenarioTree scenarioTree)
+    {
+        return Load(catalog, scenarioTree, null);
+    }
+
+    public static BveStructureModelLoadResult Load(
+        BveStructureLoadCatalog catalog,
+        IBveScenarioTree scenarioTree,
+        ISet<string> indexedPaths)
     {
         var result = new BveStructureModelLoadResult();
         if (catalog == null)
@@ -76,24 +118,19 @@ public static class BveStructureModelLoader
             return result;
         }
 
-        var availablePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> availablePaths;
+        if (indexedPaths != null)
+            availablePaths = new HashSet<string>(indexedPaths, StringComparer.OrdinalIgnoreCase);
+        else
+            availablePaths = BuildAssetPathIndex(scenarioTree, result.Diagnostics);
+        if (availablePaths.Count == 0 && result.Diagnostics.Count > 0 &&
+            result.Diagnostics[result.Diagnostics.Count - 1].StartsWith(
+                "Scenarios の素材一覧を取得できません", StringComparison.Ordinal))
+            return result;
+
         var loadedTextures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
         var ownedMeshes = new HashSet<Mesh>();
         var ownedMaterials = new HashSet<Material>();
-        try
-        {
-            foreach (string path in scenarioTree.EnumerateFilesRecursively())
-            {
-                string normalized;
-                if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
-                    availablePaths.Add(normalized);
-            }
-        }
-        catch (Exception ex)
-        {
-            result.Diagnostics.Add("Scenarios の素材一覧を取得できません: " + ex.Message);
-            return result;
-        }
 
         // BVE 5.8 Structure.Load(filePath) references a separate
         // BveTs Structure List 2.00 file. Expand its named entries into the
