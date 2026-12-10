@@ -278,9 +278,6 @@ public static class BveRouteTrackStateInterpreter
                         namedState.RelativeVerticalRadius = relativePitch;
                         namedState.HasTrackPosition = true;
                         namedState.TrackPositionTransitionToNext = false;
-                        if (relativePitch != 0.0)
-                            AddDiagnostic(result, command,
-                                "Track[key].Position の相対縦曲線 RadiusV は未対応です。水平相対曲率 RadiusH と X/Y位置は適用しました。");
                         AppendState(result, namedRailIndex, command.TrackPosition, namedState);
                     }
                     else if (string.Equals(trackCommand, "X.Interpolate",
@@ -329,9 +326,6 @@ public static class BveRouteTrackStateInterpreter
                         {
                             namedState.VerticalOffset = offset;
                             namedState.RelativeVerticalRadius = relativeRadius;
-                            if (relativeRadius != 0.0)
-                                AddDiagnostic(result, command,
-                                    "Track[key].Y.Interpolate の相対縦曲線 Radius は未対応です。Y位置は適用しました。");
                         }
                         namedState.HasTrackPosition = true;
                         namedState.TrackPositionTransitionToNext = false;
