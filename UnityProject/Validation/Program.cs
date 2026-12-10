@@ -346,6 +346,13 @@ internal static class Program
             0f, 720f, 1600, 900, 1600.0, 800.0, 450.0,
             out panelScale, out panelLeft, out panelTop),
             "Panel2 layout accepted an empty viewport");
+        Assert(BveDrivingInputRuntime.TryCalculatePanel2ImageLayout(
+            1920f, 1080f, 1600, 1200, 1600.0, 1200.0,
+            800.0, 600.0, out panelScale, out panelLeft, out panelTop) &&
+            Math.Abs(panelScale - 0.9f) < 1e-6 &&
+            Math.Abs(panelLeft - 240f) < 1e-6 &&
+            Math.Abs(panelTop) < 1e-6,
+            "Panel2 layout ignored the configured Resolution height when fitting the viewport");
         Assert(BveDrivingInputRuntime.FormatInstrumentValue(72f, "km/h", 160f) == "72 / 160 km/h",
             "cab speedometer value formatting failed");
         Assert(BveDrivingInputRuntime.BuildInstrumentBar(80f, 160f) == "[######------]",
