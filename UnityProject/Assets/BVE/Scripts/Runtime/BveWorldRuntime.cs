@@ -690,64 +690,78 @@ public sealed class BveWorldRuntime : MonoBehaviour
             SelectionUI.ShowSelectionAfterDriving();
     }
 
-    public bool LoadRoute(BveRouteDocument document, out List<string> diagnostics)
+    private sealed class PreparedRoute
     {
-        diagnostics = new List<string>();
+        public bool Success;
+        public readonly List<string> Diagnostics = new List<string>();
+        public BveStructureLoadCatalog StructureCatalog;
+        public BveFreeObjCatalog FreeObjCatalog;
+        public BveStructurePlacementCatalog PlacementCatalog;
+        public BveRouteTimetable Timetable;
+        public readonly List<BveTrackRailGeometry> Geometries =
+            new List<BveTrackRailGeometry>();
+    }
+
+    /// <summary>
+    /// Performs route parsing and rail sampling without touching Unity objects.
+    /// This work is safe to run on a worker thread so large routes do not block
+    /// the Unity main thread while their geometry is calculated.
+    /// </summary>
+    private static PreparedRoute PrepareRoute(BveRouteDocument document)
+    {
+        var prepared = new PreparedRoute();
         if (document == null)
         {
-            diagnostics.Add("路線ドキュメントがありません。");
-            return false;
-        }
-        if (playerTrain != null)
-        {
-            diagnostics.Add("運転中は路線を切り替えられません。先に「路線選択へ」で運転を終了してください。");
-            return false;
+            prepared.Diagnostics.Add("路線ドキュメントがありません。");
+            return prepared;
         }
 
-        ClearSignalModels();
+        prepared.StructureCatalog = BveStructureLoadParser.ParseDocument(document);
+        if (prepared.StructureCatalog != null &&
+            prepared.StructureCatalog.Diagnostics != null)
+            prepared.Diagnostics.AddRange(prepared.StructureCatalog.Diagnostics);
 
-        BveStructureLoadCatalog nextStructureCatalog =
-            BveStructureLoadParser.ParseDocument(document);
-        if (nextStructureCatalog != null && nextStructureCatalog.Diagnostics != null)
-            diagnostics.AddRange(nextStructureCatalog.Diagnostics);
-
-        BveFreeObjCatalog nextFreeObjCatalog =
-            BveFreeObjParser.ParseDocument(document);
-        if (nextFreeObjCatalog != null && nextFreeObjCatalog.Diagnostics != null)
-            diagnostics.AddRange(nextFreeObjCatalog.Diagnostics);
-        if (nextFreeObjCatalog != null)
+        prepared.FreeObjCatalog = BveFreeObjParser.ParseDocument(document);
+        if (prepared.FreeObjCatalog != null &&
+            prepared.FreeObjCatalog.Diagnostics != null)
+            prepared.Diagnostics.AddRange(prepared.FreeObjCatalog.Diagnostics);
+        if (prepared.FreeObjCatalog != null)
         {
-            foreach (BveFreeObjPlacement freeObj in nextFreeObjCatalog.Placements)
+            foreach (BveFreeObjPlacement freeObj in prepared.FreeObjCatalog.Placements)
             {
                 if (freeObj != null &&
-                    !nextFreeObjCatalog.Declarations.ContainsKey(freeObj.Index))
+                    !prepared.FreeObjCatalog.Declarations.ContainsKey(freeObj.Index))
                 {
-                    diagnostics.Add("[ " + freeObj.SourcePath + ":" +
+                    prepared.Diagnostics.Add("[ " + freeObj.SourcePath + ":" +
                         freeObj.LineNumber + " ] FreeObj(" + freeObj.Index +
                         ").Put に対応する Structure.FreeObj 宣言がありません。");
                 }
             }
         }
 
-        BveStructurePlacementCatalog nextPlacementCatalog =
+        prepared.PlacementCatalog =
             BveStructurePlacementParser.ParseDocument(document);
-        if (nextPlacementCatalog != null && nextPlacementCatalog.Diagnostics != null)
-            diagnostics.AddRange(nextPlacementCatalog.Diagnostics);
+        if (prepared.PlacementCatalog != null &&
+            prepared.PlacementCatalog.Diagnostics != null)
+            prepared.Diagnostics.AddRange(prepared.PlacementCatalog.Diagnostics);
 
-        if (nextStructureCatalog != null && nextPlacementCatalog != null)
+        if (prepared.StructureCatalog != null &&
+            prepared.PlacementCatalog != null)
         {
             for (int placementIndex = 0;
-                placementIndex < nextPlacementCatalog.Placements.Count;
+                placementIndex < prepared.PlacementCatalog.Placements.Count;
                 placementIndex++)
             {
                 BveStructurePlacement placement =
-                    nextPlacementCatalog.Placements[placementIndex];
+                    prepared.PlacementCatalog.Placements[placementIndex];
                 if (string.IsNullOrEmpty(placement.StructureKey) &&
-                    !nextStructureCatalog.Declarations.ContainsKey(placement.StructureIndex))
+                    !prepared.StructureCatalog.Declarations.ContainsKey(
+                        placement.StructureIndex))
                 {
-                    diagnostics.Add("[" + placement.SourcePath + ":" +
+                    prepared.Diagnostics.Add("[" + placement.SourcePath + ":" +
                         placement.LineNumber + "] Structure(" +
-                        placement.StructureIndex + ").Put に対応する Structure.Load がありません。");
+                        placement.StructureIndex +
+                        ").Put に対応する Structure.Load がありません。");
                 }
             }
         }
@@ -755,60 +769,151 @@ public sealed class BveWorldRuntime : MonoBehaviour
         BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
         BveRouteTrackStateResult interpreted =
             BveRouteTrackStateInterpreter.Interpret(timeline);
-        if (nextPlacementCatalog != null && interpreted.TrackKeyToRailIndex != null)
+        if (prepared.PlacementCatalog != null &&
+            interpreted.TrackKeyToRailIndex != null)
         {
-            foreach (KeyValuePair<string, int> trackPair in interpreted.TrackKeyToRailIndex)
-                nextPlacementCatalog.TrackKeyToRailIndex[trackPair.Key] = trackPair.Value;
+            foreach (KeyValuePair<string, int> trackPair in
+                interpreted.TrackKeyToRailIndex)
+                prepared.PlacementCatalog.TrackKeyToRailIndex[trackPair.Key] =
+                    trackPair.Value;
         }
-        diagnostics.AddRange(document.Diagnostics);
-        diagnostics.AddRange(timeline.Diagnostics);
-        diagnostics.AddRange(interpreted.Diagnostics);
 
-        var geometries = new List<BveTrackRailGeometry>();
-        foreach (KeyValuePair<int, List<BveRailState>> pair in interpreted.RailStates)
+        if (document.Diagnostics != null)
+            prepared.Diagnostics.AddRange(document.Diagnostics);
+        if (timeline.Diagnostics != null)
+            prepared.Diagnostics.AddRange(timeline.Diagnostics);
+        if (interpreted.Diagnostics != null)
+            prepared.Diagnostics.AddRange(interpreted.Diagnostics);
+
+        foreach (KeyValuePair<int, List<BveRailState>> pair in
+            interpreted.RailStates)
         {
             BveTrackRailGeometry geometry;
             if (!BveTrackGeometryBuilder.TryBuildRail(
                 pair.Key, pair.Value, 2.0, out geometry))
             {
                 if (geometry != null && geometry.Diagnostics != null)
-                    diagnostics.AddRange(geometry.Diagnostics);
+                    prepared.Diagnostics.AddRange(geometry.Diagnostics);
                 else
-                    diagnostics.Add("Rail " + pair.Key + " の幾何データを生成できませんでした。");
+                    prepared.Diagnostics.Add("Rail " + pair.Key +
+                        " の幾何データを生成できませんでした。");
                 continue;
             }
-            geometries.Add(geometry);
+            prepared.Geometries.Add(geometry);
         }
 
-        if (geometries.Count == 0)
+        if (prepared.Geometries.Count == 0)
         {
-            diagnostics.Add("対応済みの Rail/Curve/Gradient から描画可能な線路を生成できませんでした。");
+            prepared.Diagnostics.Add(
+                "対応済みの Rail/Curve/Gradient から描画可能な線路を生成できませんでした。");
+            return prepared;
+        }
+
+        prepared.Timetable = BveRouteTimetableParser.Parse(document);
+        if (prepared.Timetable != null &&
+            prepared.Timetable.Diagnostics != null)
+            prepared.Diagnostics.AddRange(prepared.Timetable.Diagnostics);
+
+        prepared.Success = true;
+        return prepared;
+    }
+
+    private bool CommitPreparedRoute(
+        PreparedRoute prepared, out List<string> diagnostics)
+    {
+        diagnostics = prepared == null
+            ? new List<string>()
+            : new List<string>(prepared.Diagnostics);
+        if (prepared == null || !prepared.Success)
+            return false;
+        if (playerTrain != null)
+        {
+            diagnostics.Add(
+                "運転中は路線を切り替えられません。先に「路線選択へ」で運転を終了してください。");
             return false;
         }
 
-        BveRouteTimetable nextTimetable = BveRouteTimetableParser.Parse(document);
-        if (nextTimetable.Diagnostics != null)
-            diagnostics.AddRange(nextTimetable.Diagnostics);
-
-        bool trackBuilt = ReplaceTrackGeometry(geometries, diagnostics);
-        if (!trackBuilt)
+        // Only replace the current scene after all CPU-only preparation succeeded.
+        ClearSignalModels();
+        if (!ReplaceTrackGeometry(prepared.Geometries, diagnostics))
             return false;
 
-        // Commit the new route's catalogs only after its track geometry has
-        // been built successfully. This prevents a failed route load from
-        // pairing old scenery with new declarations.
         ReleaseModelResult(StructureModels);
         ReleaseModelResult(FreeObjModels);
         StructureModels = null;
         FreeObjModels = null;
-        StructureCatalog = nextStructureCatalog;
-        FreeObjCatalog = nextFreeObjCatalog;
-        StructurePlacementCatalog = nextPlacementCatalog;
-        Timetable = nextTimetable;
-        hasRouteDepartureTime = nextTimetable.HasFirstDepartureTime;
-        routeDepartureTimeHours = nextTimetable.FirstDepartureTimeHours;
-        routeGeometries = new List<BveTrackRailGeometry>(geometries);
+        StructureCatalog = prepared.StructureCatalog;
+        FreeObjCatalog = prepared.FreeObjCatalog;
+        StructurePlacementCatalog = prepared.PlacementCatalog;
+        Timetable = prepared.Timetable;
+        hasRouteDepartureTime = Timetable != null &&
+            Timetable.HasFirstDepartureTime;
+        routeDepartureTimeHours = Timetable == null
+            ? 0.0 : Timetable.FirstDepartureTimeHours;
+        routeGeometries = new List<BveTrackRailGeometry>(prepared.Geometries);
         return true;
+    }
+
+    public bool LoadRoute(BveRouteDocument document, out List<string> diagnostics)
+    {
+        PreparedRoute prepared = PrepareRoute(document);
+        return CommitPreparedRoute(prepared, out diagnostics);
+    }
+
+    /// <summary>
+    /// Calculates route catalogs, interpreted states and rail samples on a
+    /// worker thread, yielding each Unity frame while the calculation runs.
+    /// Unity scene objects are still created only on the main thread.
+    /// </summary>
+    public IEnumerator LoadRouteIncrementally(
+        BveRouteDocument document,
+        Action<string, float> progress,
+        Action<bool, List<string>> completed)
+    {
+        if (progress == null) progress = delegate { };
+        if (completed == null) completed = delegate { };
+
+        if (document == null)
+        {
+            completed(false, new List<string> { "路線ドキュメントがありません。" });
+            yield break;
+        }
+        if (playerTrain != null)
+        {
+            completed(false, new List<string> {
+                "運転中は路線を切り替えられません。先に「路線選択へ」で運転を終了してください。"
+            });
+            yield break;
+        }
+
+        progress("路線構造を解析・線路形状を計算", 46f);
+        System.Threading.Tasks.Task<PreparedRoute> preparation =
+            System.Threading.Tasks.Task.Run(() => PrepareRoute(document));
+        while (!preparation.IsCompleted)
+            yield return null;
+
+        if (preparation.IsFaulted)
+        {
+            var errors = new List<string>();
+            errors.Add("バックグラウンドでの路線解析に失敗しました: " +
+                (preparation.Exception == null
+                    ? "原因不明"
+                    : preparation.Exception.GetBaseException().Message));
+            completed(false, errors);
+            yield break;
+        }
+        if (preparation.IsCanceled)
+        {
+            completed(false, new List<string> {
+                "路線解析がキャンセルされました。"
+            });
+            yield break;
+        }
+
+        progress("線路メッシュをUnityワールドに反映", 55f);
+        List<string> diagnostics;
+        bool success = CommitPreparedRoute(preparation.Result, out diagnostics);
+        completed(success, diagnostics);
     }
 
     private static void ReleaseModelResult(BveStructureModelLoadResult result)
