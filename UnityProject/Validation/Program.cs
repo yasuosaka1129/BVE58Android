@@ -5252,7 +5252,7 @@ internal static class Program
         tree.Add("Consist/Vehicle/curves/brake-force.csv", table);
         tree.Add("Consist/Vehicle/curves/brake-current.csv", table);
         tree.Add("Consist/Vehicle/Panel/panel.cfg",
-            "BveTs Instrument Panel 2.01:utf-8\n[This]\nResolution = 640\n" +
+            "BveTs Instrument Panel 2.01:utf-8\n[This]\nResolution = 640, 480\n" +
             "DaytimeImage = background.png\n");
         tree.Add("Consist/Vehicle/Panel/background.png", "image placeholder");
         tree.Add("Consist/Vehicle/Sound/Sound.cfg", "[Run]\n0 = run.wav\n");
