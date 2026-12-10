@@ -317,6 +317,27 @@ internal static class Program
             !BveDrivingInputRuntime.IsDigitalGaugeArcPixelVisible(
             180.0, 120.0, 240.0, false),
             "DigitalGauge counter-clockwise arc mask was incorrect");
+        Assert(BveDrivingInputRuntime.MapPanelReverserValue(-1) == 0 &&
+            BveDrivingInputRuntime.MapPanelReverserValue(0) == 1 &&
+            BveDrivingInputRuntime.MapPanelReverserValue(1) == 2,
+            "Panel2 reverser subject did not map backward/neutral/forward to 0/1/2");
+        Assert(BveDrivingInputRuntime.TryCalculatePanel2ImageLayout(
+            1920f, 1080f, 1600, 900, 1600.0, 800.0, 450.0,
+            out float panelScale, out float panelLeft, out float panelTop) &&
+            Math.Abs(panelScale - 1.2f) < 1e-6 &&
+            Math.Abs(panelLeft) < 1e-6 && Math.Abs(panelTop) < 1e-6,
+            "Panel2 image layout did not honor Resolution and Center");
+        Assert(BveDrivingInputRuntime.TryCalculatePanel2ImageLayout(
+            1280f, 720f, 1600, 900, 1600.0, 0.0, 0.0,
+            out panelScale, out panelLeft, out panelTop) &&
+            Math.Abs(panelScale - 0.8f) < 1e-6 &&
+            Math.Abs(panelLeft - 640f) < 1e-6 &&
+            Math.Abs(panelTop - 360f) < 1e-6,
+            "Panel2 image origin was not aligned to the configured screen center");
+        Assert(!BveDrivingInputRuntime.TryCalculatePanel2ImageLayout(
+            0f, 720f, 1600, 900, 1600.0, 800.0, 450.0,
+            out panelScale, out panelLeft, out panelTop),
+            "Panel2 layout accepted an empty viewport");
         Assert(BveDrivingInputRuntime.FormatInstrumentValue(72f, "km/h", 160f) == "72 / 160 km/h",
             "cab speedometer value formatting failed");
         Assert(BveDrivingInputRuntime.BuildInstrumentBar(80f, 160f) == "[######------]",
@@ -3506,6 +3527,26 @@ internal static class Program
         Assert(Math.Abs(forward.Z - 1.0) < 1e-6 &&
             Math.Abs(up.Y - 1.0) < 1e-6,
             "Structure.Put orientation frame was not interpolated");
+
+        BveRailSample intervalA, intervalB;
+        double intervalT;
+        Assert(BveStructurePlacementTransform.TryFindSampleInterval(
+            geometry.Samples, 50.0, out intervalA, out intervalB, out intervalT) &&
+            intervalA != null && intervalB != null &&
+            Math.Abs(intervalA.TrackPosition - 50.0) < 1e-6 &&
+            ReferenceEquals(intervalA, intervalB) && intervalT == 0.0,
+            "placement sample lookup did not return an exact sample hit");
+        Assert(BveStructurePlacementTransform.TryFindSampleInterval(
+            geometry.Samples, 47.5, out intervalA, out intervalB, out intervalT) &&
+            intervalB.TrackPosition > intervalA.TrackPosition &&
+            Math.Abs(intervalA.TrackPosition + intervalT *
+                (intervalB.TrackPosition - intervalA.TrackPosition) - 47.5) < 1e-6,
+            "binary-search placement lookup did not interpolate the requested distance");
+        Assert(!BveStructurePlacementTransform.TryFindSampleInterval(
+            geometry.Samples, -1.0, out intervalA, out intervalB, out intervalT) &&
+            !BveStructurePlacementTransform.TryFindSampleInterval(
+            geometry.Samples, 101.0, out intervalA, out intervalB, out intervalT),
+            "placement sample lookup accepted a distance outside the rail");
 
         // Curved and graded rails must retain a stable orthogonal placement frame.
         var curvedStates = new List<BveRailState>
