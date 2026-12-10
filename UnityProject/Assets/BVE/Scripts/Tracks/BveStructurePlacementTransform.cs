@@ -369,6 +369,23 @@ public static class BveStructurePlacementSceneBuilder
             result.Diagnostics.Add("Structure.Put カタログがありません。");
             return result;
         }
+        // Build a rail-index lookup once. A route can contain many placement
+        // commands, and scanning every rail for every command made placement
+        // cost grow with both placement count and rail count.
+        var railGeometryByIndex =
+            new System.Collections.Generic.Dictionary<int, BveTrackRailGeometry>();
+        if (railGeometries != null)
+        {
+            for (int railIndex = 0; railIndex < railGeometries.Count; railIndex++)
+            {
+                BveTrackRailGeometry geometry = railGeometries[railIndex];
+                if (geometry == null ||
+                    railGeometryByIndex.ContainsKey(geometry.RailIndex))
+                    continue;
+                railGeometryByIndex.Add(geometry.RailIndex, geometry);
+            }
+        }
+
         GameObject root = null;
         try
         {
@@ -445,10 +462,11 @@ public static class BveStructurePlacementSceneBuilder
                     continue;
                 }
 
-                BveTrackRailGeometry referenceRail =
-                    FindRailGeometry(railGeometries, placementRailIndex);
-                BveTrackRailGeometry betweenRail = placement.IsBetween
-                    ? FindRailGeometry(railGeometries, betweenRailIndex) : null;
+                BveTrackRailGeometry referenceRail;
+                railGeometryByIndex.TryGetValue(placementRailIndex, out referenceRail);
+                BveTrackRailGeometry betweenRail = null;
+                if (placement.IsBetween)
+                    railGeometryByIndex.TryGetValue(betweenRailIndex, out betweenRail);
                 if (referenceRail == null || (placement.IsBetween && betweenRail == null))
                 {
                     result.Diagnostics.Add(placement.IsBetween
@@ -564,17 +582,6 @@ public static class BveStructurePlacementSceneBuilder
             return result;
         }
     }
-    private static BveTrackRailGeometry FindRailGeometry(
-        System.Collections.Generic.IList<BveTrackRailGeometry> geometries,
-        int railIndex)
-    {
-        if (geometries == null) return null;
-        for (int i = 0; i < geometries.Count; i++)
-            if (geometries[i] != null && geometries[i].RailIndex == railIndex)
-                return geometries[i];
-        return null;
-    }
-
     private static bool TryResolveRailKey(
         string key,
         System.Collections.Generic.Dictionary<string, int> namedTracks,
