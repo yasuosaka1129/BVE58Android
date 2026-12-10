@@ -665,6 +665,11 @@ public sealed class BveWorldRuntime : MonoBehaviour
     private List<Mesh> ownedTrackMeshes = new List<Mesh>();
     private List<Material> ownedTrackMaterials = new List<Material>();
     private List<BveTrackRailGeometry> routeGeometries = new List<BveTrackRailGeometry>();
+    // Structure and FreeObj share this index for one selected Scenarios tree.
+    // Re-enumerating every file twice can be expensive on Android SAF providers.
+    private IBveScenarioTree indexedScenarioTree;
+    private HashSet<string> scenarioAssetPathIndex;
+    private List<string> scenarioAssetIndexDiagnostics;
     private GameObject signalModelsRoot;
     private BveSignalSceneController signalSceneController;
     private static BveWorldRuntime activeInstance;
@@ -1030,8 +1035,16 @@ public sealed class BveWorldRuntime : MonoBehaviour
             return false;
         }
 
+        HashSet<string> assetPaths =
+            GetScenarioAssetPathIndex(scenarioTree, diagnostics);
+        if (scenarioAssetIndexDiagnostics != null &&
+            scenarioAssetIndexDiagnostics.Count > 0)
+        {
+            completed(false, diagnostics);
+            yield break;
+        }
         BveStructureModelLoadResult loaded =
-            BveStructureModelLoader.Load(StructureCatalog, scenarioTree);
+            BveStructureModelLoader.Load(StructureCatalog, scenarioTree, assetPaths);
         if (loaded != null && loaded.Diagnostics != null)
             diagnostics.AddRange(loaded.Diagnostics);
         if (loaded == null || !loaded.IsValid || loaded.Root == null)
@@ -1059,6 +1072,23 @@ public sealed class BveWorldRuntime : MonoBehaviour
         if (previousModels != null)
             BveStructureModelLoader.DestroyOwnedResources(previousModels);
         return true;
+    }
+
+    private HashSet<string> GetScenarioAssetPathIndex(
+        IBveScenarioTree scenarioTree, List<string> diagnostics)
+    {
+        if (!object.ReferenceEquals(indexedScenarioTree, scenarioTree) ||
+            scenarioAssetPathIndex == null)
+        {
+            indexedScenarioTree = scenarioTree;
+            scenarioAssetIndexDiagnostics = new List<string>();
+            scenarioAssetPathIndex =
+                BveStructureModelLoader.BuildAssetPathIndex(
+                    scenarioTree, scenarioAssetIndexDiagnostics);
+        }
+        if (diagnostics != null && scenarioAssetIndexDiagnostics != null)
+            diagnostics.AddRange(scenarioAssetIndexDiagnostics);
+        return scenarioAssetPathIndex;
     }
 
     /// <summary>
@@ -1168,8 +1198,16 @@ public sealed class BveWorldRuntime : MonoBehaviour
             diagnostics.Add("先にLoadRouteでFreeObj定義を読み込んでください。");
             return false;
         }
+        HashSet<string> assetPaths =
+            GetScenarioAssetPathIndex(scenarioTree, diagnostics);
+        if (scenarioAssetIndexDiagnostics != null &&
+            scenarioAssetIndexDiagnostics.Count > 0)
+        {
+            completed(false, diagnostics);
+            yield break;
+        }
         BveStructureModelLoadResult loaded =
-            BveStructureModelLoader.Load(FreeObjCatalog, scenarioTree);
+            BveStructureModelLoader.Load(FreeObjCatalog, scenarioTree, assetPaths);
         if (loaded != null && loaded.Diagnostics != null)
             diagnostics.AddRange(loaded.Diagnostics);
         if (loaded == null || !loaded.IsValid || loaded.Root == null)
