@@ -97,6 +97,12 @@ public static class BveAssetReferenceResolver
         if (!BveScenarioReferenceResolver.TryNormalizeTreePath(candidate, out normalized))
             return false;
 
+        HashSet<string> indexedLookup = lookup as HashSet<string>;
+        if (indexedLookup != null)
+            return indexedLookup.TryGetValue(normalized, out actualPath);
+
+        // Defensive fallback for external ISet implementations. BuildLookup
+        // normally returns a HashSet, so the hot path above is O(1).
         foreach (string path in lookup)
         {
             if (string.Equals(path, normalized, StringComparison.OrdinalIgnoreCase))
