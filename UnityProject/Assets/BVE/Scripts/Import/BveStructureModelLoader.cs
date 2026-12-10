@@ -25,6 +25,10 @@ public sealed class BveStructureModelLoadResult
     public readonly List<Texture2D> Textures = new List<Texture2D>();
     public readonly List<Mesh> Meshes = new List<Mesh>();
     public readonly List<Material> Materials = new List<Material>();
+    // Counts distinguish successfully imported source models from actual
+    // route placements; a valid template set alone does not mean scenery appeared.
+    public int TotalPlacementCommandCount;
+    public int CreatedMeshInstanceCount;
     public bool IsValid;
 }
 
