@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Parsed per-car text-.x models plus their resolved Unity textures.
+/// Parsed per-car text/binary .x models plus their resolved Unity textures.
 /// Texture failures are non-fatal: the corresponding material keeps its
 /// diffuse color and a diagnostic is retained.
 /// </summary>
@@ -18,7 +18,7 @@ public sealed class BveVehicleConsistModelAssetSet
 }
 
 /// <summary>
-/// Loads vehicle .x files and referenced PNG/JPEG textures from the selected
+/// Loads text/binary vehicle .x files and referenced PNG/JPEG textures from the selected
 /// Scenarios tree. All references are constrained to that tree.
 /// </summary>
 public static class BveVehicleConsistModelAssetLoader
@@ -104,26 +104,13 @@ public static class BveVehicleConsistModelAssetLoader
                 return false;
             }
 
-            string modelText;
-            try
-            {
-                modelText = BveTextEncodingDecoder.DecodeAuto(modelBytes, "windows-31j");
-            }
-            catch (Exception ex)
-            {
-                diagnostics.Add((carIndex + 1) + "両目のモデル文字コードを変換できません: " +
-                    modelPath + " (" + ex.Message + ")");
-                DestroyTextures(result.OwnedTextures);
-                return false;
-            }
-
-            BveXModel model = BveXModelParser.Parse(modelText);
+            BveXModel model = BveXModelParser.Parse(modelBytes);
             if (model == null || !model.IsValid)
             {
                 if (model != null && model.Diagnostics != null)
                     diagnostics.AddRange(model.Diagnostics);
                 diagnostics.Add((carIndex + 1) +
-                    "両目のテキスト .x モデルを解析できません: " + modelPath);
+                    "両目のDirectX .x モデルを解析できません: " + modelPath);
                 DestroyTextures(result.OwnedTextures);
                 return false;
             }
