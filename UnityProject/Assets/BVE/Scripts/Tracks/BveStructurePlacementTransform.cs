@@ -357,6 +357,27 @@ public static class BveStructurePlacementSceneBuilder
         }
 
         GameObject root = new GameObject("BVE Placed Structure World (Incremental)");
+        // Reuse the expensive source-template component and rail lookups across
+        // batches. Rebuilding these dictionaries for every 32 placements made
+        // large scenery routes repeatedly scan every imported model and rail.
+        var sharedRailGeometryByIndex =
+            new System.Collections.Generic.Dictionary<int, BveTrackRailGeometry>();
+        if (railGeometries != null)
+        {
+            for (int railIndex = 0; railIndex < railGeometries.Count; railIndex++)
+            {
+                BveTrackRailGeometry geometry = railGeometries[railIndex];
+                if (geometry == null ||
+                    sharedRailGeometryByIndex.ContainsKey(geometry.RailIndex))
+                    continue;
+                sharedRailGeometryByIndex.Add(geometry.RailIndex, geometry);
+            }
+        }
+        var sharedTemplateFilters =
+            new System.Collections.Generic.Dictionary<GameObject, MeshFilter>();
+        var sharedTemplateRenderers =
+            new System.Collections.Generic.Dictionary<GameObject, MeshRenderer>();
+
         int total = placements.Placements.Count;
         const int batchSize = 32;
         result.TotalPlacementCommandCount = total;
@@ -373,7 +394,12 @@ public static class BveStructurePlacementSceneBuilder
             for (int i = first; i < end; i++)
                 batch.Placements.Add(placements.Placements[i]);
 
-            BveStructureModelLoadResult part = Build(source, batch, railGeometries);
+            BveStructureModelLoadResult part = BuildInternal(
+                source, batch, railGeometries,
+                sharedRailGeometryByIndex,
+                sharedTemplateFilters,
+                sharedTemplateRenderers,
+                batchIndex == 0);
             if (part != null)
             {
                 if (part.Diagnostics != null) result.Diagnostics.AddRange(part.Diagnostics);
@@ -451,6 +477,20 @@ public static class BveStructurePlacementSceneBuilder
         BveStructurePlacementCatalog placements,
         System.Collections.Generic.IList<BveTrackRailGeometry> railGeometries)
     {
+        return BuildInternal(
+            source, placements, railGeometries,
+            null, null, null, true);
+    }
+
+    private static BveStructureModelLoadResult BuildInternal(
+        BveStructureModelLoadResult source,
+        BveStructurePlacementCatalog placements,
+        System.Collections.Generic.IList<BveTrackRailGeometry> railGeometries,
+        System.Collections.Generic.Dictionary<int, BveTrackRailGeometry> sharedRailGeometryByIndex,
+        System.Collections.Generic.Dictionary<GameObject, MeshFilter> sharedTemplateFilters,
+        System.Collections.Generic.Dictionary<GameObject, MeshRenderer> sharedTemplateRenderers,
+        bool prepareTemplates)
+    {
         var result = new BveStructureModelLoadResult();
         if (source != null)
         {
@@ -474,26 +514,30 @@ public static class BveStructurePlacementSceneBuilder
         // Build a rail-index lookup once. A route can contain many placement
         // commands, and scanning every rail for every command made placement
         // cost grow with both placement count and rail count.
-        var railGeometryByIndex =
-            new System.Collections.Generic.Dictionary<int, BveTrackRailGeometry>();
-        if (railGeometries != null)
+        System.Collections.Generic.Dictionary<int, BveTrackRailGeometry>
+            railGeometryByIndex = sharedRailGeometryByIndex;
+        if (railGeometryByIndex == null)
         {
-            for (int railIndex = 0; railIndex < railGeometries.Count; railIndex++)
+            railGeometryByIndex =
+                new System.Collections.Generic.Dictionary<int, BveTrackRailGeometry>();
+            if (railGeometries != null)
             {
-                BveTrackRailGeometry geometry = railGeometries[railIndex];
-                if (geometry == null ||
-                    railGeometryByIndex.ContainsKey(geometry.RailIndex))
-                    continue;
-                railGeometryByIndex.Add(geometry.RailIndex, geometry);
+                for (int railIndex = 0; railIndex < railGeometries.Count; railIndex++)
+                {
+                    BveTrackRailGeometry geometry = railGeometries[railIndex];
+                    if (geometry == null ||
+                        railGeometryByIndex.ContainsKey(geometry.RailIndex))
+                        continue;
+                    railGeometryByIndex.Add(geometry.RailIndex, geometry);
+                }
             }
         }
 
-        // Cache template components once. A single template can be instantiated
-        // hundreds or thousands of times along a route; repeated GetComponent
-        // calls inside the placement loop add avoidable main-thread overhead.
-        var templateFilters =
+        // Incremental batches share these caches so each imported template is
+        // inspected only once, even when thousands of placement commands exist.
+        var templateFilters = sharedTemplateFilters ??
             new System.Collections.Generic.Dictionary<GameObject, MeshFilter>();
-        var templateRenderers =
+        var templateRenderers = sharedTemplateRenderers ??
             new System.Collections.Generic.Dictionary<GameObject, MeshRenderer>();
 
         GameObject root = null;
@@ -511,6 +555,7 @@ public static class BveStructurePlacementSceneBuilder
             {
                 if (pair.Value == null) continue;
                 result.Templates[pair.Key] = pair.Value;
+                if (!prepareTemplates) continue;
                 for (int templateIndex = 0; templateIndex < pair.Value.Count; templateIndex++)
                 {
                     GameObject template = pair.Value[templateIndex];
