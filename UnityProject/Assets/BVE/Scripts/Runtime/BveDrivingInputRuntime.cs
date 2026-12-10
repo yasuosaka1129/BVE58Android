@@ -567,7 +567,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (!TryCalculatePanel2ImageLayout(
             GameplayViewportWidth, Screen.height,
             background.width, background.height,
-            panel2Config.Width, panel2Config.CenterX, panel2Config.CenterY,
+            panel2Config.Width, panel2Config.Height,
+            panel2Config.CenterX, panel2Config.CenterY,
             out scale, out left, out top))
             return;
         float width = background.width * scale;
@@ -677,24 +678,32 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     internal static bool TryCalculatePanel2ImageLayout(
         float viewportWidth, float viewportHeight,
         int imageWidth, int imageHeight,
-        double resolution, double centerX, double centerY,
+        double resolutionWidth, double resolutionHeight,
+        double centerX, double centerY,
         out float scale, out float left, out float top)
     {
         scale = left = top = 0f;
         if (viewportWidth <= 0f || viewportHeight <= 0f ||
             imageWidth <= 0 || imageHeight <= 0 ||
-            double.IsNaN(resolution) || double.IsInfinity(resolution) ||
-            resolution <= 0.0 ||
-            double.IsNaN(centerX) || double.IsInfinity(centerX) ||
-            double.IsNaN(centerY) || double.IsInfinity(centerY))
+            !IsFinitePanelValue(resolutionWidth) ||
+            !IsFinitePanelValue(resolutionHeight) ||
+            resolutionWidth <= 0.0 || resolutionHeight <= 0.0 ||
+            !IsFinitePanelValue(centerX) || !IsFinitePanelValue(centerY))
             return false;
 
-        double calculatedScale = viewportWidth / resolution;
-        double calculatedLeft = viewportWidth * 0.5 - centerX * calculatedScale;
-        double calculatedTop = viewportHeight * 0.5 - centerY * calculatedScale;
-        if (double.IsNaN(calculatedScale) || double.IsInfinity(calculatedScale) ||
-            calculatedScale <= 0.0 ||
-            calculatedScale > float.MaxValue ||
+        // Fit the configured Panel2 coordinate space inside the available
+        // viewport without stretching the instrument artwork.
+        double scaleX = viewportWidth / resolutionWidth;
+        double scaleY = viewportHeight / resolutionHeight;
+        double calculatedScale = Math.Min(scaleX, scaleY);
+        double calculatedLeft = (viewportWidth - resolutionWidth * calculatedScale) * 0.5;
+        double calculatedTop = (viewportHeight - resolutionHeight * calculatedScale) * 0.5;
+        calculatedLeft += (resolutionWidth * 0.5 - centerX) * calculatedScale;
+        calculatedTop += (resolutionHeight * 0.5 - centerY) * calculatedScale;
+        if (!IsFinitePanelValue(calculatedScale) ||
+            calculatedScale <= 0.0 || calculatedScale > float.MaxValue ||
+            !IsFinitePanelValue(calculatedLeft) ||
+            !IsFinitePanelValue(calculatedTop) ||
             calculatedLeft < -float.MaxValue || calculatedLeft > float.MaxValue ||
             calculatedTop < -float.MaxValue || calculatedTop > float.MaxValue)
             return false;
@@ -702,6 +711,26 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         left = (float)calculatedLeft;
         top = (float)calculatedTop;
         return true;
+    }
+
+    // Compatibility overload for older callers that only supplied a width.
+    internal static bool TryCalculatePanel2ImageLayout(
+        float viewportWidth, float viewportHeight,
+        int imageWidth, int imageHeight,
+        double resolution, double centerX, double centerY,
+        out float scale, out float left, out float top)
+    {
+        double height = viewportWidth > 0f
+            ? resolution * viewportHeight / viewportWidth : resolution;
+        return TryCalculatePanel2ImageLayout(
+            viewportWidth, viewportHeight, imageWidth, imageHeight,
+            resolution, height, centerX, centerY,
+            out scale, out left, out top);
+    }
+
+    private static bool IsFinitePanelValue(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value);
     }
 
     private void DrawPanel2Needle(int index, BvePanel2Element element,
