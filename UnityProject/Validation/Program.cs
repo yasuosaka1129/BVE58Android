@@ -3753,8 +3753,10 @@ internal static class Program
                 new List<BveTrackRailGeometry> { geometry, betweenGeometry });
         Assert(placed.IsValid && placed.Root != null &&
             placed.Models.ContainsKey(3) && placed.Models[3].Count == 4 &&
+            placed.TotalPlacementCommandCount == 5 &&
+            placed.CreatedMeshInstanceCount == 4 &&
             placed.Diagnostics.Count > 0,
-            "Structure.Put scene builder did not create valid placements, deform PutBetween meshes or report the missing rail");
+            "Structure.Put scene builder did not create valid placements, count rendered instances, deform PutBetween meshes or report the missing rail");
         UnityEngine.GameObject instance = placed.Models[3][0];
         UnityEngine.MeshFilter filter = instance.GetComponent<UnityEngine.MeshFilter>();
         Assert(filter != null && object.ReferenceEquals(filter.sharedMesh, sourceMesh),
