@@ -279,30 +279,50 @@ public static class BveTrackSleeperMeshBuilder
         IList<BveRailSample> samples, double distance, out BveRailSample result)
     {
         result = null;
-        for (int i = 0; i < samples.Count - 1; i++)
+        if (samples == null || samples.Count < 2 || !IsFinite(distance))
+            return false;
+
+        // Samples are validated as strictly increasing before sleeper
+        // generation. Find the containing interval in O(log N), rather than
+        // restarting a linear scan for every sleeper (O(N * sleeperCount)
+        // on long routes).
+        int low = 0;
+        int high = samples.Count - 1;
+        while (low < high - 1)
         {
-            BveRailSample a = samples[i];
-            BveRailSample b = samples[i + 1];
-            if (a == null || b == null) return false;
-            if (distance < a.TrackPosition - 1e-6 ||
-                distance > b.TrackPosition + 1e-6) continue;
-            double span = b.TrackPosition - a.TrackPosition;
-            if (!IsFinite(span) || span <= 0.0) return false;
-            double t = Math.Max(0.0, Math.Min(1.0,
-                (distance - a.TrackPosition) / span));
-            result = new BveRailSample
-            {
-                TrackPosition = distance,
-                Position = Lerp(a.Position, b.Position, t),
-                Tangent = Lerp(a.Tangent, b.Tangent, t).Normalized,
-                Normal = Lerp(a.Normal, b.Normal, t).Normalized,
-                Binormal = Lerp(a.Binormal, b.Binormal, t).Normalized,
-                Gauge = a.Gauge > 0.0 && b.Gauge > 0.0
-                    ? a.Gauge + (b.Gauge - a.Gauge) * t : 0.0
-            };
-            return true;
+            int middle = low + (high - low) / 2;
+            BveRailSample middleSample = samples[middle];
+            if (middleSample == null || !IsFinite(middleSample.TrackPosition))
+                return false;
+            if (middleSample.TrackPosition <= distance)
+                low = middle;
+            else
+                high = middle;
         }
-        return false;
+
+        BveRailSample a = samples[low];
+        BveRailSample b = samples[high];
+        if (a == null || b == null ||
+            !IsFinite(a.TrackPosition) || !IsFinite(b.TrackPosition) ||
+            distance < a.TrackPosition - 1e-6 ||
+            distance > b.TrackPosition + 1e-6)
+            return false;
+
+        double span = b.TrackPosition - a.TrackPosition;
+        if (!IsFinite(span) || span <= 0.0) return false;
+        double t = Math.Max(0.0, Math.Min(1.0,
+            (distance - a.TrackPosition) / span));
+        result = new BveRailSample
+        {
+            TrackPosition = distance,
+            Position = Lerp(a.Position, b.Position, t),
+            Tangent = Lerp(a.Tangent, b.Tangent, t).Normalized,
+            Normal = Lerp(a.Normal, b.Normal, t).Normalized,
+            Binormal = Lerp(a.Binormal, b.Binormal, t).Normalized,
+            Gauge = a.Gauge > 0.0 && b.Gauge > 0.0
+                ? a.Gauge + (b.Gauge - a.Gauge) * t : 0.0
+        };
+        return true;
     }
 
     private static BveRouteVector3 Lerp(BveRouteVector3 a, BveRouteVector3 b, double t)
