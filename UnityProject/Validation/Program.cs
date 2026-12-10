@@ -246,7 +246,7 @@ internal static class Program
 
         BvePanel2ConfigDocument invalidResolution = BvePanel2ConfigParser.Parse(
             "Train/panel2.cfg",
-            "BveTs Instrument Panel 2.01:utf-8\\n[This]\\nResolution = 1024\\n");
+            "BveTs Instrument Panel 2.01:utf-8\n[This]\nResolution = 1024\n");
         Assert(!invalidResolution.IsValid &&
             invalidResolution.Diagnostics.Exists(delegate(string item)
             { return item.IndexOf("Resolution", StringComparison.OrdinalIgnoreCase) >= 0; }),
