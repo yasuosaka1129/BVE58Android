@@ -1606,8 +1606,16 @@ internal static class Program
         Assert(tree.RecursiveEnumerationCount == 1 &&
             paths.Contains("Objects/tree.x") &&
             paths.Contains("Objects/tree.png") &&
+            paths.Comparer.Equals(StringComparer.OrdinalIgnoreCase) &&
             diagnostics.Count == 0,
-            "Scenarios asset index did not normalize and collect all recursive paths");
+            "Scenarios asset index did not normalize paths with case-insensitive lookup");
+
+        BveAssetReferenceResult caseVariant = BveAssetReferenceResolver.Resolve(
+            "Objects", "TREE.X", paths);
+        Assert(caseVariant != null && caseVariant.Exists &&
+            string.Equals(caseVariant.ResolvedPath, "Objects/tree.x",
+                StringComparison.OrdinalIgnoreCase),
+            "shared asset index did not resolve a case-insensitive model reference");
 
         var emptyCatalog = new BveStructureLoadCatalog();
         BveStructureModelLoadResult loaded =
