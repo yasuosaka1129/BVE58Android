@@ -190,7 +190,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         IBveScenarioTree scenarioTree = null)
     {
         controller = vehicleController;
-        placeholderTrainRenderer = GetComponent<Renderer>();
+        placeholderTrainRenderer = gameObject.GetComponent<Renderer>();
         UpdatePlaceholderTrainVisibility();
         panel2Config = panelConfig != null && panelConfig.IsValid ? panelConfig : null;
         if (controller != null)
