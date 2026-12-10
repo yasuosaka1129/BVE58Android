@@ -1336,6 +1336,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             BveDrivingInputRuntime input =
                 train.AddComponent<BveDrivingInputRuntime>();
             input.Initialize(controller, loadResult.Panel2Config, scenarioTree);
+            input.SetPlaceholderTrainVisible(!loadResult.VehicleModelLoaded);
             playerTrain = train;
             BveDayNightLightingRuntime drivingClock =
                 BveDayNightLightingRuntime.Active;
