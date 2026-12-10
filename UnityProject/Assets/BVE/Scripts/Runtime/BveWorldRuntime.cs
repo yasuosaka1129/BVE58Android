@@ -737,7 +737,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
     /// This work is safe to run on a worker thread so large routes do not block
     /// the Unity main thread while their geometry is calculated.
     /// </summary>
-    private static PreparedRoute PrepareRoute(\n        BveRouteDocument document, RoutePreparationProgress progress = null)
+    private static PreparedRoute PrepareRoute(
+        BveRouteDocument document, RoutePreparationProgress progress = null)
     {
         var prepared = new PreparedRoute();
         if (document == null)
@@ -746,12 +747,14 @@ public sealed class BveWorldRuntime : MonoBehaviour
             return prepared;
         }
 
-        if (progress != null) progress.Report("ストラクチャ定義を解析しています", 47);\n        prepared.StructureCatalog = BveStructureLoadParser.ParseDocument(document);
+        if (progress != null) progress.Report("ストラクチャ定義を解析しています", 47);
+        prepared.StructureCatalog = BveStructureLoadParser.ParseDocument(document);
         if (prepared.StructureCatalog != null &&
             prepared.StructureCatalog.Diagnostics != null)
             prepared.Diagnostics.AddRange(prepared.StructureCatalog.Diagnostics);
 
-        if (progress != null) progress.Report("FreeObj定義を解析しています", 48);\n        prepared.FreeObjCatalog = BveFreeObjParser.ParseDocument(document);
+        if (progress != null) progress.Report("FreeObj定義を解析しています", 48);
+        prepared.FreeObjCatalog = BveFreeObjParser.ParseDocument(document);
         if (prepared.FreeObjCatalog != null &&
             prepared.FreeObjCatalog.Diagnostics != null)
             prepared.Diagnostics.AddRange(prepared.FreeObjCatalog.Diagnostics);
@@ -796,7 +799,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
             }
         }
 
-        if (progress != null) progress.Report("Routeコマンドとレール状態を解析しています", 51);\n        BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
+        if (progress != null) progress.Report("Routeコマンドとレール状態を解析しています", 51);
+        BveRouteTimeline timeline = BveRouteTimelineBuilder.Build(document);
         BveRouteTrackStateResult interpreted =
             BveRouteTrackStateInterpreter.Interpret(timeline);
         if (prepared.PlacementCatalog != null &&
@@ -849,7 +853,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
             return prepared;
         }
 
-        if (progress != null) progress.Report("時刻表を解析しています", 64);\n        prepared.Timetable = BveRouteTimetableParser.Parse(document);
+        if (progress != null) progress.Report("時刻表を解析しています", 64);
+        prepared.Timetable = BveRouteTimetableParser.Parse(document);
         if (prepared.Timetable != null &&
             prepared.Timetable.Diagnostics != null)
             prepared.Diagnostics.AddRange(prepared.Timetable.Diagnostics);
