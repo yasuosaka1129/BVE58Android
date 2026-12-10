@@ -155,7 +155,7 @@ public static class BveXUnityTextureLoader
         long bitsPerRow = (long)width * bitsPerPixel;
         long rowStride = ((bitsPerRow + 31L) / 32L) * 4L;
         long requiredBytes = rowStride * height;
-        if (pixelOffset > bytes.Length ||
+        if (pixelOffset < 14u + dibSize || pixelOffset > (uint)bytes.Length ||
             requiredBytes > bytes.Length - (long)pixelOffset)
         {
             diagnostic = "BMPのピクセルデータが途中で切れています。";
