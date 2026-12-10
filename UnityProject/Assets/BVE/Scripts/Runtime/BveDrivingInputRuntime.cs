@@ -570,6 +570,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             panel2Config.Width, panel2Config.CenterX, panel2Config.CenterY,
             out scale, out left, out top))
             return;
+        float width = background.width * scale;
+        float height = background.height * scale;
         Rect panelRect = new Rect(left, top, width, height);
         GUI.DrawTexture(panelRect, background);
 
