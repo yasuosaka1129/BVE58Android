@@ -39,7 +39,6 @@ public static class BveXUnityMaterialBuilder
             diagnostics.Add(shaderDiagnostic);
             return false;
         }
-        diagnostics.Add(shaderDiagnostic);
 
         int count = source.Materials == null || source.Materials.Count == 0
             ? 1 : source.Materials.Count;
