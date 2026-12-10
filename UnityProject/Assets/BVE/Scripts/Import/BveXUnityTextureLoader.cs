@@ -2,9 +2,9 @@ using System;
 using UnityEngine;
 
 /// <summary>
-/// Loads raster texture bytes referenced by text-.x materials.
-/// PNG/JPEG use Unity ImageConversion; legacy DXT1/3/5 DDS files are
-/// decoded to RGBA32 on the CPU. Only the top DDS mip level is uploaded.
+/// Loads raster texture bytes referenced by DirectX .x materials.
+/// PNG/JPEG use Unity ImageConversion; uncompressed 24/32-bit BMP and
+/// DXT1/3/5 DDS files are decoded to RGBA32. Only the top DDS mip is uploaded.
 /// </summary>
 public static class BveXUnityTextureLoader
 {
@@ -35,19 +35,33 @@ public static class BveXUnityTextureLoader
 
         string extension = System.IO.Path.GetExtension(relativePath);
         bool isDds = string.Equals(extension, ".dds", StringComparison.OrdinalIgnoreCase);
+        bool isBmp = string.Equals(extension, ".bmp", StringComparison.OrdinalIgnoreCase);
         bool isRaster = string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(extension, ".jpg", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(extension, ".jpeg", StringComparison.OrdinalIgnoreCase);
-        if (!isDds && !isRaster)
+        if (!isDds && !isBmp && !isRaster)
         {
-            diagnostic = "対応する画像形式はPNG/JPEG/DDS(DXT1/3/5)です: " + relativePath;
+            diagnostic = "対応する画像形式はPNG/JPEG/BMP(24/32bit無圧縮)/DDS(DXT1/3/5)です: " + relativePath;
             return false;
         }
 
         Texture2D candidate = null;
         try
         {
-            if (isDds)
+            if (isBmp)
+            {
+                int width, height;
+                Color[] pixels;
+                if (!TryDecodeBmp(bytes, out width, out height, out pixels, out diagnostic))
+                {
+                    diagnostic = "BMP画像を展開できません: " + relativePath + " (" + diagnostic + ")";
+                    return false;
+                }
+                candidate = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                candidate.SetPixels(pixels);
+                candidate.Apply(false, true);
+            }
+            else if (isDds)
             {
                 BveDdsTextureInfo info;
                 if (!BveDdsTextureHeader.TryRead(bytes, out info))
@@ -97,6 +111,88 @@ public static class BveXUnityTextureLoader
                 relativePath + " (" + ex.Message + ")";
             return false;
         }
+    }
+
+    private static bool TryDecodeBmp(
+        byte[] bytes, out int width, out int height,
+        out Color[] pixels, out string diagnostic)
+    {
+        width = 0;
+        height = 0;
+        pixels = null;
+        diagnostic = string.Empty;
+        if (bytes == null || bytes.Length < 54 ||
+            bytes[0] != (byte)'B' || bytes[1] != (byte)'M')
+        {
+            diagnostic = "BMPヘッダーがありません。";
+            return false;
+        }
+
+        uint pixelOffset = ReadUInt32(bytes, 10);
+        uint dibSize = ReadUInt32(bytes, 14);
+        int signedWidth = unchecked((int)ReadUInt32(bytes, 18));
+        int signedHeight = unchecked((int)ReadUInt32(bytes, 22));
+        ushort planes = ReadUInt16(bytes, 26);
+        ushort bitsPerPixel = ReadUInt16(bytes, 28);
+        uint compression = ReadUInt32(bytes, 30);
+        if (dibSize < 40 || 14L + dibSize > bytes.Length ||
+            signedWidth <= 0 || signedHeight == 0 ||
+            signedHeight == int.MinValue || planes != 1 ||
+            (bitsPerPixel != 24 && bitsPerPixel != 32) ||
+            compression != 0)
+        {
+            diagnostic = "対応するBMPは24/32bit・無圧縮・BITMAPINFOHEADER形式です。";
+            return false;
+        }
+
+        width = signedWidth;
+        height = Math.Abs(signedHeight);
+        if ((long)width * height > MaxDecodedPixels)
+        {
+            diagnostic = "BMPの展開後画像サイズが上限を超えています。";
+            return false;
+        }
+        long bitsPerRow = (long)width * bitsPerPixel;
+        long rowStride = ((bitsPerRow + 31L) / 32L) * 4L;
+        long requiredBytes = rowStride * height;
+        if (pixelOffset > bytes.Length ||
+            requiredBytes > bytes.Length - (long)pixelOffset)
+        {
+            diagnostic = "BMPのピクセルデータが途中で切れています。";
+            return false;
+        }
+
+        pixels = new Color[width * height];
+        int bytesPerPixel = bitsPerPixel / 8;
+        for (int sourceY = 0; sourceY < height; sourceY++)
+        {
+            int destinationY = signedHeight > 0
+                ? sourceY : height - 1 - sourceY;
+            long rowStart = pixelOffset + rowStride * sourceY;
+            for (int x = 0; x < width; x++)
+            {
+                int pixel = (int)(rowStart + (long)x * bytesPerPixel);
+                float blue = bytes[pixel] / 255f;
+                float green = bytes[pixel + 1] / 255f;
+                float red = bytes[pixel + 2] / 255f;
+                // BI_RGB's fourth byte is reserved in common 32-bit BMPs.
+                pixels[destinationY * width + x] = new Color(red, green, blue, 1f);
+            }
+        }
+        return true;
+    }
+
+    private static ushort ReadUInt16(byte[] bytes, int offset)
+    {
+        return (ushort)(bytes[offset] | (bytes[offset + 1] << 8));
+    }
+
+    private static uint ReadUInt32(byte[] bytes, int offset)
+    {
+        return (uint)(bytes[offset] |
+            (bytes[offset + 1] << 8) |
+            (bytes[offset + 2] << 16) |
+            (bytes[offset + 3] << 24));
     }
 
     private static bool TryDecodeDxtBaseLevel(
