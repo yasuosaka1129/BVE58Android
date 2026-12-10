@@ -1611,7 +1611,7 @@ internal static class Program
             "Scenarios asset index did not normalize paths with case-insensitive lookup");
 
         BveAssetReferenceResult caseVariant = BveAssetReferenceResolver.Resolve(
-            "Objects", "TREE.X", paths);
+            "Objects/main.map", "TREE.X", paths);
         Assert(caseVariant != null && caseVariant.Exists &&
             string.Equals(caseVariant.ResolvedPath, "Objects/tree.x",
                 StringComparison.OrdinalIgnoreCase),
