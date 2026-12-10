@@ -300,11 +300,21 @@ public static class BveScenarioWorldLauncher
              (world.StructureCatalog.StructureLists != null &&
               world.StructureCatalog.StructureLists.Count > 0)))
         {
-            List<string> structureDiagnostics;
-            bool structuresLoaded = world.LoadStructureModels(
-                scenarioTree, out structureDiagnostics);
-            if (structureDiagnostics != null)
-                result.Diagnostics.AddRange(structureDiagnostics);
+            bool structuresLoaded = false;
+            yield return world.LoadStructureModelsIncrementally(
+                scenarioTree,
+                delegate(int done, int total)
+                {
+                    float fraction = total <= 0 ? 1f : (float)done / total;
+                    progress("ストラクチャ配置中 (" + done + " / " + total + ")",
+                        72f + fraction * 8f);
+                },
+                delegate(bool success, List<string> structureDiagnostics)
+                {
+                    structuresLoaded = success;
+                    if (structureDiagnostics != null)
+                        result.Diagnostics.AddRange(structureDiagnostics);
+                });
             if (!structuresLoaded)
                 result.Diagnostics.Add(
                     "Structure.Load の一部または全部を3D配置できませんでした。路線表示は継続します。");
@@ -355,11 +365,21 @@ public static class BveScenarioWorldLauncher
             world.FreeObjCatalog.Declarations != null &&
             world.FreeObjCatalog.Declarations.Count > 0)
         {
-            List<string> freeObjDiagnostics;
-            bool freeObjLoaded = world.LoadFreeObjModels(
-                scenarioTree, out freeObjDiagnostics);
-            if (freeObjDiagnostics != null)
-                result.Diagnostics.AddRange(freeObjDiagnostics);
+            bool freeObjLoaded = false;
+            yield return world.LoadFreeObjModelsIncrementally(
+                scenarioTree,
+                delegate(int done, int total)
+                {
+                    float fraction = total <= 0 ? 1f : (float)done / total;
+                    progress("FreeObj配置中 (" + done + " / " + total + ")",
+                        91f + fraction * 3f);
+                },
+                delegate(bool success, List<string> freeObjDiagnostics)
+                {
+                    freeObjLoaded = success;
+                    if (freeObjDiagnostics != null)
+                        result.Diagnostics.AddRange(freeObjDiagnostics);
+                });
             if (!freeObjLoaded)
                 result.Diagnostics.Add(
                     "FreeObj の一部または全部を3D配置できませんでした。路線表示は継続します。");
