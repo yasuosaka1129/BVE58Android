@@ -145,6 +145,10 @@ public static class BveStructureModelLoader
             return result;
 
         var loadedTextures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
+        // Several Structure IDs may intentionally point at the same .x file.
+        // Keep the parsed CPU-side model so those declarations do not repeat
+        // file I/O and tokenization; each ID still receives its own Unity objects.
+        var parsedModels = new Dictionary<string, BveXModel>(StringComparer.OrdinalIgnoreCase);
         var ownedMeshes = new HashSet<Mesh>();
         var ownedMaterials = new HashSet<Material>();
 
@@ -233,21 +237,26 @@ public static class BveStructureModelLoader
 
                 try
                 {
-                    byte[] bytes = scenarioTree.ReadAllBytes(reference.ResolvedPath);
-                    if (bytes == null)
-                        throw new InvalidOperationException("モデルファイルの読み込み結果が null です。");
-
-                    // The byte parser detects text and uncompressed binary .x
-                    // headers before decoding. It keeps Japanese text-mode model
-                    // support and also imports the common 32/64-bit binary variants.
-                    BveXModel parsed = BveXModelParser.Parse(bytes);
-                    if (parsed == null || !parsed.IsValid)
+                    BveXModel parsed;
+                    if (!parsedModels.TryGetValue(reference.ResolvedPath, out parsed))
                     {
-                        if (parsed != null)
-                            result.Diagnostics.AddRange(parsed.Diagnostics);
-                        else
-                            result.Diagnostics.Add("Xモデルの解析結果がありません。");
-                        continue;
+                        byte[] bytes = scenarioTree.ReadAllBytes(reference.ResolvedPath);
+                        if (bytes == null)
+                            throw new InvalidOperationException("モデルファイルの読み込み結果が null です。");
+
+                        // The byte parser detects text and uncompressed binary .x
+                        // headers before decoding. Cache only valid parsed models:
+                        // invalid files retain the existing per-declaration diagnostic.
+                        parsed = BveXModelParser.Parse(bytes);
+                        if (parsed == null || !parsed.IsValid)
+                        {
+                            if (parsed != null)
+                                result.Diagnostics.AddRange(parsed.Diagnostics);
+                            else
+                                result.Diagnostics.Add("Xモデルの解析結果がありません。");
+                            continue;
+                        }
+                        parsedModels.Add(reference.ResolvedPath, parsed);
                     }
 
                     var instances = new List<GameObject>();
