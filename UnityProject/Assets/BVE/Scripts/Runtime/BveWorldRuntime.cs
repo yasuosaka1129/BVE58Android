@@ -849,7 +849,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
         hasRouteDepartureTime = Timetable != null &&
             Timetable.HasFirstDepartureTime;
         routeDepartureTimeHours = Timetable == null
-            ? 0.0 : Timetable.FirstDepartureTimeHours;
+            ? 0f : (float)Timetable.FirstDepartureTimeHours;
         routeGeometries = new List<BveTrackRailGeometry>(prepared.Geometries);
         return true;
     }
