@@ -27,6 +27,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private string statusMessage = "Scenarios フォルダーを接続してください。";
     private bool driving;
     private bool launchInProgress;
+    private float launchProgress;
+    private string launchPhase = string.Empty;
     private Coroutine launchCoroutine;
     private const string SelectedTreeUriPreferenceKey = "BVE58Android.SelectedScenariosTreeUri";
     private Coroutine catalogScanCoroutine;
@@ -1601,9 +1603,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private IEnumerator OpenSelectedScenarioIncrementally(
         int scenarioIndex, int routeIndex, int vehicleIndex)
     {
-        // Let Unity render the loading state before entering the synchronous
-        // file/mesh/model pipeline. This prevents the button press itself from
-        // appearing unresponsive and blocks duplicate launch requests.
+        // Give Unity a frame to draw the initial loading screen.
         yield return null;
         yield return null;
 
@@ -1611,8 +1611,35 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         string exceptionMessage = null;
         try
         {
-            loaded = session.OpenScenario(
-                scenarioIndex, routeIndex, vehicleIndex, world);
+            BveScenarioInfo selected = session.Scenarios[scenarioIndex];
+            IEnumerator operation = BveScenarioWorldLauncher.OpenIncrementally(
+                selected, routeIndex, vehicleIndex, null,
+                session.AttachedTree, world,
+                delegate(string phase, float percent)
+                {
+                    launchPhase = phase;
+                    launchProgress = Mathf.Clamp(percent, 0f, 100f);
+                    statusMessage = phase + "…";
+                    RefreshLaunchProgressUI();
+                },
+                delegate(BveScenarioWorldLoadResult result)
+                {
+                    loaded = result;
+                });
+
+            while (true)
+            {
+                bool hasNext;
+                try { hasNext = operation.MoveNext(); }
+                catch (Exception ex)
+                {
+                    exceptionMessage = ex.Message;
+                    Debug.LogException(ex);
+                    break;
+                }
+                if (!hasNext) break;
+                yield return operation.Current;
+            }
         }
         catch (Exception ex)
         {
@@ -1626,6 +1653,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             statusMessage = "運転開始時の初期化でエラーが発生しました: " +
                 exceptionMessage;
+            launchPhase = "読み込みエラー";
             RefreshToolkitUI();
             yield break;
         }
@@ -1634,11 +1662,29 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         {
             statusMessage = loaded == null ? "シナリオを読み込めませんでした。" :
                 JoinDiagnostics(loaded.Diagnostics);
+            launchPhase = "読み込み失敗";
             RefreshToolkitUI();
             yield break;
         }
 
+        launchProgress = 100f;
+        launchPhase = "読み込み完了";
         CompleteLaunch(loaded);
+        RefreshToolkitUI();
+    }
+
+    private void RefreshLaunchProgressUI()
+    {
+#if UNITY_2021_3_OR_NEWER
+        if (toolkitProgressFill != null)
+            toolkitProgressFill.style.width = new Length(
+                Mathf.Clamp(launchProgress, 0f, 100f), LengthUnit.Percent);
+        if (toolkitProgressLabel != null)
+            toolkitProgressLabel.text = launchPhase + "  " +
+                Mathf.RoundToInt(launchProgress) + "%";
+        if (toolkitCancelButton != null)
+            toolkitCancelButton.SetEnabled(false);
+#endif
         RefreshToolkitUI();
     }
 
