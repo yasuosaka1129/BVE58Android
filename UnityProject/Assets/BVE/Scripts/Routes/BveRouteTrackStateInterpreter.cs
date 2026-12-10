@@ -386,6 +386,24 @@ public static class BveRouteTrackStateInterpreter
                     continue;
                 }
 
+                if (string.Equals(name, "Curve.SetCenter",
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    double center;
+                    if (!TryReadSingleDouble(command, out center))
+                    {
+                        AddDiagnostic(result, command,
+                            "Curve.SetCenter は有限の X 座標が1個必要です。");
+                        continue;
+                    }
+
+                    BveRailState centerState = GetOrCreateActiveState(
+                        activeStates, 0, command.TrackPosition);
+                    centerState.CantCenter = center;
+                    AppendState(result, 0, command.TrackPosition, centerState);
+                    continue;
+                }
+
                 if (string.Equals(name, "Curve.SetFunction",
                     StringComparison.OrdinalIgnoreCase))
                 {
@@ -418,11 +436,9 @@ public static class BveRouteTrackStateInterpreter
                         continue;
                     }
 
-                    foreach (KeyValuePair<int, BveRailState> pair in activeStates)
-                    {
-                        pair.Value.Gauge = gauge;
-                        AppendState(result, pair.Key, command.TrackPosition, pair.Value);
-                    }
+                    // Curve.Gauge changes the player's rail gauge only.
+                    // Named rails have independent gauges configured through
+                    // Track[key].Cant.SetGauge / Gauge.
                     BveRailState playerGaugeState = GetOrCreateActiveState(
                         activeStates, 0, command.TrackPosition);
                     playerGaugeState.Gauge = gauge;
