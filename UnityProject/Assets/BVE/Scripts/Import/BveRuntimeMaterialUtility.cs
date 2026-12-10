@@ -9,12 +9,12 @@ public static class BveRuntimeMaterialUtility
 {
     private static readonly string[] ShaderCandidates =
     {
+        "Standard",
+        "Diffuse",
+        "Unlit/Color",
         "Universal Render Pipeline/Lit",
         "Universal Render Pipeline/Simple Lit",
-        "Standard",
         "Universal Render Pipeline/Unlit",
-        "Unlit/Color",
-        "Diffuse",
         "Sprites/Default",
         "UI/Default"
     };
