@@ -37,6 +37,11 @@ public sealed class BveDistanceLodController : MonoBehaviour
     }
 
     private readonly List<Entry> entries = new List<Entry>();
+    // Register is called once for every placed mesh renderer. A linear scan
+    // here made building a large scenery route quadratic in renderer count.
+    // Keep membership separately so normal registrations are near O(1).
+    private readonly HashSet<Renderer> registeredRenderers =
+        new HashSet<Renderer>();
     private float elapsed;
 
     public int RegisteredRendererCount { get { return entries.Count; } }
@@ -69,8 +74,7 @@ public sealed class BveDistanceLodController : MonoBehaviour
     public void Register(Transform target, Renderer renderer)
     {
         if (target == null || renderer == null) return;
-        for (int i = 0; i < entries.Count; i++)
-            if (entries[i].Renderer == renderer) return;
+        if (!registeredRenderers.Add(renderer)) return;
 
         entries.Add(new Entry
         {
@@ -98,6 +102,10 @@ public sealed class BveDistanceLodController : MonoBehaviour
             Entry entry = entries[i];
             if (entry.Target == null || entry.Renderer == null)
             {
+                // Remove the managed reference too; otherwise destroyed
+                // renderers would remain rooted by the membership set.
+                if (entry.Renderer != null)
+                    registeredRenderers.Remove(entry.Renderer);
                 entries.RemoveAt(i);
                 continue;
             }
