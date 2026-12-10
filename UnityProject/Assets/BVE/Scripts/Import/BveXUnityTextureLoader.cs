@@ -128,13 +128,13 @@ public static class BveXUnityTextureLoader
             return false;
         }
 
-        uint pixelOffset = ReadUInt32(bytes, 10);
-        uint dibSize = ReadUInt32(bytes, 14);
-        int signedWidth = unchecked((int)ReadUInt32(bytes, 18));
-        int signedHeight = unchecked((int)ReadUInt32(bytes, 22));
-        ushort planes = ReadUInt16(bytes, 26);
-        ushort bitsPerPixel = ReadUInt16(bytes, 28);
-        uint compression = ReadUInt32(bytes, 30);
+        uint pixelOffset = ReadBmpUInt32(bytes, 10);
+        uint dibSize = ReadBmpUInt32(bytes, 14);
+        int signedWidth = unchecked((int)ReadBmpUInt32(bytes, 18));
+        int signedHeight = unchecked((int)ReadBmpUInt32(bytes, 22));
+        ushort planes = ReadBmpUInt16(bytes, 26);
+        ushort bitsPerPixel = ReadBmpUInt16(bytes, 28);
+        uint compression = ReadBmpUInt32(bytes, 30);
         if (dibSize < 40 || 14L + dibSize > bytes.Length ||
             signedWidth <= 0 || signedHeight == 0 ||
             signedHeight == int.MinValue || planes != 1 ||
@@ -182,12 +182,12 @@ public static class BveXUnityTextureLoader
         return true;
     }
 
-    private static ushort ReadUInt16(byte[] bytes, int offset)
+    private static ushort ReadBmpUInt16(byte[] bytes, int offset)
     {
         return (ushort)(bytes[offset] | (bytes[offset + 1] << 8));
     }
 
-    private static uint ReadUInt32(byte[] bytes, int offset)
+    private static uint ReadBmpUInt32(byte[] bytes, int offset)
     {
         return (uint)(bytes[offset] |
             (bytes[offset + 1] << 8) |
