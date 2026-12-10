@@ -203,7 +203,7 @@ internal static class Program
     {
         string config =
             "BveTs Instrument Panel 2.01:utf-8\n" +
-            "[This]\nResolution = 1024\nCenter = 512, 384\n" +
+            "[This]\nResolution = 1024, 768\nCenter = 512, 384\n" +
             "DaytimeImage = panel.png\nTransparentColor = FF00FF\n" +
             "[Needle]\nSubject = kmph\nLocation = 500, 600\n" +
             "DaytimeImage = speed.png\nOrigin = 12, 48\nRadius = 48\n" +
@@ -215,7 +215,7 @@ internal static class Program
             "Color = 00FF00\nTransparentColor = 112233\nStep = 5\n";
         BvePanel2ConfigDocument parsed = BvePanel2ConfigParser.Parse("Train/panel2.cfg", config);
         Assert(parsed.IsValid, "valid Panel2.cfg was rejected");
-        Assert(parsed.Width == 1024 && parsed.Height == 0 &&
+        Assert(parsed.Width == 1024 && parsed.Height == 768 &&
             parsed.TransparentColor == "FF00FF",
             "Panel2 X resolution or global transparent color was not parsed");
         Assert(parsed.Elements.Count == 3, "Panel2 elements were not parsed");
@@ -243,6 +243,14 @@ internal static class Program
             "DaytimeImage = ../../outside.png\nMaximum = NaN\n");
         Assert(!invalid.IsValid && invalid.Diagnostics.Count > 0,
             "unsafe Panel2 image path or invalid numeric value was accepted");
+
+        BvePanel2ConfigDocument invalidResolution = BvePanel2ConfigParser.Parse(
+            "Train/panel2.cfg",
+            "BveTs Instrument Panel 2.01:utf-8\\n[This]\\nResolution = 1024\\n");
+        Assert(!invalidResolution.IsValid &&
+            invalidResolution.Diagnostics.Exists(delegate(string item)
+            { return item.IndexOf("Resolution", StringComparison.OrdinalIgnoreCase) >= 0; }),
+            "Panel2 Resolution without both width and height was accepted");
     }
 
     private static void TestCabInstrumentFormatting()
