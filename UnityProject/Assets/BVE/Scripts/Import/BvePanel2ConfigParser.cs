@@ -155,8 +155,9 @@ public static class BvePanel2ConfigParser
 
         if (!headerSeen)
             result.Diagnostics.Add("Panel2.cfg のヘッダーがありません。");
-        if (result.Width <= 0 || result.Width > 8192)
-            result.Diagnostics.Add("Panel2.cfg の Resolution が不正です。");
+        if (result.Width <= 0 || result.Width > 8192 ||
+            result.Height <= 0 || result.Height > 8192)
+            result.Diagnostics.Add("Panel2.cfg の Resolution（横幅・高さ）が不正です。");
 
         for (int i = 0; i < result.Elements.Count; i++)
         {
@@ -195,11 +196,21 @@ public static class BvePanel2ConfigParser
     {
         if (string.Equals(key, "Resolution", StringComparison.OrdinalIgnoreCase))
         {
-            double resolution;
-            if (TryNumber(value, out resolution) && IsInteger(resolution) &&
-                resolution > 0 && resolution <= 8192)
-                result.Width = (int)resolution;
-            else result.Diagnostics.Add(line + "行目: Resolution が不正です。");
+            double width;
+            double height;
+            if (TryPair(value, out width, out height) &&
+                IsInteger(width) && IsInteger(height) &&
+                width > 0 && width <= 8192 &&
+                height > 0 && height <= 8192)
+            {
+                result.Width = (int)width;
+                result.Height = (int)height;
+            }
+            else
+            {
+                result.Diagnostics.Add(
+                    line + "行目: Resolution は「横幅, 高さ」の整数2値で指定してください。");
+            }
         }
         else if (string.Equals(key, "Left", StringComparison.OrdinalIgnoreCase))
             SetPanelNumber(result, value, line, "Left");
