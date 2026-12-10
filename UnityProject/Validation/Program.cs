@@ -1286,9 +1286,8 @@ internal static class Program
         BveRouteTrackStateResult tinyRelativeVerticalYInterpolateResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(tinyRelativeVerticalYInterpolateDocument));
-        Assert(tinyRelativeVerticalYInterpolateResult.Diagnostics.Exists(
-            diagnostic => diagnostic.Contains("相対縦曲線") && diagnostic.Contains("未対応")),
-            "small nonzero Track[key].Y.Interpolate Radius was not reported as unsupported");
+        Assert(tinyRelativeVerticalYInterpolateResult.Diagnostics.Count == 0,
+            "small nonzero Track[key].Y.Interpolate Radius was incorrectly rejected");
 
         BveRouteDocument duplicateNamedTrackPositionDocument = BveRouteTextParser.Parse(
             "duplicate-named-track-position.map",
