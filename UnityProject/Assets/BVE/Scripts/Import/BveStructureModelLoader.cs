@@ -5,7 +5,7 @@ using UnityEngine;
 
 /// <summary>
 /// Resolves Structure.Load declarations against the selected Scenarios tree,
-/// parses supported text-mode .x files, creates Unity model objects and applies
+/// parses supported text/binary .x files, creates Unity model objects and applies
 /// supported PNG/JPEG/DXT1-DXT3-DXT5 DDS material textures. Route placement is
 /// a separate stage; binary .x and full DirectX material/animation parity are not
 /// implemented by this loader.
@@ -180,12 +180,10 @@ public static class BveStructureModelLoader
                     if (bytes == null)
                         throw new InvalidOperationException("モデルファイルの読み込み結果が null です。");
 
-                    // DirectX text .x has no reliable encoding declaration.
-                    // Honor Unicode BOMs, prefer strict UTF-8, and fall back to
-                    // Windows-31J for legacy Japanese scenery and vehicle assets.
-                    string modelText = BveTextEncodingDecoder.DecodeAuto(
-                        bytes, "windows-31j");
-                    BveXModel parsed = BveXModelParser.Parse(modelText);
+                    // The byte parser detects text and uncompressed binary .x
+                    // headers before decoding. It keeps Japanese text-mode model
+                    // support and also imports the common 32/64-bit binary variants.
+                    BveXModel parsed = BveXModelParser.Parse(bytes);
                     if (parsed == null || !parsed.IsValid)
                     {
                         if (parsed != null)
