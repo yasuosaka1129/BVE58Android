@@ -1624,10 +1624,11 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
         BveScenarioWorldLoadResult loaded = null;
         string exceptionMessage = null;
+        IEnumerator operation = null;
         try
         {
             BveScenarioInfo selected = session.Scenarios[scenarioIndex];
-            IEnumerator operation = BveScenarioWorldLauncher.OpenIncrementally(
+            operation = BveScenarioWorldLauncher.OpenIncrementally(
                 selected, routeIndex, vehicleIndex, null,
                 session.AttachedTree, world,
                 delegate(string phase, float percent)
@@ -1641,25 +1642,27 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 {
                     loaded = result;
                 });
-
-            while (true)
-            {
-                bool hasNext;
-                try { hasNext = operation.MoveNext(); }
-                catch (Exception ex)
-                {
-                    exceptionMessage = ex.Message;
-                    Debug.LogException(ex);
-                    break;
-                }
-                if (!hasNext) break;
-                yield return operation.Current;
-            }
         }
         catch (Exception ex)
         {
             exceptionMessage = ex.Message;
             Debug.LogException(ex);
+        }
+
+        if (operation != null && exceptionMessage == null)
+        {
+            while (true)
+            {
+                bool hasNext = false;
+                try { hasNext = operation.MoveNext(); }
+                catch (Exception ex)
+                {
+                    exceptionMessage = ex.Message;
+                    Debug.LogException(ex);
+                }
+                if (exceptionMessage != null || !hasNext) break;
+                yield return operation.Current;
+            }
         }
 
         launchCoroutine = null;
