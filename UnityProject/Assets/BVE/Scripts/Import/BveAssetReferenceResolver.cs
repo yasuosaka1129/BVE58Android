@@ -110,9 +110,15 @@ public static class BveAssetReferenceResolver
 
     private static ISet<string> BuildLookup(ISet<string> paths)
     {
-        var lookup = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (paths == null) return lookup;
+        if (paths == null)
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        HashSet<string> indexedPaths = paths as HashSet<string>;
+        if (indexedPaths != null &&
+            indexedPaths.Comparer.Equals(StringComparer.OrdinalIgnoreCase))
+            return indexedPaths;
+
+        var lookup = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string path in paths)
         {
             string normalized;
