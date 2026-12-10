@@ -20,9 +20,9 @@ public static class BveStructurePlacementTransform
         up = new BveRouteVector3();
         diagnostic = string.Empty;
 
-        if (geometry == null || geometry.Samples == null || geometry.Samples.Count == 0)
+        if (geometry == null || geometry.Samples == null || geometry.Samples.Count < 2)
         {
-            diagnostic = "配置先の Rail geometry がありません。";
+            diagnostic = "配置先の Rail geometry に有効な sample が2点以上ありません。";
             return false;
         }
         if (placement == null || !IsFinite(placement.TrackPosition) ||
@@ -38,44 +38,14 @@ public static class BveStructurePlacementTransform
         // keeps its historical local-Z behavior.
         double geometryDistance = placement.TrackPosition +
             (placement.HasBveOrientation ? placement.Z : 0.0);
-        BveRailSample a = null;
-        BveRailSample b = null;
-        if (geometryDistance < geometry.Samples[0].TrackPosition - 1e-6 ||
-            geometryDistance > geometry.Samples[geometry.Samples.Count - 1].TrackPosition + 1e-6)
-        {
-            diagnostic = "Structure.Put の配置距離が Rail geometry の範囲外です。";
-            return false;
-        }
-
-        for (int i = 0; i < geometry.Samples.Count; i++)
-        {
-            BveRailSample sample = geometry.Samples[i];
-            if (sample == null) continue;
-            if (Math.Abs(sample.TrackPosition - geometryDistance) <= 1e-6)
-            {
-                a = sample;
-                b = sample;
-                break;
-            }
-            if (i + 1 < geometry.Samples.Count &&
-                geometry.Samples[i + 1] != null &&
-                sample.TrackPosition < geometryDistance &&
-                geometry.Samples[i + 1].TrackPosition > geometryDistance)
-            {
-                a = sample;
-                b = geometry.Samples[i + 1];
-                break;
-            }
-        }
-
-        if (a == null || b == null)
+        BveRailSample a, b;
+        double t;
+        if (!TryFindSampleInterval(
+            geometry.Samples, geometryDistance, out a, out b, out t))
         {
             diagnostic = "Structure.Put の距離に対応する Rail sample を取得できません。";
             return false;
         }
-
-        double t = ReferenceEquals(a, b) ? 0.0 :
-            (geometryDistance - a.TrackPosition) / (b.TrackPosition - a.TrackPosition);
         BveRouteVector3 center = Lerp(a.Position, b.Position, t);
         BveRouteVector3 tangent = Lerp(a.Tangent, b.Tangent, t).Normalized;
         if (placement.HasBveOrientation && placement.Span > 1e-6)
@@ -196,7 +166,7 @@ public static class BveStructurePlacementTransform
     {
         tangent = new BveRouteVector3();
         if (geometry == null || geometry.Samples == null ||
-            geometry.Samples.Count == 0 || !IsFinite(chordLength) || chordLength <= 0.0)
+            geometry.Samples.Count < 2 || !IsFinite(chordLength) || chordLength <= 0.0)
             return false;
 
         double minDistance = geometry.Samples[0].TrackPosition;
@@ -241,33 +211,75 @@ public static class BveStructurePlacementTransform
         out BveRouteVector3 position)
     {
         position = new BveRouteVector3();
+        BveRailSample a, b;
+        double t;
         if (geometry == null || geometry.Samples == null ||
-            geometry.Samples.Count == 0 || !IsFinite(distance) ||
-            distance < geometry.Samples[0].TrackPosition - 1e-6 ||
-            distance > geometry.Samples[geometry.Samples.Count - 1].TrackPosition + 1e-6)
+            !IsFinite(distance) ||
+            !TryFindSampleInterval(geometry.Samples, distance, out a, out b, out t))
+            return false;
+        position = ReferenceEquals(a, b)
+            ? a.Position : Lerp(a.Position, b.Position, t);
+        return IsFiniteVector(position);
+    }
+
+    /// <summary>
+    /// Finds the sample pair bracketing an absolute route distance in O(log N).
+    /// Rail geometry is generated in strictly increasing TrackPosition order.
+    /// Exact sample hits return the same sample for both endpoints.
+    /// </summary>
+    internal static bool TryFindSampleInterval(
+        System.Collections.Generic.IList<BveRailSample> samples,
+        double distance,
+        out BveRailSample a,
+        out BveRailSample b,
+        out double t)
+    {
+        a = null;
+        b = null;
+        t = 0.0;
+        if (samples == null || samples.Count < 2 || !IsFinite(distance))
+            return false;
+        BveRailSample first = samples[0];
+        BveRailSample last = samples[samples.Count - 1];
+        if (first == null || last == null ||
+            !IsFinite(first.TrackPosition) || !IsFinite(last.TrackPosition) ||
+            distance < first.TrackPosition - 1e-6 ||
+            distance > last.TrackPosition + 1e-6)
             return false;
 
-        for (int i = 0; i < geometry.Samples.Count; i++)
+        int low = 0;
+        int high = samples.Count - 1;
+        while (low <= high)
         {
-            BveRailSample sample = geometry.Samples[i];
-            if (sample == null) continue;
-            if (Math.Abs(sample.TrackPosition - distance) <= 1e-6)
+            int middle = low + (high - low) / 2;
+            BveRailSample sample = samples[middle];
+            if (sample == null || !IsFinite(sample.TrackPosition))
+                return false;
+            double delta = sample.TrackPosition - distance;
+            if (Math.Abs(delta) <= 1e-6)
             {
-                position = sample.Position;
-                return IsFiniteVector(position);
+                a = b = sample;
+                return true;
             }
-            if (i + 1 >= geometry.Samples.Count || geometry.Samples[i + 1] == null)
-                continue;
-            BveRailSample next = geometry.Samples[i + 1];
-            if (sample.TrackPosition < distance && next.TrackPosition > distance)
-            {
-                double t = (distance - sample.TrackPosition) /
-                    (next.TrackPosition - sample.TrackPosition);
-                position = Lerp(sample.Position, next.Position, t);
-                return IsFiniteVector(position);
-            }
+            if (delta < 0.0) low = middle + 1;
+            else high = middle - 1;
         }
-        return false;
+
+        if (high < 0 || low >= samples.Count)
+            return false;
+        a = samples[high];
+        b = samples[low];
+        if (a == null || b == null ||
+            !IsFinite(a.TrackPosition) || !IsFinite(b.TrackPosition) ||
+            b.TrackPosition <= a.TrackPosition ||
+            distance < a.TrackPosition || distance > b.TrackPosition)
+        {
+            a = b = null;
+            return false;
+        }
+        t = (distance - a.TrackPosition) /
+            (b.TrackPosition - a.TrackPosition);
+        return IsFinite(t) && t >= 0.0 && t <= 1.0;
     }
 
     private static BveRouteVector3 RotateAroundAxis(
