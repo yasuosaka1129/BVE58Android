@@ -1672,9 +1672,13 @@ public sealed class BveWorldRuntime : MonoBehaviour
         bool anyCreated = false;
         for (int i = 0; i < geometries.Count; i++)
         {
-            bool railCreated = TryAppendRailGeometry(
+            bool railCreated = false;
+            System.Collections.IEnumerator railBuild = AppendRailGeometryInChunks(
                 geometries[i], i == groundRailGeometryIndex, replacementRoot,
-                replacementMeshes, replacementMaterials, diagnostics);
+                replacementMeshes, replacementMaterials, diagnostics,
+                delegate(bool value) { railCreated = value; });
+            while (railBuild.MoveNext())
+                yield return railBuild.Current;
             anyCreated |= railCreated;
             float percent = 66f + 28f * (i + 1) / geometries.Count;
             progress(
@@ -1698,6 +1702,170 @@ public sealed class BveWorldRuntime : MonoBehaviour
             if (geometries[i] != null && geometries[i].RailIndex == 0)
                 return i;
         return -1;
+    }
+
+    /// <summary>
+    /// Builds the main rail ribbon in bounded sample chunks. A long Rail used
+    /// to allocate and upload one enormous mesh in a single frame; this keeps
+    /// each ribbon mesh below the 2,048-sample target and yields between chunks.
+    /// The sleeper, ballast and ground builders remain whole-rail operations.
+    /// </summary>
+    private System.Collections.IEnumerator AppendRailGeometryInChunks(
+        BveTrackRailGeometry geometry,
+        bool includeGround,
+        GameObject replacementRoot,
+        List<Mesh> replacementMeshes,
+        List<Material> replacementMaterials,
+        List<string> diagnostics,
+        Action<bool> completed)
+    {
+        if (completed == null) completed = delegate { };
+        if (geometry == null || geometry.Samples == null ||
+            geometry.Samples.Count < 2)
+        {
+            diagnostics.Add("描画可能な Rail sample が2点以上ありません。");
+            completed(false);
+            yield break;
+        }
+
+        const int samplesPerChunk = 2048;
+        int meshStart = replacementMeshes.Count;
+        int materialStart = replacementMaterials.Count;
+        GameObject railGroup = new GameObject(
+            "BVE Rail Group " + geometry.RailIndex);
+        railGroup.transform.SetParent(replacementRoot.transform, false);
+        try
+        {
+            int start = 0;
+            int chunkIndex = 0;
+            while (start < geometry.Samples.Count - 1)
+            {
+                int endExclusive = Math.Min(
+                    geometry.Samples.Count, start + samplesPerChunk);
+                var chunk = new BveTrackRailGeometry
+                {
+                    RailIndex = geometry.RailIndex
+                };
+                for (int sampleIndex = start;
+                    sampleIndex < endExclusive; sampleIndex++)
+                    chunk.Samples.Add(geometry.Samples[sampleIndex]);
+
+                Mesh railMesh;
+                string railDiagnostic;
+                if (!BveTrackRibbonMeshBuilder.TryBuild(
+                    chunk, 1.067f, 0.07f,
+                    out railMesh, out railDiagnostic))
+                {
+                    diagnostics.Add("Rail " + geometry.RailIndex +
+                        " の区間 " + chunkIndex + ": " + railDiagnostic);
+                    UnityEngine.Object.Destroy(railGroup);
+                    for (int i = replacementMeshes.Count - 1; i >= meshStart; i--)
+                    {
+                        if (replacementMeshes[i] != null)
+                            UnityEngine.Object.Destroy(replacementMeshes[i]);
+                        replacementMeshes.RemoveAt(i);
+                    }
+                    for (int i = replacementMaterials.Count - 1; i >= materialStart; i--)
+                    {
+                        if (replacementMaterials[i] != null)
+                            UnityEngine.Object.Destroy(replacementMaterials[i]);
+                        replacementMaterials.RemoveAt(i);
+                    }
+                    completed(false);
+                    yield break;
+                }
+
+                replacementMeshes.Add(railMesh);
+                CreateTrackMeshChild(
+                    railGroup,
+                    "BVE Rail " + geometry.RailIndex + " Chunk " + chunkIndex,
+                    railMesh, Color.white, false, replacementMaterials);
+
+                // Keep the last sample as the first sample of the next chunk
+                // so the adjacent ribbon sections meet without a visible gap.
+                start = endExclusive - 1;
+                chunkIndex++;
+                yield return null;
+            }
+
+            if (includeGround)
+            {
+                Mesh groundMesh;
+                string groundDiagnostic;
+                if (BveRouteGroundMeshBuilder.TryBuild(
+                    geometry, 100f, 0.75f,
+                    out groundMesh, out groundDiagnostic))
+                {
+                    replacementMeshes.Add(groundMesh);
+                    CreateTrackMeshChild(
+                        railGroup, "BVE Route Ground Base", groundMesh,
+                        new Color(0.24f, 0.30f, 0.20f, 1f), true,
+                        replacementMaterials);
+                }
+                else
+                {
+                    diagnostics.Add("地面ベース: " + groundDiagnostic);
+                }
+            }
+
+            Mesh sleeperMesh;
+            string sleeperDiagnostic;
+            if (BveTrackSleeperMeshBuilder.TryBuild(
+                geometry, 0.60f, 1.067f, 0.24f, 0.14f,
+                out sleeperMesh, out sleeperDiagnostic))
+            {
+                replacementMeshes.Add(sleeperMesh);
+                CreateTrackMeshChild(
+                    railGroup,
+                    "BVE Procedural Sleepers Rail " + geometry.RailIndex,
+                    sleeperMesh, new Color(0.34f, 0.25f, 0.16f, 1f), true,
+                    replacementMaterials);
+            }
+            else
+            {
+                diagnostics.Add("枕木: " + sleeperDiagnostic);
+            }
+
+            Mesh ballastMesh;
+            string ballastDiagnostic;
+            if (BveTrackBallastMeshBuilder.TryBuild(
+                geometry, 1.067f, 0.48f, 0.22f,
+                out ballastMesh, out ballastDiagnostic))
+            {
+                replacementMeshes.Add(ballastMesh);
+                CreateTrackMeshChild(
+                    railGroup,
+                    "BVE Procedural Ballast Rail " + geometry.RailIndex,
+                    ballastMesh, new Color(0.38f, 0.36f, 0.32f, 1f), true,
+                    replacementMaterials);
+            }
+            else
+            {
+                diagnostics.Add("バラスト: " + ballastDiagnostic);
+            }
+
+            completed(true);
+        }
+        catch (Exception ex)
+        {
+            UnityEngine.Object.Destroy(railGroup);
+            for (int i = replacementMeshes.Count - 1; i >= meshStart; i--)
+            {
+                if (replacementMeshes[i] != null)
+                    UnityEngine.Object.Destroy(replacementMeshes[i]);
+                replacementMeshes.RemoveAt(i);
+            }
+            for (int i = replacementMaterials.Count - 1; i >= materialStart; i--)
+            {
+                if (replacementMaterials[i] != null)
+                    UnityEngine.Object.Destroy(replacementMaterials[i]);
+                replacementMaterials.RemoveAt(i);
+            }
+            diagnostics.Add(
+                "Rail " + geometry.RailIndex +
+                " の分割メッシュ生成に失敗しました: " + ex.Message);
+            completed(false);
+        }
     }
 
     private bool TryAppendRailGeometry(
