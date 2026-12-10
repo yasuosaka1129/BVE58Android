@@ -251,8 +251,8 @@ public static class BveStructureModelLoader
                     {
                         GameObject template = cachedTemplates[templateIndex];
                         if (template == null) continue;
-                        GameObject clone = UnityEngine.Object.Instantiate(
-                            template, root.transform, false);
+                        GameObject clone = UnityEngine.Object.Instantiate(template);
+                        clone.transform.SetParent(root.transform, false);
                         clone.name = "Structure " + pair.Key + " " + template.name;
                         reusedInstances.Add(clone);
                     }
