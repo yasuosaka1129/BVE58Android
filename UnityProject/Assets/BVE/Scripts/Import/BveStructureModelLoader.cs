@@ -119,10 +119,24 @@ public static class BveStructureModelLoader
         }
 
         HashSet<string> availablePaths;
-        if (indexedPaths != null)
-            availablePaths = new HashSet<string>(indexedPaths, StringComparer.OrdinalIgnoreCase);
+        if (indexedPaths is HashSet<string>)
+        {
+            // The runtime shares one immutable-for-the-duration-of-load index
+            // between Structure and FreeObj. Reuse it instead of allocating a
+            // second HashSet containing every path in a large Scenarios tree.
+            availablePaths = (HashSet<string>)indexedPaths;
+        }
+        else if (indexedPaths != null)
+        {
+            // Preserve the case-insensitive lookup contract for arbitrary ISet
+            // implementations supplied by external callers.
+            availablePaths = new HashSet<string>(
+                indexedPaths, StringComparer.OrdinalIgnoreCase);
+        }
         else
+        {
             availablePaths = BuildAssetPathIndex(scenarioTree, result.Diagnostics);
+        }
         if (availablePaths.Count == 0 && result.Diagnostics.Count > 0 &&
             result.Diagnostics[result.Diagnostics.Count - 1].StartsWith(
                 "Scenarios の素材一覧を取得できません", StringComparison.Ordinal))
