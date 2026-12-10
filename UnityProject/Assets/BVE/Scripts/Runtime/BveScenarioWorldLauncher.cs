@@ -171,11 +171,15 @@ public static class BveScenarioWorldLauncher
 
         progress("線路・レールを生成", 45f);
         yield return null;
-        List<string> renderDiagnostics;
-        result.WorldRendered = world.LoadRoute(
-            result.Route.Document, out renderDiagnostics);
-        if (renderDiagnostics != null)
-            result.Diagnostics.AddRange(renderDiagnostics);
+        yield return world.LoadRouteIncrementally(
+            result.Route.Document,
+            progress,
+            delegate(bool success, List<string> renderDiagnostics)
+            {
+                result.WorldRendered = success;
+                if (renderDiagnostics != null)
+                    result.Diagnostics.AddRange(renderDiagnostics);
+            });
 
         if (!result.WorldRendered)
         {
