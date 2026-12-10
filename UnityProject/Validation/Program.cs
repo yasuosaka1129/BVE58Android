@@ -25,6 +25,7 @@ internal static class Program
             TestBve5NamedTrackAndSemicolonArguments();
             TestSharedTextDecoder();
             TestSharedAssetReferenceResolver();
+            TestStructureAssetPathIndexReuse();
             TestDdsTextureHeader();
             TestXUnityTextureLoader();
             TestAssetFormatRegistry();
@@ -1593,6 +1594,29 @@ internal static class Program
             "asset reference escaping the Scenarios tree was accepted");
     }
 
+
+    private static void TestStructureAssetPathIndexReuse()
+    {
+        var tree = new SelectiveInMemoryScenarioTree();
+        tree.Add("Objects/tree.x", "xof 0303txt 0032");
+        tree.Add("Objects/tree.png", "texture");
+        var diagnostics = new List<string>();
+        HashSet<string> paths =
+            BveStructureModelLoader.BuildAssetPathIndex(tree, diagnostics);
+        Assert(tree.RecursiveEnumerationCount == 1 &&
+            paths.Contains("Objects/tree.x") &&
+            paths.Contains("Objects/tree.png") &&
+            diagnostics.Count == 0,
+            "Scenarios asset index did not normalize and collect all recursive paths");
+
+        var emptyCatalog = new BveStructureLoadCatalog();
+        BveStructureModelLoadResult loaded =
+            BveStructureModelLoader.Load(emptyCatalog, tree, paths);
+        Assert(tree.RecursiveEnumerationCount == 1,
+            "Structure model loading re-enumerated the Scenarios tree despite a shared path index");
+        Assert(loaded != null && !loaded.IsValid,
+            "empty Structure catalog unexpectedly produced loaded models");
+    }
 
     private static void TestDdsTextureHeader()
     {
