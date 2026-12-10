@@ -865,7 +865,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
     /// worker thread, yielding each Unity frame while the calculation runs.
     /// Unity scene objects are still created only on the main thread.
     /// </summary>
-    public System.Collections.IEnumerator LoadRouteIncrementally(
+    public System.Collections.Generic.IEnumerator<object> LoadRouteIncrementally(
         BveRouteDocument document,
         Action<string, float> progress,
         Action<bool, List<string>> completed)
