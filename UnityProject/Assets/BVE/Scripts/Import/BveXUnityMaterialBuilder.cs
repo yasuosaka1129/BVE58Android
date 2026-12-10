@@ -31,17 +31,14 @@ public static class BveXUnityMaterialBuilder
             return false;
         }
 
-        Material probeMaterial;
         string shaderDiagnostic;
-        if (!BveRuntimeMaterialUtility.TryCreateMaterial(
-            "BVE .x Material Probe", Color.white,
-            out probeMaterial, out shaderDiagnostic))
+        Shader shader = BveRuntimeMaterialUtility.FindCompatibleShader(
+            out shaderDiagnostic);
+        if (shader == null)
         {
             diagnostics.Add(shaderDiagnostic);
             return false;
         }
-        Shader shader = probeMaterial.shader;
-        UnityEngine.Object.Destroy(probeMaterial);
         diagnostics.Add(shaderDiagnostic);
 
         int count = source.Materials == null || source.Materials.Count == 0
