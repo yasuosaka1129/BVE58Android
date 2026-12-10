@@ -342,7 +342,6 @@ public static class BveStructurePlacementSceneBuilder
             if (source.Textures != null) result.Textures.AddRange(source.Textures);
             if (source.Meshes != null) result.Meshes.AddRange(source.Meshes);
             if (source.Materials != null) result.Materials.AddRange(source.Materials);
-            if (source.Diagnostics != null) result.Diagnostics.AddRange(source.Diagnostics);
         }
         if (source == null || !source.IsValid || source.Models == null)
         {
