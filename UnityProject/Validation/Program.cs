@@ -1012,6 +1012,41 @@ internal static class Program
             platformRailIndex, platformStates, 25.0, out geometry) &&
             geometry.Samples[4].Position.X > 0.0,
             "named track geometry did not follow the inherited player curve");
+
+        BveRouteDocument cantCenterAndGaugeDocument = BveRouteTextParser.Parse(
+            "cant-center-and-independent-gauge.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Curve.Gauge(1.067); .Curve.SetCenter(2.5); " +
+                ".Track[standard].Cant.SetGauge(1.435); " +
+                ".Track[standard].Position(4; 0)\n" +
+            "100; .Curve.Gauge(1.372); .Curve(600; 0.08)\n");
+        BveRouteTrackStateResult cantCenterAndGaugeResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(cantCenterAndGaugeDocument));
+        int standardRailIndex =
+            cantCenterAndGaugeResult.TrackKeyToRailIndex["standard"];
+        List<BveRailState> playerGaugeStates =
+            cantCenterAndGaugeResult.RailStates[0];
+        List<BveRailState> standardGaugeStates =
+            cantCenterAndGaugeResult.RailStates[standardRailIndex];
+        Assert(Math.Abs(playerGaugeStates[playerGaugeStates.Count - 1].Gauge -
+                1.372) < 1e-9 &&
+            Math.Abs(playerGaugeStates[playerGaugeStates.Count - 1].CantCenter -
+                2.5) < 1e-9,
+            "Curve.Gauge or Curve.SetCenter did not update the player rail");
+        Assert(Math.Abs(standardGaugeStates[standardGaugeStates.Count - 1].Gauge -
+                1.435) < 1e-9,
+            "Curve.Gauge incorrectly overwrote the named rail's independent gauge");
+
+        BveRouteDocument invalidCantCenterDocument = BveRouteTextParser.Parse(
+            "invalid-cant-center.map",
+            "BveTs Map 2.02:utf-8\n0; .Curve.SetCenter(1; 2)\n");
+        BveRouteTrackStateResult invalidCantCenterResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(invalidCantCenterDocument));
+        Assert(invalidCantCenterResult.Diagnostics.Count > 0 &&
+            invalidCantCenterResult.Diagnostics[0].Contains("Curve.SetCenter"),
+            "Curve.SetCenter accepted an invalid argument count");
     }
 
 
