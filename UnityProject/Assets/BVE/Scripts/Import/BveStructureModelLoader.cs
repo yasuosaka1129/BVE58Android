@@ -149,6 +149,11 @@ public static class BveStructureModelLoader
         // Keep the parsed CPU-side model so those declarations do not repeat
         // file I/O and tokenization; each ID still receives its own Unity objects.
         var parsedModels = new Dictionary<string, BveXModel>(StringComparer.OrdinalIgnoreCase);
+        // Reuse the Unity-side source objects when multiple Structure IDs point
+        // to the same resolved model. Clones share Mesh and Material references,
+        // while each ID still gets independent transforms for route placement.
+        var importedModelTemplates =
+            new Dictionary<string, List<GameObject>>(StringComparer.OrdinalIgnoreCase);
         var ownedMeshes = new HashSet<Mesh>();
         var ownedMaterials = new HashSet<Material>();
 
@@ -232,6 +237,31 @@ public static class BveStructureModelLoader
                     result.Diagnostics.Add("Structure.Load(" + pair.Key +
                         ") のモデルを見つけられません: " + declaration.ModelPath +
                         (reference == null ? string.Empty : " " + reference.Diagnostic));
+                    continue;
+                }
+
+                List<GameObject> cachedTemplates;
+                if (importedModelTemplates.TryGetValue(
+                    reference.ResolvedPath, out cachedTemplates))
+                {
+                    var reusedInstances = new List<GameObject>();
+                    for (int templateIndex = 0;
+                        templateIndex < cachedTemplates.Count;
+                        templateIndex++)
+                    {
+                        GameObject template = cachedTemplates[templateIndex];
+                        if (template == null) continue;
+                        GameObject clone = UnityEngine.Object.Instantiate(
+                            template, root.transform, false);
+                        clone.name = "Structure " + pair.Key + " " + template.name;
+                        reusedInstances.Add(clone);
+                    }
+                    if (reusedInstances.Count > 0)
+                        result.Models[pair.Key] = reusedInstances;
+                    else
+                        result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                            ") の共有モデルが有効ではありません: " +
+                            reference.ResolvedPath);
                     continue;
                 }
 
@@ -340,7 +370,10 @@ public static class BveStructureModelLoader
                     }
 
                     if (instances.Count > 0)
+                    {
                         result.Models[pair.Key] = instances;
+                        importedModelTemplates[reference.ResolvedPath] = instances;
+                    }
                     else
                         result.Diagnostics.Add("Structure.Load(" + pair.Key +
                             ") から表示可能な Mesh を生成できませんでした。");
