@@ -91,8 +91,6 @@ public static class BveScenarioWorldLauncher
         if (completed == null) completed = delegate { };
         var result = new BveScenarioWorldLoadResult();
 
-        var result = new BveScenarioWorldLoadResult();
-
         if (world == null)
         {
             result.Diagnostics.Add("Unity 3Dワールドが初期化されていません。");
@@ -104,8 +102,10 @@ public static class BveScenarioWorldLauncher
             BveScenarioLaunchPlanBuilder.Build(scenario, routeIndex, vehicleIndex);
         result.Diagnostics.AddRange(planResult.Diagnostics);
         if (!planResult.Success)
+        {
             completed(result);
-                yield break;
+            yield break;
+        }
 
         result.Plan = planResult.Plan;
         progress("Route・Vehicle参照を確認", 8f);
@@ -334,8 +334,7 @@ public static class BveScenarioWorldLauncher
             !string.IsNullOrEmpty(drivingDiagnostic))
             result.Diagnostics.Add("運転準備: " + drivingDiagnostic);
 
+        progress("運転準備完了", 100f);
         completed(result);
-                yield break;
-    
     }
 }
