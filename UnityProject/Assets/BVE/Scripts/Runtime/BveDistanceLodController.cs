@@ -104,8 +104,7 @@ public sealed class BveDistanceLodController : MonoBehaviour
             {
                 // Remove the managed reference too; otherwise destroyed
                 // renderers would remain rooted by the membership set.
-                if (entry.Renderer != null)
-                    registeredRenderers.Remove(entry.Renderer);
+                registeredRenderers.Remove(entry.Renderer);
                 entries.RemoveAt(i);
                 continue;
             }
