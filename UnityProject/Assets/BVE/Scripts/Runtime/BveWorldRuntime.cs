@@ -1002,13 +1002,28 @@ public sealed class BveWorldRuntime : MonoBehaviour
             MeshRenderer renderer = train.AddComponent<MeshRenderer>();
             playerTrainMesh = BuildPlaceholderTrainMesh();
             filter.sharedMesh = playerTrainMesh;
-            Shader shader = Shader.Find("Standard");
-            if (shader != null)
+            string placeholderMaterialDiagnostic;
+            if (BveRuntimeMaterialUtility.TryCreateMaterial(
+                "BVE Player Train Placeholder Material",
+                new Color(0.12f, 0.32f, 0.62f, 1f),
+                out playerTrainMaterial, out placeholderMaterialDiagnostic))
             {
-                playerTrainMaterial = new Material(shader);
-                playerTrainMaterial.color = new Color(0.12f, 0.32f, 0.62f, 1f);
                 renderer.sharedMaterial = playerTrainMaterial;
+                loadResult.Diagnostics.Add(
+                    "仮車両の描画マテリアルを作成しました。 " +
+                    placeholderMaterialDiagnostic);
             }
+            else
+            {
+                // Do not leave a renderer without a material: Unity displays
+                // that state as a conspicuous magenta error surface.
+                renderer.enabled = false;
+                loadResult.Diagnostics.Add(
+                    "仮車両の描画を無効にしました: " +
+                    placeholderMaterialDiagnostic);
+            }
+            loadResult.Diagnostics.Add(
+                "現在表示中の車両は仮形状です。実車両モデルの読み込み状態は VehicleModelLoaded で判定してください。");
             BveShadowRuntime.ConfigureRenderer(renderer);
 
             BveVehicleRuntimeController controller =
