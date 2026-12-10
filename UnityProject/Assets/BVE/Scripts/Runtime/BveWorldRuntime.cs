@@ -882,7 +882,12 @@ public sealed class BveWorldRuntime : MonoBehaviour
         ClearSignalModels();
         if (!ReplaceTrackGeometry(prepared.Geometries, diagnostics))
             return false;
+        ApplyPreparedRouteMetadata(prepared);
+        return true;
+    }
 
+    private void ApplyPreparedRouteMetadata(PreparedRoute prepared)
+    {
         ReleaseModelResult(StructureModels);
         ReleaseModelResult(FreeObjModels);
         StructureModels = null;
@@ -896,7 +901,6 @@ public sealed class BveWorldRuntime : MonoBehaviour
         routeDepartureTimeHours = Timetable == null
             ? 0f : (float)Timetable.FirstDepartureTimeHours;
         routeGeometries = new List<BveTrackRailGeometry>(prepared.Geometries);
-        return true;
     }
 
     public bool LoadRoute(BveRouteDocument document, out List<string> diagnostics)
@@ -968,10 +972,31 @@ public sealed class BveWorldRuntime : MonoBehaviour
             yield break;
         }
 
+        PreparedRoute prepared = preparation.Result;
+        var diagnostics = new List<string>(prepared == null
+            ? new List<string>() : prepared.Diagnostics);
+        if (prepared == null || !prepared.Success)
+        {
+            completed(false, diagnostics);
+            yield break;
+        }
+        if (playerTrain != null)
+        {
+            diagnostics.Add(
+                "運転中は路線を切り替えられません。先に「路線選択へ」で運転を終了してください。");
+            completed(false, diagnostics);
+            yield break;
+        }
+
+        ClearSignalModels();
+        bool geometrySuccess = false;
         progress("線路メッシュをUnityワールドに反映", 55f);
-        List<string> diagnostics;
-        bool success = CommitPreparedRoute(preparation.Result, out diagnostics);
-        completed(success, diagnostics);
+        yield return ReplaceTrackGeometryIncrementally(
+            prepared.Geometries, diagnostics, progress,
+            delegate(bool value) { geometrySuccess = value; });
+        if (geometrySuccess)
+            ApplyPreparedRouteMetadata(prepared);
+        completed(geometrySuccess, diagnostics);
     }
 
     private static void ReleaseModelResult(BveStructureModelLoadResult result)
@@ -1406,166 +1431,246 @@ public sealed class BveWorldRuntime : MonoBehaviour
             return false;
         }
 
-        // Meshes and materials are Unity assets and are not released merely
-        // because their GameObjects are destroyed. Track each generated asset
-        // so repeated route changes do not accumulate native GPU resources.
         GameObject replacementRoot = new GameObject("BVE Generated Track World");
         var replacementMeshes = new List<Mesh>();
         var replacementMaterials = new List<Material>();
-        bool anyCreated = false;
-        int groundRailGeometryIndex = -1;
-        for (int i = 0; i < geometries.Count; i++)
-        {
-            if (geometries[i] != null && geometries[i].RailIndex == 0)
-            {
-                groundRailGeometryIndex = i;
-                break;
-            }
-        }
+        int groundRailGeometryIndex = FindGroundRailGeometryIndex(geometries);
         if (groundRailGeometryIndex < 0)
             diagnostics.Add("Rail(0) がないため、路線全体の地面ベースは生成しません。");
+
+        bool anyCreated = false;
+        for (int i = 0; i < geometries.Count; i++)
+        {
+            bool railCreated = TryAppendRailGeometry(
+                geometries[i], i == groundRailGeometryIndex, replacementRoot,
+                replacementMeshes, replacementMaterials, diagnostics);
+            anyCreated |= railCreated;
+        }
+        return CommitTrackGeometryReplacement(
+            replacementRoot, replacementMeshes, replacementMaterials,
+            anyCreated, diagnostics);
+    }
+
+    /// <summary>
+    /// Creates one rail group per frame so a route with many named rails does
+    /// not instantiate every Unity object in a single frame. Mesh generation
+    /// for an individual rail is still synchronous and may be expensive.
+    /// </summary>
+    private System.Collections.Generic.IEnumerator<object>
+        ReplaceTrackGeometryIncrementally(
+            IList<BveTrackRailGeometry> geometries,
+            List<string> diagnostics,
+            Action<string, float> progress,
+            Action<bool> completed)
+    {
+        if (progress == null) progress = delegate { };
+        if (completed == null) completed = delegate { };
+        if (geometries == null || geometries.Count == 0)
+        {
+            diagnostics.Add("置き換え可能な線路ジオメトリがありません。現在のワールドを維持します。");
+            completed(false);
+            yield break;
+        }
+
+        GameObject replacementRoot = new GameObject("BVE Generated Track World");
+        var replacementMeshes = new List<Mesh>();
+        var replacementMaterials = new List<Material>();
+        int groundRailGeometryIndex = FindGroundRailGeometryIndex(geometries);
+        if (groundRailGeometryIndex < 0)
+            diagnostics.Add("Rail(0) がないため、路線全体の地面ベースは生成しません。");
+
+        bool anyCreated = false;
+        for (int i = 0; i < geometries.Count; i++)
+        {
+            bool railCreated = TryAppendRailGeometry(
+                geometries[i], i == groundRailGeometryIndex, replacementRoot,
+                replacementMeshes, replacementMaterials, diagnostics);
+            anyCreated |= railCreated;
+            float percent = 55f + 9f * (i + 1) / geometries.Count;
+            progress(
+                "Unityメッシュ生成中（Rail " +
+                (geometries[i] == null ? "?" : geometries[i].RailIndex.ToString()) +
+                " / " + geometries.Count + "）", percent);
+            yield return null;
+        }
+
+        bool success = CommitTrackGeometryReplacement(
+            replacementRoot, replacementMeshes, replacementMaterials,
+            anyCreated, diagnostics);
+        completed(success);
+    }
+
+    private static int FindGroundRailGeometryIndex(
+        IList<BveTrackRailGeometry> geometries)
+    {
+        if (geometries == null) return -1;
+        for (int i = 0; i < geometries.Count; i++)
+            if (geometries[i] != null && geometries[i].RailIndex == 0)
+                return i;
+        return -1;
+    }
+
+    private bool TryAppendRailGeometry(
+        BveTrackRailGeometry geometry,
+        bool includeGround,
+        GameObject replacementRoot,
+        List<Mesh> replacementMeshes,
+        List<Material> replacementMaterials,
+        List<string> diagnostics)
+    {
+        if (geometry == null)
+        {
+            diagnostics.Add("null の Rail ジオメトリをスキップしました。");
+            return false;
+        }
+
+        int meshStart = replacementMeshes.Count;
+        int materialStart = replacementMaterials.Count;
+        GameObject railGroup = new GameObject("BVE Rail Group " + geometry.RailIndex);
+        railGroup.transform.SetParent(replacementRoot.transform, false);
         try
         {
-            for (int i = 0; i < geometries.Count; i++)
+            Mesh railMesh;
+            string diagnostic;
+            if (!BveTrackRibbonMeshBuilder.TryBuild(
+                geometry, 1.067f, 0.07f, out railMesh, out diagnostic))
             {
-                Mesh mesh;
-                string diagnostic;
-                if (!BveTrackRibbonMeshBuilder.TryBuild(
-                    geometries[i], 1.067f, 0.07f, out mesh, out diagnostic))
-                {
-                    diagnostics.Add(diagnostic);
-                    continue;
-                }
-                replacementMeshes.Add(mesh);
-
-                GameObject railObject = new GameObject("BVE Rail " + geometries[i].RailIndex);
-                railObject.transform.SetParent(replacementRoot.transform, false);
-                MeshFilter filter = railObject.AddComponent<MeshFilter>();
-                filter.sharedMesh = mesh;
-                MeshRenderer renderer = railObject.AddComponent<MeshRenderer>();
-                BveShadowRuntime.ConfigureRenderer(renderer);
-                Shader shader = Shader.Find("Standard");
-                if (shader != null)
-                {
-                    Material material = new Material(shader);
-                    replacementMaterials.Add(material);
-                    renderer.sharedMaterial = material;
-                }
-                anyCreated = true;
-
-                if (i == groundRailGeometryIndex)
-                {
-                    Mesh groundMesh;
-                    string groundDiagnostic;
-                    if (BveRouteGroundMeshBuilder.TryBuild(
-                        geometries[i], 100f, 0.75f,
-                        out groundMesh, out groundDiagnostic))
-                    {
-                        replacementMeshes.Add(groundMesh);
-                        GameObject groundObject = new GameObject("BVE Route Ground Base");
-                        groundObject.transform.SetParent(replacementRoot.transform, false);
-                        MeshFilter groundFilter = groundObject.AddComponent<MeshFilter>();
-                        groundFilter.sharedMesh = groundMesh;
-                        MeshRenderer groundRenderer = groundObject.AddComponent<MeshRenderer>();
-                        BveShadowRuntime.ConfigureRenderer(groundRenderer);
-                        Shader groundShader = Shader.Find("Standard");
-                        if (groundShader != null)
-                        {
-                            Material groundMaterial = new Material(groundShader);
-                            groundMaterial.color = new Color(0.24f, 0.30f, 0.20f, 1f);
-                            replacementMaterials.Add(groundMaterial);
-                            groundRenderer.sharedMaterial = groundMaterial;
-                        }
-                    }
-                    else
-                    {
-                        diagnostics.Add("地面ベース: " + groundDiagnostic);
-                    }
-                }
-
-                    Mesh sleeperMesh;
-                    string sleeperDiagnostic;
-                    if (BveTrackSleeperMeshBuilder.TryBuild(
-                        geometries[i], 0.60f, 1.067f, 0.24f, 0.14f,
-                        out sleeperMesh, out sleeperDiagnostic))
-                    {
-                        replacementMeshes.Add(sleeperMesh);
-                        GameObject sleeperObject = new GameObject("BVE Procedural Sleepers Rail " + geometries[i].RailIndex);
-                        sleeperObject.transform.SetParent(replacementRoot.transform, false);
-                        MeshFilter sleeperFilter = sleeperObject.AddComponent<MeshFilter>();
-                        sleeperFilter.sharedMesh = sleeperMesh;
-                        MeshRenderer sleeperRenderer = sleeperObject.AddComponent<MeshRenderer>();
-                        BveShadowRuntime.ConfigureRenderer(sleeperRenderer);
-                        Shader sleeperShader = Shader.Find("Standard");
-                        if (sleeperShader != null)
-                        {
-                            Material sleeperMaterial = new Material(sleeperShader);
-                            sleeperMaterial.color = new Color(0.34f, 0.25f, 0.16f, 1f);
-                            replacementMaterials.Add(sleeperMaterial);
-                            sleeperRenderer.sharedMaterial = sleeperMaterial;
-                        }
-                    }
-                    else
-                    {
-                        diagnostics.Add("枕木: " + sleeperDiagnostic);
-                    }
-
-                    Mesh ballastMesh;
-                    string ballastDiagnostic;
-                    if (BveTrackBallastMeshBuilder.TryBuild(
-                        geometries[i], 1.067f, 0.48f, 0.22f,
-                        out ballastMesh, out ballastDiagnostic))
-                    {
-                        replacementMeshes.Add(ballastMesh);
-                        GameObject ballastObject = new GameObject("BVE Procedural Ballast Rail " + geometries[i].RailIndex);
-                        ballastObject.transform.SetParent(replacementRoot.transform, false);
-                        MeshFilter ballastFilter = ballastObject.AddComponent<MeshFilter>();
-                        ballastFilter.sharedMesh = ballastMesh;
-                        MeshRenderer ballastRenderer = ballastObject.AddComponent<MeshRenderer>();
-                        BveShadowRuntime.ConfigureRenderer(ballastRenderer);
-                        Shader ballastShader = Shader.Find("Standard");
-                        if (ballastShader != null)
-                        {
-                            Material ballastMaterial = new Material(ballastShader);
-                            ballastMaterial.color = new Color(0.38f, 0.36f, 0.32f, 1f);
-                            replacementMaterials.Add(ballastMaterial);
-                            ballastRenderer.sharedMaterial = ballastMaterial;
-                        }
-                    }
-                    else
-                    {
-                        diagnostics.Add("バラスト: " + ballastDiagnostic);
-                    }
-            }
-
-            if (!anyCreated)
-            {
-                UnityEngine.Object.Destroy(replacementRoot);
-                DestroyOwnedTrackResources(replacementMeshes, replacementMaterials);
-                diagnostics.Add("新しい線路を1本も描画できなかったため、現在のワールドを維持します。");
+                diagnostics.Add("Rail " + geometry.RailIndex + ": " + diagnostic);
+                UnityEngine.Object.Destroy(railGroup);
                 return false;
             }
+            replacementMeshes.Add(railMesh);
+            CreateTrackMeshChild(
+                railGroup, "BVE Rail " + geometry.RailIndex,
+                railMesh, Color.white, false, replacementMaterials);
 
-            replacementRoot.transform.SetParent(transform, false);
-            GameObject previousRoot = trackRoot;
-            List<Mesh> previousMeshes = ownedTrackMeshes;
-            List<Material> previousMaterials = ownedTrackMaterials;
-            trackRoot = replacementRoot;
-            ownedTrackMeshes = replacementMeshes;
-            ownedTrackMaterials = replacementMaterials;
+            if (includeGround)
+            {
+                Mesh groundMesh;
+                string groundDiagnostic;
+                if (BveRouteGroundMeshBuilder.TryBuild(
+                    geometry, 100f, 0.75f,
+                    out groundMesh, out groundDiagnostic))
+                {
+                    replacementMeshes.Add(groundMesh);
+                    CreateTrackMeshChild(
+                        railGroup, "BVE Route Ground Base", groundMesh,
+                        new Color(0.24f, 0.30f, 0.20f, 1f), true,
+                        replacementMaterials);
+                }
+                else
+                {
+                    diagnostics.Add("地面ベース: " + groundDiagnostic);
+                }
+            }
 
-            if (previousRoot != null)
-                UnityEngine.Object.Destroy(previousRoot);
-            DestroyOwnedTrackResources(previousMeshes, previousMaterials);
+            Mesh sleeperMesh;
+            string sleeperDiagnostic;
+            if (BveTrackSleeperMeshBuilder.TryBuild(
+                geometry, 0.60f, 1.067f, 0.24f, 0.14f,
+                out sleeperMesh, out sleeperDiagnostic))
+            {
+                replacementMeshes.Add(sleeperMesh);
+                CreateTrackMeshChild(
+                    railGroup, "BVE Procedural Sleepers Rail " + geometry.RailIndex,
+                    sleeperMesh, new Color(0.34f, 0.25f, 0.16f, 1f), true,
+                    replacementMaterials);
+            }
+            else
+            {
+                diagnostics.Add("枕木: " + sleeperDiagnostic);
+            }
+
+            Mesh ballastMesh;
+            string ballastDiagnostic;
+            if (BveTrackBallastMeshBuilder.TryBuild(
+                geometry, 1.067f, 0.48f, 0.22f,
+                out ballastMesh, out ballastDiagnostic))
+            {
+                replacementMeshes.Add(ballastMesh);
+                CreateTrackMeshChild(
+                    railGroup, "BVE Procedural Ballast Rail " + geometry.RailIndex,
+                    ballastMesh, new Color(0.38f, 0.36f, 0.32f, 1f), true,
+                    replacementMaterials);
+            }
+            else
+            {
+                diagnostics.Add("バラスト: " + ballastDiagnostic);
+            }
             return true;
         }
         catch (Exception ex)
         {
-            UnityEngine.Object.Destroy(replacementRoot);
-            DestroyOwnedTrackResources(replacementMeshes, replacementMaterials);
-            diagnostics.Add("線路ワールドの生成中に例外が発生しました: " + ex.Message);
+            UnityEngine.Object.Destroy(railGroup);
+            for (int i = replacementMeshes.Count - 1; i >= meshStart; i--)
+            {
+                if (replacementMeshes[i] != null)
+                    UnityEngine.Object.Destroy(replacementMeshes[i]);
+                replacementMeshes.RemoveAt(i);
+            }
+            for (int i = replacementMaterials.Count - 1; i >= materialStart; i--)
+            {
+                if (replacementMaterials[i] != null)
+                    UnityEngine.Object.Destroy(replacementMaterials[i]);
+                replacementMaterials.RemoveAt(i);
+            }
+            diagnostics.Add(
+                "Rail " + geometry.RailIndex + " のUnityオブジェクト生成に失敗しました: " +
+                ex.Message);
             return false;
         }
+    }
+
+    private static void CreateTrackMeshChild(
+        GameObject parent,
+        string objectName,
+        Mesh mesh,
+        Color color,
+        bool applyColor,
+        List<Material> ownedMaterials)
+    {
+        GameObject meshObject = new GameObject(objectName);
+        meshObject.transform.SetParent(parent.transform, false);
+        MeshFilter filter = meshObject.AddComponent<MeshFilter>();
+        filter.sharedMesh = mesh;
+        MeshRenderer renderer = meshObject.AddComponent<MeshRenderer>();
+        BveShadowRuntime.ConfigureRenderer(renderer);
+        Shader shader = Shader.Find("Standard");
+        if (shader == null) return;
+
+        Material material = new Material(shader);
+        if (applyColor) material.color = color;
+        ownedMaterials.Add(material);
+        renderer.sharedMaterial = material;
+    }
+
+    private bool CommitTrackGeometryReplacement(
+        GameObject replacementRoot,
+        List<Mesh> replacementMeshes,
+        List<Material> replacementMaterials,
+        bool anyCreated,
+        List<string> diagnostics)
+    {
+        if (!anyCreated)
+        {
+            UnityEngine.Object.Destroy(replacementRoot);
+            DestroyOwnedTrackResources(replacementMeshes, replacementMaterials);
+            diagnostics.Add("新しい線路を1本も描画できなかったため、現在のワールドを維持します。");
+            return false;
+        }
+
+        replacementRoot.transform.SetParent(transform, false);
+        GameObject previousRoot = trackRoot;
+        List<Mesh> previousMeshes = ownedTrackMeshes;
+        List<Material> previousMaterials = ownedTrackMaterials;
+        trackRoot = replacementRoot;
+        ownedTrackMeshes = replacementMeshes;
+        ownedTrackMaterials = replacementMaterials;
+
+        if (previousRoot != null)
+            UnityEngine.Object.Destroy(previousRoot);
+        DestroyOwnedTrackResources(previousMeshes, previousMaterials);
+        return true;
     }
 
     private static void DestroyOwnedTrackResources(
