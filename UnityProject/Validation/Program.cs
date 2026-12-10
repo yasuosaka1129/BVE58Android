@@ -1851,13 +1851,68 @@ internal static class Program
 
         model = BveXModelParser.Parse("xof 0303bin 0032");
         Assert(!model.IsValid && model.Diagnostics.Count > 0,
-            "binary .x file was accepted as text");
+            "binary .x header string was accepted as text input");
+
+        BveXModel binary32 = BveXModelParser.Parse(CreateBinaryXFixture(false));
+        Assert(binary32.IsValid && binary32.Meshes.Count == 1 &&
+            binary32.Meshes[0].Vertices.Count == 3 &&
+            binary32.Meshes[0].Triangles.Count == 1 &&
+            Math.Abs(binary32.Meshes[0].Vertices[1].X - 1f) < 1e-6,
+            "uncompressed 32-bit binary .x mesh was not imported");
+
+        BveXModel binary64 = BveXModelParser.Parse(CreateBinaryXFixture(true));
+        Assert(binary64.IsValid && binary64.Meshes.Count == 1 &&
+            Math.Abs(binary64.Meshes[0].Vertices[2].Y - 1.0f) < 1e-6,
+            "uncompressed 64-bit binary .x mesh was not imported");
+
+        byte[] truncatedBinary = CreateBinaryXFixture(false);
+        Array.Resize(ref truncatedBinary, truncatedBinary.Length - 3);
+        BveXModel truncated = BveXModelParser.Parse(truncatedBinary);
+        Assert(!truncated.IsValid && truncated.Diagnostics.Count > 0,
+            "truncated binary .x data was silently accepted");
 
         model = BveXModelParser.Parse(
             "xof 0303txt 0032\n// no mesh follows\n");
         Assert(!model.IsValid, "empty text .x document was accepted");
     }
 
+
+    private static byte[] CreateBinaryXFixture(bool doublePrecision)
+    {
+        using (var stream = new MemoryStream())
+        using (var writer = new BinaryWriter(stream))
+        {
+            writer.Write(Encoding.ASCII.GetBytes(
+                doublePrecision ? "xof 0303bin 0064" : "xof 0303bin 0032"));
+            writer.Write((ushort)1); // NAME
+            byte[] meshName = Encoding.UTF8.GetBytes("Mesh");
+            writer.Write((uint)meshName.Length);
+            writer.Write(meshName);
+            writer.Write((ushort)10); // {
+            writer.Write((ushort)3); // INTEGER vertex count
+            writer.Write((uint)3);
+            writer.Write((ushort)7); // FLOAT_LIST vertex coordinates
+            writer.Write((uint)9);
+            double[] coordinates = { 0, 0, 0, 1, 0, 0, 0, 1, 0 };
+            for (int i = 0; i < coordinates.Length; i++)
+            {
+                if (doublePrecision) writer.Write(coordinates[i]);
+                else writer.Write((float)coordinates[i]);
+            }
+            writer.Write((ushort)3); // INTEGER face count
+            writer.Write((uint)1);
+            writer.Write((ushort)3); // INTEGER face vertex count
+            writer.Write((uint)3);
+            writer.Write((ushort)6); // INTEGER_LIST face indices
+            writer.Write((uint)3);
+            writer.Write((uint)0);
+            writer.Write((uint)1);
+            writer.Write((uint)2);
+            writer.Write((ushort)11); // }
+            writer.Flush();
+            return stream.ToArray();
+        }
+    }
 
     private static void TestXModelUnityMeshBuilder()
     {
