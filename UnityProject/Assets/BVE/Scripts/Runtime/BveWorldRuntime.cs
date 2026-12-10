@@ -1039,10 +1039,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             GetScenarioAssetPathIndex(scenarioTree, diagnostics);
         if (scenarioAssetIndexDiagnostics != null &&
             scenarioAssetIndexDiagnostics.Count > 0)
-        {
-            completed(false, diagnostics);
-            yield break;
-        }
+            return false;
         BveStructureModelLoadResult loaded =
             BveStructureModelLoader.Load(StructureCatalog, scenarioTree, assetPaths);
         if (loaded != null && loaded.Diagnostics != null)
@@ -1109,8 +1106,16 @@ public sealed class BveWorldRuntime : MonoBehaviour
             yield break;
         }
 
+        HashSet<string> assetPaths =
+            GetScenarioAssetPathIndex(scenarioTree, diagnostics);
+        if (scenarioAssetIndexDiagnostics != null &&
+            scenarioAssetIndexDiagnostics.Count > 0)
+        {
+            completed(false, diagnostics);
+            yield break;
+        }
         BveStructureModelLoadResult loaded =
-            BveStructureModelLoader.Load(StructureCatalog, scenarioTree);
+            BveStructureModelLoader.Load(StructureCatalog, scenarioTree, assetPaths);
         if (loaded != null && loaded.Diagnostics != null)
             diagnostics.AddRange(loaded.Diagnostics);
         if (loaded == null || !loaded.IsValid || loaded.Root == null)
@@ -1257,8 +1262,16 @@ public sealed class BveWorldRuntime : MonoBehaviour
             yield break;
         }
 
+        HashSet<string> assetPaths =
+            GetScenarioAssetPathIndex(scenarioTree, diagnostics);
+        if (scenarioAssetIndexDiagnostics != null &&
+            scenarioAssetIndexDiagnostics.Count > 0)
+        {
+            completed(false, diagnostics);
+            yield break;
+        }
         BveStructureModelLoadResult loaded =
-            BveStructureModelLoader.Load(FreeObjCatalog, scenarioTree);
+            BveStructureModelLoader.Load(FreeObjCatalog, scenarioTree, assetPaths);
         if (loaded != null && loaded.Diagnostics != null)
             diagnostics.AddRange(loaded.Diagnostics);
         if (loaded == null || !loaded.IsValid || loaded.Root == null)
