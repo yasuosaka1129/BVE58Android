@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 
 /// <summary>
@@ -62,21 +63,53 @@ public static class BveScenarioWorldLauncher
         IBveScenarioTree scenarioTree,
         BveWorldRuntime world)
     {
+        BveScenarioWorldLoadResult completedResult = null;
+        IEnumerator operation = OpenIncrementally(
+            scenario, routeIndex, vehicleIndex, selectedVehiclePath,
+            scenarioTree, world,
+            delegate(string phase, float percent) { },
+            delegate(BveScenarioWorldLoadResult value) { completedResult = value; });
+        while (operation.MoveNext()) { }
+        return completedResult;
+    }
+
+    /// <summary>
+    /// Opens a scenario in visible stages. Unity-heavy work remains on the
+    /// main thread, but yields between major phases so progress can be drawn.
+    /// </summary>
+    public static IEnumerator OpenIncrementally(
+        BveScenarioInfo scenario,
+        int routeIndex,
+        int vehicleIndex,
+        string selectedVehiclePath,
+        IBveScenarioTree scenarioTree,
+        BveWorldRuntime world,
+        Action<string, float> progress,
+        Action<BveScenarioWorldLoadResult> completed)
+    {
+        if (progress == null) progress = delegate { };
+        if (completed == null) completed = delegate { };
+        var result = new BveScenarioWorldLoadResult();
+
         var result = new BveScenarioWorldLoadResult();
 
         if (world == null)
         {
             result.Diagnostics.Add("Unity 3Dワールドが初期化されていません。");
-            return result;
+            completed(result);
+                yield break;
         }
 
         BveScenarioLaunchPlanResult planResult =
             BveScenarioLaunchPlanBuilder.Build(scenario, routeIndex, vehicleIndex);
         result.Diagnostics.AddRange(planResult.Diagnostics);
         if (!planResult.Success)
-            return result;
+            completed(result);
+                yield break;
 
         result.Plan = planResult.Plan;
+        progress("Route・Vehicle参照を確認", 8f);
+        yield return null;
         if (!string.IsNullOrWhiteSpace(selectedVehiclePath))
         {
             List<BveVehicleCatalogEntry> availableVehicles =
@@ -88,7 +121,8 @@ public static class BveScenarioWorldLauncher
             {
                 result.Diagnostics.Add(
                     "選択した Vehicle.txt が Scenarios フォルダー内の有効な車両ファイルではありません。");
-                return result;
+                completed(result);
+                yield break;
             }
             result.Plan.VehiclePath = normalizedVehiclePath;
             result.Plan.VehicleWeight = 1f;
@@ -121,6 +155,8 @@ public static class BveScenarioWorldLauncher
                     result.SignalPlacements, result.SignalAspects));
             }
         }
+        progress("Routeファイルを解析", 25f);
+        yield return null;
         if (result.Route == null || !result.Route.Success)
         {
             string error = result.Route == null
@@ -129,7 +165,8 @@ public static class BveScenarioWorldLauncher
             result.Diagnostics.Add(error);
             if (result.Route != null && result.Route.Document != null)
                 result.Diagnostics.AddRange(result.Route.Document.Diagnostics);
-            return result;
+            completed(result);
+                yield break;
         }
 
         List<string> renderDiagnostics;
@@ -138,10 +175,13 @@ public static class BveScenarioWorldLauncher
         if (renderDiagnostics != null)
             result.Diagnostics.AddRange(renderDiagnostics);
 
+        progress("線路・レールを生成", 45f);
+        yield return null;
         if (!result.WorldRendered)
         {
             result.Diagnostics.Add("現在対応しているコマンドから3D線路を生成できませんでした。");
-            return result;
+            completed(result);
+                yield break;
         }
 
         // Read the selected Vehicle.txt only after the route has rendered.
@@ -207,6 +247,9 @@ public static class BveScenarioWorldLauncher
             }
         }
 
+        progress("Vehicle・性能データを読み込み", 60f);
+        yield return null;
+
         // Route loading and scenery loading share the same attached Scenarios
         // tree. Both model families are loaded only after route geometry is
         // available, because placement needs the interpreted rail alignments.
@@ -225,6 +268,9 @@ public static class BveScenarioWorldLauncher
                 result.Diagnostics.Add(
                     "Structure.Load の一部または全部を3D配置できませんでした。路線表示は継続します。");
         }
+
+        progress("ストラクチャを配置", 72f);
+        yield return null;
 
         // Resolve each Signal.Put placement to the named models loaded from
         // Signal.Load / Structure.Load and map its relative section reference
@@ -261,6 +307,9 @@ public static class BveScenarioWorldLauncher
             }
         }
 
+        progress("信号機を配置", 82f);
+        yield return null;
+
         if (world.FreeObjCatalog != null &&
             world.FreeObjCatalog.Declarations != null &&
             world.FreeObjCatalog.Declarations.Count > 0)
@@ -275,6 +324,9 @@ public static class BveScenarioWorldLauncher
                     "FreeObj の一部または全部を3D配置できませんでした。路線表示は継続します。");
         }
 
+        progress("FreeObjを配置", 91f);
+        yield return null;
+
         string drivingDiagnostic;
         result.VehicleRuntimeStarted = world.TryStartDriving(
             result, scenarioTree, out drivingDiagnostic);
@@ -282,6 +334,8 @@ public static class BveScenarioWorldLauncher
             !string.IsNullOrEmpty(drivingDiagnostic))
             result.Diagnostics.Add("運転準備: " + drivingDiagnostic);
 
-        return result;
+        completed(result);
+                yield break;
+    
     }
 }
