@@ -180,8 +180,12 @@ public static class BveTrackGeometryBuilder
         double y = 0.0;
         double z = states[0].TrackPosition;
         double heading = 0.0;
+        // Relative vertical curvature changes the other rail's grade relative
+        // to the player rail. Keep the accumulated grade across route segments.
+        double relativeGradient = 0.0;
 
-        if (!AddSample(geometry, states[0], states[0].TrackPosition, x, y, z, heading))
+        if (!AddSample(geometry, states[0], states[0].TrackPosition, x, y, z,
+            heading, states[0].Gradient))
             return Fail(geometry, "Rail の初期座標を計算できません。");
 
         for (int stateIndex = 0; stateIndex < states.Count - 1; stateIndex++)
@@ -242,14 +246,39 @@ public static class BveTrackGeometryBuilder
                 }
 
                 double gradient = active.Gradient;
+                double gradientProgressAtMidpoint =
+                    (distance + step * 0.5 - active.TrackPosition) /
+                    (next.TrackPosition - active.TrackPosition);
+                gradientProgressAtMidpoint = Math.Max(0.0,
+                    Math.Min(1.0, gradientProgressAtMidpoint));
+                if (active.GradientTransitionToNext)
+                    gradient += (next.Gradient - gradient) *
+                        gradientProgressAtMidpoint;
+
+                // Track[key].Position RadiusV and Track[key].Y.Interpolate
+                // Radius are relative vertical radii. Their curvature adds to
+                // the player's vertical profile and changes the rail's grade.
+                double relativeVerticalCurvature =
+                    active.RelativeVerticalRadius == 0.0
+                        ? 0.0 : 1.0 / active.RelativeVerticalRadius;
+                if (!IsFinite(relativeVerticalCurvature))
+                    return Fail(geometry,
+                        "相対縦曲線の半径が小さすぎるため計算できません。");
+                double relativeGradientAtMidpoint =
+                    relativeGradient + relativeVerticalCurvature * step * 0.5;
+                y += step * (gradient + relativeGradientAtMidpoint);
+                relativeGradient += relativeVerticalCurvature * step;
+
+                double sampleGradient = active.Gradient;
                 if (active.GradientTransitionToNext)
                 {
-                    double gradientProgress = (distance + step * 0.5 - active.TrackPosition) /
+                    double sampleProgress =
+                        (targetDistance - active.TrackPosition) /
                         (next.TrackPosition - active.TrackPosition);
-                    gradientProgress = Math.Max(0.0, Math.Min(1.0, gradientProgress));
-                    gradient += (next.Gradient - gradient) * gradientProgress;
+                    sampleProgress = Math.Max(0.0, Math.Min(1.0, sampleProgress));
+                    sampleGradient += (next.Gradient - sampleGradient) * sampleProgress;
                 }
-                y += step * gradient;
+                sampleGradient += relativeGradient;
                 heading = nextHeading;
                 distance = targetDistance;
                 if (!IsFinite(x) || !IsFinite(y) || !IsFinite(z))
@@ -314,7 +343,8 @@ public static class BveTrackGeometryBuilder
                         CurveInterpolationFunction = active.CurveInterpolationFunction
                     };
                 }
-                if (!AddSample(geometry, offsetState, distance, x, y, z, heading))
+                if (!AddSample(geometry, offsetState, distance, x, y, z,
+                    heading, sampleGradient))
                     return Fail(geometry, "Rail の姿勢を計算できません（距離 " + distance + "）。");
             }
         }
@@ -329,13 +359,14 @@ public static class BveTrackGeometryBuilder
         double x,
         double y,
         double z,
-        double heading)
+        double heading,
+        double sampleGradient)
     {
-        if (!IsFinite(state.Cant) || !IsFinite(state.Gauge) || state.Gauge <= 0.0)
+        if (!IsFinite(sampleGradient) || !IsFinite(state.Cant) || !IsFinite(state.Gauge) || state.Gauge <= 0.0)
             return false;
 
         var tangent = new BveRouteVector3(
-            Math.Sin(heading), state.Gradient, Math.Cos(heading)).Normalized;
+            Math.Sin(heading), sampleGradient, Math.Cos(heading)).Normalized;
         var lateral = new BveRouteVector3(Math.Cos(heading), 0.0, -Math.Sin(heading));
         var normal = BveRouteVector3.Cross(tangent, lateral).Normalized;
 
@@ -364,7 +395,7 @@ public static class BveTrackGeometryBuilder
             Tangent = tangent,
             Normal = normal,
             Binormal = binormal,
-            Gradient = state.Gradient,
+            Gradient = sampleGradient,
             CantAngle = bankAngle
         });
         return true;
