@@ -629,13 +629,14 @@ public static class BveStructurePlacementSceneBuilder
         }
 
         Vector3[] transformed = new Vector3[vertices.Length];
+        // Reuse the lightweight placement descriptor for every vertex. Creating
+        // one object per vertex caused avoidable managed allocations for large
+        // PutBetween meshes (bridges, platforms and other long structures).
+        var samplePlacement = new BveStructurePlacement();
         for (int i = 0; i < vertices.Length; i++)
         {
             Vector3 vertex = vertices[i];
-            var samplePlacement = new BveStructurePlacement
-            {
-                TrackPosition = placement.TrackPosition + vertex.z
-            };
+            samplePlacement.TrackPosition = placement.TrackPosition + vertex.z;
             BveRouteVector3 p1, f1, up1;
             BveRouteVector3 p2, f2, up2;
             string sampleDiagnostic;
