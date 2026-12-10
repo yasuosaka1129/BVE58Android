@@ -987,6 +987,31 @@ internal static class Program
             Math.Abs(interpolateHoldResult.RailStates[0][1].CurveRadius - 300.0) < 1e-9 &&
             Math.Abs(interpolateHoldResult.RailStates[0][1].Cant - 0.12) < 1e-9,
             "argument-free Curve.Interpolate did not retain the previous curve and cant");
+
+        BveRouteDocument inheritedCurveDocument = BveRouteTextParser.Parse(
+            "named-track-inherited-curve.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track[platform].Position(4; 0)\n" +
+            "100; .Curve(500; 0.10)\n" +
+            "200; .Curve.End()\n");
+        BveRouteTrackStateResult inheritedCurveResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(inheritedCurveDocument));
+        int platformRailIndex =
+            inheritedCurveResult.TrackKeyToRailIndex["platform"];
+        List<BveRailState> platformStates =
+            inheritedCurveResult.RailStates[platformRailIndex];
+        Assert(platformStates.Count >= 3 &&
+            Math.Abs(platformStates[platformStates.Count - 2].TrackPosition - 100.0) < 1e-9 &&
+            Math.Abs(platformStates[platformStates.Count - 2].CurveRadius - 500.0) < 1e-9 &&
+            Math.Abs(platformStates[platformStates.Count - 2].Cant - 0.10) < 1e-9 &&
+            Math.Abs(platformStates[platformStates.Count - 1].TrackPosition - 200.0) < 1e-9 &&
+            Math.Abs(platformStates[platformStates.Count - 1].CurveRadius) < 1e-9,
+            "named track did not inherit player Curve and Curve.End updates after its initial Position command");
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            platformRailIndex, platformStates, 25.0, out geometry) &&
+            geometry.Samples[4].Position.X > 0.0,
+            "named track geometry did not follow the inherited player curve");
     }
 
 
