@@ -51,6 +51,7 @@ internal static class Program
             TestStructurePlacementParser();
             TestStructurePlacementTransform();
             TestStructurePlacementSceneBuilder();
+            TestIncrementalStructurePlacementBuilder();
             TestVehicleSoundConfigParser();
             TestVehicleFileParser();
             TestVehicleFileLoader();
@@ -3799,6 +3800,70 @@ internal static class Program
             Math.Abs(betweenFlag1.sharedMesh.vertices[1].x - 4.0f) < 1e-5 &&
             Math.Abs(betweenFlag1.sharedMesh.vertices[1].y) < 1e-5,
             "PutBetween flag=1 did not restrict deformation to the horizontal direction");
+    }
+
+    private static void TestIncrementalStructurePlacementBuilder()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 100.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(0, states, 10.0, out geometry),
+            "rail for incremental Structure placement was rejected");
+
+        var source = new BveStructureModelLoadResult { IsValid = true };
+        source.Root = new UnityEngine.GameObject("incremental source");
+        var template = new UnityEngine.GameObject("incremental template");
+        var mesh = new UnityEngine.Mesh();
+        mesh.vertices = new[]
+        {
+            new UnityEngine.Vector3(-1.0f, 0.0f, 0.0f),
+            new UnityEngine.Vector3( 1.0f, 0.0f, 0.0f),
+            new UnityEngine.Vector3( 0.0f, 1.0f, 0.0f)
+        };
+        template.AddComponent<UnityEngine.MeshFilter>().sharedMesh = mesh;
+        template.AddComponent<UnityEngine.MeshRenderer>().sharedMaterials =
+            new[] { new UnityEngine.Material(UnityEngine.Shader.Find("Standard")) };
+        source.Models[1] = new List<UnityEngine.GameObject> { template };
+
+        var placements = new BveStructurePlacementCatalog();
+        for (int i = 0; i < 35; i++)
+        {
+            placements.Placements.Add(new BveStructurePlacement
+            {
+                StructureIndex = 1,
+                RailIndex = 0,
+                TrackPosition = 10.0 + i,
+                X = i * 0.1
+            });
+        }
+
+        BveStructureModelLoadResult built = null;
+        int reportedDone = -1;
+        int reportedTotal = -1;
+        int yields = 0;
+        System.Collections.IEnumerator operation =
+            BveStructurePlacementSceneBuilder.BuildIncrementally(
+                source, placements, new List<BveTrackRailGeometry> { geometry },
+                delegate(int done, int total)
+                {
+                    reportedDone = done;
+                    reportedTotal = total;
+                },
+                delegate(BveStructureModelLoadResult value) { built = value; });
+        while (operation.MoveNext()) yields++;
+
+        Assert(yields == 2,
+            "incremental placement did not yield once per 32-placement batch");
+        Assert(built != null && built.IsValid && built.Root != null &&
+            built.TotalPlacementCommandCount == 35 &&
+            built.CreatedMeshInstanceCount == 35 &&
+            built.Models.ContainsKey(1) && built.Models[1].Count == 35,
+            "incremental placement did not preserve all created instances and counts");
+        Assert(reportedDone == 35 && reportedTotal == 35,
+            "incremental placement progress did not report the final completed count");
     }
 
     private static void TestNoLoadCurrentAtZeroForce()
