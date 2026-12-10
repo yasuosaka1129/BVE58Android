@@ -1605,7 +1605,7 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         // file/mesh/model pipeline. This prevents the button press itself from
         // appearing unresponsive and blocks duplicate launch requests.
         yield return null;
-        yield return new WaitForEndOfFrame();
+        yield return null;
 
         BveScenarioWorldLoadResult loaded = null;
         string exceptionMessage = null;
