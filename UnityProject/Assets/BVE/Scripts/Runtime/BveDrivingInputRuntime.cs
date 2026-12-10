@@ -374,6 +374,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
         else
         {
+            // Needle dynamics are simulation state, not GUI state. Advance them
+            // exactly once per simulation frame instead of once per OnGUI event.
+            UpdatePanelNeedleMotion(simulationDelta);
             BveDayNightLightingRuntime clock = BveDayNightLightingRuntime.Active;
             if (clock != null && clock.ScheduleLinked)
                 clock.AdvanceScheduleClock(simulationDelta);
@@ -560,14 +563,13 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     private void DrawLoadedPanel2(Texture2D background, bool nightMode)
     {
-        float maxWidth = Math.Max(1f, GameplayViewportWidth - 16f);
-        float maxHeight = Math.Max(1f, Screen.height * 0.48f);
-        float scale = Math.Min(maxWidth / Math.Max(1, background.width),
-            maxHeight / Math.Max(1, background.height));
-        float width = background.width * scale;
-        float height = background.height * scale;
-        float left = (GameplayViewportWidth - width) * 0.5f;
-        float top = Screen.height - 154f - height;
+        float scale, left, top;
+        if (!TryCalculatePanel2ImageLayout(
+            GameplayViewportWidth, Screen.height,
+            background.width, background.height,
+            panel2Config.Width, panel2Config.CenterX, panel2Config.CenterY,
+            out scale, out left, out top))
+            return;
         Rect panelRect = new Rect(left, top, width, height);
         GUI.DrawTexture(panelRect, background);
 
@@ -629,34 +631,83 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
     }
 
+    private void UpdatePanelNeedleMotion(double deltaTimeSeconds)
+    {
+        if (panel2Config == null || needleAngles == null ||
+            needleAngularVelocities == null || controller == null ||
+            controller.MotionState == null)
+            return;
+        double dt = Math.Max(0.0, Math.Min(0.05, deltaTimeSeconds));
+        for (int i = 0; i < panel2Config.Elements.Count; i++)
+        {
+            BvePanel2Element element = panel2Config.Elements[i];
+            if (element == null || element.Type != BvePanel2ElementType.Needle ||
+                element.Maximum <= element.Minimum)
+                continue;
+            double value;
+            if (!TryGetPanelSubjectValue(element.Subject, out value))
+                continue;
+            double ratio = (value - element.Minimum) /
+                (element.Maximum - element.Minimum);
+            if (element.StopPin)
+                ratio = Math.Max(0.0, Math.Min(1.0, ratio));
+            double targetAngle = element.InitialAngle +
+                (element.LastAngle - element.InitialAngle) * ratio;
+            if (element.HasNaturalFrequency && element.HasDampingRatio)
+            {
+                double omega = element.NaturalFrequency;
+                if (omega <= 0.0) continue;
+                double acceleration = omega * omega *
+                    (targetAngle - needleAngles[i]) -
+                    2.0 * element.DampingRatio * omega *
+                    needleAngularVelocities[i];
+                needleAngularVelocities[i] += acceleration * dt;
+                needleAngles[i] += needleAngularVelocities[i] * dt;
+            }
+            else
+            {
+                needleAngles[i] = targetAngle;
+                needleAngularVelocities[i] = 0.0;
+            }
+        }
+    }
+
+    internal static bool TryCalculatePanel2ImageLayout(
+        float viewportWidth, float viewportHeight,
+        int imageWidth, int imageHeight,
+        double resolution, double centerX, double centerY,
+        out float scale, out float left, out float top)
+    {
+        scale = left = top = 0f;
+        if (viewportWidth <= 0f || viewportHeight <= 0f ||
+            imageWidth <= 0 || imageHeight <= 0 ||
+            double.IsNaN(resolution) || double.IsInfinity(resolution) ||
+            resolution <= 0.0 ||
+            double.IsNaN(centerX) || double.IsInfinity(centerX) ||
+            double.IsNaN(centerY) || double.IsInfinity(centerY))
+            return false;
+
+        double calculatedScale = viewportWidth / resolution;
+        double calculatedLeft = viewportWidth * 0.5 - centerX * calculatedScale;
+        double calculatedTop = viewportHeight * 0.5 - centerY * calculatedScale;
+        if (double.IsNaN(calculatedScale) || double.IsInfinity(calculatedScale) ||
+            calculatedScale <= 0.0 ||
+            calculatedScale > float.MaxValue ||
+            calculatedLeft < -float.MaxValue || calculatedLeft > float.MaxValue ||
+            calculatedTop < -float.MaxValue || calculatedTop > float.MaxValue)
+            return false;
+        scale = (float)calculatedScale;
+        left = (float)calculatedLeft;
+        top = (float)calculatedTop;
+        return true;
+    }
+
     private void DrawPanel2Needle(int index, BvePanel2Element element,
         Texture2D texture, float panelLeft, float panelTop, float scale,
         double value)
     {
-        if (element.Maximum <= element.Minimum) return;
-        double ratio = (value - element.Minimum) /
-            (element.Maximum - element.Minimum);
-        if (element.StopPin)
-            ratio = Math.Max(0.0, Math.Min(1.0, ratio));
-        double targetAngle = element.InitialAngle +
-            (element.LastAngle - element.InitialAngle) * ratio;
-        if (needleAngles == null || index >= needleAngles.Length) return;
-
-        if (element.HasNaturalFrequency && element.HasDampingRatio)
-        {
-            if (element.NaturalFrequency <= 0.0) return;
-            double dt = Math.Max(0.0, Math.Min(0.05, Time.deltaTime));
-            double omega = element.NaturalFrequency;
-            double acceleration = omega * omega * (targetAngle - needleAngles[index]) -
-                2.0 * element.DampingRatio * omega * needleAngularVelocities[index];
-            needleAngularVelocities[index] += acceleration * dt;
-            needleAngles[index] += needleAngularVelocities[index] * dt;
-        }
-        else
-        {
-            needleAngles[index] = targetAngle;
-            needleAngularVelocities[index] = 0.0;
-        }
+        if (needleAngles == null || index < 0 || index >= needleAngles.Length)
+            return;
 
         float radiusScale = 1f;
         if (element.Radius > 0.0 && element.OriginY > 0.0)
@@ -852,6 +903,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
         else if (key == "power") baseValue = controller.PowerNotch;
         else if (key == "brake") baseValue = controller.BrakeNotch;
+        else if (key == "rev") baseValue = MapPanelReverserValue(controller.Direction);
         else return false;
 
         if (digit >= 0)
@@ -860,6 +912,14 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
         else value = baseValue;
         return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    internal static int MapPanelReverserValue(int direction)
+    {
+        // BVE Panel subject "rev": 0=backward, 1=neutral, 2=forward.
+        if (direction < 0) return 0;
+        if (direction > 0) return 2;
+        return 1;
     }
 
     internal static bool TryGetSignedPanelCurrent(int powerNotch,
