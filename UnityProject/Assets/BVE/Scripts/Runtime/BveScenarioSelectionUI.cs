@@ -26,6 +26,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private string selectedVehiclePath = string.Empty;
     private string statusMessage = "Scenarios フォルダーを接続してください。";
     private bool driving;
+    private bool launchInProgress;
+    private Coroutine launchCoroutine;
     private const string SelectedTreeUriPreferenceKey = "BVE58Android.SelectedScenariosTreeUri";
     private Coroutine catalogScanCoroutine;
     private System.Collections.IEnumerator activeCatalogScan;
@@ -961,7 +963,10 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(selected) >= 0;
             bool hasVehicle = selected != null &&
                 BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) >= 0;
-            toolkitLaunchButton.SetEnabled(session.IsAttached && hasRoute && hasVehicle);
+            toolkitLaunchButton.SetEnabled(
+                session.IsAttached && hasRoute && hasVehicle && !launchInProgress);
+            toolkitLaunchButton.text = launchInProgress
+                ? "読み込み中です…" : "選択したシナリオで運転開始";
         }
     }
 
@@ -1063,9 +1068,11 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                     "Vehicle: " + GetDefaultReferenceLabel(selected.ResolvedVehicles, "未指定"));
             }
             GUI.EndScrollView();
+            GUI.enabled = !launchInProgress;
             if (GUI.Button(new Rect(left + 12f, buttonY, width - 24f, 38f),
-                "選択したシナリオで運転開始"))
+                launchInProgress ? "読み込み中です…" : "選択したシナリオで運転開始"))
                 StartSelectedRoute();
+            GUI.enabled = true;
         }
 
         GUI.Label(new Rect(left + 12f, Screen.height - margin - 78f,
@@ -1275,7 +1282,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             BveScenarioLaunchPlanBuilder.GetDefaultRouteIndex(selected) >= 0;
         bool hasValidVehicle = selected != null &&
             BveScenarioLaunchPlanBuilder.GetDefaultVehicleIndex(selected) >= 0;
-        GUI.enabled = session.IsAttached && hasValidRoute && hasValidVehicle;
+        GUI.enabled = session.IsAttached && hasValidRoute &&
+            hasValidVehicle && !launchInProgress;
         if (GUI.Button(new Rect(Screen.width - margin - buttonWidth - 12f * scale,
             y + 10f * scale, buttonWidth, 38f * scale), "選択したシナリオで運転開始"))
             StartSelectedRoute();
@@ -1545,6 +1553,9 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
     private void StartSelectedRoute()
     {
+        if (launchInProgress)
+            return;
+
         BveScenarioInfo scenario = scenarioList.SelectedScenario;
         if (scenario == null)
         {
@@ -1572,19 +1583,63 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             return;
         }
 
-        statusMessage = "シナリオを読み込み中: " +
-            (string.IsNullOrWhiteSpace(scenario.Title) ? scenario.SourceName : scenario.Title);
-        BveScenarioWorldLoadResult loaded = session.OpenScenario(
-            FindScenarioIndex(scenario), routeIndex, vehicleIndex, world);
+        int scenarioIndex = FindScenarioIndex(scenario);
+        if (scenarioIndex < 0)
+        {
+            statusMessage = "選択したシナリオを一覧から特定できませんでした。";
+            RefreshToolkitUI();
+            return;
+        }
+
+        launchInProgress = true;
+        statusMessage = "読み込みを開始しています。Route・Vehicle・3Dモデルを準備します…";
+        RefreshToolkitUI();
+        launchCoroutine = StartCoroutine(OpenSelectedScenarioIncrementally(
+            scenarioIndex, routeIndex, vehicleIndex));
+    }
+
+    private IEnumerator OpenSelectedScenarioIncrementally(
+        int scenarioIndex, int routeIndex, int vehicleIndex)
+    {
+        // Let Unity render the loading state before entering the synchronous
+        // file/mesh/model pipeline. This prevents the button press itself from
+        // appearing unresponsive and blocks duplicate launch requests.
+        yield return null;
+        yield return new WaitForEndOfFrame();
+
+        BveScenarioWorldLoadResult loaded = null;
+        string exceptionMessage = null;
+        try
+        {
+            loaded = session.OpenScenario(
+                scenarioIndex, routeIndex, vehicleIndex, world);
+        }
+        catch (Exception ex)
+        {
+            exceptionMessage = ex.Message;
+            Debug.LogException(ex);
+        }
+
+        launchCoroutine = null;
+        launchInProgress = false;
+        if (exceptionMessage != null)
+        {
+            statusMessage = "運転開始時の初期化でエラーが発生しました: " +
+                exceptionMessage;
+            RefreshToolkitUI();
+            yield break;
+        }
 
         if (loaded == null || !loaded.Success)
         {
             statusMessage = loaded == null ? "シナリオを読み込めませんでした。" :
                 JoinDiagnostics(loaded.Diagnostics);
-            return;
+            RefreshToolkitUI();
+            yield break;
         }
 
         CompleteLaunch(loaded);
+        RefreshToolkitUI();
     }
 
     private void CompleteLaunch(BveScenarioWorldLoadResult loaded)
