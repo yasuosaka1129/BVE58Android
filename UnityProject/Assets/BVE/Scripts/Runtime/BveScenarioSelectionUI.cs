@@ -535,6 +535,19 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
     private void RefreshCatalogProgressUI()
     {
 #if UNITY_2021_3_OR_NEWER
+        if (launchInProgress)
+        {
+            if (toolkitProgressFill != null)
+                toolkitProgressFill.style.width = new Length(
+                    Mathf.Clamp(launchProgress, 0f, 100f), LengthUnit.Percent);
+            if (toolkitProgressLabel != null)
+                toolkitProgressLabel.text = launchPhase + "  " +
+                    Mathf.RoundToInt(launchProgress) + "%";
+            if (toolkitCancelButton != null)
+                toolkitCancelButton.SetEnabled(false);
+            return;
+        }
+
         if (toolkitProgressFill != null)
             toolkitProgressFill.style.width = new Length(
                 Mathf.Clamp(catalogProgress, 0f, 100f), LengthUnit.Percent);
@@ -1594,8 +1607,10 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         }
 
         launchInProgress = true;
-        statusMessage = "読み込みを開始しています。Route・Vehicle・3Dモデルを準備します…";
-        RefreshToolkitUI();
+        launchProgress = 0f;
+        launchPhase = "読み込みを開始";
+        statusMessage = "シナリオの読み込みを開始しています…";
+        RefreshLaunchProgressUI();
         launchCoroutine = StartCoroutine(OpenSelectedScenarioIncrementally(
             scenarioIndex, routeIndex, vehicleIndex));
     }
