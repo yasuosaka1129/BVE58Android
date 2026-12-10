@@ -1111,6 +1111,11 @@ public sealed class BveWorldRuntime : MonoBehaviour
                         manifestDiagnostic);
                 }
             }
+            else
+            {
+                loadResult.Diagnostics.Add(
+                    "実車両モデルの読み込み設定がありません。現在は Vehicle.txt から車体モデルを自動推測せず、同じフォルダーの consist.txt に車両ごとのテキスト .x モデルを指定した場合のみ実車両を表示します。");
+            }
 
             BveDrivingInputRuntime input =
                 train.AddComponent<BveDrivingInputRuntime>();
