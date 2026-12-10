@@ -69,8 +69,42 @@ public static class BveScenarioWorldLauncher
             scenarioTree, world,
             delegate(string phase, float percent) { },
             delegate(BveScenarioWorldLoadResult value) { completedResult = value; });
-        while (operation.MoveNext()) { }
+        RunSynchronously(operation);
         return completedResult;
+    }
+
+    // Unity's coroutine scheduler automatically enters nested IEnumerator
+    // values yielded by another coroutine. The synchronous Open overload is
+    // also used by validation and non-Unity callers, so it must reproduce that
+    // nesting instead of treating the child enumerator as an opaque value.
+    private static void RunSynchronously(IEnumerator operation)
+    {
+        if (operation == null) return;
+        var stack = new Stack<IEnumerator>();
+        stack.Push(operation);
+        while (stack.Count > 0)
+        {
+            IEnumerator current = stack.Peek();
+            if (!current.MoveNext())
+            {
+                stack.Pop();
+                IDisposable disposable = current as IDisposable;
+                if (disposable != null) disposable.Dispose();
+                continue;
+            }
+
+            IEnumerator nested = current.Current as IEnumerator;
+            if (nested != null)
+            {
+                stack.Push(nested);
+                continue;
+            }
+
+            // A worker task used by the incremental route loader needs an
+            // opportunity to run when this synchronous validation path drains
+            // the coroutine without a real frame scheduler.
+            System.Threading.Thread.Yield();
+        }
     }
 
     /// <summary>
