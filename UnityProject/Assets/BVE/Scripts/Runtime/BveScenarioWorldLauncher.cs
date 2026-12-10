@@ -95,7 +95,7 @@ public static class BveScenarioWorldLauncher
         {
             result.Diagnostics.Add("Unity 3Dワールドが初期化されていません。");
             completed(result);
-                yield break;
+            yield break;
         }
 
         BveScenarioLaunchPlanResult planResult =
@@ -327,7 +327,7 @@ public static class BveScenarioWorldLauncher
                     "FreeObj の一部または全部を3D配置できませんでした。路線表示は継続します。");
         }
 
-        progress("FreeObjを配置", 91f);
+        progress("運転準備を開始", 95f);
         yield return null;
 
         progress("運転画面を初期化", 97f);
