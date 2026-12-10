@@ -154,6 +154,15 @@ public static class BveTrackRibbonMeshBuilder
 /// </summary>
 public static class BveTrackSleeperMeshBuilder
 {
+    // Reuse the box topology for every sleeper. Allocating this 36-element
+    // array inside AddBoxTriangles caused one managed allocation per sleeper,
+    // producing avoidable GC pressure on long routes.
+    private static readonly int[] BoxFaceIndices = {
+        0,2,3, 0,3,1, 4,5,7, 4,7,6,
+        0,1,5, 0,5,4, 2,6,7, 2,7,3,
+        0,4,6, 0,6,2, 1,3,7, 1,7,5
+    };
+
     public static bool TryBuild(
         BveTrackRailGeometry geometry,
         float spacing,
@@ -211,9 +220,24 @@ public static class BveTrackSleeperMeshBuilder
             previousDistance = sample.TrackPosition;
         }
 
-        var vertices = new List<Vector3>();
-        var triangles = new List<int>();
         double next = Math.Ceiling(start / spacing) * spacing;
+        if (!IsFinite(next) || next > end + 1e-6)
+        {
+            diagnostic = "指定範囲に枕木を配置できませんでした。";
+            return false;
+        }
+
+        double estimatedCount = Math.Floor((end - next) / spacing) + 1.0;
+        if (!IsFinite(estimatedCount) || estimatedCount <= 0.0 ||
+            estimatedCount > 100000.0)
+        {
+            diagnostic = "枕木の生成数が上限を超えました。";
+            return false;
+        }
+
+        int capacity = (int)estimatedCount;
+        var vertices = new List<Vector3>(capacity * 8);
+        var triangles = new List<int>(capacity * BoxFaceIndices.Length);
         int sleeperCount = 0;
         while (next <= end + 1e-6)
         {
@@ -342,13 +366,8 @@ public static class BveTrackSleeperMeshBuilder
 
     private static void AddBoxTriangles(List<int> triangles, int b)
     {
-        int[] faces = {
-            0,2,3, 0,3,1, 4,5,7, 4,7,6,
-            0,1,5, 0,5,4, 2,6,7, 2,7,3,
-            0,4,6, 0,6,2, 1,3,7, 1,7,5
-        };
-        for (int i = 0; i < faces.Length; i++)
-            triangles.Add(b + faces[i]);
+        for (int i = 0; i < BoxFaceIndices.Length; i++)
+            triangles.Add(b + BoxFaceIndices[i]);
     }
 
     private static bool IsFiniteVector(BveRouteVector3 value)
