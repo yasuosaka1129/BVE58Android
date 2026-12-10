@@ -2208,6 +2208,58 @@ internal static class Program
             mesh.SubmeshTriangles[0].Count == mesh.Vertices.Count / 8 * 36,
             "sleeper mesh box faces were not fully triangulated");
 
+        var irregularSleeperGeometry = new BveTrackRailGeometry
+        {
+            RailIndex = 0,
+            Samples = new List<BveRailSample>
+            {
+                new BveRailSample
+                {
+                    TrackPosition = 0.0,
+                    Position = new BveRouteVector3(0.0, 0.0, 0.0),
+                    Tangent = new BveRouteVector3(0.0, 0.0, 1.0),
+                    Normal = new BveRouteVector3(0.0, 1.0, 0.0),
+                    Binormal = new BveRouteVector3(1.0, 0.0, 0.0),
+                    Gauge = 1.435
+                },
+                new BveRailSample
+                {
+                    TrackPosition = 3.0,
+                    Position = new BveRouteVector3(6.0, 0.0, 3.0),
+                    Tangent = new BveRouteVector3(0.0, 0.0, 1.0),
+                    Normal = new BveRouteVector3(0.0, 1.0, 0.0),
+                    Binormal = new BveRouteVector3(1.0, 0.0, 0.0),
+                    Gauge = 1.435
+                },
+                new BveRailSample
+                {
+                    TrackPosition = 9.0,
+                    Position = new BveRouteVector3(18.0, 0.0, 9.0),
+                    Tangent = new BveRouteVector3(0.0, 0.0, 1.0),
+                    Normal = new BveRouteVector3(0.0, 1.0, 0.0),
+                    Binormal = new BveRouteVector3(1.0, 0.0, 0.0),
+                    Gauge = 1.435
+                }
+            }
+        };
+        Assert(BveTrackSleeperMeshBuilder.TryBuild(
+            irregularSleeperGeometry, 2.0f, 1.067f, 0.24f, 0.14f,
+            out mesh, out diagnostic) && mesh.Vertices.Count == 40,
+            "binary-search sleeper sampling failed on irregular route intervals: " + diagnostic);
+        double interpolatedSleeperX = 0.0;
+        double interpolatedSleeperY = 0.0;
+        double interpolatedSleeperZ = 0.0;
+        for (int i = 8; i < 16; i++)
+        {
+            interpolatedSleeperX += mesh.Vertices[i].x / 8.0;
+            interpolatedSleeperY += mesh.Vertices[i].y / 8.0;
+            interpolatedSleeperZ += mesh.Vertices[i].z / 8.0;
+        }
+        Assert(Math.Abs(interpolatedSleeperX - 3.88) < 1e-5 &&
+            Math.Abs(interpolatedSleeperY + 0.12) < 1e-5 &&
+            Math.Abs(interpolatedSleeperZ - 2.0) < 1e-5,
+            "binary-search sleeper sampling interpolated the wrong route interval");
+
         Assert(!BveTrackSleeperMeshBuilder.TryBuild(
             geometry, 0f, 1.067f, 0.24f, 0.14f, out mesh, out diagnostic) &&
             mesh == null && !string.IsNullOrEmpty(diagnostic),
