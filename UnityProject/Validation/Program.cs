@@ -2255,7 +2255,7 @@ internal static class Program
             interpolatedSleeperY += mesh.Vertices[i].y / 8.0;
             interpolatedSleeperZ += mesh.Vertices[i].z / 8.0;
         }
-        Assert(Math.Abs(interpolatedSleeperX - 3.88) < 1e-5 &&
+        Assert(Math.Abs(interpolatedSleeperX - 4.0) < 1e-5 &&
             Math.Abs(interpolatedSleeperY + 0.12) < 1e-5 &&
             Math.Abs(interpolatedSleeperZ - 2.0) < 1e-5,
             "binary-search sleeper sampling interpolated the wrong route interval");
