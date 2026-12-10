@@ -1110,7 +1110,10 @@ public sealed class BveWorldRuntime : MonoBehaviour
             GetScenarioAssetPathIndex(scenarioTree, diagnostics);
         if (scenarioAssetIndexDiagnostics != null &&
             scenarioAssetIndexDiagnostics.Count > 0)
-            return false;
+        {
+            completed(false, diagnostics);
+            yield break;
+        }
         BveStructureModelLoadResult loaded =
             BveStructureModelLoader.Load(StructureCatalog, scenarioTree, assetPaths);
         if (loaded != null && loaded.Diagnostics != null)
@@ -1204,10 +1207,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             GetScenarioAssetPathIndex(scenarioTree, diagnostics);
         if (scenarioAssetIndexDiagnostics != null &&
             scenarioAssetIndexDiagnostics.Count > 0)
-        {
-            completed(false, diagnostics);
-            yield break;
-        }
+            return false;
         BveStructureModelLoadResult loaded =
             BveStructureModelLoader.Load(FreeObjCatalog, scenarioTree, assetPaths);
         if (loaded != null && loaded.Diagnostics != null)
