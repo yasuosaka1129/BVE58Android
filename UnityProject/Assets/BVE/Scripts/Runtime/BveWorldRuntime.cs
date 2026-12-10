@@ -1062,6 +1062,62 @@ public sealed class BveWorldRuntime : MonoBehaviour
     }
 
     /// <summary>
+    /// Loads and places Structure models in frame-bounded batches.
+    /// </summary>
+    public System.Collections.IEnumerator LoadStructureModelsIncrementally(
+        IBveScenarioTree scenarioTree,
+        System.Action<int, int> progress,
+        System.Action<bool, List<string>> completed)
+    {
+        var diagnostics = new List<string>();
+        if (progress == null) progress = delegate { };
+        if (completed == null) completed = delegate { };
+        if (StructureCatalog == null)
+        {
+            diagnostics.Add("先にLoadRouteで路線を読み込んでください。");
+            completed(false, diagnostics);
+            yield break;
+        }
+
+        BveStructureModelLoadResult loaded =
+            BveStructureModelLoader.Load(StructureCatalog, scenarioTree);
+        if (loaded != null && loaded.Diagnostics != null)
+            diagnostics.AddRange(loaded.Diagnostics);
+        if (loaded == null || !loaded.IsValid || loaded.Root == null)
+        {
+            completed(false, diagnostics);
+            yield break;
+        }
+
+        BveStructureModelLoadResult placed = null;
+        yield return BveStructurePlacementSceneBuilder.BuildIncrementally(
+            loaded, StructurePlacementCatalog, routeGeometries,
+            progress,
+            delegate(BveStructureModelLoadResult value) { placed = value; });
+
+        if (placed != null && placed.Diagnostics != null)
+            diagnostics.AddRange(placed.Diagnostics);
+        if (placed == null || !placed.IsValid || placed.Root == null)
+        {
+            if (loaded.Root != null) UnityEngine.Object.Destroy(loaded.Root);
+            BveStructureModelLoader.DestroyOwnedResources(loaded);
+            completed(false, diagnostics);
+            yield break;
+        }
+
+        BveStructureModelLoadResult previousModels = StructureModels;
+        GameObject previous = previousModels == null ? null : previousModels.Root;
+        placed.Root.transform.SetParent(transform, false);
+        BveShadowRuntime.ConfigureHierarchy(placed.Root);
+        StructureModels = placed;
+        if (loaded.Root != null) UnityEngine.Object.Destroy(loaded.Root);
+        if (previous != null) UnityEngine.Object.Destroy(previous);
+        if (previousModels != null)
+            BveStructureModelLoader.DestroyOwnedResources(previousModels);
+        completed(true, diagnostics);
+    }
+
+    /// <summary>
     /// Places static Signal.Put heads using the already loaded Structure models.
     /// Signal aspect changes are not animated in this stage.
     /// </summary>
@@ -1143,6 +1199,83 @@ public sealed class BveWorldRuntime : MonoBehaviour
             BveStructureModelLoader.DestroyOwnedResources(previousModels);
         }
         return true;
+    }
+
+    /// <summary>
+    /// Loads and places FreeObj models in frame-bounded batches.
+    /// </summary>
+    public System.Collections.IEnumerator LoadFreeObjModelsIncrementally(
+        IBveScenarioTree scenarioTree,
+        System.Action<int, int> progress,
+        System.Action<bool, List<string>> completed)
+    {
+        var diagnostics = new List<string>();
+        if (progress == null) progress = delegate { };
+        if (completed == null) completed = delegate { };
+        if (FreeObjCatalog == null)
+        {
+            diagnostics.Add("先にLoadRouteでFreeObj定義を読み込んでください。");
+            completed(false, diagnostics);
+            yield break;
+        }
+
+        BveStructureModelLoadResult loaded =
+            BveStructureModelLoader.Load(FreeObjCatalog, scenarioTree);
+        if (loaded != null && loaded.Diagnostics != null)
+            diagnostics.AddRange(loaded.Diagnostics);
+        if (loaded == null || !loaded.IsValid || loaded.Root == null)
+        {
+            completed(false, diagnostics);
+            yield break;
+        }
+
+        var placements = new BveStructurePlacementCatalog();
+        if (FreeObjCatalog.Placements != null)
+        {
+            for (int i = 0; i < FreeObjCatalog.Placements.Count; i++)
+            {
+                BveFreeObjPlacement item = FreeObjCatalog.Placements[i];
+                if (item == null) continue;
+                placements.Placements.Add(new BveStructurePlacement
+                {
+                    StructureIndex = item.Index,
+                    RailIndex = item.RailIndex,
+                    X = item.X, Y = item.Y, Z = item.Z,
+                    TrackPosition = item.TrackPosition,
+                    SourcePath = item.SourcePath,
+                    LineNumber = item.LineNumber
+                });
+            }
+        }
+
+        BveStructureModelLoadResult placed = null;
+        yield return BveStructurePlacementSceneBuilder.BuildIncrementally(
+            loaded, placements, routeGeometries,
+            progress,
+            delegate(BveStructureModelLoadResult value) { placed = value; });
+
+        if (placed != null && placed.Diagnostics != null)
+            diagnostics.AddRange(placed.Diagnostics);
+        if (placed == null || !placed.IsValid || placed.Root == null)
+        {
+            if (loaded.Root != null) UnityEngine.Object.Destroy(loaded.Root);
+            BveStructureModelLoader.DestroyOwnedResources(loaded);
+            completed(false, diagnostics);
+            yield break;
+        }
+
+        BveStructureModelLoadResult previousModels = FreeObjModels;
+        placed.Root.transform.SetParent(transform, false);
+        BveShadowRuntime.ConfigureHierarchy(placed.Root);
+        FreeObjModels = placed;
+        if (loaded.Root != null) UnityEngine.Object.Destroy(loaded.Root);
+        if (previousModels != null)
+        {
+            if (previousModels.Root != null)
+                UnityEngine.Object.Destroy(previousModels.Root);
+            BveStructureModelLoader.DestroyOwnedResources(previousModels);
+        }
+        completed(true, diagnostics);
     }
 
     /// <summary>
