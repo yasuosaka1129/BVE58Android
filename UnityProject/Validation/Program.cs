@@ -1017,6 +1017,46 @@ internal static class Program
             geometry.Samples[4].Position.X > 0.0,
             "named track geometry did not follow the inherited player curve");
 
+        BveRouteDocument relativeVerticalPositionDocument = BveRouteTextParser.Parse(
+            "named-track-relative-vertical-position.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track[viaduct].Position(0; 0; 0; 500)\n" +
+            "100; .Track[viaduct].Position(0; 0; 0; 0)\n");
+        BveRouteTrackStateResult relativeVerticalPositionResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(relativeVerticalPositionDocument));
+        int viaductRailIndex =
+            relativeVerticalPositionResult.TrackKeyToRailIndex["viaduct"];
+        List<BveRailState> viaductStates =
+            relativeVerticalPositionResult.RailStates[viaductRailIndex];
+        Assert(relativeVerticalPositionResult.Diagnostics.Count == 0 &&
+            BveTrackGeometryBuilder.TryBuildRail(
+                viaductRailIndex, viaductStates, 25.0, out geometry) &&
+            geometry.Samples.Count == 5 &&
+            geometry.Samples[2].Position.Y > 2.4 &&
+            Math.Abs(geometry.Samples[4].Position.Y - 10.0) < 1e-6 &&
+            Math.Abs(geometry.Samples[4].Gradient - 0.2) < 1e-9,
+            "Track[key].Position RadiusV did not produce the expected relative vertical curve");
+
+        BveRouteDocument relativeVerticalInterpolateDocument = BveRouteTextParser.Parse(
+            "named-track-relative-vertical-interpolate.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track[embankment].Y.Interpolate(0; 500)\n" +
+            "100; .Track[embankment].Y.Interpolate(0; 0)\n");
+        BveRouteTrackStateResult relativeVerticalInterpolateResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(relativeVerticalInterpolateDocument));
+        int embankmentRailIndex =
+            relativeVerticalInterpolateResult.TrackKeyToRailIndex["embankment"];
+        Assert(relativeVerticalInterpolateResult.Diagnostics.Count == 0 &&
+            BveTrackGeometryBuilder.TryBuildRail(
+                embankmentRailIndex,
+                relativeVerticalInterpolateResult.RailStates[embankmentRailIndex],
+                25.0, out geometry) &&
+            Math.Abs(geometry.Samples[4].Position.Y - 10.0) < 1e-6 &&
+            Math.Abs(geometry.Samples[4].Gradient - 0.2) < 1e-9,
+            "Track[key].Y.Interpolate Radius did not produce the expected relative vertical curve");
+
         BveRouteDocument cantCenterAndGaugeDocument = BveRouteTextParser.Parse(
             "cant-center-and-independent-gauge.map",
             "BveTs Map 2.02:utf-8\n" +
