@@ -473,11 +473,21 @@ public static class BveRouteTrackStateInterpreter
                     curveState.CurveTransitionToNext = false;
                     if (selectedRail == 0)
                     {
+                        // Rails declared with Rail(index) and Track[key] are
+                        // positioned relative to the player's alignment. Keep
+                        // their own offsets/cant/gauge, but snapshot the new
+                        // shared curve at this exact route distance. Without
+                        // this snapshot a named track created earlier would
+                        // continue along the old curve until its next command.
                         foreach (KeyValuePair<int, BveRailState> pair in activeStates)
                         {
                             if (pair.Key == 0) continue;
                             pair.Value.CurveRadius = radius;
                             pair.Value.Cant = cant;
+                            pair.Value.CurveTransitionToNext = false;
+                            pair.Value.CurveInterpolationFunction =
+                                curveInterpolationFunction;
+                            AppendState(result, pair.Key, command.TrackPosition, pair.Value);
                         }
                     }
                     AppendState(result, selectedRail, command.TrackPosition, curveState);
@@ -498,6 +508,17 @@ public static class BveRouteTrackStateInterpreter
                     curveState.CurveRadius = 0.0;
                     curveState.Cant = 0.0;
                     AppendState(result, selectedRail, command.TrackPosition, curveState);
+                    if (selectedRail == 0)
+                    {
+                        foreach (KeyValuePair<int, BveRailState> pair in activeStates)
+                        {
+                            if (pair.Key == 0) continue;
+                            pair.Value.CurveTransitionToNext = false;
+                            pair.Value.CurveRadius = 0.0;
+                            pair.Value.Cant = 0.0;
+                            AppendState(result, pair.Key, command.TrackPosition, pair.Value);
+                        }
+                    }
                     continue;
                 }
 
