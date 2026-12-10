@@ -772,6 +772,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             }
         }
 
+        if (progress != null) progress.Report("ストラクチャ配置を解析しています", 49);
         prepared.PlacementCatalog =
             BveStructurePlacementParser.ParseDocument(document);
         if (prepared.PlacementCatalog != null &&
@@ -844,6 +845,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 continue;
             }
             prepared.Geometries.Add(geometry);
+            railCompleted++;
         }
 
         if (prepared.Geometries.Count == 0)
@@ -860,6 +862,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             prepared.Diagnostics.AddRange(prepared.Timetable.Diagnostics);
 
         prepared.Success = true;
+        if (progress != null) progress.Report("路線データの準備が完了しました", 65);
         return prepared;
     }
 
@@ -941,17 +944,22 @@ public sealed class BveWorldRuntime : MonoBehaviour
             System.Threading.Tasks.Task.Run(
                 () => PrepareRoute(document, preparationProgress));
         int lastReportedPercent = preparationProgress.Percent;
+        string lastReportedMessage = preparationProgress.Message;
         while (!preparation.IsCompleted)
         {
             int currentPercent = preparationProgress.Percent;
-            if (currentPercent != lastReportedPercent)
+            string currentMessage = preparationProgress.Message;
+            if (currentPercent != lastReportedPercent ||
+                currentMessage != lastReportedMessage)
             {
-                progress(preparationProgress.Message, currentPercent);
+                progress(currentMessage, currentPercent);
                 lastReportedPercent = currentPercent;
+                lastReportedMessage = currentMessage;
             }
             yield return null;
         }
-        if (preparationProgress.Percent != lastReportedPercent)
+        if (preparationProgress.Percent != lastReportedPercent ||
+            preparationProgress.Message != lastReportedMessage)
             progress(preparationProgress.Message, preparationProgress.Percent);
 
         if (preparation.IsFaulted)
@@ -990,7 +998,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
         ClearSignalModels();
         bool geometrySuccess = false;
-        progress("線路メッシュをUnityワールドに反映", 55f);
+        progress("線路メッシュをUnityワールドに反映", 66f);
         yield return ReplaceTrackGeometryIncrementally(
             prepared.Geometries, diagnostics, progress,
             delegate(bool value) { geometrySuccess = value; });
@@ -1486,7 +1494,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 geometries[i], i == groundRailGeometryIndex, replacementRoot,
                 replacementMeshes, replacementMaterials, diagnostics);
             anyCreated |= railCreated;
-            float percent = 55f + 9f * (i + 1) / geometries.Count;
+            float percent = 66f + 28f * (i + 1) / geometries.Count;
             progress(
                 "Unityメッシュ生成中（Rail " +
                 (geometries[i] == null ? "?" : geometries[i].RailIndex.ToString()) +
