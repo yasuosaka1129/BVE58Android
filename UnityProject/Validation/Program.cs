@@ -1277,9 +1277,8 @@ internal static class Program
             Math.Abs(relativeVerticalYInterpolateStates[0].RelativeVerticalRadius - 750.0) < 1e-9 &&
             Math.Abs(relativeVerticalYInterpolateStates[0].RelativeHorizontalRadius) < 1e-9,
             "Track[key].Y.Interpolate radius was not stored as relative vertical radius");
-        Assert(relativeVerticalYInterpolateResult.Diagnostics.Exists(
-            diagnostic => diagnostic.Contains("相対縦曲線") && diagnostic.Contains("未対応")),
-            "Track[key].Y.Interpolate Radius was not reported as unsupported");
+        Assert(relativeVerticalYInterpolateResult.Diagnostics.Count == 0,
+            "Track[key].Y.Interpolate relative vertical radius was still reported as unsupported");
         BveRouteDocument tinyRelativeVerticalYInterpolateDocument = BveRouteTextParser.Parse(
             "named-track-tiny-relative-vertical-y-interpolate.map",
             "BveTs Map 2.02:utf-8\n" +
