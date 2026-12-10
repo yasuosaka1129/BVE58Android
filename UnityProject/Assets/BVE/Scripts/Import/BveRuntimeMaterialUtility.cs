@@ -19,6 +19,22 @@ public static class BveRuntimeMaterialUtility
         "UI/Default"
     };
 
+    public static Shader FindCompatibleShader(out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        for (int i = 0; i < ShaderCandidates.Length; i++)
+        {
+            Shader shader = Shader.Find(ShaderCandidates[i]);
+            if (shader != null)
+            {
+                diagnostic = "描画シェーダー: " + ShaderCandidates[i];
+                return shader;
+            }
+        }
+        diagnostic = "利用可能な描画シェーダーがありません。URP/Built-in向けシェーダーを確認してください。";
+        return null;
+    }
+
     public static bool TryCreateMaterial(
         string materialName,
         Color color,
@@ -27,22 +43,11 @@ public static class BveRuntimeMaterialUtility
     {
         material = null;
         diagnostic = string.Empty;
-        Shader selected = null;
-        string selectedName = string.Empty;
-
-        for (int i = 0; i < ShaderCandidates.Length; i++)
-        {
-            selected = Shader.Find(ShaderCandidates[i]);
-            if (selected != null)
-            {
-                selectedName = ShaderCandidates[i];
-                break;
-            }
-        }
-
+        string selectedName;
+        Shader selected = FindCompatibleShader(out selectedName);
         if (selected == null)
         {
-            diagnostic = "利用可能な描画シェーダーがありません。URP/Built-in向けシェーダーを確認してください。";
+            diagnostic = selectedName;
             return false;
         }
 
