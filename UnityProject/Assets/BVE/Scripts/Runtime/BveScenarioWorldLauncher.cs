@@ -127,6 +127,8 @@ public static class BveScenarioWorldLauncher
             result.Plan.VehiclePath = normalizedVehiclePath;
             result.Plan.VehicleWeight = 1f;
         }
+        progress("Routeファイルを解析", 25f);
+        yield return null;
         result.Route = BveRouteLoader.Load(result.Plan, scenarioTree);
         if (result.Route != null && result.Route.Success &&
             result.Route.Document != null)
@@ -155,8 +157,6 @@ public static class BveScenarioWorldLauncher
                     result.SignalPlacements, result.SignalAspects));
             }
         }
-        progress("Routeファイルを解析", 25f);
-        yield return null;
         if (result.Route == null || !result.Route.Success)
         {
             string error = result.Route == null
@@ -169,20 +169,23 @@ public static class BveScenarioWorldLauncher
                 yield break;
         }
 
+        progress("線路・レールを生成", 45f);
+        yield return null;
         List<string> renderDiagnostics;
         result.WorldRendered = world.LoadRoute(
             result.Route.Document, out renderDiagnostics);
         if (renderDiagnostics != null)
             result.Diagnostics.AddRange(renderDiagnostics);
 
-        progress("線路・レールを生成", 45f);
-        yield return null;
         if (!result.WorldRendered)
         {
             result.Diagnostics.Add("現在対応しているコマンドから3D線路を生成できませんでした。");
             completed(result);
                 yield break;
         }
+
+        progress("Vehicle・性能データを読み込み", 60f);
+        yield return null;
 
         // Read the selected Vehicle.txt only after the route has rendered.
         // This resolves declared data files but does not execute ATS plugins.
@@ -247,7 +250,7 @@ public static class BveScenarioWorldLauncher
             }
         }
 
-        progress("Vehicle・性能データを読み込み", 60f);
+        progress("ストラクチャを配置", 72f);
         yield return null;
 
         // Route loading and scenery loading share the same attached Scenarios
@@ -269,7 +272,7 @@ public static class BveScenarioWorldLauncher
                     "Structure.Load の一部または全部を3D配置できませんでした。路線表示は継続します。");
         }
 
-        progress("ストラクチャを配置", 72f);
+        progress("信号機を配置", 82f);
         yield return null;
 
         // Resolve each Signal.Put placement to the named models loaded from
@@ -307,7 +310,7 @@ public static class BveScenarioWorldLauncher
             }
         }
 
-        progress("信号機を配置", 82f);
+        progress("FreeObjを配置", 91f);
         yield return null;
 
         if (world.FreeObjCatalog != null &&
@@ -325,6 +328,9 @@ public static class BveScenarioWorldLauncher
         }
 
         progress("FreeObjを配置", 91f);
+        yield return null;
+
+        progress("運転画面を初期化", 97f);
         yield return null;
 
         string drivingDiagnostic;
