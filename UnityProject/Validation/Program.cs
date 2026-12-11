@@ -40,6 +40,8 @@ internal static class Program
             TestDistanceLodLevels();
             TestBveDayNightLightingRuntime();
             TestBveRouteTimetableParser();
+            TestStationListParser();
+            TestStationPlacementParser();
             TestWorldRuntimeRoutePipeline();
             TestRouteIncludeExpansion();
             TestScenarioToWorldLaunch();
@@ -3449,6 +3451,126 @@ internal static class Program
             "time-of-day input normalization failed");
     }
 
+    private static void TestStationListParser()
+    {
+        BveStationListDocument parsed = BveStationListParser.Parse(
+            "Routes/Stations/List.txt",
+            "BveTs Station List 2.00:UTF-8\n" +
+            "Umeda,\"大阪,梅田\",08:30:00,08:31:30,90,08:29:00,1,12,0.65,DoorOpen,DoorClose,0.2,2\n" +
+            "Pass,通過,p,09:20:00,,,,,,,,,\n" +
+            "# ignored comment\n");
+        Assert(parsed.Stations.Count == 2 &&
+            parsed.ByKey["Umeda"].Name == "大阪,梅田" &&
+            parsed.ByKey["Umeda"].HasArrivalTime &&
+            parsed.ByKey["Umeda"].HasDepartureTime &&
+            Math.Abs(parsed.ByKey["Umeda"].StoppageTimeSeconds - 90.0) < 1e-9 &&
+            parsed.ByKey["Umeda"].SignalFlag == 1 &&
+            Math.Abs(parsed.ByKey["Umeda"].Passengers - 0.65) < 1e-9 &&
+            parsed.ByKey["Umeda"].ArrivalSoundKey == "DoorOpen" &&
+            Math.Abs(parsed.ByKey["Umeda"].DoorReopen - 0.2) < 1e-9,
+            "BVE Station List columns, quoted commas or station metadata were not parsed");
+        Assert(parsed.ByKey["Pass"].IsPassThrough &&
+            parsed.ByKey["Pass"].HasDepartureTime,
+            "Station List pass-through marker or following departure time was not retained");
+
+        BveStationListDocument invalid = BveStationListParser.Parse(
+            "Stations/invalid.txt",
+            "BveTs Station List 2.00:UTF-8\n" +
+            "Umeda,First,08:00,08:01\n" +
+            "Umeda,Duplicate,08:02,08:03\n" +
+            "BadTime,Bad,25:99,08:04\n");
+        Assert(invalid.Stations.Count == 2 &&
+            invalid.Diagnostics.Count >= 2 &&
+            invalid.ByKey["Umeda"].Name == "First",
+            "duplicate station keys or invalid time fields were not diagnosed safely");
+
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Routes/Stations/List.txt",
+            "BveTs Station List 2.00:UTF-8\n" +
+            "Umeda,大阪梅田,08:30,08:31,60,,,,,,,,\n");
+        BveRouteDocument route = BveRouteTextParser.Parse(
+            "Routes/main.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Station.Load(\"Stations/List.txt\")\n");
+        BveStationListLoadResult loaded = BveStationListLoader.Load(route, tree);
+        Assert(loaded.References.Count == 1 &&
+            loaded.Lists.Count == 1 &&
+            loaded.StationCount == 1 &&
+            loaded.Lists[0].ByKey.ContainsKey("Umeda"),
+            "Station.Load did not resolve and read a list relative to its Map file");
+    }
+
+    private static void TestStationPlacementParser()
+    {
+        BveRouteDocument route = BveRouteTextParser.Parse(
+            "Routes/stations.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "100; .Station['Umeda'].Put(1, -5, 8)\n" +
+            "250; .Station[\"Namba\"].Put(-1, -4.5, 6)\n" +
+            "300; .Station['Bad'].Put(0, -1, 1)\n" +
+            "350; .Station['BadMargin'].Put(1, 2, -1)\n");
+        BveStationPlacementCatalog parsed =
+            BveStationPlacementParser.ParseDocument(route);
+        Assert(parsed.Placements.Count == 2 &&
+            parsed.Placements[0].StationKey == "Umeda" &&
+            parsed.Placements[0].DoorDirection == 1 &&
+            parsed.Placements[0].TrackPosition == 100.0 &&
+            parsed.Placements[0].RearStopMarginM == -5.0 &&
+            parsed.Placements[0].ForwardStopMarginM == 8.0 &&
+            parsed.Placements[1].StationKey == "Namba" &&
+            parsed.Placements[1].DoorDirection == -1,
+            "Station[key].Put did not preserve stop position, door side or margins");
+        Assert(parsed.Diagnostics.Count == 2,
+            "invalid Station.Put door or stopping margin was not diagnosed");
+
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Routes/Stations/List.txt",
+            "BveTs Station List 2.00:UTF-8\n" +
+            "Umeda,大阪梅田,08:30,08:31:30,90,08:29,1,10,0.5,Open,Close,0.1,2\n" +
+            "Namba,なんば,08:40,08:42,120,08:39,1,15,0.6,,,,\n");
+        BveRouteDocument loadedRoute = BveRouteTextParser.Parse(
+            "Routes/main.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Station.Load(\"Stations/List.txt\")\n" +
+            "100; .Station['Umeda'].Put(1, -5, 8)\n");
+        BveStationListLoadResult lists = BveStationListLoader.Load(loadedRoute, tree);
+        BveStationPlacementCatalog placements =
+            BveStationPlacementParser.ParseDocument(loadedRoute);
+        Assert(BveStationPlacementParser.Validate(placements, lists).Count == 0,
+            "valid Station.Put key was not found in Station.Load list");
+
+        BveRouteTimetable timetable = BveRouteTimetableParser.Parse(loadedRoute);
+        var mergeDiagnostics = new List<string>();
+        List<BveRouteTimetableStop> merged = timetable.MergeStationListStops(
+            lists, placements, mergeDiagnostics);
+        Assert(merged.Count == 1 &&
+            merged[0].StationKey == "Umeda" &&
+            merged[0].StationName == "大阪梅田" &&
+            merged[0].TrackPosition == 100.0 &&
+            merged[0].DoorDirection == 1 &&
+            Math.Abs(merged[0].DwellSeconds - 90.0) < 1e-6 &&
+            timetable.HasFirstDepartureTime &&
+            Math.Abs(timetable.FirstDepartureTimeHours -
+                (8f + 31f / 60f + 30f / 3600f)) < 1e-5,
+            "Station List timetable and Station.Put stop position were not merged");
+        Assert(timetable.FindNextStop(0.0, 1) == merged[0] &&
+            timetable.FindNextStop(150.0, -1) == merged[0],
+            "modern Station.Put stop was not included in next-stop lookup");
+
+        BveStationPlacementCatalog unknown = BveStationPlacementParser.ParseDocument(
+            BveRouteTextParser.Parse("Routes/unknown.map",
+                "BveTs Map 2.02:utf-8\n" +
+                "0; .Station['Missing'].Put(-1, -2, 3)\n"));
+        Assert(BveStationPlacementParser.Validate(unknown, lists).Count == 1,
+            "Station.Put referencing a missing station key was not diagnosed");
+
+        BveRouteTrackStateResult geometry =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(loadedRoute));
+        Assert(geometry.Diagnostics.Count == 0,
+            "Station.Load or Station.Put was incorrectly reported as an unsupported geometry command");
+    }
+
     private static void TestWorldRuntimeRoutePipeline()
     {
         BveRouteDocument route = BveRouteTextParser.Parse(
@@ -3514,6 +3636,8 @@ internal static class Program
             "BveTs Map 2.02:utf-8\n" +
             "0; .Structure.Load(7, \"Structures/Platform.x\")\n" +
             "0; .Structure.Load(\"../Shared/List.txt\")\n" +
+            "0; .Station.Load(\"Stations/List.txt\")\n" +
+            "0; .Station['Osaka'].Put(1, -5, 5)\n" +
             "0; .Structure(7).Put(0, 0, 0)\n" +
             "0; .Structure['Rail'].Put('0', 0, 0, 0, 0, 0, 0, 3, 20)\n" +
             "0; .Repeater['Sleepers'].Begin0('0', 3, 20, 50, 'Rail')\n" +
@@ -3522,6 +3646,9 @@ internal static class Program
             "25; .Rail(0).FreeObj(3).Put(2, 0, 10)\n" +
             "100; .Repeater['Sleepers'].End()\n" +
             "100; .Curve(0)\n");
+        tree.Add("Sample/Stations/List.txt",
+            "BveTs Station List 2.00:utf-8\n" +
+            "Osaka,大阪,08:30:00,08:31:00,60,08:29:00,1,8,0.5,Open,Close,0.1,2\n");
         tree.Add("Sample/Structures/Platform.x",
             "xof 0303txt 0032\n" +
             "Mesh Platform {\n" +
@@ -3667,8 +3794,19 @@ internal static class Program
             opened.VehicleMotionConfig.PowerNotchCount == 6 &&
             opened.VehicleMotionConfig.BrakeNotchCount == 7,
             "scenario launch did not prepare motion config from vehicle parameters");
-        Assert(opened.Route != null && opened.Route.Document.Commands.Count == 14,
+        Assert(opened.Route != null && opened.Route.Document.Commands.Count == 16,
             "route commands did not reach the world launch result");
+        Assert(opened.StationLists != null &&
+            opened.StationLists.StationCount == 1 &&
+            opened.StationPlacements != null &&
+            opened.StationPlacements.Placements.Count == 1 &&
+            opened.StationStops.Count == 1 &&
+            opened.StationStops[0].StationKey == "Osaka" &&
+            opened.StationStops[0].StationName == "大阪" &&
+            opened.StationStops[0].TrackPosition == 0.0 &&
+            opened.StationStops[0].DoorDirection == 1 &&
+            Math.Abs(opened.StationStops[0].DwellSeconds - 60.0) < 1e-6,
+            "scenario launch did not load Station.List and bind Station.Put into its timetable");
         Assert(world.StructureModels != null && world.StructureModels.IsValid &&
             world.StructureModels.Root != null &&
             world.StructureModels.Models.ContainsKey(7) &&
