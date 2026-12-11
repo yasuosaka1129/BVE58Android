@@ -1026,7 +1026,12 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         else if (key == "power") baseValue = controller.PowerNotch;
         else if (key == "brake") baseValue = controller.BrakeNotch;
         else if (key == "rev") baseValue = MapPanelReverserValue(controller.Direction);
-        else return false;
+        else
+        {
+            if (IsPanelSubjectWaitingForRuntime(key))
+                RecordUnavailablePanelSubject(key);
+            return false;
+        }
 
         if (digit >= 0)
         {
@@ -1056,6 +1061,45 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
         else return false;
         return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    internal static bool IsPanelSubjectWaitingForRuntime(string subject)
+    {
+        string key = (subject ?? string.Empty).Trim().ToLowerInvariant();
+        if (key == "bc" || key == "bp" || key == "er" ||
+            key == "mr" || key == "sap" || key == "door" ||
+            key == "csc" || key == "motor" || key == "atc")
+            return true;
+
+        if (IsIndexedPanelSubject(key, "doorl", 0, 99) ||
+            IsIndexedPanelSubject(key, "doorr", 0, 99) ||
+            IsIndexedPanelSubject(key, "ats", 0, 255))
+            return true;
+        return false;
+    }
+
+    private static bool IsIndexedPanelSubject(
+        string key, string prefix, int minimum, int maximum)
+    {
+        if (string.IsNullOrEmpty(key) ||
+            !key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+            key.Length == prefix.Length)
+            return false;
+        int index;
+        return int.TryParse(key.Substring(prefix.Length),
+            System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out index) &&
+            index >= minimum && index <= maximum;
+    }
+
+    private void RecordUnavailablePanelSubject(string subject)
+    {
+        string message = "Panel2計器データ未接続: " + subject;
+        if (panelTextureDiagnostic.IndexOf(
+            message, StringComparison.OrdinalIgnoreCase) >= 0)
+            return;
+        panelTextureDiagnostic +=
+            (panelTextureDiagnostic.Length == 0 ? string.Empty : "\n") + message;
     }
 
     internal static int MapPanelReverserValue(int direction)
