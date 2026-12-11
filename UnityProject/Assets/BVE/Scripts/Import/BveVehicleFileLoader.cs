@@ -89,24 +89,37 @@ public static class BveVehicleFileLoader
             });
         }
 
-        var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
+        List<BveResolvedReference> resolved;
+        IBveScenarioSelectiveTree selectiveTree = tree as IBveScenarioSelectiveTree;
+        if (selectiveTree != null)
         {
-            foreach (string path in tree.EnumerateFilesRecursively())
+            // Android SAF can resolve each declared reference through its
+            // directory cache. Avoid recursively enumerating the entire
+            // Scenarios tree just to validate a handful of Vehicle.txt paths.
+            resolved = BveScenarioReferenceResolver.Resolve(
+                normalizedPath, references, selectiveTree);
+        }
+        else
+        {
+            var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
             {
-                string normalized;
-                if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
-                    available.Add(normalized);
+                foreach (string path in tree.EnumerateFilesRecursively())
+                {
+                    string normalized;
+                    if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
+                        available.Add(normalized);
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            document.Diagnostics.Add("Scenarios 内のファイル一覧を取得できません: " + ex.Message);
-            return document;
-        }
+            catch (Exception ex)
+            {
+                document.Diagnostics.Add("Scenarios 内のファイル一覧を取得できません: " + ex.Message);
+                return document;
+            }
 
-        List<BveResolvedReference> resolved =
-            BveScenarioReferenceResolver.Resolve(normalizedPath, references, available);
+            resolved = BveScenarioReferenceResolver.Resolve(
+                normalizedPath, references, available);
+        }
         for (int i = 0; i < keys.Count && i < resolved.Count; i++)
         {
             BveVehicleFileReference reference = document.References[keys[i]];
