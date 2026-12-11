@@ -3552,7 +3552,21 @@ internal static class Program
             timetable.HasFirstDepartureTime &&
             Math.Abs(timetable.FirstDepartureTimeHours -
                 (8f + 31f / 60f + 30f / 3600f)) < 1e-5,
-            "Station List timetable and Station.Put stop position were not merged");
+            "Station List timetable and Station.Put stop position were not merged: " +
+            "merged=" + merged.Count +
+            (merged.Count > 0
+                ? ", key=" + merged[0].StationKey +
+                  ", name=" + merged[0].StationName +
+                  ", pos=" + merged[0].TrackPosition +
+                  ", door=" + merged[0].DoorDirection +
+                  ", dwell=" + merged[0].DwellSeconds +
+                  ", arr=" + merged[0].HasArrivalTime + "/" + merged[0].ArrivalTimeHours +
+                  ", dep=" + merged[0].HasDepartureTime + "/" + merged[0].DepartureTimeHours
+                : string.Empty) +
+            ", first=" + timetable.HasFirstDepartureTime +
+            "/" + timetable.FirstDepartureTimeHours +
+            ", expected=" + (8f + 31f / 60f + 30f / 3600f) +
+            ", diagnostics=" + string.Join(" | ", mergeDiagnostics));
         Assert(timetable.FindNextStop(0.0, 1) == merged[0] &&
             timetable.FindNextStop(150.0, -1) == merged[0],
             "modern Station.Put stop was not included in next-stop lookup");
