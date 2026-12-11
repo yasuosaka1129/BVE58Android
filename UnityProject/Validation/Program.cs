@@ -6710,7 +6710,12 @@ internal static class Program
                 result.Cars[1].ElectricBrakeForceN -
                 result.TotalElectricBrakeForceN) < 1e-6 &&
             Math.Abs(result.EquivalentTotalBrakeDecelerationMps2 -
-                expectedCombinedBrakeForce / 65000.0) < 1e-9,
+                expectedCombinedBrakeForce / 65000.0) < 1e-9 &&
+            Math.Abs(result.Cars[0].TotalBrakeDecelerationMps2 -
+                (result.Cars[0].PerCarPneumaticBrakeForceN + 1000.0) /
+                    44000.0) < 1e-9 &&
+            Math.Abs(result.Cars[1].TotalBrakeDecelerationMps2 -
+                result.Cars[1].PerCarPneumaticBrakeForceN / 21000.0) < 1e-9,
             "combined electric/pneumatic brake force telemetry did not match the per-car force sum");
 
         var vehicleController = new BveVehicleRuntimeController();
