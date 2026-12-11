@@ -259,10 +259,21 @@ public static class BveRouteLoader
             value = value.Substring(1).TrimStart();
         if (!value.StartsWith("include", StringComparison.OrdinalIgnoreCase))
             return false;
-        if (value.Length <= 7 || !char.IsWhiteSpace(value[7]))
+        if (value.Length <= 7 ||
+            !(char.IsWhiteSpace(value[7]) || value[7] == '\'' ||
+              value[7] == '"' || value[7] == '('))
             return false;
 
+        // Standard BVE syntax is "include 'file.map'". Some legacy
+        // route packs omit the separating whitespace or wrap the path in
+        // parentheses; accept those spellings without weakening path checks.
         value = value.Substring(7).Trim();
+        if (value.StartsWith("(", StringComparison.Ordinal))
+        {
+            value = value.Substring(1).Trim();
+            if (value.EndsWith(")", StringComparison.Ordinal))
+                value = value.Substring(0, value.Length - 1).TrimEnd();
+        }
         if (value.Length < 2 || (value[0] != '\'' && value[0] != '"'))
         {
             diagnostic = "include のファイルパスは引用符で囲んでください。";
