@@ -223,8 +223,12 @@ public static class BveTrackGeometryBuilder
 
                     const double maximumIntegrationDistance = 1.0;
                     const double maximumHeadingStep = 0.004363323129985824;
-                    integrationSteps = Math.Max(
-                        1, (int)Math.Ceiling(step / maximumIntegrationDistance));
+                    double distanceSteps = Math.Ceiling(
+                        step / maximumIntegrationDistance);
+                    if (!IsFinite(distanceSteps) || distanceSteps > 100000.0)
+                        return Fail(geometry,
+                            "曲線遷移の積分分割数が上限を超えました。");
+                    integrationSteps = Math.Max(1, (int)distanceSteps);
                     if (maximumCurvature > 0.0)
                     {
                         double angularSteps = Math.Ceiling(
