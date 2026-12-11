@@ -650,6 +650,25 @@ internal static class Program
                 ? -1 : loaded.Document.Commands.Count) + ", diagnostics=" +
             (loaded.Document == null ? "no document" :
                 string.Join(" | ", loaded.Document.Diagnostics.ToArray())));
+        var legacyIncludeTree = new InMemoryScenarioTree();
+        legacyIncludeTree.Add("Routes/legacy.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "Include'parts/objects.map';\\n" +
+            "300; .Rail(0).Curve(0)\\n");
+        legacyIncludeTree.Add("Routes/parts/objects.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "100; .Rail(0).Curve(500)\\n");
+        BveRouteLoadResult legacyIncludeLoaded = BveRouteLoader.Load(
+            new BveScenarioLaunchPlan { RoutePath = "Routes/legacy.map" },
+            legacyIncludeTree);
+        Assert(legacyIncludeLoaded.Success &&
+            legacyIncludeLoaded.Document.Commands.Count == 2 &&
+            legacyIncludeLoaded.Document.Commands[0].SourcePath ==
+                "Routes/parts/objects.map",
+            "legacy Include without whitespace was not expanded: " +
+                (legacyIncludeLoaded.Document == null ? "no document" :
+                    string.Join(" | ", legacyIncludeLoaded.Document.Diagnostics.ToArray())));
+
         Assert(loaded.Document.Commands[0].SourcePath ==
                 "Routes/parts/objects.map" &&
             loaded.Document.Commands[1].SourcePath ==
@@ -1311,6 +1330,24 @@ internal static class Program
         Assert(invalidCantCenterResult.Diagnostics.Count > 0 &&
             invalidCantCenterResult.Diagnostics[0].Contains("Curve.SetCenter"),
             "Curve.SetCenter accepted an invalid argument count");
+
+        BveRouteDocument trainStopDocument = BveRouteTextParser.Parse(
+            "train-stop.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "1000; .Train['505'].Stop(,,2.5,100)\\n" +
+            "1500; .Train['506'].Stop(2.5,,,)\\n");
+        BveRouteTrackStateResult trainStopResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(trainStopDocument));
+        Assert(trainStopResult.TrainStopEvents.Count == 2 &&
+            trainStopResult.Diagnostics.Count == 0 &&
+            trainStopResult.TrainStopEvents[0].TrainKey == "505" &&
+            Math.Abs(trainStopResult.TrainStopEvents[0].TrackPosition - 1000.0) < 1e-9 &&
+            Math.Abs(trainStopResult.TrainStopEvents[0].AccelerationKmPerHourPerSecond - 2.5) < 1e-9 &&
+            Math.Abs(trainStopResult.TrainStopEvents[0].SpeedKmPerHour - 100.0) < 1e-9 &&
+            trainStopResult.TrainStopEvents[1].TrainKey == "506" &&
+            Math.Abs(trainStopResult.TrainStopEvents[1].DecelerationKmPerHourPerSecond - 2.5) < 1e-9,
+            "Train[key].Stop events were not retained or empty optional arguments were mishandled");
     }
 
 
