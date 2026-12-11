@@ -229,6 +229,26 @@ public static class BveTrackSleeperMeshBuilder
         out Mesh mesh,
         out string diagnostic)
     {
+        return TryBuildRange(
+            geometry, spacing, gauge, sleeperLength, sleeperThickness,
+            true, out mesh, out diagnostic);
+    }
+
+    /// <summary>
+    /// Builds sleepers for one overlapping geometry chunk. Set includeStart
+    /// to false for every chunk after the first so a sleeper exactly on the
+    /// shared boundary is emitted once, not twice.
+    /// </summary>
+    public static bool TryBuildRange(
+        BveTrackRailGeometry geometry,
+        float spacing,
+        float gauge,
+        float sleeperLength,
+        float sleeperThickness,
+        bool includeStart,
+        out Mesh mesh,
+        out string diagnostic)
+    {
         mesh = null;
         diagnostic = string.Empty;
         if (geometry == null || geometry.Samples == null || geometry.Samples.Count < 2)
@@ -278,6 +298,8 @@ public static class BveTrackSleeperMeshBuilder
         }
 
         double next = Math.Ceiling(start / spacing) * spacing;
+        if (!includeStart && Math.Abs(next - start) <= 1e-6)
+            next += spacing;
         if (!IsFinite(next) || next > end + 1e-6)
         {
             diagnostic = "指定範囲に枕木を配置できませんでした。";
@@ -1905,6 +1927,25 @@ public sealed class BveWorldRuntime : MonoBehaviour
         bool completedSuccessfully = false;
         try
         {
+            // One material per component and rail, shared by every generated
+            // chunk. This avoids multiplying material instances on long routes.
+            Material railMaterial = CreateTrackMaterial(
+                "BVE Rail Material " + geometry.RailIndex,
+                Color.white, replacementMaterials, diagnostics);
+            Material groundMaterial = includeGround
+                ? CreateTrackMaterial("BVE Ground Material " + geometry.RailIndex,
+                    new Color(0.24f, 0.30f, 0.20f, 1f),
+                    replacementMaterials, diagnostics)
+                : null;
+            Material sleeperMaterial = CreateTrackMaterial(
+                "BVE Sleeper Material " + geometry.RailIndex,
+                new Color(0.34f, 0.25f, 0.16f, 1f),
+                replacementMaterials, diagnostics);
+            Material ballastMaterial = CreateTrackMaterial(
+                "BVE Ballast Material " + geometry.RailIndex,
+                new Color(0.38f, 0.36f, 0.32f, 1f),
+                replacementMaterials, diagnostics);
+
             int start = 0;
             int chunkIndex = 0;
             while (start < geometry.Samples.Count - 1)
@@ -1948,69 +1989,74 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 CreateTrackMeshChild(
                     railGroup,
                     "BVE Rail " + geometry.RailIndex + " Chunk " + chunkIndex,
-                    railMesh, Color.white, false, replacementMaterials);
+                    railMesh, railMaterial);
 
-                // Keep the last sample as the first sample of the next chunk
-                // so the adjacent ribbon sections meet without a visible gap.
-                start = endExclusive - 1;
-                chunkIndex++;
-                yield return null;
-            }
-
-            if (includeGround)
-            {
-                Mesh groundMesh;
-                string groundDiagnostic;
-                if (BveRouteGroundMeshBuilder.TryBuild(
-                    geometry, 100f, 0.75f,
-                    out groundMesh, out groundDiagnostic))
+                if (includeGround)
                 {
-                    replacementMeshes.Add(groundMesh);
+                    Mesh groundMesh;
+                    string groundDiagnostic;
+                    if (BveRouteGroundMeshBuilder.TryBuild(
+                        chunk, 100f, 0.75f,
+                        out groundMesh, out groundDiagnostic))
+                    {
+                        replacementMeshes.Add(groundMesh);
+                        CreateTrackMeshChild(
+                            railGroup,
+                            "BVE Route Ground Rail " + geometry.RailIndex +
+                                " Chunk " + chunkIndex,
+                            groundMesh, groundMaterial);
+                    }
+                    else
+                    {
+                        diagnostics.Add("地面ベース Rail " + geometry.RailIndex +
+                            " 区間 " + chunkIndex + ": " + groundDiagnostic);
+                    }
+                }
+
+                Mesh sleeperMesh;
+                string sleeperDiagnostic;
+                if (BveTrackSleeperMeshBuilder.TryBuildRange(
+                    chunk, 0.60f, 1.067f, 0.24f, 0.14f,
+                    chunkIndex == 0, out sleeperMesh, out sleeperDiagnostic))
+                {
+                    replacementMeshes.Add(sleeperMesh);
                     CreateTrackMeshChild(
-                        railGroup, "BVE Route Ground Base", groundMesh,
-                        new Color(0.24f, 0.30f, 0.20f, 1f), true,
-                        replacementMaterials);
+                        railGroup,
+                        "BVE Procedural Sleepers Rail " + geometry.RailIndex +
+                            " Chunk " + chunkIndex,
+                        sleeperMesh, sleeperMaterial);
                 }
                 else
                 {
-                    diagnostics.Add("地面ベース: " + groundDiagnostic);
+                    diagnostics.Add("枕木 Rail " + geometry.RailIndex +
+                        " 区間 " + chunkIndex + ": " + sleeperDiagnostic);
                 }
-            }
 
-            Mesh sleeperMesh;
-            string sleeperDiagnostic;
-            if (BveTrackSleeperMeshBuilder.TryBuild(
-                geometry, 0.60f, 1.067f, 0.24f, 0.14f,
-                out sleeperMesh, out sleeperDiagnostic))
-            {
-                replacementMeshes.Add(sleeperMesh);
-                CreateTrackMeshChild(
-                    railGroup,
-                    "BVE Procedural Sleepers Rail " + geometry.RailIndex,
-                    sleeperMesh, new Color(0.34f, 0.25f, 0.16f, 1f), true,
-                    replacementMaterials);
-            }
-            else
-            {
-                diagnostics.Add("枕木: " + sleeperDiagnostic);
-            }
+                Mesh ballastMesh;
+                string ballastDiagnostic;
+                if (BveTrackBallastMeshBuilder.TryBuild(
+                    chunk, 1.067f, 0.48f, 0.22f,
+                    out ballastMesh, out ballastDiagnostic))
+                {
+                    replacementMeshes.Add(ballastMesh);
+                    CreateTrackMeshChild(
+                        railGroup,
+                        "BVE Procedural Ballast Rail " + geometry.RailIndex +
+                            " Chunk " + chunkIndex,
+                        ballastMesh, ballastMaterial);
+                }
+                else
+                {
+                    diagnostics.Add("バラスト Rail " + geometry.RailIndex +
+                        " 区間 " + chunkIndex + ": " + ballastDiagnostic);
+                }
 
-            Mesh ballastMesh;
-            string ballastDiagnostic;
-            if (BveTrackBallastMeshBuilder.TryBuild(
-                geometry, 1.067f, 0.48f, 0.22f,
-                out ballastMesh, out ballastDiagnostic))
-            {
-                replacementMeshes.Add(ballastMesh);
-                CreateTrackMeshChild(
-                    railGroup,
-                    "BVE Procedural Ballast Rail " + geometry.RailIndex,
-                    ballastMesh, new Color(0.38f, 0.36f, 0.32f, 1f), true,
-                    replacementMaterials);
-            }
-            else
-            {
-                diagnostics.Add("バラスト: " + ballastDiagnostic);
+                // Keep one overlapping sample so rail, ground and ballast
+                // surface strips join exactly. Sleeper range generation assigns
+                // the shared-boundary sleeper to the preceding chunk only.
+                start = endExclusive - 1;
+                chunkIndex++;
+                yield return null;
             }
 
             completedSuccessfully = true;
@@ -2148,6 +2194,51 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 ex.Message);
             return false;
         }
+    }
+
+    private static Material CreateTrackMaterial(
+        string objectName,
+        Color color,
+        List<Material> ownedMaterials,
+        List<string> diagnostics)
+    {
+        Material material;
+        string materialDiagnostic;
+        if (!BveRuntimeMaterialUtility.TryCreateMaterial(
+            objectName, color, out material, out materialDiagnostic))
+        {
+            if (diagnostics != null)
+                diagnostics.Add("BVEマテリアルを作成できません: " +
+                    objectName + " / " + materialDiagnostic);
+            Debug.LogWarning(
+                "BVE 3Dオブジェクトのマテリアルを作成できません: " +
+                objectName + " / " + materialDiagnostic);
+            return null;
+        }
+
+        if (ownedMaterials != null)
+            ownedMaterials.Add(material);
+        return material;
+    }
+
+    private static void CreateTrackMeshChild(
+        GameObject parent,
+        string objectName,
+        Mesh mesh,
+        Material sharedMaterial)
+    {
+        GameObject meshObject = new GameObject(objectName);
+        meshObject.transform.SetParent(parent.transform, false);
+        MeshFilter filter = meshObject.AddComponent<MeshFilter>();
+        filter.sharedMesh = mesh;
+        MeshRenderer renderer = meshObject.AddComponent<MeshRenderer>();
+        BveShadowRuntime.ConfigureRenderer(renderer);
+        if (sharedMaterial == null)
+        {
+            renderer.enabled = false;
+            return;
+        }
+        renderer.sharedMaterial = sharedMaterial;
     }
 
     private static void CreateTrackMeshChild(
