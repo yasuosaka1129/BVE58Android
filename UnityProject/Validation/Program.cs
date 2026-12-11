@@ -6034,11 +6034,11 @@ internal static class Program
         BveVehicleParametersDocument incompatibleValve =
             BveVehicleParametersParser.Parse(
                 "Vehicle/IncompatibleAirBrake.txt",
-                "BveTs Vehicle Parameters 2.01:utf-8\\n" +
-                "[Cab]\\nBrakeNotchCount = 8\\n" +
-                "[Ecb]\\n" +
-                "[Sap]\\nApplySpeed = 500\\n" +
-                "[Dynamics]\\nMotorcarCount = 1\\nTrailerCount = 0\\n");
+                "BveTs Vehicle Parameters 2.01:utf-8\n" +
+                "[Cab]\nBrakeNotchCount = 8\n" +
+                "[Ecb]\n" +
+                "[Sap]\nApplySpeed = 500\n" +
+                "[Dynamics]\nMotorcarCount = 1\nTrailerCount = 0\n");
         Assert(incompatibleValve.AirBrakeConfiguration == null &&
             incompatibleValve.Diagnostics.Exists(delegate(string item)
             { return item.Contains("[Sap]"); }),
@@ -6046,11 +6046,11 @@ internal static class Program
         BveVehicleParametersDocument incompatibleReservoir =
             BveVehicleParametersParser.Parse(
                 "Vehicle/IncompatibleReservoir.txt",
-                "BveTs Vehicle Parameters 2.01:utf-8\\n" +
-                "[Cab]\\nBrakeNotchCount = 8\\n" +
-                "[Smee]\\n" +
-                "[Er]\\nApplySpeed = 500\\n" +
-                "[Dynamics]\\nMotorcarCount = 1\\nTrailerCount = 0\\n");
+                "BveTs Vehicle Parameters 2.01:utf-8\n" +
+                "[Cab]\nBrakeNotchCount = 8\n" +
+                "[Smee]\n" +
+                "[Er]\nApplySpeed = 500\n" +
+                "[Dynamics]\nMotorcarCount = 1\nTrailerCount = 0\n");
         Assert(incompatibleReservoir.AirBrakeConfiguration == null &&
             incompatibleReservoir.Diagnostics.Exists(delegate(string item)
             { return item.Contains("[Er]"); }),
@@ -6058,10 +6058,10 @@ internal static class Program
         BveVehicleParametersDocument conflictingBrakeTypes =
             BveVehicleParametersParser.Parse(
                 "Vehicle/ConflictingBrakeTypes.txt",
-                "BveTs Vehicle Parameters 2.01:utf-8\\n" +
-                "[Cab]\\nBrakeNotchCount = 8\\n" +
-                "[Ecb]\\n[Smee]\\n" +
-                "[Dynamics]\\nMotorcarCount = 1\\nTrailerCount = 0\\n");
+                "BveTs Vehicle Parameters 2.01:utf-8\n" +
+                "[Cab]\nBrakeNotchCount = 8\n" +
+                "[Ecb]\n[Smee]\n" +
+                "[Dynamics]\nMotorcarCount = 1\nTrailerCount = 0\n");
         Assert(conflictingBrakeTypes.AirBrakeConfiguration == null,
             "conflicting Ecb and Smee brake sections produced an active pressure model");
 
