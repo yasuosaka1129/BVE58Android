@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading.Tasks;
 using UnityEngine;
 
 /// <summary>
@@ -39,6 +40,7 @@ public static class BveStructureModelLoader
     private const int MaxModelFileBytes = 64 * 1024 * 1024;
     private const int MaxTextureFileBytes = 32 * 1024 * 1024;
     private const int MaxStructureListFileBytes = 16 * 1024 * 1024;
+    private const int AsyncParseThresholdBytes = 256 * 1024;
 
     /// <summary>
     /// Builds the scenario asset index in bounded batches so large SAF trees
@@ -186,6 +188,15 @@ public static class BveStructureModelLoader
         IBveScenarioTree scenarioTree,
         ISet<string> indexedPaths)
     {
+        return Load(catalog, scenarioTree, indexedPaths, null);
+    }
+
+    public static BveStructureModelLoadResult Load(
+        BveStructureLoadCatalog catalog,
+        IBveScenarioTree scenarioTree,
+        ISet<string> indexedPaths,
+        IDictionary<string, BveXModel> parsedModelCache)
+    {
         var result = new BveStructureModelLoadResult();
         if (catalog == null)
         {
@@ -261,7 +272,8 @@ public static class BveStructureModelLoader
         // Several Structure IDs may intentionally point at the same .x file.
         // Keep the parsed CPU-side model so those declarations do not repeat
         // file I/O and tokenization; each ID still receives its own Unity objects.
-        var parsedModels = new Dictionary<string, BveXModel>(StringComparer.OrdinalIgnoreCase);
+        IDictionary<string, BveXModel> parsedModels = parsedModelCache ??
+            new Dictionary<string, BveXModel>(StringComparer.OrdinalIgnoreCase);
         // Reuse the Unity-side source objects when multiple Structure IDs point
         // to the same resolved model. Clones share Mesh and Material references,
         // while each ID still gets independent transforms for route placement.
