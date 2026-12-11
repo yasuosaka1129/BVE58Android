@@ -418,7 +418,19 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         AirBrakeCarCount = 1;
         RailGeometry = railGeometry;
         RouteStartTrackPosition = routeStartTrackPosition;
-        MotionConfig = motionConfig;
+        // Keep the scenario-load result's parsed configuration immutable.
+        // SetConsistLayout may upgrade this runtime copy to inertia-inclusive
+        // mass, but must not mutate the source document returned to the UI.
+        MotionConfig = new BveVehicleMotionConfig
+        {
+            MassKg = motionConfig.MassKg,
+            MaximumTractiveEffortN = motionConfig.MaximumTractiveEffortN,
+            MaximumBrakeDecelerationMps2 = motionConfig.MaximumBrakeDecelerationMps2,
+            RollingResistanceN = motionConfig.RollingResistanceN,
+            AerodynamicDragNPerMpsSquared = motionConfig.AerodynamicDragNPerMpsSquared,
+            PowerNotchCount = motionConfig.PowerNotchCount,
+            BrakeNotchCount = motionConfig.BrakeNotchCount
+        };
         ConsistLayout = null;
         MotionState = new BveVehicleMotionState
         {
