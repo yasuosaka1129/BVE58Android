@@ -974,9 +974,12 @@ public sealed class BveWorldRuntime : MonoBehaviour
             return false;
         }
 
-        // Only replace the current scene after all CPU-only preparation succeeded.
+        // Route geometry is simulation/placement data. In BVE route playback,
+        // visible rails, sleepers, ballast, platforms and scenery must come from
+        // the route's own Structure List / .x assets and Put / Repeater commands.
+        // The procedural mesh is retained only for the startup preview.
         ClearSignalModels();
-        if (!ReplaceTrackGeometry(prepared.Geometries, diagnostics))
+        if (!CommitRouteGeometryData(prepared.Geometries, diagnostics))
             return false;
         ApplyPreparedRouteMetadata(prepared);
         return true;
@@ -1091,8 +1094,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
         ClearSignalModels();
         bool geometrySuccess = false;
-        progress("線路メッシュをUnityワールドに反映", 66f);
-        yield return ReplaceTrackGeometryIncrementally(
+        yield return PrepareRouteGeometryForBveAssets(
             prepared.Geometries, diagnostics, progress,
             delegate(bool value) { geometrySuccess = value; });
         if (geometrySuccess)
@@ -1810,6 +1812,118 @@ public sealed class BveWorldRuntime : MonoBehaviour
             new List<BveTrackRailGeometry> { geometry }, new List<string>());
     }
 
+    /// <summary>
+    /// Validates and stores the interpreted route alignment without inventing
+    /// visible rails or scenery. The actual 3D track is imported from the BVE
+    /// route's Structure List (.x models) and placed by Structure.Put/Repeater.
+    /// </summary>
+    private bool CommitRouteGeometryData(
+        IList<BveTrackRailGeometry> geometries,
+        List<string> diagnostics)
+    {
+        if (diagnostics == null) diagnostics = new List<string>();
+        if (geometries == null || geometries.Count == 0)
+        {
+            diagnostics.Add("有効なBVE軌道形状がありません。線路モデルを配置できません。");
+            return false;
+        }
+
+        int validRailCount = 0;
+        for (int i = 0; i < geometries.Count; i++)
+        {
+            BveTrackRailGeometry geometry = geometries[i];
+            if (geometry == null || geometry.Samples == null ||
+                geometry.Samples.Count < 2)
+            {
+                diagnostics.Add("Rail geometry " + i +
+                    " は有効なサンプルが2点未満のため使用できません。");
+                continue;
+            }
+            validRailCount++;
+        }
+        if (validRailCount == 0)
+        {
+            diagnostics.Add("有効なBVE Rail geometry がありません。");
+            return false;
+        }
+
+        // Do not leave the synthetic startup preview mixed with real BVE
+        // assets after a route has been selected.
+        ClearProceduralTrackPreview();
+        diagnostics.Add("BVE軌道データを準備しました（" + validRailCount +
+            " rail）。3Dレール・枕木・バラスト・駅・沿線物件は、路線が参照する" +
+            "Structure List / .x モデルと Put / Repeater の配置データから表示します。");
+        return true;
+    }
+
+    /// <summary>
+    /// Keeps route preparation responsive while checking each BVE rail
+    /// alignment. No substitute rail meshes are generated on this path.
+    /// </summary>
+    private System.Collections.IEnumerator PrepareRouteGeometryForBveAssets(
+        IList<BveTrackRailGeometry> geometries,
+        List<string> diagnostics,
+        Action<string, float> progress,
+        Action<bool> completed)
+    {
+        if (progress == null) progress = delegate { };
+        if (completed == null) completed = delegate { };
+        if (geometries == null || geometries.Count == 0)
+        {
+            diagnostics.Add("有効なBVE軌道形状がありません。");
+            completed(false);
+            yield break;
+        }
+
+        int validRailCount = 0;
+        for (int i = 0; i < geometries.Count; i++)
+        {
+            BveTrackRailGeometry geometry = geometries[i];
+            if (geometry == null || geometry.Samples == null ||
+                geometry.Samples.Count < 2)
+            {
+                diagnostics.Add("Rail geometry " + i +
+                    " は有効なサンプルが2点未満のため使用できません。");
+            }
+            else
+            {
+                validRailCount++;
+            }
+
+            progress("BVE軌道データを確認中（Rail " + (i + 1) +
+                " / " + geometries.Count + "）",
+                66f + 27f * (i + 1) / geometries.Count);
+            yield return null;
+        }
+
+        if (validRailCount == 0)
+        {
+            diagnostics.Add("有効なBVE Rail geometry がありません。");
+            completed(false);
+            yield break;
+        }
+
+        ClearProceduralTrackPreview();
+        diagnostics.Add("BVE軌道データを準備しました（" + validRailCount +
+            " rail）。3Dレール・枕木・バラスト・駅・沿線物件は、路線が参照する" +
+            "Structure List / .x モデルと Put / Repeater の配置データから表示します。");
+        completed(true);
+    }
+
+    private void ClearProceduralTrackPreview()
+    {
+        GameObject previousRoot = trackRoot;
+        List<Mesh> previousMeshes = ownedTrackMeshes;
+        List<Material> previousMaterials = ownedTrackMaterials;
+        trackRoot = null;
+        ownedTrackMeshes = new List<Mesh>();
+        ownedTrackMaterials = new List<Material>();
+
+        if (previousRoot != null)
+            UnityEngine.Object.Destroy(previousRoot);
+        DestroyOwnedTrackResources(previousMeshes, previousMaterials);
+    }
+
     private bool ReplaceTrackGeometry(
         IList<BveTrackRailGeometry> geometries,
         List<string> diagnostics)
@@ -1820,7 +1934,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             return false;
         }
 
-        GameObject replacementRoot = new GameObject("BVE Generated Track World");
+        GameObject replacementRoot = new GameObject("BVE Startup Preview Track World");
         var replacementMeshes = new List<Mesh>();
         var replacementMaterials = new List<Material>();
         int groundRailGeometryIndex = FindGroundRailGeometryIndex(geometries);
