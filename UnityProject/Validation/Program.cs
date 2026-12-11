@@ -2080,7 +2080,7 @@ internal static class Program
             incrementalStructure.Models.ContainsKey(0) &&
             incrementalStructure.Models[0].Count == 1 &&
             incrementalYields == 2 &&
-            incrementalProgress == 1 && incrementalTotal == 1,
+            incrementalProgress == 1000 && incrementalTotal == 1000,
             "incremental Structure List import failed: valid=" +
             (incrementalStructure != null && incrementalStructure.IsValid) +
             ", models=" + (incrementalStructure == null ? -1 : incrementalStructure.Models.Count) +
