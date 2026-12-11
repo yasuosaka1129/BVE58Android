@@ -405,11 +405,17 @@ public static class BveAirBrakeModel
         double bcDifference = targetBcPressure -
             next.BrakeCylinderPressurePa;
         if (bcDifference > config.BcApplyStartPa)
+        {
             next.BrakeCylinderApplying = true;
+            next.BrakeCylinderReleasing = false;
+        }
         if (bcDifference <= config.BcApplyStopPa)
             next.BrakeCylinderApplying = false;
         if (-bcDifference > config.BcReleaseStartPa)
+        {
             next.BrakeCylinderReleasing = true;
+            next.BrakeCylinderApplying = false;
+        }
         if (-bcDifference <= config.BcReleaseStopPa)
             next.BrakeCylinderReleasing = false;
 
