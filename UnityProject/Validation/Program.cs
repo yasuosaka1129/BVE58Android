@@ -5025,9 +5025,13 @@ internal static class Program
             out textureAssets, out textureDiagnostics),
             "vehicle model asset loader rejected a valid texture fixture: " +
             string.Join(" | ", textureDiagnostics.ToArray()));
-        Assert(textureAssets.Textures.Count == 3 &&
-            textureAssets.OwnedTextures.Count == 1,
-            "vehicle texture cache did not share the resolved image across repeated cars");
+        Assert(textureAssets.Textures.Count == 1 &&
+            textureAssets.OwnedTextures.Count == 1 &&
+            object.ReferenceEquals(
+                textureAssets.Models[0], textureAssets.Models[1]) &&
+            object.ReferenceEquals(
+                textureAssets.Models[1], textureAssets.Models[2]),
+            "repeated cars did not share the parsed model and its single resolved texture");
         List<UnityEngine.Material> texturedMaterials;
         List<string> materialDiagnostics;
         Assert(BveXUnityMaterialBuilder.TryBuild(
