@@ -504,6 +504,28 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public void SetConsistLayout(BveVehicleConsistLayout layout)
     {
         ConsistLayout = layout;
+        // The world launcher attaches the aggregate consist metadata after
+        // creating the train controller. Rebuild the not-yet-stepped brake
+        // state with the real car length so rear-car command timing is correct.
+        if (layout == null || AirBrakeConfiguration == null ||
+            layout.Cars == null || layout.Cars.Count != AirBrakeCarCount)
+            return;
+
+        BveAirBrakeConsistPressureState initial =
+            BveAirBrakeConsistModel.CreateInitialState(
+                AirBrakeConfiguration, AirBrakeCarCount,
+                layout.CarLengthM,
+                BveAirBrakeConsistModel.DefaultPropagationSpeedMps);
+        if (initial == null)
+            return;
+
+        AirBrakeConsistPressureState = initial;
+        AirBrakePressureState = initial.Cars[0];
+        AirBrakeMaximumPropagationDelaySeconds =
+            AirBrakeConfiguration.Type == BveAirBrakeType.Ecb ? 0.0 :
+            Math.Max(0, AirBrakeCarCount - 1) * layout.CarLengthM /
+                BveAirBrakeConsistModel.DefaultPropagationSpeedMps;
+        PneumaticBrakeForceN = 0.0;
     }
 
     /// <summary>Sets normalized controller inputs; actual limits are clamped by the motion model.</summary>

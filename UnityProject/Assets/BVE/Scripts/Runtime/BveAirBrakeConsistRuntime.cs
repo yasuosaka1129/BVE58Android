@@ -125,14 +125,46 @@ public static class BveAirBrakeConsistModel
             electricBrakeForceN < 0.0 ||
             !BveAirBrakeConfiguration.IsFinite(speedKph) || speedKph < 0.0 ||
             !BveAirBrakeConfiguration.IsFinite(deltaTimeSeconds) ||
-            deltaTimeSeconds <= 0.0 || deltaTimeSeconds > 1.0)
+            deltaTimeSeconds <= 0.0 || deltaTimeSeconds > 1.0 ||
+            current.CommandHistory == null)
         {
             diagnostic = "編成空気ブレーキの入力値または伝播設定が不正です。";
             return false;
         }
 
+        for (int i = 0; i < current.Cars.Length; i++)
+        {
+            if (current.Cars[i] == null)
+            {
+                diagnostic = "編成内に圧力状態のない車両があります。";
+                return false;
+            }
+        }
+        double previousCommandTime = -1.0;
+        for (int i = 0; i < current.CommandHistory.Count; i++)
+        {
+            BveAirBrakeConsistCommandEvent item = current.CommandHistory[i];
+            if (item == null ||
+                !BveAirBrakeConfiguration.IsFinite(item.TimeSeconds) ||
+                item.TimeSeconds < 0.0 ||
+                item.TimeSeconds < previousCommandTime ||
+                item.TimeSeconds > current.ElapsedSeconds ||
+                item.BrakeNotch < 0 ||
+                item.BrakeNotch > configuration.BrakeNotchCount)
+            {
+                diagnostic = "編成ブレーキ指令履歴が不正です。";
+                return false;
+            }
+            previousCommandTime = item.TimeSeconds;
+        }
+
         int carCount = current.Cars.Length;
         next = Copy(current);
+        if (next == null)
+        {
+            diagnostic = "編成空気ブレーキ状態を複製できません。";
+            return false;
+        }
         requestedBrakeNotch = Math.Max(0,
             Math.Min(configuration.BrakeNotchCount, requestedBrakeNotch));
 
