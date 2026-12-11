@@ -3513,7 +3513,7 @@ internal static class Program
         tree.Add("Sample/route.map",
             "BveTs Map 2.02:utf-8\n" +
             "0; .Structure.Load(7, \"Structures/Platform.x\")\n" +
-            "0; .Structure.Load(\"Structures/List.txt\")\n" +
+            "0; .Structure.Load(\"../Shared/List.txt\")\n" +
             "0; .Structure(7).Put(0, 0, 0)\n" +
             "0; .Structure['Rail'].Put('0', 0, 0, 0, 0, 0, 0, 3, 20)\n" +
             "0; .Repeater['Sleepers'].Begin0('0', 3, 20, 50, 'Rail')\n" +
@@ -3533,10 +3533,10 @@ internal static class Program
             " MeshMaterialList { 1; 1; 0;; " +
             "Material PlatformMat { 1;1;1;1;; 16; 0;0;0;; 0;0;0;; } }\n" +
             "}\n");
-        tree.Add("Sample/Structures/List.txt",
+        tree.Add("Shared/List.txt",
             "BveTs Structure List 2.00:utf-8\n" +
-            "Rail, Rail.x\n");
-        tree.Add("Sample/Structures/Rail.x",
+            "Rail, ../Models/Rail.x\n");
+        tree.Add("Models/Rail.x",
             "xof 0303txt 0032\n" +
             "Mesh Rail {\n" +
             "4; -0.5;0;0;, 0.5;0;0;, 0.5;0.2;0;, -0.5;0.2;0;;\n" +
