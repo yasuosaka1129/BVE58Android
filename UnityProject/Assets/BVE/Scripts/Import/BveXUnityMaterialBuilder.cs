@@ -74,31 +74,51 @@ public static class BveXUnityMaterialBuilder
             material.name = sourceMaterial != null &&
                 !string.IsNullOrEmpty(sourceMaterial.Name)
                     ? sourceMaterial.Name : "BVE .x Material " + i;
-            material.color = new Color(
+            Color diffuseColor = new Color(
                 Mathf.Clamp01(red), Mathf.Clamp01(green),
                 Mathf.Clamp01(blue), Mathf.Clamp01(alpha));
+            material.color = diffuseColor;
+            if (material.HasProperty("_BaseColor"))
+                material.SetColor("_BaseColor", diffuseColor);
+
             if (alpha < 1f)
             {
-                // DirectX .x diffuse alpha is per-material opacity. Unity's
-                // Standard shader ignores color alpha while in Opaque mode,
-                // so explicitly select its alpha-blended rendering path.
-                if (material.HasProperty("_Mode") &&
+                // DirectX .x diffuse alpha is per-material opacity. Configure
+                // the active shader's transparent path instead of relying on
+                // Standard-only _Mode properties (URP Lit uses _Surface).
+                bool transparentConfigured = false;
+                if (material.HasProperty("_Surface") &&
                     material.HasProperty("_SrcBlend") &&
                     material.HasProperty("_DstBlend") &&
                     material.HasProperty("_ZWrite"))
                 {
-                    material.SetFloat("_Mode", 3f); // Transparent
+                    material.SetFloat("_Surface", 1f); // Transparent
+                    if (material.HasProperty("_Blend"))
+                        material.SetFloat("_Blend", 0f); // Alpha blend
                     material.SetFloat("_SrcBlend", 5f); // SrcAlpha
                     material.SetFloat("_DstBlend", 10f); // OneMinusSrcAlpha
                     material.SetFloat("_ZWrite", 0f);
+                    material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    material.renderQueue = 3000;
+                    transparentConfigured = true;
+                }
+                else if (material.HasProperty("_Mode") &&
+                    material.HasProperty("_SrcBlend") &&
+                    material.HasProperty("_DstBlend") &&
+                    material.HasProperty("_ZWrite"))
+                {
+                    material.SetFloat("_Mode", 3f); // Standard Transparent
+                    material.SetFloat("_SrcBlend", 5f);
+                    material.SetFloat("_DstBlend", 10f);
+                    material.SetFloat("_ZWrite", 0f);
                     material.EnableKeyword("_ALPHABLEND_ON");
                     material.renderQueue = 3000;
+                    transparentConfigured = true;
                 }
-                else
-                {
+
+                if (!transparentConfigured)
                     diagnostics.Add("材質 " + i +
                         " は透過アルファを持ちますが、選択シェーダーが透過設定に対応していません。");
-                }
             }
             Texture2D resolvedTexture;
             if (sourceMaterial != null && resolvedTextures != null &&
@@ -106,15 +126,19 @@ public static class BveXUnityMaterialBuilder
                 resolvedTexture != null)
             {
                 material.mainTexture = resolvedTexture;
+                if (material.HasProperty("_BaseMap"))
+                    material.SetTexture("_BaseMap", resolvedTexture);
             }
             if (sourceMaterial != null)
             {
                 // DirectX .x Material stores a Blinn-Phong specular exponent.
                 // Unity Standard uses perceptual smoothness, so convert rather
                 // than silently discarding the source highlight parameters.
+                float smoothness = ConvertSpecularPowerToSmoothness(sourceMaterial.Power);
                 if (material.HasProperty("_Glossiness"))
-                    material.SetFloat("_Glossiness",
-                        ConvertSpecularPowerToSmoothness(sourceMaterial.Power));
+                    material.SetFloat("_Glossiness", smoothness);
+                if (material.HasProperty("_Smoothness"))
+                    material.SetFloat("_Smoothness", smoothness);
                 if (material.HasProperty("_SpecColor"))
                     material.SetColor("_SpecColor", new Color(
                         Mathf.Clamp01(sourceMaterial.SpecularRed),
