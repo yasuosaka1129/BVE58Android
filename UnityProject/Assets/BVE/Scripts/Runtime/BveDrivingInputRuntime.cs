@@ -825,14 +825,21 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (needleAngles == null || index < 0 || index >= needleAngles.Length)
             return;
 
+        // An omitted Origin uses the center of the needle bitmap. A
+        // zero-initialized (0,0) origin incorrectly made needles rotate around
+        // their upper-left corner and displaced every gauge.
+        double sourceOriginX = element.HasOrigin
+            ? element.OriginX : texture.width * 0.5;
+        double sourceOriginY = element.HasOrigin
+            ? element.OriginY : texture.height * 0.5;
         float radiusScale = 1f;
-        if (element.Radius > 0.0 && element.OriginY > 0.0)
-            radiusScale = (float)(element.Radius / element.OriginY);
+        if (element.Radius > 0.0 && sourceOriginY > 0.0)
+            radiusScale = (float)(element.Radius / sourceOriginY);
         float imageScale = scale * radiusScale;
         float centerX = panelLeft + (float)element.LocationX * scale;
         float centerY = panelTop + (float)element.LocationY * scale;
-        float originX = (float)element.OriginX * imageScale;
-        float originY = (float)element.OriginY * imageScale;
+        float originX = (float)sourceOriginX * imageScale;
+        float originY = (float)sourceOriginY * imageScale;
         Rect imageRect = new Rect(centerX - originX, centerY - originY,
             texture.width * imageScale, texture.height * imageScale);
         Matrix4x4 previousMatrix = GUI.matrix;
