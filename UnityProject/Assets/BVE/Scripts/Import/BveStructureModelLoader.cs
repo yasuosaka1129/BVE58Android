@@ -693,16 +693,9 @@ public static class BveStructureModelLoader
     }
 
     /// <summary>
-    /// Imports one Structure declaration per coroutine step. File enumeration and
-    /// Structure List expansion happen once; Unity object creation for each model
-    /// is isolated so a route containing many separate structures can yield to
-    /// the player between declarations. A single large .x file is still parsed
-    /// synchronously and may require further parser-level chunking.
-    /// </summary> File enumeration and
-    /// Structure List expansion happen once; Unity object creation for each model
-    /// is isolated so a route containing many separate structures can yield to
-    /// the player between declarations. A single large .x file is still parsed
-    /// synchronously and may require further parser-level chunking.
+    /// Imports Structure declarations incrementally. Large .x files are parsed
+    /// on a worker thread, while Unity objects are created on the main thread in
+    /// bounded mesh-face chunks. A single chunk is still processed synchronously.
     /// </summary>
     public static System.Collections.IEnumerator LoadIncrementally(
         BveStructureLoadCatalog sourceCatalog,
