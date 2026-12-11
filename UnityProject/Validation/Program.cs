@@ -260,9 +260,9 @@ internal static class Program
 
         BvePanel2ConfigDocument defaultOrigin = BvePanel2ConfigParser.Parse(
             "Train/panel2.cfg",
-            "BveTs Instrument Panel 2.01:utf-8\\n" +
-            "[This]\\nResolution = 800, 600\\n" +
-            "[Needle]\\nSubject = kmph\\nDaytimeImage = needle.png\\n");
+            "BveTs Instrument Panel 2.01:utf-8\n" +
+            "[This]\nResolution = 800, 600\n" +
+            "[Needle]\nSubject = kmph\nDaytimeImage = needle.png\n");
         Assert(defaultOrigin.IsValid &&
             defaultOrigin.Elements.Count == 1 &&
             !defaultOrigin.Elements[0].HasOrigin,
