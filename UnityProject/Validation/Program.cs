@@ -4535,6 +4535,28 @@ internal static class Program
             Math.Abs(boundaryRepeaterWorld.Models[3][1].transform.position.z - 10.0f) < 1e-5 &&
             Math.Abs(boundaryRepeaterWorld.Models[3][2].transform.position.z - 20.0f) < 1e-5,
             "Repeater scenery at the route boundary was not placed at its exact interval distances");
+        BveRouteDocument terminalRepeaterRoute = BveRouteTextParser.Parse(
+            "Structures/repeater-terminal-scene.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "80; .Repeater['Terminal'].Begin0('1', 3, 20, 10, 'RepeaterA')\n" +
+            "100; .Repeater['Terminal'].End()\n");
+        BveStructurePlacementCatalog terminalRepeaterCatalog =
+            BveStructurePlacementParser.ParseDocument(terminalRepeaterRoute);
+        BveStructureModelLoadResult terminalRepeaterWorld =
+            BveStructurePlacementSceneBuilder.Build(
+                source, terminalRepeaterCatalog,
+                new List<BveTrackRailGeometry> { geometry });
+        Assert(terminalRepeaterCatalog.Placements.Count == 3 &&
+            terminalRepeaterWorld.IsValid && terminalRepeaterWorld.Root != null &&
+            terminalRepeaterWorld.CreatedMeshInstanceCount == 3 &&
+            terminalRepeaterWorld.Models.ContainsKey(3) &&
+            terminalRepeaterWorld.Models[3].Count == 3,
+            "Repeater ending at the final route sample did not instantiate all meshes: " +
+            string.Join(" | ", terminalRepeaterWorld.Diagnostics));
+        Assert(Math.Abs(terminalRepeaterWorld.Models[3][0].transform.position.z - 80.0f) < 1e-5 &&
+            Math.Abs(terminalRepeaterWorld.Models[3][1].transform.position.z - 90.0f) < 1e-5 &&
+            Math.Abs(terminalRepeaterWorld.Models[3][2].transform.position.z - 100.0f) < 1e-5,
+            "Repeater scenery at the route terminus was not placed at its exact interval distances");
     }
 
     private static void TestIncrementalStructurePlacementBuilder()
