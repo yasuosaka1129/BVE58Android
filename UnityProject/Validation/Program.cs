@@ -2044,6 +2044,47 @@ internal static class Program
             UnityEngine.Object.Destroy(binaryStructure.Root);
         BveStructureModelLoader.DestroyOwnedResources(binaryStructure);
 
+        var incrementalTree = new InMemoryScenarioTree();
+        incrementalTree.Add(
+            "Scenery/list.txt",
+            "BveTs Structure List 2.00:utf-8\\nplatform,BinaryPlatform.x\\n");
+        incrementalTree.AddBytes(
+            "Scenery/BinaryPlatform.x", CreateBinaryXFixture(false));
+        var incrementalCatalog = new BveStructureLoadCatalog();
+        incrementalCatalog.StructureLists.Add(new BveStructureListReference
+        {
+            ListPath = "list.txt",
+            SourcePath = "Scenery/route.map",
+            LineNumber = 1
+        });
+        BveStructureModelLoadResult incrementalStructure = null;
+        int incrementalProgress = 0;
+        int incrementalTotal = 0;
+        System.Collections.IEnumerator incrementalRoutine =
+            BveStructureModelLoader.LoadIncrementally(
+                incrementalCatalog, incrementalTree, null,
+                delegate(int done, int total)
+                {
+                    incrementalProgress = done;
+                    incrementalTotal = total;
+                },
+                delegate(BveStructureModelLoadResult value)
+                {
+                    incrementalStructure = value;
+                });
+        int incrementalYields = 0;
+        while (incrementalRoutine.MoveNext())
+            incrementalYields++;
+        Assert(incrementalStructure != null && incrementalStructure.IsValid &&
+            incrementalStructure.Models.ContainsKey(0) &&
+            incrementalStructure.Models[0].Count == 1 &&
+            incrementalYields == 1 &&
+            incrementalProgress == 1 && incrementalTotal == 1,
+            "incremental Structure List import did not yield once per model and report progress");
+        if (incrementalStructure.Root != null)
+            UnityEngine.Object.Destroy(incrementalStructure.Root);
+        BveStructureModelLoader.DestroyOwnedResources(incrementalStructure);
+
         byte[] truncatedBinary = CreateBinaryXFixture(false);
         Array.Resize(ref truncatedBinary, truncatedBinary.Length - 3);
         BveXModel truncated = BveXModelParser.Parse(truncatedBinary);
