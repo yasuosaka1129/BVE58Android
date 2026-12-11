@@ -212,6 +212,18 @@ public static class BveStructureModelLoader
         IDictionary<string, BveXModel> parsedModelCache,
         int onlyMeshIndex)
     {
+        return Load(catalog, scenarioTree, indexedPaths, parsedModelCache,
+            onlyMeshIndex, null);
+    }
+
+    public static BveStructureModelLoadResult Load(
+        BveStructureLoadCatalog catalog,
+        IBveScenarioTree scenarioTree,
+        ISet<string> indexedPaths,
+        IDictionary<string, BveXModel> parsedModelCache,
+        int onlyMeshIndex,
+        IDictionary<string, Texture2D> textureCache)
+    {
         var result = new BveStructureModelLoadResult();
         if (catalog == null)
         {
@@ -283,7 +295,8 @@ public static class BveStructureModelLoader
                 "Scenarios の素材一覧を取得できません", StringComparison.Ordinal))
             return result;
 
-        var loadedTextures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
+        IDictionary<string, Texture2D> loadedTextures = textureCache ??
+            new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
         // Several Structure IDs may intentionally point at the same .x file.
         // Keep the parsed CPU-side model so those declarations do not repeat
         // file I/O and tokenization; each ID still receives its own Unity objects.
@@ -793,6 +806,8 @@ public static class BveStructureModelLoader
             combinedRoot = new GameObject("BVE Structure Models");
             var parsedModels = new Dictionary<string, BveXModel>(
                 StringComparer.OrdinalIgnoreCase);
+            var sharedTextures = new Dictionary<string, Texture2D>(
+                StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<int, BveStructureLoadDeclaration> pair
                 in expanded.Declarations)
             {
@@ -921,7 +936,7 @@ public static class BveStructureModelLoader
                         try
                         {
                             meshPart = Load(one, scenarioTree, availablePaths,
-                                parsedModels, meshIndex);
+                                parsedModels, meshIndex, sharedTextures);
                         }
                         catch (Exception ex)
                         {
