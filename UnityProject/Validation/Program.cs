@@ -6167,7 +6167,7 @@ internal static class Program
         {
             Type = BveAirBrakeType.Ecb,
             BrakeNotchCount = 4,
-            MaximumPressurePa = 600000.0,
+            MaximumPressurePa = 400000.0,
             LeverDelaySeconds = 0.0,
             BlendMode = BveAirBrakeBlendMode.LockoutValve,
             BlendMaximumPressurePa = 400000.0,
@@ -6192,6 +6192,7 @@ internal static class Program
         Assert(state.BrakeCylinderPressurePa > 39000.0 &&
             state.BrakeCylinderPressurePa < 50000.0,
             "LockoutValve did not hold initial pressure while electric brake covered demand");
+        lockout.MaximumPressurePa = 600000.0;
         lockout.BlendMaximumPressurePa = 100000.0;
         state = BveAirBrakeModel.CreateInitialState(lockout);
         for (int i = 0; i < 80; i++)
