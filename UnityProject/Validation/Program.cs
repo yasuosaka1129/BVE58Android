@@ -6579,8 +6579,8 @@ internal static class Program
 
         Assert(parameters.TryCreateMotionConfig(
             out BveVehicleMotionConfig parsedMotionConfig, out diagnostic) &&
-            Math.Abs(parsedMotionConfig.MassKg - 65000.0) < 1e-6,
-            "motion config did not use the same inertia-inclusive consist mass");
+            Math.Abs(parsedMotionConfig.MassKg - 60000.0) < 1e-6,
+            "Parameters motion config did not preserve the documented physical consist mass");
 
         var ecb = new BveAirBrakeConfiguration
         {

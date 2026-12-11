@@ -48,9 +48,7 @@ public sealed class BveVehicleParametersDocument
     {
         config = null;
         diagnostic = string.Empty;
-        double mass =
-            MotorcarWeightKg * MotorcarCount * (1.0 + MotorcarInertiaFactor) +
-            TrailerWeightKg * TrailerCount * (1.0 + TrailerInertiaFactor);
+        double mass = TotalMassKg;
         if (!IsFinite(mass) || mass <= 0.0 || mass > 1000000000.0)
         {
             diagnostic = "Dynamics の編成総質量が不正です。";
@@ -64,7 +62,7 @@ public sealed class BveVehicleParametersDocument
             BrakeNotchCount = BrakeNotchCount
         };
         diagnostic =
-            "Dynamics の編成実効慣性質量（車両質量と慣性係数）および Cab のノッチ数を走行設定に反映しました。" +
+            "Dynamics の編成総質量と Cab のノッチ数を走行設定に反映しました。" +
             "引張力・制動力は性能テーブル未接続のため仮設定です。";
         return true;
     }
