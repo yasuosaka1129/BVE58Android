@@ -23,8 +23,7 @@ public static class BveRuntimeMaterialUtility
         "Universal Render Pipeline/Unlit",
         "Unlit/Color",
         "Sprites/Default",
-        "UI/Default",
-        "Standard"
+        "UI/Default"
     };
 
     public static Shader FindCompatibleShader(out string diagnostic)
