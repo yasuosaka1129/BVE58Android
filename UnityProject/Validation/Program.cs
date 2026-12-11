@@ -4234,7 +4234,7 @@ internal static class Program
             "BveTs Structure List 2.00:UTF-8\n" +
             "platform,models/platform.x\n" +
             "platform,models/duplicate.x\n" +
-            "bad,../outside.x\n");
+            "bad,../../../outside.x\n");
         Assert(invalid.Entries.Count == 1 && invalid.Diagnostics.Count >= 2,
             "duplicate keys or paths escaping the Scenarios tree were accepted");
     }
