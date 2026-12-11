@@ -4463,9 +4463,9 @@ internal static class Program
         source.StructureKeyToIndex["RepeaterB"] = 3;
         BveRouteDocument repeaterRoute = BveRouteTextParser.Parse(
             "Structures/repeater-scene.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "43; .Repeater['Scenery'].Begin0('1', 3, 20, 10, 'RepeaterA', 'RepeaterB')\\n" +
-            "66; .Repeater['Scenery'].End()\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "43; .Repeater['Scenery'].Begin0('1', 3, 20, 10, 'RepeaterA', 'RepeaterB')\n" +
+            "66; .Repeater['Scenery'].End()\n");
         BveStructurePlacementCatalog repeaterCatalog =
             BveStructurePlacementParser.ParseDocument(repeaterRoute);
         BveStructureModelLoadResult repeaterWorld =
