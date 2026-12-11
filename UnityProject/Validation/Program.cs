@@ -548,7 +548,7 @@ internal static class Program
 
         BveRouteLoadResult loaded = BveRouteLoader.Load(
             new BveScenarioLaunchPlan { RoutePath = "Routes/main.map" }, tree);
-        Assert(loaded.Success && loaded.Document.Commands.Count == 4,
+        Assert(loaded.Success && loaded.Document.Commands.Count == 5,
             "route loader did not expand a nested include into the command stream: success=" +
             loaded.Success + ", error=" + loaded.Error + ", commands=" +
             (loaded.Document == null || loaded.Document.Commands == null
@@ -561,7 +561,8 @@ internal static class Program
                 "Routes/parts/objects.map" &&
             loaded.Document.Commands[2].SourcePath ==
                 "Routes/parts/nested/placements.map" &&
-            loaded.Document.Commands[3].SourcePath == "Routes/main.map",
+            loaded.Document.Commands[3].SourcePath == "Routes/main.map" &&
+            loaded.Document.Commands[4].SourcePath == "Routes/main.map",
             "included route commands did not retain their original source paths");
         BveStructureLoadCatalog structures =
             BveStructureLoadParser.ParseDocument(loaded.Document);
