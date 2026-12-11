@@ -6701,6 +6701,17 @@ internal static class Program
             Math.Abs(result.Cars[0].BrakePistonAreaM2 - 0.4) < 1e-9 &&
             result.Cars[0].ShoeFrictionCoefficient > 0.0,
             "electric-brake blending was not assigned to powered cars or did not change their BC target");
+        double expectedCombinedBrakeForce =
+            result.TotalPneumaticBrakeForceN +
+            result.TotalElectricBrakeForceN;
+        Assert(Math.Abs(result.TotalElectricBrakeForceN - 1000.0) < 1e-6 &&
+            Math.Abs(result.TotalBrakeForceN - expectedCombinedBrakeForce) < 1e-6 &&
+            Math.Abs(result.Cars[0].ElectricBrakeForceN +
+                result.Cars[1].ElectricBrakeForceN -
+                result.TotalElectricBrakeForceN) < 1e-6 &&
+            Math.Abs(result.EquivalentTotalBrakeDecelerationMps2 -
+                expectedCombinedBrakeForce / 65000.0) < 1e-9,
+            "combined electric/pneumatic brake force telemetry did not match the per-car force sum");
 
         var vehicleController = new BveVehicleRuntimeController();
         var railStates = new List<BveRailState>
