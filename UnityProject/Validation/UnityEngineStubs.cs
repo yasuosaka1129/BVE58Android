@@ -292,6 +292,11 @@ namespace UnityEngine
         public bool HasProperty(string propertyName)
         {
             return propertyName == "_Glossiness" ||
+                propertyName == "_Smoothness" ||
+                propertyName == "_BaseColor" ||
+                propertyName == "_BaseMap" ||
+                propertyName == "_Surface" ||
+                propertyName == "_Blend" ||
                 propertyName == "_SpecColor" ||
                 propertyName == "_EmissionColor" ||
                 propertyName == "_Mode" ||
@@ -317,6 +322,7 @@ namespace UnityEngine
             Color value;
             return colors.TryGetValue(propertyName, out value) ? value : new Color();
         }
+        public void SetTexture(string propertyName, Texture texture) { mainTexture = texture; }
         public void EnableKeyword(string keyword) { keywords.Add(keyword); }
         public bool IsKeywordEnabled(string keyword) { return keywords.Contains(keyword); }
     }
