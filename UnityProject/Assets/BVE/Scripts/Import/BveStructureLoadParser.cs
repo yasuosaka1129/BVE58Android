@@ -128,7 +128,7 @@ public static class BveStructureLoadParser
         if (arguments.Count != 1) return false;
 
         string path;
-        if (!TryNormalizeModelPath(arguments[0], out path, out diagnostic))
+        if (!TryNormalizeModelPath(arguments[0], input.SourcePath, out path, out diagnostic))
         {
             diagnostic = FormatSource(input) + " " + diagnostic;
             return false;
@@ -355,7 +355,7 @@ public static class BveStructureLoadParser
         }
 
         string path;
-        if (!TryNormalizeModelPath(arguments[1], out path, out diagnostic))
+        if (!TryNormalizeModelPath(arguments[1], input.SourcePath, out path, out diagnostic))
         {
             diagnostic = FormatSource(input) + " " + diagnostic;
             return false;
@@ -426,6 +426,7 @@ public static class BveStructureLoadParser
 
     private static bool TryNormalizeModelPath(
         string raw,
+        string sourcePath,
         out string normalized,
         out string diagnostic)
     {
@@ -468,12 +469,32 @@ public static class BveStructureLoadParser
         // resolves them against the declaring Map/Structure List and rejects
         // only references that actually escape the selected Scenarios tree.
         if (!BveScenarioReferenceResolver.TryNormalizeReference(value, out normalized) ||
-            string.IsNullOrWhiteSpace(normalized))
+            string.IsNullOrWhiteSpace(normalized) ||
+            !IsReferenceWithinScenarios(sourcePath, normalized))
         {
-            diagnostic = "Structure.Load の model path が不正です。";
+            diagnostic = "Structure.Load の model path が不正、または Scenarios フォルダー外を指しています。";
             return false;
         }
         return true;
+    }
+
+    private static bool IsReferenceWithinScenarios(
+        string sourcePath, string reference)
+    {
+        string normalizedSource = string.Empty;
+        if (!string.IsNullOrWhiteSpace(sourcePath) &&
+            !BveScenarioReferenceResolver.TryNormalizeTreePath(
+                sourcePath, out normalizedSource))
+            return false;
+
+        int slash = normalizedSource.LastIndexOf('/');
+        string directory = slash < 0
+            ? string.Empty : normalizedSource.Substring(0, slash);
+        string combined = directory.Length == 0
+            ? reference : directory + "/" + reference;
+        string resolved;
+        return BveScenarioReferenceResolver.TryNormalizeTreePath(
+            combined, out resolved);
     }
 
     private static string FormatSource(BveStructureLoadInput input)
