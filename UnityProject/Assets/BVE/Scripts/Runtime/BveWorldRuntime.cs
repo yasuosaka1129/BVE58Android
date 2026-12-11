@@ -1592,11 +1592,25 @@ public sealed class BveWorldRuntime : MonoBehaviour
             {
                 BveVehicleConsistVisualRuntime consistVisual =
                     train.AddComponent<BveVehicleConsistVisualRuntime>();
-                if (consistVisual.ConfigureFromScenarioManifest(
-                    controller, scenarioTree, manifestPath, out manifestDiagnostic))
+                // Structure/FreeObj import has normally indexed this tree
+                // already. Reuse that index for the consist instead of walking
+                // every Scenarios document again on Android SAF.
+                System.Collections.Generic.ISet<string> sharedAssetPaths =
+                    object.ReferenceEquals(indexedScenarioTree, scenarioTree)
+                        ? scenarioAssetPathIndex : null;
+                bool vehicleModelConfigured = sharedAssetPaths != null
+                    ? consistVisual.ConfigureFromScenarioManifest(
+                        controller, scenarioTree, manifestPath,
+                        sharedAssetPaths, out manifestDiagnostic)
+                    : consistVisual.ConfigureFromScenarioManifest(
+                        controller, scenarioTree, manifestPath,
+                        out manifestDiagnostic);
+                if (vehicleModelConfigured)
                 {
                     loadResult.VehicleModelLoaded = true;
                     renderer.enabled = false;
+                    loadResult.Diagnostics.Add(
+                        "車両モデルは共有済みScenarios素材インデックスを使用して読み込みました。");
                 }
                 else if (!string.IsNullOrEmpty(manifestDiagnostic))
                 {
