@@ -6549,6 +6549,29 @@ internal static class Program
                 initialEmergencyReservoir &&
             state.Cars[0].BrakeCylinderPressurePa > 300000.0,
             "emergency brake did not use the car's separate emergency reservoir");
+
+        // The consist model copies every car state before advancing the next
+        // tick. An emergency-valve latch and its reset timer must survive that
+        // copy; otherwise the safety valve can silently unlatch between ticks.
+        config.EmergencyValveResetDelaySeconds = 2.0;
+        state = BveAirBrakeConsistModel.CreateInitialState(
+            config, 2, 20.0, 100.0);
+        state.Cars[0].EmergencyValveLatched = true;
+        state.Cars[0].EmergencyValveResetElapsedSeconds = 0.4;
+        state.Cars[0].BrakePipePressurePa =
+            config.BpInitialPressurePa *
+            config.EmergencyValveResetPressureRatio;
+        state.Cars[1].EmergencyValveLatched = false;
+        Assert(BveAirBrakeConsistModel.TryStep(
+            config, state, 0, false, 0.0, 0.0, 0.05,
+            out BveAirBrakeConsistPressureState copiedNext,
+            out result, out diagnostic),
+            "emergency-valve state-copy regression step failed: " + diagnostic);
+        Assert(copiedNext.Cars[0].EmergencyValveLatched &&
+            Math.Abs(copiedNext.Cars[0].EmergencyValveResetElapsedSeconds -
+                0.45) < 1e-6 &&
+            !copiedNext.Cars[1].EmergencyValveLatched,
+            "per-car emergency-valve latch or reset timer was lost during state copy");
     }
 
     private static void TestAirBrakePerCarForceAndMassCoupling()
