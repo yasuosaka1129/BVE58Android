@@ -444,6 +444,18 @@ public static class BveStructureModelLoader
                         parsedModels.Add(reference.ResolvedPath, parsed);
                     }
 
+                    // A pre-parsed model may have been produced by the
+                    // incremental worker. Preserve parser diagnostics for that
+                    // cached failure just as the synchronous path does.
+                    if (parsed == null || !parsed.IsValid)
+                    {
+                        if (parsed != null)
+                            result.Diagnostics.AddRange(parsed.Diagnostics);
+                        else
+                            result.Diagnostics.Add("Xモデルの解析結果がありません。");
+                        continue;
+                    }
+
                     var instances = new List<GameObject>();
                     for (int meshIndex = 0; meshIndex < parsed.Meshes.Count; meshIndex++)
                     {
@@ -762,6 +774,8 @@ public static class BveStructureModelLoader
         try
         {
             combinedRoot = new GameObject("BVE Structure Models");
+            var parsedModels = new Dictionary<string, BveXModel>(
+                StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<int, BveStructureLoadDeclaration> pair
                 in expanded.Declarations)
             {
