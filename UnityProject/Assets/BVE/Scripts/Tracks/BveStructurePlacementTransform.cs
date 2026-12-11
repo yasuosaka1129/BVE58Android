@@ -27,9 +27,14 @@ public static class BveStructurePlacementTransform
         }
         if (placement == null || !IsFinite(placement.TrackPosition) ||
             !IsFinite(placement.X) || !IsFinite(placement.Y) || !IsFinite(placement.Z) ||
-            !IsFinite(placement.Span) || placement.Span < 0.0)
+            !IsFinite(placement.Span) || placement.Span < 0.0 ||
+            (placement.HasBveOrientation &&
+                (!IsFinite(placement.RotationX) ||
+                 !IsFinite(placement.RotationY) ||
+                 !IsFinite(placement.RotationZ) ||
+                 placement.Tilt < 0 || placement.Tilt > 3)))
         {
-            diagnostic = "Structure.Put の配置値が不正です。";
+            diagnostic = "Structure.Put の座標・回転・tilt または span が不正です。";
             return false;
         }
 
