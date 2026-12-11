@@ -109,7 +109,9 @@ public sealed class BveAirBrakeConfiguration
             !IsFinite(BcApplyStartPa) || BcApplyStartPa < 0.0 ||
             !IsFinite(BcApplyStopPa) || BcApplyStopPa < 0.0 ||
             !IsFinite(BcReleaseStartPa) || BcReleaseStartPa < 0.0 ||
-            !IsFinite(BcReleaseStopPa) || BcReleaseStopPa < 0.0)
+            !IsFinite(BcReleaseStopPa) || BcReleaseStopPa < 0.0 ||
+            BcApplyStopPa > BcApplyStartPa ||
+            BcReleaseStopPa > BcReleaseStartPa)
         {
             diagnostic = "制動弁の速度、容積比または作動しきい値が不正です。";
             return false;
@@ -378,26 +380,34 @@ public static class BveAirBrakeModel
         }
 
         if (config.BlendMode == BveAirBrakeBlendMode.AirSupplement &&
-            targetBcPressure > 0.0)
+            targetBcPressure > 0.0 &&
+            electricBrakeForceN > 1.0 &&
+            speedKph >= config.RegenerationLimitKph)
         {
-            double friction = CalculateShoeFriction(
-                speedKph, config.BrakeShoeFrictionA,
-                config.BrakeShoeFrictionB, config.BrakeShoeFrictionC);
-            double requestedForce = targetBcPressure *
-                config.BrakePistonAreaM2 * friction * carCount;
-            if (requestedForce > 1e-6)
+            // The AirSupplement ShoeFriction coefficient is the value BVE
+            // uses to convert the measured electric-brake force into an
+            // equivalent cylinder-pressure contribution. The ordinary
+            // speed-dependent shoe-friction curve remains for actual wheel
+            // braking force below.
+            double blendArea = config.BrakePistonAreaM2 *
+                config.AirSupplementShoeFriction * carCount;
+            if (blendArea > 1e-9)
             {
-                double pneumaticShare = Math.Max(0.0,
-                    Math.Min(1.0, (requestedForce - electricBrakeForceN) /
-                        requestedForce));
-                targetBcPressure *= pneumaticShare;
+                double electricEquivalentPressure =
+                    electricBrakeForceN / blendArea;
+                targetBcPressure = Math.Max(
+                    config.BlendInitialPressurePa,
+                    targetBcPressure - electricEquivalentPressure);
             }
         }
         else if (config.BlendMode == BveAirBrakeBlendMode.LockoutValve &&
-            electricBrakeForceN > 1.0 && speedKph > config.RegenerationLimitKph)
+            electricBrakeForceN > 1.0 && speedKph >= config.RegenerationLimitKph)
         {
-            targetBcPressure = Math.Max(config.BlendInitialPressurePa,
-                targetBcPressure - config.BlendMaximumPressurePa);
+            // The lockout valve holds the initial fill pressure while the
+            // electric brake covers the pressure demand up to MaximumPressure.
+            // Any demand above that threshold becomes delayed pneumatic fill.
+            targetBcPressure = config.BlendInitialPressurePa +
+                Math.Max(0.0, targetBcPressure - config.BlendMaximumPressurePa);
         }
 
         targetBcPressure = Math.Max(0.0, Math.Min(
