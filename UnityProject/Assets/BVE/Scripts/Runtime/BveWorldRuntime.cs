@@ -6,8 +6,18 @@ using UnityEngine;
 /// Builds a simple two-rail preview mesh from one interpreted BVE rail alignment.
 /// This is a visualization scaffold, not the full BVE track-object renderer.
 /// </summary>
+/// <summary>
+/// Builds two continuous preview rails using an extruded rail-head, web and foot
+/// cross section. The geometry follows each BVE rail sample, including cant,
+/// curves and gradients; route-specific rail models can later replace this
+/// procedural fallback.
+/// </summary>
 public static class BveTrackRibbonMeshBuilder
 {
+    private const int CrossSectionPointCount = 12;
+    private const float RailHeadTopHeight = 0.16f;
+    private const float RailBaseDepth = 0.16f;
+
     public static bool TryBuild(
         BveTrackRailGeometry geometry,
         float gauge,
@@ -17,76 +27,123 @@ public static class BveTrackRibbonMeshBuilder
     {
         mesh = null;
         diagnostic = string.Empty;
-        if (geometry == null || geometry.Samples == null || geometry.Samples.Count < 2)
+        if (geometry == null || geometry.Samples == null ||
+            geometry.Samples.Count < 2)
         {
             diagnostic = "描画可能な Rail sample が2点以上ありません。";
             return false;
         }
         if (!IsFinite(gauge) || gauge <= 0f ||
-            !IsFinite(railTopWidth) || railTopWidth <= 0f || railTopWidth >= gauge)
+            !IsFinite(railTopWidth) || railTopWidth <= 0f ||
+            railTopWidth >= gauge)
         {
-            diagnostic = "軌間またはレール幅が不正です。";
+            diagnostic = "軌間またはレール頭部幅が不正です。";
             return false;
         }
 
-        var vertices = new List<Vector3>(geometry.Samples.Count * 4);
-        var uvs = new List<Vector2>(geometry.Samples.Count * 4);
-        var triangles = new List<int>((geometry.Samples.Count - 1) * 12);
-        float halfRail = railTopWidth * 0.5f;
+        int sampleCount = geometry.Samples.Count;
+        var vertices = new List<Vector3>(sampleCount * CrossSectionPointCount * 2);
+        var uvs = new List<Vector2>(sampleCount * CrossSectionPointCount * 2);
+        var triangles = new List<int>(
+            (sampleCount - 1) * CrossSectionPointCount * 2 * 6);
 
-        for (int i = 0; i < geometry.Samples.Count; i++)
+        float headHalfWidth = railTopWidth * 0.5f;
+        float webHalfWidth = Math.Max(railTopWidth * 0.22f, 0.012f);
+        float footHalfWidth = Math.Max(railTopWidth * 0.85f, 0.055f);
+        // Closed polygon, viewed from the front: foot -> web -> rounded-head
+        // outline. The narrow web and wider foot/head make the rail visibly
+        // three-dimensional instead of a pair of flat ribbons.
+        float[] lateral =
         {
-            BveRailSample sample = geometry.Samples[i];
+            -footHalfWidth, -footHalfWidth, -webHalfWidth, -webHalfWidth,
+            -headHalfWidth, -headHalfWidth, headHalfWidth, headHalfWidth,
+            webHalfWidth, webHalfWidth, footHalfWidth, footHalfWidth
+        };
+        float[] vertical =
+        {
+            -RailBaseDepth, -0.14f, -0.125f, -0.035f,
+            -0.025f, 0.0f, 0.0f, -0.025f,
+            -0.035f, -0.125f, -0.14f, -RailBaseDepth
+        };
+
+        for (int sampleIndex = 0; sampleIndex < sampleCount; sampleIndex++)
+        {
+            BveRailSample sample = geometry.Samples[sampleIndex];
             if (sample == null || !IsFinite(sample.TrackPosition) ||
-                !IsFinite(sample.Position.X) || !IsFinite(sample.Position.Y) ||
-                !IsFinite(sample.Position.Z) ||
-                !IsFinite(sample.Tangent.X) || !IsFinite(sample.Tangent.Y) ||
-                !IsFinite(sample.Tangent.Z) ||
-                !IsFinite(sample.Normal.X) || !IsFinite(sample.Normal.Y) ||
-                !IsFinite(sample.Normal.Z) ||
-                !IsFinite(sample.Binormal.X) || !IsFinite(sample.Binormal.Y) ||
-                !IsFinite(sample.Binormal.Z) ||
                 !FitsUnityFloat(sample.TrackPosition) ||
+                !IsFiniteVector(sample.Position) ||
+                !IsFiniteVector(sample.Tangent) ||
+                !IsFiniteVector(sample.Normal) ||
+                !IsFiniteVector(sample.Binormal) ||
                 !FitsUnityFloat(sample.Position.X) ||
                 !FitsUnityFloat(sample.Position.Y) ||
                 !FitsUnityFloat(sample.Position.Z) ||
                 !FitsUnityFloat(sample.Binormal.X) ||
                 !FitsUnityFloat(sample.Binormal.Y) ||
-                !FitsUnityFloat(sample.Binormal.Z))
-            {
-                diagnostic = "Rail sample にUnityのfloatで表現できない座標・距離・方向ベクトルがあります（項目 " + i + "）。";
-                return false;
-            }
-
-            if (sample.Tangent.Magnitude <= 1e-9 ||
+                !FitsUnityFloat(sample.Binormal.Z) ||
+                sample.Tangent.Magnitude <= 1e-9 ||
                 sample.Normal.Magnitude <= 1e-9 ||
                 sample.Binormal.Magnitude <= 1e-9)
             {
-                diagnostic = "Rail sample の方向ベクトルがゼロです（項目 " + i + "）。";
+                diagnostic = "Rail sample にUnityのfloatで表現できない座標・距離・方向ベクトルがあります（項目 " + sampleIndex + "）。";
+                return false;
+            }
+
+            if (sampleIndex > 0 &&
+                sample.TrackPosition <= geometry.Samples[sampleIndex - 1].TrackPosition)
+            {
+                diagnostic = "Rail sample の距離が昇順ではありません（項目 " + sampleIndex + "）。";
                 return false;
             }
 
             float sampleGauge = IsFinite(sample.Gauge) && sample.Gauge > 0.0
                 ? (float)sample.Gauge : gauge;
-            float sampleHalfGauge = sampleGauge * 0.5f;
-            BveRouteVector3 side = sample.Binormal.Normalized;
-            BveRouteVector3 center = sample.Position + sample.Normal * 0.16;
-            AddRailPair(vertices, uvs, center, side, -sampleHalfGauge, halfRail,
-                (float)sample.TrackPosition);
-            AddRailPair(vertices, uvs, center, side, sampleHalfGauge, halfRail,
-                (float)sample.TrackPosition);
-
-            if (i > 0)
+            if (!IsFinite(sampleGauge) || sampleGauge <= railTopWidth)
             {
-                int previous = (i - 1) * 4;
-                int current = i * 4;
-                AddQuad(triangles, previous, current);
-                AddQuad(triangles, previous + 2, current + 2);
+                diagnostic = "Rail sample の軌間がレール頭部幅以下です（項目 " + sampleIndex + "）。";
+                return false;
+            }
+
+            BveRouteVector3 side = sample.Binormal.Normalized;
+            BveRouteVector3 normal = sample.Normal.Normalized;
+            BveRouteVector3 topCenter =
+                sample.Position + normal * RailHeadTopHeight;
+            float halfGauge = sampleGauge * 0.5f;
+
+            AppendCrossSection(vertices, uvs, topCenter, side, normal,
+                -halfGauge, lateral, vertical, (float)(sample.TrackPosition / 10.0));
+            AppendCrossSection(vertices, uvs, topCenter, side, normal,
+                halfGauge, lateral, vertical, (float)(sample.TrackPosition / 10.0));
+
+            if (sampleIndex == 0) continue;
+            int previousSampleBase =
+                (sampleIndex - 1) * CrossSectionPointCount * 2;
+            int currentSampleBase =
+                sampleIndex * CrossSectionPointCount * 2;
+            for (int railIndex = 0; railIndex < 2; railIndex++)
+            {
+                int railOffset = railIndex * CrossSectionPointCount;
+                for (int pointIndex = 0;
+                    pointIndex < CrossSectionPointCount; pointIndex++)
+                {
+                    int nextPoint = (pointIndex + 1) % CrossSectionPointCount;
+                    int previous = previousSampleBase + railOffset + pointIndex;
+                    int current = currentSampleBase + railOffset + pointIndex;
+                    int currentNext = currentSampleBase + railOffset + nextPoint;
+                    int previousNext = previousSampleBase + railOffset + nextPoint;
+                    // Two triangles for each extruded cross-section edge.
+                    triangles.Add(previous);
+                    triangles.Add(current);
+                    triangles.Add(currentNext);
+                    triangles.Add(previous);
+                    triangles.Add(currentNext);
+                    triangles.Add(previousNext);
+                }
             }
         }
 
         mesh = new Mesh();
-        mesh.name = "BVE Track Preview Rail " + geometry.RailIndex;
+        mesh.name = "BVE Profiled Track Rails " + geometry.RailIndex;
         if (vertices.Count > 65535)
             mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
         mesh.SetVertices(vertices);
@@ -98,37 +155,38 @@ public static class BveTrackRibbonMeshBuilder
         return true;
     }
 
-    private static void AddRailPair(
+    private static void AppendCrossSection(
         List<Vector3> vertices,
         List<Vector2> uvs,
         BveRouteVector3 center,
         BveRouteVector3 side,
-        float lateralOffset,
-        float halfWidth,
-        float longitudinal)
+        BveRouteVector3 normal,
+        float railOffset,
+        float[] lateral,
+        float[] vertical,
+        float longitudinalUv)
     {
-        BveRouteVector3 railCenter = center + side * lateralOffset;
-        BveRouteVector3 a = railCenter + side * -halfWidth;
-        BveRouteVector3 b = railCenter + side * halfWidth;
-        vertices.Add(ToUnity(a));
-        vertices.Add(ToUnity(b));
-        uvs.Add(new Vector2(0f, longitudinal));
-        uvs.Add(new Vector2(1f, longitudinal));
-    }
-
-    private static void AddQuad(List<int> triangles, int previous, int current)
-    {
-        triangles.Add(previous);
-        triangles.Add(current);
-        triangles.Add(previous + 1);
-        triangles.Add(previous + 1);
-        triangles.Add(current);
-        triangles.Add(current + 1);
+        for (int pointIndex = 0;
+            pointIndex < CrossSectionPointCount; pointIndex++)
+        {
+            BveRouteVector3 point = center +
+                side * (railOffset + lateral[pointIndex]) +
+                normal * vertical[pointIndex];
+            vertices.Add(ToUnity(point));
+            uvs.Add(new Vector2(
+                (float)pointIndex / CrossSectionPointCount,
+                longitudinalUv));
+        }
     }
 
     private static Vector3 ToUnity(BveRouteVector3 value)
     {
         return new Vector3((float)value.X, (float)value.Y, (float)value.Z);
+    }
+
+    private static bool IsFiniteVector(BveRouteVector3 value)
+    {
+        return IsFinite(value.X) && IsFinite(value.Y) && IsFinite(value.Z);
     }
 
     private static bool FitsUnityFloat(double value)
@@ -147,11 +205,6 @@ public static class BveTrackRibbonMeshBuilder
     }
 }
 
-/// <summary>
-/// Creates simple, evenly spaced sleeper blocks along the primary route rail.
-/// This is procedural preview scenery; BVE sleeper definitions/materials are
-/// not yet interpreted.
-/// </summary>
 public static class BveTrackSleeperMeshBuilder
 {
     // Reuse the box topology for every sleeper. Allocating this 36-element
