@@ -54,6 +54,10 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     // Read-only electrical telemetry for cab instruments and diagnostic UI.
     // Power and electric-brake currents remain separate because their sign
     // convention depends on the vehicle's electrical system.
+    public bool HasCurrentTelemetrySource
+    {
+        get { return VehiclePerformance != null; }
+    }
     public bool HasPowerCurrent
     {
         get { return LastPowerSample != null; }
