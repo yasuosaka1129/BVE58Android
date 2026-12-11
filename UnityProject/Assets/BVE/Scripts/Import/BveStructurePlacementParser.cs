@@ -54,6 +54,8 @@ public static class BveStructurePlacementParser
 
         int? selectedStructure = null;
         int selectedRail = 0;
+        var activeRepeaters = new Dictionary<string, BveRepeaterPlacementState>(
+            StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < document.Commands.Count; i++)
         {
             BveRouteCommand command = document.Commands[i];
@@ -98,6 +100,57 @@ public static class BveStructurePlacementParser
                     StringComparison.OrdinalIgnoreCase))
             {
                 selectedStructure = null;
+                continue;
+            }
+
+            string repeaterKey;
+            string repeaterMethod;
+            if (TryGetKeyedMethod(command.CommandName, "Repeater",
+                out repeaterKey, out repeaterMethod))
+            {
+                if (string.Equals(repeaterMethod, "Begin",
+                    StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(repeaterMethod, "Begin0",
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    BveRepeaterPlacementState state;
+                    string repeaterDiagnostic;
+                    if (!TryParseRepeaterBegin(command, repeaterKey,
+                        repeaterMethod, out state, out repeaterDiagnostic))
+                    {
+                        result.Diagnostics.Add(Source(command) + " " + repeaterDiagnostic);
+                        continue;
+                    }
+                    if (activeRepeaters.ContainsKey(repeaterKey))
+                        result.Diagnostics.Add(Source(command) +
+                            " Repeater['" + repeaterKey + "'] は既に開始されています。");
+                    activeRepeaters[repeaterKey] = state;
+                }
+                else if (string.Equals(repeaterMethod, "End",
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    BveRepeaterPlacementState state;
+                    if (command.Arguments != null && command.Arguments.Count != 0)
+                    {
+                        result.Diagnostics.Add(Source(command) +
+                            " Repeater.End に引数は指定できません。");
+                    }
+                    else if (!activeRepeaters.TryGetValue(repeaterKey, out state))
+                    {
+                        result.Diagnostics.Add(Source(command) +
+                            " 対応する Repeater.Begin がありません: " + repeaterKey);
+                    }
+                    else
+                    {
+                        ExpandRepeater(state, command.TrackPosition, result);
+                        activeRepeaters.Remove(repeaterKey);
+                    }
+                }
+                else
+                {
+                    result.Diagnostics.Add(Source(command) +
+                        " 未対応の Repeater メソッドです: " + repeaterMethod);
+                }
                 continue;
             }
 
@@ -279,6 +332,182 @@ public static class BveStructurePlacementParser
         if (IsFinite(command.TrackPosition) && command.TrackPosition >= 0.0) return true;
         diagnostic = "路線距離が不正です。";
         return false;
+    }
+
+    private const int MaxExpandedRepeaterPlacements = 250000;
+
+    private sealed class BveRepeaterPlacementState
+    {
+        public string Key;
+        public string RailKey;
+        public double X, Y, Z, RotationX, RotationY, RotationZ;
+        public int Tilt;
+        public double Span, Interval, StartDistance;
+        public string SourcePath;
+        public int LineNumber;
+        public readonly List<string> StructureKeys = new List<string>();
+    }
+
+    private static bool TryParseRepeaterBegin(
+        BveRouteCommand command,
+        string repeaterKey,
+        string method,
+        out BveRepeaterPlacementState state,
+        out string diagnostic)
+    {
+        state = null;
+        diagnostic = string.Empty;
+        IList<string> args = command.Arguments;
+        bool begin0 = string.Equals(method, "Begin0",
+            StringComparison.OrdinalIgnoreCase);
+        int fixedCount = begin0 ? 4 : 10;
+        if (args == null || args.Count < fixedCount + 1)
+        {
+            diagnostic = begin0
+                ? "Repeater.Begin0 は trackKey,tilt,span,interval,structureKey... が必要です。"
+                : "Repeater.Begin は trackKey,x,y,z,rx,ry,rz,tilt,span,interval,structureKey... が必要です。";
+            return false;
+        }
+
+        string railKey = string.IsNullOrWhiteSpace(args[0]) ? "0" : args[0];
+        if (!TryReadKey(railKey, out railKey))
+        {
+            diagnostic = "Repeater の trackKey が不正です。";
+            return false;
+        }
+
+        double x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0;
+        int tilt;
+        double span, interval;
+        int tiltIndex = begin0 ? 1 : 7;
+        int spanIndex = begin0 ? 2 : 8;
+        int intervalIndex = begin0 ? 3 : 9;
+        if ((!begin0 &&
+                (!TryCoordinate(args[1], out x) ||
+                 !TryCoordinate(args[2], out y) ||
+                 !TryCoordinate(args[3], out z) ||
+                 !TryCoordinate(args[4], out rx) ||
+                 !TryCoordinate(args[5], out ry) ||
+                 !TryCoordinate(args[6], out rz))) ||
+            !int.TryParse(args[tiltIndex], NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out tilt) || tilt < 0 || tilt > 3 ||
+            !TryCoordinate(args[spanIndex], out span) || span < 0 ||
+            !TryCoordinate(args[intervalIndex], out interval) || interval <= 0)
+        {
+            diagnostic = "Repeater の座標、回転、tilt、span または interval が不正です。";
+            return false;
+        }
+
+        var keys = new List<string>();
+        for (int i = fixedCount; i < args.Count; i++)
+        {
+            string key;
+            if (!TryReadKey(args[i], out key))
+            {
+                diagnostic = "Repeater の structureKey が空か不正です。";
+                return false;
+            }
+            keys.Add(key);
+        }
+
+        if (!IsFinite(command.TrackPosition) || command.TrackPosition < 0)
+        {
+            diagnostic = "Repeater.Begin の路線距離が不正です。";
+            return false;
+        }
+
+        state = new BveRepeaterPlacementState
+        {
+            Key = repeaterKey,
+            RailKey = railKey,
+            X = x, Y = y, Z = z,
+            RotationX = rx, RotationY = ry, RotationZ = rz,
+            Tilt = tilt,
+            Span = span,
+            Interval = interval,
+            StartDistance = command.TrackPosition,
+            SourcePath = command.SourcePath ?? string.Empty,
+            LineNumber = command.LineNumber
+        };
+        state.StructureKeys.AddRange(keys);
+        return true;
+    }
+
+    private static void ExpandRepeater(
+        BveRepeaterPlacementState state,
+        double endDistance,
+        BveStructurePlacementCatalog result)
+    {
+        if (state == null) return;
+        if (!IsFinite(endDistance) || endDistance < state.StartDistance)
+        {
+            result.Diagnostics.Add("[line " + state.LineNumber +
+                "] Repeater.End の距離が Begin より前か不正です。");
+            return;
+        }
+
+        double countValue = Math.Floor(
+            (endDistance - state.StartDistance) / state.Interval) + 1.0;
+        if (!IsFinite(countValue) || countValue < 1 ||
+            countValue > MaxExpandedRepeaterPlacements ||
+            result.Placements.Count + countValue > MaxExpandedRepeaterPlacements)
+        {
+            result.Diagnostics.Add("[line " + state.LineNumber +
+                "] Repeater の展開数が上限 " +
+                MaxExpandedRepeaterPlacements + " 件を超えるためスキップしました。");
+            return;
+        }
+
+        int count = (int)countValue;
+        for (int i = 0; i < count; i++)
+        {
+            double distance = state.StartDistance + state.Interval * i;
+            if (!IsFinite(distance) || distance > endDistance + 1e-7) break;
+
+            // BVE cycles the supplied structure keys according to the absolute
+            // interval index along the route, rather than restarting at key 1
+            // whenever a Repeater.Begin command is encountered.
+            double intervalIndex = Math.Floor(distance / state.Interval + 1e-9);
+            int keyIndex = (int)(intervalIndex % state.StructureKeys.Count);
+            result.Placements.Add(new BveStructurePlacement
+            {
+                StructureKey = state.StructureKeys[keyIndex],
+                RailKey = state.RailKey,
+                X = state.X, Y = state.Y, Z = state.Z,
+                RotationX = state.RotationX,
+                RotationY = state.RotationY,
+                RotationZ = state.RotationZ,
+                Tilt = state.Tilt,
+                HasBveOrientation = true,
+                Span = state.Span,
+                TrackPosition = distance,
+                SourcePath = state.SourcePath,
+                LineNumber = state.LineNumber
+            });
+        }
+    }
+
+    private static bool TryGetKeyedMethod(
+        string commandName, string prefix, out string key, out string method)
+    {
+        key = null;
+        method = null;
+        if (string.IsNullOrWhiteSpace(commandName)) return false;
+        string value = commandName.Trim();
+        string token = prefix + "[";
+        if (!value.StartsWith(token, StringComparison.OrdinalIgnoreCase))
+            return false;
+        int close = value.IndexOf(']', token.Length);
+        if (close <= token.Length || close + 2 >= value.Length ||
+            value[close + 1] != '.')
+            return false;
+        key = value.Substring(token.Length, close - token.Length).Trim();
+        if (key.Length >= 2 &&
+            ((key[0] == '"' && key[key.Length - 1] == '"') ||
+             (key[0] == '\'' && key[key.Length - 1] == '\''))
+            key = key.Substring(1, key.Length - 2);
+        method = value.Substring(close + 2).Trim();
+        return key.Length > 0 && key.Length <= 256 && method.Length > 0;
     }
 
     private static bool TryGetModernStructureMethod(
