@@ -1217,26 +1217,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             toolkitStatusLabel.style.maxWidth = new Length(55, LengthUnit.Percent);
             toolkitHudRoot.Add(toolkitStatusLabel);
 
-            var controls = new VisualElement();
-            controls.style.position = Position.Absolute;
-            controls.style.left = 12;
-            controls.style.right = 12;
-            controls.style.bottom = 10;
-            controls.style.flexDirection = FlexDirection.Row;
-            controls.style.justifyContent = Justify.Center;
-            controls.style.alignItems = Align.Center;
-            controls.style.backgroundColor = new Color(0.02f, 0.035f, 0.05f, 0.72f);
-
-            controls.Add(BveRuntimeUiToolkit.CreateButton("P ＋", () => ChangePower(1)));
-            controls.Add(BveRuntimeUiToolkit.CreateButton("P －", () => ChangePower(-1)));
-            controls.Add(BveRuntimeUiToolkit.CreateButton("B ＋", () => ChangeBrake(1)));
-            controls.Add(BveRuntimeUiToolkit.CreateButton("B －", () => ChangeBrake(-1)));
-            controls.Add(BveRuntimeUiToolkit.CreateButton("運転台/車外", () =>
-            {
-                cabView = !cabView;
-                UpdateToolkitHud();
-            }));
-            toolkitHudRoot.Add(controls);
+            // The five bottom touch buttons were removed from the gameplay HUD.
 
             // Visual-only side labels; the existing multi-touch swipe reader
             // continues to process the actual left/right lever gestures.
@@ -1415,19 +1396,6 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
         if (cabView)
             DrawCabInstrumentPanel();
-
-        if (!wideLayout)
-        {
-            // Keep the existing five-button layout on standard and portrait screens.
-            float buttonWidth = Mathf.Max(44f, (viewportWidth - 48f) / 5f);
-            float buttonY = Screen.height - 78f;
-            float buttonHeight = 64f;
-            if (GUI.Button(new Rect(8f, buttonY, buttonWidth, buttonHeight), "P +")) ChangePower(1);
-            if (GUI.Button(new Rect(16f + buttonWidth, buttonY, buttonWidth, buttonHeight), "P -")) ChangePower(-1);
-            if (GUI.Button(new Rect(24f + buttonWidth * 2f, buttonY, buttonWidth, buttonHeight), "B +")) ChangeBrake(1);
-            if (GUI.Button(new Rect(32f + buttonWidth * 3f, buttonY, buttonWidth, buttonHeight), "B -")) ChangeBrake(-1);
-            if (GUI.Button(new Rect(40f + buttonWidth * 4f, buttonY, buttonWidth, buttonHeight), cabView ? "車外視点" : "運転台")) cabView = !cabView;
-        }
 
         if (!string.IsNullOrEmpty(lastDiagnostic))
             GUI.Label(new Rect(8f, 108f, viewportWidth - 16f, 36f), lastDiagnostic);
