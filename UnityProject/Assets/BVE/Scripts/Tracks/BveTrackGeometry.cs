@@ -221,7 +221,7 @@ public static class BveTrackGeometryBuilder
                     if (!IsFinite(maximumCurvature))
                         return Fail(geometry, "曲線半径が小さすぎるため計算できません。");
 
-                    const double maximumIntegrationDistance = 1.0;
+                    const double maximumIntegrationDistance = 0.25;
                     const double maximumHeadingStep = 0.004363323129985824;
                     double distanceSteps = Math.Ceiling(
                         step / maximumIntegrationDistance);
