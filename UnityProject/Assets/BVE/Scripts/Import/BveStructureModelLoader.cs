@@ -224,6 +224,20 @@ public static class BveStructureModelLoader
         int onlyMeshIndex,
         IDictionary<string, Texture2D> textureCache)
     {
+        return Load(catalog, scenarioTree, indexedPaths, parsedModelCache,
+            onlyMeshIndex, -1, -1, textureCache);
+    }
+
+    public static BveStructureModelLoadResult Load(
+        BveStructureLoadCatalog catalog,
+        IBveScenarioTree scenarioTree,
+        ISet<string> indexedPaths,
+        IDictionary<string, BveXModel> parsedModelCache,
+        int onlyMeshIndex,
+        int chunkFirstFace,
+        int chunkEndFace,
+        IDictionary<string, Texture2D> textureCache)
+    {
         var result = new BveStructureModelLoadResult();
         if (catalog == null)
         {
@@ -489,9 +503,25 @@ public static class BveStructureModelLoader
                     {
                         if (onlyMeshIndex >= 0 && meshIndex != onlyMeshIndex)
                             continue;
+                        BveXMesh sourceMesh = parsed.Meshes[meshIndex];
+                        BveXMesh meshToBuild = sourceMesh;
+                        if (chunkFirstFace >= 0)
+                        {
+                            meshToBuild = CreateMeshFaceChunk(
+                                sourceMesh, chunkFirstFace, chunkEndFace);
+                            if (meshToBuild == null)
+                            {
+                                result.Diagnostics.Add("Mesh " + meshIndex +
+                                    " の面範囲が不正です。");
+                                continue;
+                            }
+                        }
+                        string meshObjectName = "Structure " + pair.Key +
+                            " Mesh " + meshIndex;
+                        if (chunkFirstFace >= 0)
+                            meshObjectName += " Faces " + chunkFirstFace + "-" + chunkEndFace;
                         BveXUnityModelResult model = BveXUnityModelFactory.Create(
-                            parsed.Meshes[meshIndex],
-                            "Structure " + pair.Key + " Mesh " + meshIndex);
+                            meshToBuild, meshObjectName);
                         result.Diagnostics.AddRange(model.Diagnostics);
                         if (!model.IsValid || model.GameObject == null)
                             continue;
@@ -507,7 +537,6 @@ public static class BveStructureModelLoader
                                 result.Materials.Add(ownedMaterial);
                         }
 
-                        BveXMesh sourceMesh = parsed.Meshes[meshIndex];
                         for (int materialIndex = 0;
                             materialIndex < sourceMesh.Materials.Count &&
                             materialIndex < model.Materials.Count;
@@ -993,6 +1022,78 @@ public static class BveStructureModelLoader
                 DestroyOwnedResources(result);
             }
         }
+    }
+
+    private const int MaxIncrementalMeshChunkCorners = 16384;
+
+    private static List<int[]> BuildIncrementalMeshFaceRanges(BveXMesh source)
+    {
+        var ranges = new List<int[]>();
+        int faceCount = source == null || source.Faces == null
+            ? 0 : source.Faces.Count;
+        if (faceCount == 0)
+        {
+            ranges.Add(new[] { 0, 0 });
+            return ranges;
+        }
+
+        int firstFace = 0;
+        int cornerCount = 0;
+        for (int faceIndex = 0; faceIndex < faceCount; faceIndex++)
+        {
+            int[] face = source.Faces[faceIndex];
+            int faceCorners = face == null ? 0 : face.Length;
+            if (faceIndex > firstFace &&
+                cornerCount + faceCorners > MaxIncrementalMeshChunkCorners)
+            {
+                ranges.Add(new[] { firstFace, faceIndex });
+                firstFace = faceIndex;
+                cornerCount = 0;
+            }
+            cornerCount += faceCorners;
+            if (cornerCount >= MaxIncrementalMeshChunkCorners)
+            {
+                ranges.Add(new[] { firstFace, faceIndex + 1 });
+                firstFace = faceIndex + 1;
+                cornerCount = 0;
+            }
+        }
+        if (firstFace < faceCount)
+            ranges.Add(new[] { firstFace, faceCount });
+        return ranges;
+    }
+
+    private static BveXMesh CreateMeshFaceChunk(
+        BveXMesh source, int firstFace, int endFace)
+    {
+        if (source == null || source.Faces == null || firstFace < 0 ||
+            endFace < firstFace || endFace > source.Faces.Count)
+            return null;
+
+        var chunk = new BveXMesh
+        {
+            Name = source.Name,
+            Vertices = source.Vertices,
+            Normals = source.Normals,
+            TextureCoordinates = source.TextureCoordinates,
+            Materials = source.Materials
+        };
+        for (int faceIndex = firstFace; faceIndex < endFace; faceIndex++)
+        {
+            chunk.Faces.Add(source.Faces[faceIndex]);
+            if (source.FaceNormals != null && source.FaceNormals.Count > 0)
+            {
+                if (faceIndex >= source.FaceNormals.Count) return null;
+                chunk.FaceNormals.Add(source.FaceNormals[faceIndex]);
+            }
+            if (source.FaceMaterialIndices != null &&
+                source.FaceMaterialIndices.Count > 0)
+            {
+                if (faceIndex >= source.FaceMaterialIndices.Count) return null;
+                chunk.FaceMaterialIndices.Add(source.FaceMaterialIndices[faceIndex]);
+            }
+        }
+        return chunk;
     }
 
     private static void MergeIncrementalPart(
