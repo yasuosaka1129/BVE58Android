@@ -85,7 +85,9 @@ public sealed class BveAirBrakeConfiguration
     public bool IsValid(out string diagnostic)
     {
         diagnostic = string.Empty;
-        if (BrakeNotchCount < 1 || BrakeNotchCount > 64 ||
+        if (!Enum.IsDefined(typeof(BveAirBrakeType), Type) ||
+            !Enum.IsDefined(typeof(BveAirBrakeBlendMode), BlendMode) ||
+            BrakeNotchCount < 1 || BrakeNotchCount > 64 ||
             !IsFinite(MaximumPressurePa) || MaximumPressurePa <= 0.0 ||
             MaximumPressurePa > 2000000.0 ||
             !IsFinite(BpInitialPressurePa) || BpInitialPressurePa <= 0.0 ||
@@ -141,7 +143,7 @@ public sealed class BveAirBrakeConfiguration
             !IsFinite(AirSupplementShoeFriction) || AirSupplementShoeFriction < 0.0 ||
             (BlendMode == BveAirBrakeBlendMode.AirSupplement &&
              AirSupplementShoeFriction <= 0.0) ||
-            (BlendMode == BveAirBrakeBlendMode.LockoutValve &&
+            (BlendMode != BveAirBrakeBlendMode.None &&
              BlendMaximumPressurePa <= 0.0) ||
             BlendInitialPressurePa > MaximumPressurePa)
         {
@@ -398,8 +400,9 @@ public static class BveAirBrakeModel
                 config.AirSupplementShoeFriction * carCount;
             if (blendArea > 1e-9)
             {
-                double electricEquivalentPressure =
-                    electricBrakeForceN / blendArea;
+                double electricEquivalentPressure = Math.Min(
+                    config.BlendMaximumPressurePa,
+                    electricBrakeForceN / blendArea);
                 targetBcPressure = Math.Max(
                     config.BlendInitialPressurePa,
                     targetBcPressure - electricEquivalentPressure);
