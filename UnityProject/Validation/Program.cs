@@ -2119,6 +2119,46 @@ internal static class Program
             UnityEngine.Object.Destroy(incrementalFreeObj.Root);
         BveStructureModelLoader.DestroyOwnedResources(incrementalFreeObj);
 
+        // A padded but valid large text .x file crosses the incremental
+        // worker-parse threshold. Give the worker time between coroutine
+        // advances, then verify the parsed cache still reaches Unity import.
+        var largeModelTree = new InMemoryScenarioTree();
+        largeModelTree.Add(
+            "Scenery/LargePlatform.x", fixture + "//" + new string('x', 300000));
+        var largeModelCatalog = new BveStructureLoadCatalog();
+        largeModelCatalog.Declarations[31] = new BveStructureLoadDeclaration
+        {
+            Index = 31,
+            ModelPath = "LargePlatform.x",
+            SourcePath = "Scenery/route.map"
+        };
+        BveStructureModelLoadResult largeModelResult = null;
+        System.Collections.IEnumerator largeModelRoutine =
+            BveStructureModelLoader.LoadIncrementally(
+                largeModelCatalog, largeModelTree, null,
+                delegate { },
+                delegate(BveStructureModelLoadResult value)
+                {
+                    largeModelResult = value;
+                });
+        int largeModelYields = 0;
+        while (largeModelRoutine.MoveNext())
+        {
+            largeModelYields++;
+            System.Threading.Thread.Sleep(1);
+        }
+        Assert(largeModelResult != null && largeModelResult.IsValid &&
+            largeModelResult.Models.ContainsKey(31) &&
+            largeModelResult.Models[31].Count == 1 && largeModelYields >= 1,
+            "large incremental .x model was not imported: valid=" +
+            (largeModelResult != null && largeModelResult.IsValid) +
+            ", yields=" + largeModelYields + ", diagnostics=" +
+            (largeModelResult == null ? "no result" :
+                string.Join(" | ", largeModelResult.Diagnostics.ToArray())));
+        if (largeModelResult != null && largeModelResult.Root != null)
+            UnityEngine.Object.Destroy(largeModelResult.Root);
+        BveStructureModelLoader.DestroyOwnedResources(largeModelResult);
+
         byte[] truncatedBinary = CreateBinaryXFixture(false);
         Array.Resize(ref truncatedBinary, truncatedBinary.Length - 3);
         BveXModel truncated = BveXModelParser.Parse(truncatedBinary);
