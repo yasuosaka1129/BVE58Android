@@ -2817,10 +2817,21 @@ internal static class Program
         Assert(mesh.Uvs.Count == mesh.Vertices.Count,
             "profiled rails did not provide UV coordinates for every cross-section point");
 
-        float headWidth = (mesh.Vertices[6] - mesh.Vertices[5]).magnitude;
-        float footWidth = (mesh.Vertices[11] - mesh.Vertices[0]).magnitude;
-        float railCenterSeparation =
-            (mesh.Vertices[12] - mesh.Vertices[0]).magnitude;
+        float headDx = mesh.Vertices[6].x - mesh.Vertices[5].x;
+        float headDy = mesh.Vertices[6].y - mesh.Vertices[5].y;
+        float headDz = mesh.Vertices[6].z - mesh.Vertices[5].z;
+        float headWidth = (float)Math.Sqrt(
+            headDx * headDx + headDy * headDy + headDz * headDz);
+        float footDx = mesh.Vertices[11].x - mesh.Vertices[0].x;
+        float footDy = mesh.Vertices[11].y - mesh.Vertices[0].y;
+        float footDz = mesh.Vertices[11].z - mesh.Vertices[0].z;
+        float footWidth = (float)Math.Sqrt(
+            footDx * footDx + footDy * footDy + footDz * footDz);
+        float gaugeDx = mesh.Vertices[12].x - mesh.Vertices[0].x;
+        float gaugeDy = mesh.Vertices[12].y - mesh.Vertices[0].y;
+        float gaugeDz = mesh.Vertices[12].z - mesh.Vertices[0].z;
+        float railCenterSeparation = (float)Math.Sqrt(
+            gaugeDx * gaugeDx + gaugeDy * gaugeDy + gaugeDz * gaugeDz);
         Assert(Math.Abs(headWidth - railHeadWidth) < 1e-5f &&
             footWidth > headWidth &&
             Math.Abs(railCenterSeparation - (float)geometry.Samples[0].Gauge) < 1e-4f,
