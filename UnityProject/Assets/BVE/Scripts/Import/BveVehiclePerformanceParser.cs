@@ -430,24 +430,36 @@ public static class BveVehiclePerformanceLoader
             }
         }
 
-        var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
+        List<BveResolvedReference> resolved;
+        IBveScenarioSelectiveTree selectiveTree = tree as IBveScenarioSelectiveTree;
+        if (selectiveTree != null)
         {
-            foreach (string path in tree.EnumerateFilesRecursively())
+            // Resolve only the declared performance-table files. On Android,
+            // walking every folder in Scenarios here can stall the launch UI.
+            resolved = BveScenarioReferenceResolver.Resolve(
+                normalized, references, selectiveTree);
+        }
+        else
+        {
+            var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
             {
-                string item;
-                if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out item))
-                    available.Add(item);
+                foreach (string path in tree.EnumerateFilesRecursively())
+                {
+                    string item;
+                    if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out item))
+                        available.Add(item);
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            result.Diagnostics.Add("Scenarios 内のファイル一覧を取得できません: " + ex.Message);
-            return result;
-        }
+            catch (Exception ex)
+            {
+                result.Diagnostics.Add("Scenarios 内のファイル一覧を取得できません: " + ex.Message);
+                return result;
+            }
 
-        List<BveResolvedReference> resolved =
-            BveScenarioReferenceResolver.Resolve(normalized, references, available);
+            resolved = BveScenarioReferenceResolver.Resolve(
+                normalized, references, available);
+        }
         for (int i = 0; i < resolved.Count && i < referenceKeys.Count; i++)
         {
             BveResolvedReference reference = resolved[i];
