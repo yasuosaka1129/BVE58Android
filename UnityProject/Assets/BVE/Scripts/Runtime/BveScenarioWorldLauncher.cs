@@ -313,7 +313,12 @@ public static class BveScenarioWorldLauncher
                 scenarioTree,
                 delegate(int done, int total)
                 {
-                    float fraction = total <= 0 ? 1f : (float)done / total;
+                    if (total <= 0)
+                    {
+                        progress("Scenarios素材を検索中 (" + done + "件)", 72f);
+                        return;
+                    }
+                    float fraction = (float)done / total;
                     int percent = (int)(fraction * 100f);
                     progress("ストラクチャ配置中 (" + percent + "%)",
                         72f + fraction * 8f);
@@ -379,7 +384,12 @@ public static class BveScenarioWorldLauncher
                 scenarioTree,
                 delegate(int done, int total)
                 {
-                    float fraction = total <= 0 ? 1f : (float)done / total;
+                    if (total <= 0)
+                    {
+                        progress("Scenarios素材を検索中 (" + done + "件)", 91f);
+                        return;
+                    }
+                    float fraction = (float)done / total;
                     int percent = (int)(fraction * 100f);
                     progress("FreeObj配置中 (" + percent + "%)",
                         91f + fraction * 3f);
