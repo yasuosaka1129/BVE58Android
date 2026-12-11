@@ -533,14 +533,14 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         float panelWidth = GameplayViewportWidth - 16f;
         if (panelWidth > 340f) panelWidth = 340f;
         float panelX = (GameplayViewportWidth - panelWidth) * 0.5f;
-        float panelY = Screen.height - 180f;
+        float panelY = Screen.height - 224f;
         double speedMps = controller.MotionState.SpeedMps;
         if (speedMps < 0.0) speedMps = -speedMps;
         float speedKmh = (float)(speedMps * 3.6);
         string panelTitle = panel2Config == null
             ? "運転台計器（基本表示）"
             : "運転台計器（Panel2画像未読込）";
-        GUI.Box(new Rect(panelX, panelY, panelWidth, 110f), panelTitle);
+        GUI.Box(new Rect(panelX, panelY, panelWidth, 154f), panelTitle);
         GUI.Label(new Rect(panelX + 10f, panelY + 22f, panelWidth - 20f, 20f),
             "速度計  " + FormatInstrumentValue(speedKmh, "km/h", 160f));
         GUI.Label(new Rect(panelX + 10f, panelY + 42f, panelWidth - 20f, 18f),
@@ -562,13 +562,38 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             : "制動力 --";
         GUI.Label(new Rect(panelX + 10f, panelY + 78f, panelWidth - 20f, 16f),
             accelerationText + "   " + brakeForceText);
+        GUI.Label(new Rect(panelX + 10f, panelY + 96f, panelWidth - 20f, 18f),
+            BuildAirBrakePressureStatusLine("bc", "bp", "mr"));
+        GUI.Label(new Rect(panelX + 10f, panelY + 114f, panelWidth - 20f, 18f),
+            BuildAirBrakePressureStatusLine("sap", "er", null));
         if (panel2Config != null)
-            GUI.Label(new Rect(panelX + 10f, panelY + 94f, panelWidth - 20f, 16f),
+            GUI.Label(new Rect(panelX + 10f, panelY + 134f, panelWidth - 20f, 16f),
                 "Panel2要素 " + panel2Config.Elements.Count + " 件 / X解像度 " +
                 panel2Config.Width);
         if (!string.IsNullOrEmpty(panelTextureDiagnostic))
-            GUI.Label(new Rect(panelX + 8f, panelY + 112f,
+            GUI.Label(new Rect(panelX + 8f, panelY + 154f,
                 panelWidth - 16f, 52f), panelTextureDiagnostic);
+    }
+
+    private string BuildAirBrakePressureStatusLine(
+        string first, string second, string third)
+    {
+        string line = FormatAirBrakePressure(first);
+        if (!string.IsNullOrEmpty(second))
+            line += "   " + FormatAirBrakePressure(second);
+        if (!string.IsNullOrEmpty(third))
+            line += "   " + FormatAirBrakePressure(third);
+        return line;
+    }
+
+    private string FormatAirBrakePressure(string subject)
+    {
+        double pressure;
+        if (controller == null ||
+            !controller.TryGetAirBrakePressureKPa(subject, out pressure))
+            return subject.ToUpperInvariant() + " --";
+        return subject.ToUpperInvariant() + " " +
+            pressure.ToString("0.0") + " kPa";
     }
 
     private static bool IsPanelNightTime()
@@ -1054,6 +1079,16 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
         double baseValue;
         if (key == "true") baseValue = 1.0;
+        else if (key == "bc" || key == "bp" || key == "mr" ||
+            key == "sap" || key == "er")
+        {
+            if (controller == null ||
+                !controller.TryGetAirBrakePressureKPa(key, out baseValue))
+            {
+                RecordUnavailablePanelSubject(key);
+                return false;
+            }
+        }
         else if (key == "kmph" || key == "mph")
         {
             if (!TryGetPanelMotionSubjectValue(
