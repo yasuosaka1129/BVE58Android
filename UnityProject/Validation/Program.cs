@@ -220,8 +220,18 @@ internal static class Program
         BvePanel2ConfigDocument parsed = BvePanel2ConfigParser.Parse("Train/panel2.cfg", config);
         Assert(parsed.IsValid, "valid Panel2.cfg was rejected");
         Assert(parsed.Width == 1024 && parsed.Height == 768 &&
+            parsed.HasExplicitResolutionHeight &&
             parsed.TransparentColor == "FF00FF",
-            "Panel2 X resolution or global transparent color was not parsed");
+            "Panel2 two-value compatibility resolution or global transparent color was not parsed");
+
+        BvePanel2ConfigDocument standardResolution = BvePanel2ConfigParser.Parse(
+            "Train/panel2.cfg",
+            "BveTs Instrument Panel 2.01:utf-8\n[This]\nResolution = 1024\n");
+        Assert(standardResolution.IsValid &&
+            standardResolution.Width == 1024 &&
+            standardResolution.Height == 0 &&
+            !standardResolution.HasExplicitResolutionHeight,
+            "BVE standard single-value horizontal Panel2 resolution was rejected");
         Assert(parsed.Elements.Count == 3, "Panel2 elements were not parsed");
         Assert(parsed.Elements[0].HasOrigin,
             "Panel2 explicitly configured needle Origin was not recorded");
@@ -252,11 +262,11 @@ internal static class Program
 
         BvePanel2ConfigDocument invalidResolution = BvePanel2ConfigParser.Parse(
             "Train/panel2.cfg",
-            "BveTs Instrument Panel 2.01:utf-8\n[This]\nResolution = 1024\n");
+            "BveTs Instrument Panel 2.01:utf-8\n[This]\nResolution = 1024, 0\n");
         Assert(!invalidResolution.IsValid &&
             invalidResolution.Diagnostics.Exists(delegate(string item)
             { return item.IndexOf("Resolution", StringComparison.OrdinalIgnoreCase) >= 0; }),
-            "Panel2 Resolution without both width and height was accepted");
+            "Panel2 compatibility resolution with a zero height was accepted");
 
         string configWithoutNeedleOrigin = config.Replace(
             "Origin = 12, 48\n", string.Empty);
@@ -320,17 +330,14 @@ internal static class Program
             true, 0.0, false, 0.0, out missingCurrent),
             "Panel2 ammeter did not handle coasting or missing telemetry safely");
         Assert(BveDrivingInputRuntime.TryGetPanelMotionSubjectValue(
-            "ms", -10.0, true, -1.25, out double speedMs) &&
-            Math.Abs(speedMs - 10.0) < 1e-9 &&
-            BveDrivingInputRuntime.TryGetPanelMotionSubjectValue(
-                "kmph", 10.0, true, 0.0, out double speedKmph) &&
+            "kmph", -10.0, out double speedKmph) &&
             Math.Abs(speedKmph - 36.0) < 1e-9 &&
             BveDrivingInputRuntime.TryGetPanelMotionSubjectValue(
-                "acc", 10.0, true, -1.25, out double acceleration) &&
-            Math.Abs(acceleration + 1.25) < 1e-9 &&
+                "mph", 10.0, out double speedMph) &&
+            Math.Abs(speedMph - 22.369362920544) < 1e-9 &&
             !BveDrivingInputRuntime.TryGetPanelMotionSubjectValue(
-                "acc", 10.0, false, 0.0, out double ignoredAcceleration),
-            "Panel2 ms/kmph/acc subjects did not return live motion telemetry");
+                "bc", 10.0, out double ignoredPressure),
+            "Panel2 speed subject mapping or unknown-subject rejection failed");
         Assert(Math.Abs(BveDrivingInputRuntime.MetersPerSecondToMilesPerHour(10.0) -
             22.369362920544) < 1e-9 &&
             BveDrivingInputRuntime.MetersPerSecondToMilesPerHour(-10.0) > 22.36 &&
