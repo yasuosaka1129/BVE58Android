@@ -62,6 +62,7 @@ internal static class Program
             TestVehicleParametersParser();
             TestAirBrakePressureModel();
             TestAirBrakeConsistPressurePropagation();
+            TestAirBrakePerCarDistributorAndReservoirs();
             TestVehicleControllerPneumaticIntegration();
             TestVehicleConsistLayout();
             TestVehicleModelManifest();
@@ -6441,6 +6442,110 @@ internal static class Program
             ecbNext.Cars[2].BrakeCylinderPressurePa > 0.0 &&
             ecbResult.MaximumCommandPropagationDelaySeconds == 0.0,
             "Ecb electric brake command was incorrectly delayed along the pneumatic consist");
+    }
+
+    private static void TestAirBrakePerCarDistributorAndReservoirs()
+    {
+        var config = new BveAirBrakeConfiguration
+        {
+            Type = BveAirBrakeType.Automatic,
+            BrakeNotchCount = 4,
+            MaximumPressurePa = 400000.0,
+            BpInitialPressurePa = 500000.0,
+            LeverDelaySeconds = 0.0,
+            ErApplySpeed = 1000.0,
+            ErReleaseSpeed = 1000.0,
+            ErRapidReleaseSpeed = 1500.0,
+            BpApplySpeed = 1000.0,
+            BpReleaseSpeed = 1000.0,
+            BpRapidReleaseSpeed = 1500.0,
+            BcApplySpeed = 1000.0,
+            BcReleaseSpeed = 1000.0,
+            BcApplyStartPa = 0.0,
+            BcApplyStopPa = 0.0,
+            BcReleaseStartPa = 0.0,
+            BcReleaseStopPa = 0.0
+        };
+        BveAirBrakeConsistPressureState state =
+            BveAirBrakeConsistModel.CreateInitialState(
+                config, 3, 20.0, 100.0);
+        Assert(state != null &&
+            Math.Abs(state.Cars[0].AuxiliaryReservoirPressurePa - 500000.0) < 1e-6 &&
+            Math.Abs(state.Cars[1].EmergencyReservoirPressurePa - 500000.0) < 1e-6,
+            "automatic brake did not initialize independent per-car reservoirs");
+
+        BveAirBrakeConsistStepResult result = null;
+        string diagnostic;
+        for (int i = 0; i < 3; i++)
+        {
+            Assert(BveAirBrakeConsistModel.TryStep(
+                config, state, 4, false, 0.0, 35.0, 0.05,
+                out BveAirBrakeConsistPressureState next,
+                out result, out diagnostic),
+                "per-car distributor service application failed: " + diagnostic);
+            state = next;
+        }
+
+        Assert(state.Cars[0].BrakePipePressurePa < 500000.0 &&
+            state.Cars[0].DistributorBrakeDemandPressurePa > 0.0 &&
+            state.Cars[0].BrakeCylinderPressurePa > 0.0 &&
+            state.Cars[0].AuxiliaryReservoirPressurePa < 500000.0 &&
+            Math.Abs(state.Cars[0].EmergencyReservoirPressurePa - 500000.0) < 1e-6,
+            "service distributor did not draw air from the auxiliary reservoir");
+        Assert(Math.Abs(state.Cars[2].BrakeCylinderPressurePa) < 1e-6 &&
+            Math.Abs(state.Cars[2].AuxiliaryReservoirPressurePa - 500000.0) < 1e-6,
+            "rear car distributor or auxiliary reservoir changed before BP command arrival");
+
+        for (int i = 0; i < 12; i++)
+        {
+            Assert(BveAirBrakeConsistModel.TryStep(
+                config, state, 4, false, 0.0, 35.0, 0.05,
+                out BveAirBrakeConsistPressureState next,
+                out result, out diagnostic),
+                "per-car distributor propagation continuation failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.Cars[2].BrakePipePressurePa < 500000.0 &&
+            state.Cars[2].BrakeCylinderPressurePa > 0.0 &&
+            state.Cars[2].AuxiliaryReservoirPressurePa < 500000.0,
+            "tail car did not operate its own distributor and auxiliary reservoir");
+
+        // Releasing the handle restores BP; the distributor vents BC and
+        // replenishes each auxiliary reservoir independently.
+        for (int i = 0; i < 80; i++)
+        {
+            Assert(BveAirBrakeConsistModel.TryStep(
+                config, state, 0, false, 0.0, 20.0, 0.05,
+                out BveAirBrakeConsistPressureState next,
+                out result, out diagnostic),
+                "per-car distributor release/recharge failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.Cars[0].BrakeCylinderPressurePa < 10000.0 &&
+            state.Cars[2].BrakeCylinderPressurePa < 10000.0 &&
+            state.Cars[0].AuxiliaryReservoirPressurePa >
+                state.Cars[0].BrakeCylinderPressurePa,
+            "distributor did not release BC or begin auxiliary reservoir recharge");
+
+        // A fresh emergency command uses the separate emergency reservoir.
+        state = BveAirBrakeConsistModel.CreateInitialState(
+            config, 2, 20.0, 100.0);
+        double initialEmergencyReservoir =
+            state.Cars[0].EmergencyReservoirPressurePa;
+        for (int i = 0; i < 60; i++)
+        {
+            Assert(BveAirBrakeConsistModel.TryStep(
+                config, state, 4, true, 0.0, 50.0, 0.05,
+                out BveAirBrakeConsistPressureState next,
+                out result, out diagnostic),
+                "emergency distributor application failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.Cars[0].DistributorEmergencyActive &&
+            state.Cars[0].EmergencyReservoirPressurePa <
+                initialEmergencyReservoir &&
+            state.Cars[0].BrakeCylinderPressurePa > 300000.0,
+            "emergency brake did not use the car's separate emergency reservoir");
     }
 
     private static void TestVehicleControllerPneumaticIntegration()

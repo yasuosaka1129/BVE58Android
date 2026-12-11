@@ -198,6 +198,17 @@ public sealed class BveAirBrakePressureState
     public double EquilibriumReservoirPressurePa;
     public double StraightAirPipePressurePa;
     public double BrakeCylinderPressurePa;
+
+    // Per-car reservoirs and distributor state are used by automatic (Cl)
+    // braking. They are intentionally independent for every consist car.
+    public double AuxiliaryReservoirPressurePa;
+    public double EmergencyReservoirPressurePa;
+    public double DistributorReferenceBrakePipePressurePa;
+    public double DistributorBrakeDemandPressurePa;
+    public bool DistributorApplying;
+    public bool DistributorReleasing;
+    public bool DistributorEmergencyActive;
+
     public bool CompressorRunning;
 
     public int RequestedBrakeNotch;
@@ -232,8 +243,18 @@ public static class BveAirBrakeModel
                 ? config.BpInitialPressurePa : 0.0,
             EquilibriumReservoirPressurePa = config.HasEquilibriumReservoir
                 ? config.BpInitialPressurePa : 0.0,
-            StraightAirPipePressurePa = config.HasStraightAirPipe ? 0.0 : 0.0,
+            StraightAirPipePressurePa = 0.0,
             BrakeCylinderPressurePa = 0.0,
+            AuxiliaryReservoirPressurePa = config.HasBrakePipe
+                ? config.BpInitialPressurePa : 0.0,
+            EmergencyReservoirPressurePa = config.HasBrakePipe
+                ? config.BpInitialPressurePa : 0.0,
+            DistributorReferenceBrakePipePressurePa = config.HasBrakePipe
+                ? config.BpInitialPressurePa : 0.0,
+            DistributorBrakeDemandPressurePa = 0.0,
+            DistributorApplying = false,
+            DistributorReleasing = false,
+            DistributorEmergencyActive = false,
             CompressorRunning = false,
             RequestedBrakeNotch = 0,
             AppliedBrakeNotch = 0,
@@ -381,9 +402,80 @@ public static class BveAirBrakeModel
         }
         else if (config.Type == BveAirBrakeType.Automatic)
         {
-            targetBcPressure = Math.Max(0.0, Math.Min(
-                config.MaximumPressurePa,
-                config.BpInitialPressurePa - next.BrakePipePressurePa));
+            // Each car's distributor compares its local brake-pipe pressure
+            // with the charged reference pressure. Service braking draws air
+            // from that car's auxiliary reservoir; emergency braking uses its
+            // separate emergency reservoir.
+            double bpReduction = Math.Max(0.0,
+                next.DistributorReferenceBrakePipePressurePa -
+                next.BrakePipePressurePa);
+            next.DistributorBrakeDemandPressurePa = Math.Min(
+                config.MaximumPressurePa, bpReduction);
+            next.DistributorEmergencyActive = emergency;
+            targetBcPressure = emergency
+                ? config.MaximumPressurePa
+                : next.DistributorBrakeDemandPressurePa;
+
+            double distributorDifference = targetBcPressure -
+                next.BrakeCylinderPressurePa;
+            if (distributorDifference > config.BcApplyStartPa)
+            {
+                next.DistributorApplying = true;
+                next.DistributorReleasing = false;
+            }
+            if (distributorDifference <= config.BcApplyStopPa)
+                next.DistributorApplying = false;
+            if (-distributorDifference > config.BcReleaseStartPa)
+            {
+                next.DistributorReleasing = true;
+                next.DistributorApplying = false;
+            }
+            if (-distributorDifference <= config.BcReleaseStopPa)
+                next.DistributorReleasing = false;
+
+            // The auxiliary reservoir is a one-way charge from the brake
+            // pipe. It must not discharge back into a depleted brake pipe.
+            // During release, recovered BP pressure replenishes each car's
+            // auxiliary and emergency reservoirs independently.
+            double auxiliaryBeforeCharge =
+                next.AuxiliaryReservoirPressurePa;
+            if (next.BrakePipePressurePa >
+                next.AuxiliaryReservoirPressurePa)
+            {
+                next.AuxiliaryReservoirPressurePa = MovePressure(
+                    next.AuxiliaryReservoirPressurePa,
+                    next.BrakePipePressurePa,
+                    config.BpApplySpeed, config.BpReleaseSpeed,
+                    dt, next.BrakePipePressurePa);
+            }
+            double auxiliaryCharge = Math.Max(0.0,
+                next.AuxiliaryReservoirPressurePa - auxiliaryBeforeCharge);
+            if (auxiliaryCharge > 0.0)
+            {
+                next.BrakePipePressurePa = Math.Max(0.0,
+                    next.BrakePipePressurePa -
+                    auxiliaryCharge / config.BpVolumeRatio);
+            }
+
+            double emergencyBeforeCharge =
+                next.EmergencyReservoirPressurePa;
+            if (next.BrakePipePressurePa >
+                next.EmergencyReservoirPressurePa)
+            {
+                next.EmergencyReservoirPressurePa = MovePressure(
+                    next.EmergencyReservoirPressurePa,
+                    next.BrakePipePressurePa,
+                    config.BpApplySpeed, config.BpReleaseSpeed,
+                    dt, next.BrakePipePressurePa);
+            }
+            double emergencyCharge = Math.Max(0.0,
+                next.EmergencyReservoirPressurePa - emergencyBeforeCharge);
+            if (emergencyCharge > 0.0)
+            {
+                next.BrakePipePressurePa = Math.Max(0.0,
+                    next.BrakePipePressurePa -
+                    emergencyCharge / config.BpVolumeRatio);
+            }
         }
 
         if (config.BlendMode == BveAirBrakeBlendMode.AirSupplement &&
@@ -438,26 +530,59 @@ public static class BveAirBrakeModel
             next.BrakeCylinderReleasing = false;
 
         double oldBc = next.BrakeCylinderPressurePa;
+        double brakeCylinderSupplyPressurePa = next.MainReservoirPressurePa;
+        if (config.Type == BveAirBrakeType.Smee)
+            brakeCylinderSupplyPressurePa =
+                next.StraightAirPipePressurePa;
+        else if (config.Type == BveAirBrakeType.Automatic)
+            brakeCylinderSupplyPressurePa = emergency
+                ? next.EmergencyReservoirPressurePa
+                : next.AuxiliaryReservoirPressurePa;
+
         if (next.BrakeCylinderApplying)
         {
             next.BrakeCylinderPressurePa = MovePressure(
                 oldBc, targetBcPressure, config.BcApplySpeed,
-                config.BcReleaseSpeed, dt, next.MainReservoirPressurePa);
+                config.BcReleaseSpeed, dt, brakeCylinderSupplyPressurePa);
         }
         else if (next.BrakeCylinderReleasing)
         {
             next.BrakeCylinderPressurePa = MovePressure(
                 oldBc, targetBcPressure, config.BcApplySpeed,
-                config.BcReleaseSpeed, dt, next.MainReservoirPressurePa);
+                config.BcReleaseSpeed, dt, brakeCylinderSupplyPressurePa);
         }
         else
         {
             next.BrakeCylinderPressurePa = oldBc;
         }
         if (next.BrakeCylinderPressurePa > oldBc)
-            reservoirConsumption +=
+        {
+            double cylinderAirConsumption =
                 (next.BrakeCylinderPressurePa - oldBc) /
                 config.BcVolumeRatio;
+            if (config.Type == BveAirBrakeType.Automatic)
+            {
+                if (emergency)
+                    next.EmergencyReservoirPressurePa = Math.Max(
+                        0.0, next.EmergencyReservoirPressurePa -
+                            cylinderAirConsumption);
+                else
+                    next.AuxiliaryReservoirPressurePa = Math.Max(
+                        0.0, next.AuxiliaryReservoirPressurePa -
+                            cylinderAirConsumption);
+            }
+            else if (config.Type == BveAirBrakeType.Smee)
+            {
+                // SAP is the source for the straight-air cylinder.
+                next.StraightAirPipePressurePa = Math.Max(
+                    0.0, next.StraightAirPipePressurePa -
+                        cylinderAirConsumption);
+            }
+            else
+            {
+                reservoirConsumption += cylinderAirConsumption;
+            }
+        }
 
         next.MainReservoirPressurePa = Math.Max(0.0,
             next.MainReservoirPressurePa - reservoirConsumption);
@@ -597,6 +722,15 @@ public static class BveAirBrakeModel
             EquilibriumReservoirPressurePa = state.EquilibriumReservoirPressurePa,
             StraightAirPipePressurePa = state.StraightAirPipePressurePa,
             BrakeCylinderPressurePa = state.BrakeCylinderPressurePa,
+            AuxiliaryReservoirPressurePa = state.AuxiliaryReservoirPressurePa,
+            EmergencyReservoirPressurePa = state.EmergencyReservoirPressurePa,
+            DistributorReferenceBrakePipePressurePa =
+                state.DistributorReferenceBrakePipePressurePa,
+            DistributorBrakeDemandPressurePa =
+                state.DistributorBrakeDemandPressurePa,
+            DistributorApplying = state.DistributorApplying,
+            DistributorReleasing = state.DistributorReleasing,
+            DistributorEmergencyActive = state.DistributorEmergencyActive,
             CompressorRunning = state.CompressorRunning,
             RequestedBrakeNotch = state.RequestedBrakeNotch,
             AppliedBrakeNotch = state.AppliedBrakeNotch,
@@ -614,6 +748,10 @@ public static class BveAirBrakeModel
             IsPressure(state.EquilibriumReservoirPressurePa) &&
             IsPressure(state.StraightAirPipePressurePa) &&
             IsPressure(state.BrakeCylinderPressurePa) &&
+            IsPressure(state.AuxiliaryReservoirPressurePa) &&
+            IsPressure(state.EmergencyReservoirPressurePa) &&
+            IsPressure(state.DistributorReferenceBrakePipePressurePa) &&
+            IsPressure(state.DistributorBrakeDemandPressurePa) &&
             BveAirBrakeConfiguration.IsFinite(state.LeverDelayElapsedSeconds) &&
             state.LeverDelayElapsedSeconds >= 0.0;
     }
