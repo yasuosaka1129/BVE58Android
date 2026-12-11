@@ -6562,7 +6562,7 @@ internal static class Program
             ErReleaseSpeed = 500.0,
             ErRapidReleaseSpeed = 1500.0,
             BpApplySpeed = 1500.0,
-            BpReleaseSpeed = 1500.0,
+            BpReleaseSpeed = 500.0,
             BpRapidReleaseSpeed = 2000.0,
             BcApplySpeed = 1000.0,
             BcReleaseSpeed = 1000.0,

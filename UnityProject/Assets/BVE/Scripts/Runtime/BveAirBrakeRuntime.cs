@@ -49,8 +49,8 @@ public sealed class BveAirBrakeConfiguration
     public double BrakePipeLeakRatePaPerSecond;
     public double StraightAirPipeLeakRatePaPerSecond;
     public double MainReservoirLeakRatePaPerSecond;
-    public double EmergencyValveTriggerRatePaPerSecond = 1000000.0;
-    public double EmergencyValveMinimumDropPa = 45000.0;
+    public double EmergencyValveTriggerRatePaPerSecond = 1500000.0;
+    public double EmergencyValveMinimumDropPa = 70000.0;
     public double EmergencyValveResetPressureRatio = 0.98;
     public double EmergencyValveResetDelaySeconds = 2.0;
 
