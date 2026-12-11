@@ -50,6 +50,7 @@ public sealed class BvePanel2ConfigDocument
     public string SourcePath = string.Empty;
     public int Width;
     public int Height;
+    public bool HasExplicitResolutionHeight;
     public double CenterX;
     public double CenterY;
     public double Left;
@@ -157,8 +158,9 @@ public static class BvePanel2ConfigParser
         if (!headerSeen)
             result.Diagnostics.Add("Panel2.cfg のヘッダーがありません。");
         if (result.Width <= 0 || result.Width > 8192 ||
-            result.Height <= 0 || result.Height > 8192)
-            result.Diagnostics.Add("Panel2.cfg の Resolution（横幅・高さ）が不正です。");
+            (result.HasExplicitResolutionHeight &&
+             (result.Height <= 0 || result.Height > 8192)))
+            result.Diagnostics.Add("Panel2.cfg の Resolution（横幅または高さ）が不正です。");
 
         for (int i = 0; i < result.Elements.Count; i++)
         {
@@ -197,20 +199,38 @@ public static class BvePanel2ConfigParser
     {
         if (string.Equals(key, "Resolution", StringComparison.OrdinalIgnoreCase))
         {
+            // BVE 5.8 specifies a single horizontal resolution. Accept the
+            // earlier two-value variant as a compatibility extension for
+            // existing project fixtures and non-standard panel files.
+            string[] parts = value.Split(',');
             double width;
-            double height;
-            if (TryPair(value, out width, out height) &&
-                IsInteger(width) && IsInteger(height) &&
-                width > 0 && width <= 8192 &&
-                height > 0 && height <= 8192)
+            if (parts.Length == 1 &&
+                TryNumber(parts[0], out width) && IsInteger(width) &&
+                width > 0 && width <= 8192)
             {
                 result.Width = (int)width;
-                result.Height = (int)height;
+                result.Height = 0;
+                result.HasExplicitResolutionHeight = false;
             }
             else
             {
-                result.Diagnostics.Add(
-                    line + "行目: Resolution は「横幅, 高さ」の整数2値で指定してください。");
+                double height;
+                if (parts.Length == 2 &&
+                    TryNumber(parts[0], out width) &&
+                    TryNumber(parts[1], out height) &&
+                    IsInteger(width) && IsInteger(height) &&
+                    width > 0 && width <= 8192 &&
+                    height > 0 && height <= 8192)
+                {
+                    result.Width = (int)width;
+                    result.Height = (int)height;
+                    result.HasExplicitResolutionHeight = true;
+                }
+                else
+                {
+                    result.Diagnostics.Add(
+                        line + "行目: Resolution は横幅の整数1値（または互換形式の横幅, 高さ）で指定してください。");
+                }
             }
         }
         else if (string.Equals(key, "Left", StringComparison.OrdinalIgnoreCase))
