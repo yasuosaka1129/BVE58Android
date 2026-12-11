@@ -124,6 +124,39 @@ public static class BveStructureModelLoader
             return result;
         }
 
+        // Structure List expansion is a load-time operation. Work on a private
+        // snapshot so repeated loads do not append generated declarations to the
+        // caller's catalog or shift indices on subsequent reloads.
+        var sourceCatalog = catalog;
+        catalog = new BveStructureLoadCatalog();
+        foreach (KeyValuePair<int, BveStructureLoadDeclaration> pair
+            in sourceCatalog.Declarations)
+        {
+            BveStructureLoadDeclaration declaration = pair.Value;
+            catalog.Declarations[pair.Key] = declaration == null ? null :
+                new BveStructureLoadDeclaration
+                {
+                    Index = declaration.Index,
+                    ModelPath = declaration.ModelPath,
+                    SourcePath = declaration.SourcePath,
+                    LineNumber = declaration.LineNumber,
+                    TrackPosition = declaration.TrackPosition
+                };
+        }
+        foreach (BveStructureListReference reference in sourceCatalog.StructureLists)
+        {
+            if (reference == null) continue;
+            catalog.StructureLists.Add(new BveStructureListReference
+            {
+                ListPath = reference.ListPath,
+                SourcePath = reference.SourcePath,
+                LineNumber = reference.LineNumber
+            });
+        }
+        foreach (KeyValuePair<string, int> pair in sourceCatalog.KeyToIndex)
+            catalog.KeyToIndex[pair.Key] = pair.Value;
+        catalog.Diagnostics.AddRange(sourceCatalog.Diagnostics);
+
         HashSet<string> availablePaths;
         HashSet<string> indexedHashSet = indexedPaths as HashSet<string>;
         if (indexedHashSet != null &&
