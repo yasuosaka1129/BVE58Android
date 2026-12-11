@@ -4061,9 +4061,9 @@ internal static class Program
             "0; .Repeater['Sleepers'].Begin0('0', 3, 5, 10, 'SleeperA', 'SleeperB')\n" +
             "35; .Repeater['Sleepers'].End()\n" +
             "40; .Repeater['Fence'].Begin('Right', 1, 2, 0, 0, 0, 0, 3, 20, 10, 'Fence')\n" +
-            "60; .Repeater['Fence'].End()\\n" +
-            "43; .Repeater['Late'].Begin0(, 3, 20, 10, 'FenceA', 'FenceB')\\n" +
-            "66; .Repeater['Late'].End()\\n");
+            "60; .Repeater['Fence'].End()\n" +
+            "43; .Repeater['Late'].Begin0(, 3, 20, 10, 'FenceA', 'FenceB')\n" +
+            "66; .Repeater['Late'].End()\n");
         BveStructurePlacementCatalog repeaterPlacements =
             BveStructurePlacementParser.ParseDocument(repeaterRoute);
         Assert(repeaterPlacements.Placements.Count == 9,
