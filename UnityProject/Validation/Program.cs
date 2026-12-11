@@ -1334,6 +1334,7 @@ internal static class Program
         BveRouteDocument trainStopDocument = BveRouteTextParser.Parse(
             "train-stop.map",
             "BveTs Map 2.02:utf-8\n" +
+            "0; .Rail(0).Curve(0)\n" +
             "1000; .Train['505'].Stop(,,2.5,100)\n" +
             "1500; .Train['506'].Stop(2.5,,,)\n");
         BveRouteTrackStateResult trainStopResult =
