@@ -432,9 +432,16 @@ public static class BveStructureLoadParser
         normalized = string.Empty;
         diagnostic = string.Empty;
         string value = raw == null ? string.Empty : raw.Trim();
-        if (value.Length >= 2 && value[0] == '"' &&
-            value[value.Length - 1] == '"')
-            value = value.Substring(1, value.Length - 2).Replace("\"\"", "\"");
+        if (value.Length >= 2 &&
+            ((value[0] == '"' && value[value.Length - 1] == '"') ||
+             (value[0] == '\'' && value[value.Length - 1] == '\''))
+        {
+            char quote = value[0];
+            value = value.Substring(1, value.Length - 2);
+            value = quote == '"'
+                ? value.Replace("\"\"", "\"")
+                : value.Replace("''", "'");
+        }
 
         if (value.Length == 0 || value.Length > MaximumPathLength)
         {
