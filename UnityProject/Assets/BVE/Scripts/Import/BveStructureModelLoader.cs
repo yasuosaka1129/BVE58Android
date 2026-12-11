@@ -701,8 +701,8 @@ public static class BveStructureModelLoader
                 result.Root = null;
                 DestroyOwnedResources(result);
             }
-            handedOff = true;
             completed(result);
+            handedOff = true;
         }
         finally
         {
