@@ -495,6 +495,228 @@ public static class BveStructureModelLoader
     }
 
     
+    /// <summary>
+    /// Imports one Structure declaration per coroutine step. File enumeration and
+    /// Structure List expansion happen once; Unity object creation for each model
+    /// is isolated so a route containing many separate structures can yield to
+    /// the player between declarations. A single large .x file is still parsed
+    /// synchronously and may require further parser-level chunking.
+    /// </summary>
+    public static System.Collections.IEnumerator LoadIncrementally(
+        BveStructureLoadCatalog sourceCatalog,
+        IBveScenarioTree scenarioTree,
+        ISet<string> indexedPaths,
+        Action<int, int> progress,
+        Action<BveStructureModelLoadResult> completed)
+    {
+        var result = new BveStructureModelLoadResult();
+        if (progress == null) progress = delegate { };
+        if (completed == null) completed = delegate { };
+        if (sourceCatalog == null || scenarioTree == null)
+        {
+            result.Diagnostics.Add(sourceCatalog == null
+                ? "Structure.Load カタログがありません。"
+                : "Scenarios フォルダーが接続されていません。");
+            completed(result);
+            yield break;
+        }
+
+        HashSet<string> availablePaths;
+        HashSet<string> indexedHashSet = indexedPaths as HashSet<string>;
+        if (indexedHashSet != null &&
+            indexedHashSet.Comparer.Equals(StringComparer.OrdinalIgnoreCase))
+            availablePaths = indexedHashSet;
+        else if (indexedPaths != null)
+            availablePaths = new HashSet<string>(
+                indexedPaths, StringComparer.OrdinalIgnoreCase);
+        else
+            availablePaths = BuildAssetPathIndex(scenarioTree, result.Diagnostics);
+
+        // Build a private expanded snapshot. The caller's parsed route catalog
+        // remains unchanged and can safely be reused for retries.
+        var expanded = new BveStructureLoadCatalog();
+        foreach (KeyValuePair<int, BveStructureLoadDeclaration> pair
+            in sourceCatalog.Declarations)
+        {
+            BveStructureLoadDeclaration item = pair.Value;
+            expanded.Declarations[pair.Key] = item == null ? null :
+                new BveStructureLoadDeclaration
+                {
+                    Index = item.Index, ModelPath = item.ModelPath,
+                    SourcePath = item.SourcePath, LineNumber = item.LineNumber,
+                    TrackPosition = item.TrackPosition
+                };
+        }
+        foreach (KeyValuePair<string, int> pair in sourceCatalog.KeyToIndex)
+            expanded.KeyToIndex[pair.Key] = pair.Value;
+        result.Diagnostics.AddRange(sourceCatalog.Diagnostics);
+
+        if (sourceCatalog.StructureLists != null)
+        {
+            for (int listIndex = 0; listIndex < sourceCatalog.StructureLists.Count; listIndex++)
+            {
+                BveStructureListReference listReference = sourceCatalog.StructureLists[listIndex];
+                if (listReference == null) continue;
+                BveAssetReferenceResult listAsset = BveAssetReferenceResolver.Resolve(
+                    listReference.SourcePath, listReference.ListPath, availablePaths);
+                if (listAsset == null || !listAsset.Exists)
+                {
+                    result.Diagnostics.Add("Structure List を見つけられません: " +
+                        listReference.ListPath);
+                    continue;
+                }
+                try
+                {
+                    IBveScenarioFileSizeProvider sizeProvider =
+                        scenarioTree as IBveScenarioFileSizeProvider;
+                    long size;
+                    if (sizeProvider != null &&
+                        sizeProvider.TryGetFileSize(listAsset.ResolvedPath, out size) &&
+                        (size <= 0 || size > MaxStructureListFileBytes))
+                    {
+                        result.Diagnostics.Add("Structure List のサイズが対応範囲外です（1 byte～16 MB）: " +
+                            listAsset.ResolvedPath);
+                        continue;
+                    }
+                    byte[] bytes = scenarioTree.ReadAllBytes(listAsset.ResolvedPath);
+                    if (bytes == null || bytes.Length == 0 ||
+                        bytes.Length > MaxStructureListFileBytes)
+                    {
+                        result.Diagnostics.Add("Structure List のサイズが対応範囲外です（1 byte～16 MB）: " +
+                            listAsset.ResolvedPath);
+                        continue;
+                    }
+                    string text = BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
+                    BveStructureListDocument document =
+                        BveStructureListParser.Parse(listAsset.ResolvedPath, text);
+                    result.Diagnostics.AddRange(document.Diagnostics);
+                    foreach (KeyValuePair<string, BveStructureListEntry> entryPair
+                        in document.Entries)
+                    {
+                        BveStructureListEntry entry = entryPair.Value;
+                        if (entry == null) continue;
+                        if (expanded.KeyToIndex.ContainsKey(entry.Key))
+                        {
+                            result.Diagnostics.Add("Structure List の key が複数のリストで重複しています: " +
+                                entry.Key);
+                            continue;
+                        }
+                        int index = entry.Index;
+                        while (expanded.Declarations.ContainsKey(index))
+                            index++;
+                        expanded.KeyToIndex.Add(entry.Key, index);
+                        expanded.Declarations[index] = new BveStructureLoadDeclaration
+                        {
+                            Index = index, ModelPath = entry.ModelPath,
+                            SourcePath = listAsset.ResolvedPath,
+                            LineNumber = entry.LineNumber
+                        };
+                    }
+                }
+                catch (Exception ex)
+                {
+                    result.Diagnostics.Add("Structure List の読み込みに失敗しました: " +
+                        listAsset.ResolvedPath + " (" + ex.Message + ")");
+                }
+            }
+        }
+
+        foreach (KeyValuePair<string, int> pair in expanded.KeyToIndex)
+            result.StructureKeyToIndex[pair.Key] = pair.Value;
+
+        int total = expanded.Declarations.Count;
+        int completedCount = 0;
+        GameObject combinedRoot = null;
+        bool handedOff = false;
+        try
+        {
+            combinedRoot = new GameObject("BVE Structure Models");
+            foreach (KeyValuePair<int, BveStructureLoadDeclaration> pair
+                in expanded.Declarations)
+            {
+                var one = new BveStructureLoadCatalog();
+                BveStructureLoadDeclaration item = pair.Value;
+                one.Declarations[pair.Key] = item == null ? null :
+                    new BveStructureLoadDeclaration
+                    {
+                        Index = item.Index, ModelPath = item.ModelPath,
+                        SourcePath = item.SourcePath, LineNumber = item.LineNumber,
+                        TrackPosition = item.TrackPosition
+                    };
+                BveStructureModelLoadResult part = null;
+                try
+                {
+                    part = Load(one, scenarioTree, availablePaths);
+                }
+                catch (Exception ex)
+                {
+                    result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                        ") のモデル読み込みに失敗しました: " + ex.Message);
+                }
+
+                if (part != null)
+                {
+                    result.Diagnostics.AddRange(part.Diagnostics);
+                    if (part.IsValid && part.Root != null)
+                    {
+                        foreach (KeyValuePair<int, List<GameObject>> modelPair in part.Models)
+                            result.Models[modelPair.Key] = modelPair.Value;
+                        foreach (KeyValuePair<int, List<GameObject>> templatePair in part.Templates)
+                            result.Templates[templatePair.Key] = templatePair.Value;
+                        result.Textures.AddRange(part.Textures);
+                        result.Meshes.AddRange(part.Meshes);
+                        result.Materials.AddRange(part.Materials);
+                        result.CreatedMeshInstanceCount += part.CreatedMeshInstanceCount;
+                        result.TotalPlacementCommandCount += part.TotalPlacementCommandCount;
+
+                        while (part.Root.transform.childCount > 0)
+                            part.Root.transform.GetChild(0).SetParent(
+                                combinedRoot.transform, false);
+                        UnityEngine.Object.Destroy(part.Root);
+                        part.Root = null;
+                        part.Textures.Clear();
+                        part.Meshes.Clear();
+                        part.Materials.Clear();
+                    }
+                    else
+                    {
+                        if (part.Root != null)
+                            UnityEngine.Object.Destroy(part.Root);
+                        DestroyOwnedResources(part);
+                    }
+                }
+
+                completedCount++;
+                progress(completedCount, total);
+                // Yield after each declaration so Unity can render progress and
+                // process input before the next model is imported.
+                yield return null;
+            }
+
+            result.Root = combinedRoot;
+            result.IsValid = result.Models.Count > 0;
+            if (!result.IsValid)
+            {
+                UnityEngine.Object.Destroy(combinedRoot);
+                result.Root = null;
+                DestroyOwnedResources(result);
+            }
+            handedOff = true;
+            completed(result);
+        }
+        finally
+        {
+            // If the owning coroutine is stopped or disposed before completion,
+            // release all partially imported Unity resources.
+            if (!handedOff)
+            {
+                if (combinedRoot != null)
+                    UnityEngine.Object.Destroy(combinedRoot);
+                DestroyOwnedResources(result);
+            }
+        }
+    }
+
     public static void DestroyOwnedResources(BveStructureModelLoadResult resources)
     {
         if (resources == null) return;
