@@ -847,8 +847,8 @@ internal static class Program
             },
             new BveRailState { TrackPosition = 100.0, CurveRadius = 250.0 }
         };
-        BveTrackRailGeometry coarseTransitionGeometry;
-        BveTrackRailGeometry fineTransitionGeometry;
+        BveTrackRailGeometry coarseTransitionGeometry = null;
+        BveTrackRailGeometry fineTransitionGeometry = null;
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             10, transitionAccuracyStates, 10.0, out coarseTransitionGeometry) &&
             BveTrackGeometryBuilder.TryBuildRail(
