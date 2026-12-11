@@ -12,16 +12,42 @@ public sealed class BveRouteTimetableStop
     public float ArrivalTimeHours { get; set; }
     public bool HasDepartureTime { get; set; }
     public float DepartureTimeHours { get; set; }
+    public string StationKey { get; set; }
+    public int DoorDirection { get; set; }
+    public double RearStopMarginM { get; set; }
+    public double ForwardStopMarginM { get; set; }
+    public bool IsStationListStop { get; set; }
+    public bool IsPassThrough { get; set; }
+    public bool IsTerminal { get; set; }
+    public bool HasStoppageTime { get; set; }
+    public double StoppageTimeSeconds { get; set; }
+    public bool HasDefaultTime { get; set; }
+    public float DefaultTimeHours { get; set; }
+    public bool HasSignalFlag { get; set; }
+    public int SignalFlag { get; set; }
+    public bool HasAlightingTime { get; set; }
+    public double AlightingTimeSeconds { get; set; }
+    public bool HasPassengers { get; set; }
+    public double Passengers { get; set; }
+    public string ArrivalSoundKey { get; set; }
+    public string DepartureSoundKey { get; set; }
+    public bool HasDoorReopen { get; set; }
+    public double DoorReopen { get; set; }
+    public bool HasStuckInDoor { get; set; }
+    public double StuckInDoorSeconds { get; set; }
 
     /// <summary>Scheduled dwell duration, including a midnight rollover.</summary>
     public double DwellSeconds
     {
         get
         {
-            if (!HasArrivalTime || !HasDepartureTime) return 0.0;
-            double seconds = (DepartureTimeHours - ArrivalTimeHours) * 3600.0;
-            if (seconds < 0.0) seconds += 24.0 * 3600.0;
-            return seconds;
+            if (HasArrivalTime && HasDepartureTime)
+            {
+                double seconds = (DepartureTimeHours - ArrivalTimeHours) * 3600.0;
+                if (seconds < 0.0) seconds += 24.0 * 3600.0;
+                return seconds;
+            }
+            return HasStoppageTime ? StoppageTimeSeconds : 0.0;
         }
     }
 }
@@ -46,6 +72,92 @@ public sealed class BveRouteTimetable
     }
 
     /// <summary>Returns the closest scheduled stop in the direction of travel.</summary>
+    /// <summary>
+    /// Adds modern Station.Load / Station[key].Put data to the route timetable.
+    /// The list supplies service information while Put supplies the exact
+    /// route stop position, door side and stopping tolerance.
+    /// </summary>
+    public List<BveRouteTimetableStop> MergeStationListStops(
+        BveStationListLoadResult stationLists,
+        BveStationPlacementCatalog placements,
+        List<string> diagnostics)
+    {
+        var added = new List<BveRouteTimetableStop>();
+        if (placements == null || placements.Placements == null)
+            return added;
+
+        for (int i = 0; i < placements.Placements.Count; i++)
+        {
+            BveStationPlacement placement = placements.Placements[i];
+            if (placement == null) continue;
+            BveStationListEntry definition;
+            if (stationLists == null ||
+                !stationLists.TryFindUnique(placement.StationKey, out definition))
+            {
+                if (diagnostics != null)
+                    diagnostics.Add("[" + (placement.SourcePath ?? string.Empty) +
+                        ":" + placement.LineNumber + " @" + placement.TrackPosition +
+                        "m] 停車場リストから stationKey を一意に解決できません: " +
+                        placement.StationKey);
+                continue;
+            }
+
+            var stop = new BveRouteTimetableStop
+            {
+                StationIndex = Stops.Count,
+                StationName = definition.Name,
+                StationKey = definition.Key,
+                TrackPosition = placement.TrackPosition,
+                DoorDirection = placement.DoorDirection,
+                RearStopMarginM = placement.RearStopMarginM,
+                ForwardStopMarginM = placement.ForwardStopMarginM,
+                IsStationListStop = true,
+                IsPassThrough = definition.IsPassThrough,
+                IsTerminal = definition.IsTerminal,
+                HasArrivalTime = definition.HasArrivalTime,
+                ArrivalTimeHours = definition.ArrivalTimeHours,
+                HasDepartureTime = definition.HasDepartureTime,
+                DepartureTimeHours = definition.DepartureTimeHours,
+                HasStoppageTime = definition.HasStoppageTime,
+                StoppageTimeSeconds = definition.StoppageTimeSeconds,
+                HasDefaultTime = definition.HasDefaultTime,
+                DefaultTimeHours = definition.DefaultTimeHours,
+                HasSignalFlag = definition.HasSignalFlag,
+                SignalFlag = definition.SignalFlag,
+                HasAlightingTime = definition.HasAlightingTime,
+                AlightingTimeSeconds = definition.AlightingTimeSeconds,
+                HasPassengers = definition.HasPassengers,
+                Passengers = definition.Passengers,
+                ArrivalSoundKey = definition.ArrivalSoundKey,
+                DepartureSoundKey = definition.DepartureSoundKey,
+                HasDoorReopen = definition.HasDoorReopen,
+                DoorReopen = definition.DoorReopen,
+                HasStuckInDoor = definition.HasStuckInDoor,
+                StuckInDoorSeconds = definition.StuckInDoorSeconds
+            };
+            Stops.Add(stop);
+            added.Add(stop);
+
+            if (stop.HasDepartureTime &&
+                (!HasFirstDepartureTime ||
+                 stop.TrackPosition < FirstDepartureTrackPosition))
+            {
+                HasFirstDepartureTime = true;
+                FirstDepartureTimeHours = stop.DepartureTimeHours;
+                FirstDepartureTrackPosition = stop.TrackPosition;
+                FirstDepartureStationIndex = stop.StationIndex;
+            }
+        }
+
+        if (HasFirstDepartureTime && Diagnostics != null)
+            Diagnostics.RemoveAll(delegate(string message)
+            {
+                return message != null &&
+                    message.Contains("対応形式の DepartureTime(...) がありません");
+            });
+        return added;
+    }
+
     public BveRouteTimetableStop FindNextStop(
         double trackPosition, int travelDirection)
     {
@@ -54,7 +166,8 @@ public sealed class BveRouteTimetable
         {
             BveRouteTimetableStop candidate = Stops[i];
             if (candidate == null ||
-                (!candidate.HasArrivalTime && !candidate.HasDepartureTime))
+                (!candidate.HasArrivalTime && !candidate.HasDepartureTime &&
+                 !candidate.HasStoppageTime))
                 continue;
 
             if (travelDirection >= 0)
