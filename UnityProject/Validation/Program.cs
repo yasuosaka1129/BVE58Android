@@ -652,12 +652,12 @@ internal static class Program
                 string.Join(" | ", loaded.Document.Diagnostics.ToArray())));
         var legacyIncludeTree = new InMemoryScenarioTree();
         legacyIncludeTree.Add("Routes/legacy.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "Include'parts/objects.map';\\n" +
-            "300; .Rail(0).Curve(0)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "Include'parts/objects.map';\n" +
+            "300; .Rail(0).Curve(0)\n");
         legacyIncludeTree.Add("Routes/parts/objects.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "100; .Rail(0).Curve(500)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "100; .Rail(0).Curve(500)\n");
         BveRouteLoadResult legacyIncludeLoaded = BveRouteLoader.Load(
             new BveScenarioLaunchPlan { RoutePath = "Routes/legacy.map" },
             legacyIncludeTree);
@@ -1333,9 +1333,9 @@ internal static class Program
 
         BveRouteDocument trainStopDocument = BveRouteTextParser.Parse(
             "train-stop.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "1000; .Train['505'].Stop(,,2.5,100)\\n" +
-            "1500; .Train['506'].Stop(2.5,,,)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "1000; .Train['505'].Stop(,,2.5,100)\n" +
+            "1500; .Train['506'].Stop(2.5,,,)\n");
         BveRouteTrackStateResult trainStopResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(trainStopDocument));
@@ -1845,7 +1845,7 @@ internal static class Program
             "empty Structure catalog unexpectedly produced loaded models");
 
         tree.Add("Objects/list.txt",
-            "BveTs Structure List 2.00:utf-8\\nplatform,missing-platform.x\\n");
+            "BveTs Structure List 2.00:utf-8\nplatform,missing-platform.x\n");
         paths.Add("Objects/list.txt");
         var listCatalog = new BveStructureLoadCatalog();
         listCatalog.StructureLists.Add(new BveStructureListReference
