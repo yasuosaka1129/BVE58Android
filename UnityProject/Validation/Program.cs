@@ -4055,6 +4055,40 @@ internal static class Program
             modernPlacements.Placements[2].BetweenFlag == 1,
             "BVE 5.8 Structure[key].PutBetween was not parsed");
 
+        BveRouteDocument repeaterRoute = BveRouteTextParser.Parse(
+            "Structures/repeater-placement.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Repeater['Sleepers'].Begin0('0', 3, 5, 10, 'SleeperA', 'SleeperB')\n" +
+            "35; .Repeater['Sleepers'].End()\n" +
+            "40; .Repeater['Fence'].Begin('Right', 1, 2, 0, 0, 0, 0, 3, 20, 10, 'Fence')\n" +
+            "60; .Repeater['Fence'].End()\n");
+        BveStructurePlacementCatalog repeaterPlacements =
+            BveStructurePlacementParser.ParseDocument(repeaterRoute);
+        Assert(repeaterPlacements.Placements.Count == 7,
+            "Repeater Begin/End did not expand each interval into placements: " +
+            repeaterPlacements.Placements.Count + " / " +
+            string.Join(" | ", repeaterPlacements.Diagnostics));
+        Assert(repeaterPlacements.Placements[0].TrackPosition == 0 &&
+            repeaterPlacements.Placements[1].TrackPosition == 10 &&
+            repeaterPlacements.Placements[2].TrackPosition == 20 &&
+            repeaterPlacements.Placements[3].TrackPosition == 30 &&
+            repeaterPlacements.Placements[0].StructureKey == "SleeperA" &&
+            repeaterPlacements.Placements[1].StructureKey == "SleeperB" &&
+            repeaterPlacements.Placements[2].StructureKey == "SleeperA" &&
+            repeaterPlacements.Placements[3].StructureKey == "SleeperB" &&
+            repeaterPlacements.Placements[0].Tilt == 3 &&
+            repeaterPlacements.Placements[0].HasBveOrientation,
+            "Repeater.Begin0 spacing, structure cycling or orientation was not preserved");
+        Assert(repeaterPlacements.Placements[4].TrackPosition == 40 &&
+            repeaterPlacements.Placements[5].TrackPosition == 50 &&
+            repeaterPlacements.Placements[6].TrackPosition == 60 &&
+            repeaterPlacements.Placements[4].StructureKey == "Fence" &&
+            repeaterPlacements.Placements[4].RailKey == "Right" &&
+            repeaterPlacements.Placements[4].X == 1 &&
+            repeaterPlacements.Placements[4].Y == 2 &&
+            repeaterPlacements.Placements[4].Span == 20,
+            "Repeater.Begin full form did not preserve track offsets and span");
+
         BveRouteDocument namedTracksRoute = BveRouteTextParser.Parse(
             "Structures/named-tracks.map",
             "BveTs Map 2.02:utf-8\n" +
