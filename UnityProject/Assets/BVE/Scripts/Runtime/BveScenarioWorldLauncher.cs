@@ -333,6 +333,13 @@ public static class BveScenarioWorldLauncher
                 result.Diagnostics.Add(
                     "Structure.Load の一部または全部を3D配置できませんでした。路線表示は継続します。");
         }
+        else
+        {
+            result.Diagnostics.Add(
+                "この路線には Structure.Load / Structure List の参照がありません。" +
+                "BVEの3Dレール・駅・沿線物件のモデル参照を確認できないため、" +
+                "代用の線路・建物メッシュは生成していません。");
+        }
 
         progress("信号機を配置", 82f);
         yield return null;
