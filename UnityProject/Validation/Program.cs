@@ -49,6 +49,7 @@ internal static class Program
             TestVehiclePickerModel();
             TestAndroidSafPathValidation();
             TestStructureLoadParser();
+            TestIncrementalAssetPathIndex();
             TestStructureListParser();
             TestStructurePlacementParser();
             TestStructurePlacementTransform();
@@ -3494,6 +3495,40 @@ internal static class Program
             "SAF absolute path was accepted");
     }
 
+
+    private static void TestIncrementalAssetPathIndex()
+    {
+        var tree = new InMemoryScenarioTree();
+        for (int i = 0; i < 600; i++)
+            tree.Add("assets/model" + i + ".x", string.Empty);
+
+        HashSet<string> indexed = null;
+        List<string> diagnostics = null;
+        int lastProgress = 0;
+        int lastTotal = 0;
+        System.Collections.IEnumerator routine =
+            BveStructureModelLoader.BuildAssetPathIndexIncrementally(
+                tree, 128,
+                delegate(int done, int total)
+                {
+                    lastProgress = done;
+                    lastTotal = total;
+                },
+                delegate(HashSet<string> paths, List<string> messages)
+                {
+                    indexed = paths;
+                    diagnostics = messages;
+                });
+        int yields = 0;
+        while (routine.MoveNext()) yields++;
+        Assert(indexed != null && indexed.Count == 600 && yields == 4 &&
+            lastProgress == 600 && lastTotal == 600 &&
+            diagnostics != null && diagnostics.Count == 0,
+            "incremental asset path indexing failed: paths=" +
+            (indexed == null ? -1 : indexed.Count) + ", yields=" + yields +
+            ", progress=" + lastProgress + "/" + lastTotal + ", diagnostics=" +
+            (diagnostics == null ? "none" : string.Join(" | ", diagnostics.ToArray())));
+    }
 
     private static void TestStructureLoadParser()
     {
