@@ -341,7 +341,7 @@ public static class BveTrackSleeperMeshBuilder
             BveRouteVector3 across = sample.Binormal.Normalized * (sampleGauge * 0.5f + 0.28f);
             BveRouteVector3 along = sample.Tangent.Normalized * (sleeperLength * 0.5f);
             BveRouteVector3 vertical = sample.Normal.Normalized * (sleeperThickness * 0.5f);
-            BveRouteVector3 center = sample.Position - sample.Normal.Normalized * 0.12;
+            BveRouteVector3 center = sample.Position - sample.Normal.Normalized * (sleeperThickness * 0.5);
             int baseIndex = vertices.Count;
             AddCorner(vertices, center, across, along, vertical, -1, -1, -1);
             AddCorner(vertices, center, across, along, vertical, -1, -1, 1);
@@ -537,7 +537,9 @@ public static class BveTrackBallastMeshBuilder
             double bottomHalfWidth = sampleGauge * 0.5 + shoulderWidth;
             BveRouteVector3 topAcross = side * topHalfWidth;
             BveRouteVector3 bottomAcross = side * bottomHalfWidth;
-            BveRouteVector3 topCenter = sample.Position - normal * 0.20;
+            // Match the 0.14m procedural sleeper depth so the ballast top
+            // contacts the sleeper underside without a floating gap.
+            BveRouteVector3 topCenter = sample.Position - normal * 0.14;
             BveRouteVector3 bottomCenter = topCenter - normal * topThickness;
             int b = vertices.Count;
             AddVertex(vertices, topCenter - topAcross);
