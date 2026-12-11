@@ -6,10 +6,10 @@ using UnityEngine;
 
 /// <summary>
 /// Resolves Structure.Load declarations against the selected Scenarios tree,
-/// parses supported text/binary .x files, creates Unity model objects and applies
-/// supported PNG/JPEG/DXT1-DXT3-DXT5 DDS material textures. Route placement is
-/// a separate stage; binary .x and full DirectX material/animation parity are not
-/// implemented by this loader.
+/// parses supported text and uncompressed binary .x meshes, creates Unity model
+/// objects and applies supported PNG/JPEG/BMP/DXT1-DXT3-DXT5 DDS textures.
+/// Route placement is a separate stage. Full DirectX template, skinning,
+/// animation and material parity are not implemented by this loader.
 /// </summary>
 public sealed class BveStructureModelLoadResult
 {
