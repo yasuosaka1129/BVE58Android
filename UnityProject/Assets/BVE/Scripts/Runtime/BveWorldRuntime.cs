@@ -1904,10 +1904,10 @@ public sealed class BveWorldRuntime : MonoBehaviour
     }
 
     /// <summary>
-    /// Builds the main rail ribbon in bounded sample chunks. A long Rail used
-    /// to allocate and upload one enormous mesh in a single frame; this keeps
-    /// each ribbon mesh below the 2,048-sample target and yields between chunks.
-    /// The sleeper, ballast and ground builders remain whole-rail operations.
+    /// Builds rails, ground, sleepers and ballast in bounded overlapping
+    /// sample chunks. Adjacent surface chunks share one sample to keep their
+    /// seams continuous, while sleeper spacing remains route-aligned and
+    /// assigns each shared-boundary sleeper to only one chunk.
     /// </summary>
     private System.Collections.IEnumerator AppendRailGeometryInChunks(
         BveTrackRailGeometry geometry,
