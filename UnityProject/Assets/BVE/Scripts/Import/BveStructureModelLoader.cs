@@ -40,6 +40,80 @@ public static class BveStructureModelLoader
     private const int MaxTextureFileBytes = 32 * 1024 * 1024;
     private const int MaxStructureListFileBytes = 16 * 1024 * 1024;
 
+    /// <summary>
+    /// Builds the scenario asset index in bounded batches so large SAF trees
+    /// do not monopolize the Unity main thread during the first scenery stage.
+    /// The total is unknown for streaming providers; progress reports the
+    /// number of paths visited and uses zero as the indeterminate total.
+    /// </summary>
+    public static System.Collections.IEnumerator BuildAssetPathIndexIncrementally(
+        IBveScenarioTree scenarioTree,
+        int batchSize,
+        Action<int, int> progress,
+        Action<HashSet<string>, List<string>> completed)
+    {
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var diagnostics = new List<string>();
+        if (progress == null) progress = delegate { };
+        if (completed == null) completed = delegate { };
+        if (batchSize < 1) batchSize = 256;
+        if (scenarioTree == null)
+        {
+            diagnostics.Add("Scenarios フォルダーが接続されていません。");
+            completed(paths, diagnostics);
+            yield break;
+        }
+
+        System.Collections.Generic.IEnumerator<string> enumerator = null;
+        int visited = 0;
+        try
+        {
+            try
+            {
+                enumerator = scenarioTree.EnumerateFilesRecursively().GetEnumerator();
+            }
+            catch (Exception ex)
+            {
+                diagnostics.Add("Scenarios の素材一覧を開始できません: " + ex.Message);
+            }
+
+            if (enumerator != null)
+            {
+                while (true)
+                {
+                    bool moved = false;
+                    Exception enumerationError = null;
+                    try { moved = enumerator.MoveNext(); }
+                    catch (Exception ex) { enumerationError = ex; }
+                    if (enumerationError != null)
+                    {
+                        diagnostics.Add("Scenarios の素材一覧を取得できません: " +
+                            enumerationError.Message);
+                        break;
+                    }
+                    if (!moved) break;
+
+                    string normalized;
+                    if (BveScenarioReferenceResolver.TryNormalizeTreePath(
+                        enumerator.Current, out normalized))
+                        paths.Add(normalized);
+                    visited++;
+                    if (visited % batchSize == 0)
+                    {
+                        progress(visited, 0);
+                        yield return null;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (enumerator != null) enumerator.Dispose();
+        }
+        progress(visited, visited);
+        completed(paths, diagnostics);
+    }
+
     public static HashSet<string> BuildAssetPathIndex(
         IBveScenarioTree scenarioTree, IList<string> diagnostics)
     {
