@@ -197,6 +197,21 @@ public static class BveStructureModelLoader
         ISet<string> indexedPaths,
         IDictionary<string, BveXModel> parsedModelCache)
     {
+        return Load(catalog, scenarioTree, indexedPaths, parsedModelCache, -1);
+    }
+
+    /// <summary>
+    /// Imports either every mesh or one selected mesh from each model. The
+    /// selected-mesh mode lets the frame-based caller spread Unity mesh and
+    /// material creation over several frames without reparsing the .x file.
+    /// </summary>
+    public static BveStructureModelLoadResult Load(
+        BveStructureLoadCatalog catalog,
+        IBveScenarioTree scenarioTree,
+        ISet<string> indexedPaths,
+        IDictionary<string, BveXModel> parsedModelCache,
+        int onlyMeshIndex)
+    {
         var result = new BveStructureModelLoadResult();
         if (catalog == null)
         {
@@ -459,6 +474,8 @@ public static class BveStructureModelLoader
                     var instances = new List<GameObject>();
                     for (int meshIndex = 0; meshIndex < parsed.Meshes.Count; meshIndex++)
                     {
+                        if (onlyMeshIndex >= 0 && meshIndex != onlyMeshIndex)
+                            continue;
                         BveXUnityModelResult model = BveXUnityModelFactory.Create(
                             parsed.Meshes[meshIndex],
                             "Structure " + pair.Key + " Mesh " + meshIndex);
@@ -886,63 +903,50 @@ public static class BveStructureModelLoader
                         SourcePath = item.SourcePath, LineNumber = item.LineNumber,
                         TrackPosition = item.TrackPosition
                     };
-                BveStructureModelLoadResult part = null;
-                try
-                {
-                    part = Load(one, scenarioTree, availablePaths, parsedModels);
-                }
-                catch (Exception ex)
-                {
-                    result.Diagnostics.Add("Structure.Load(" + pair.Key +
-                        ") のモデル読み込みに失敗しました: " + ex.Message);
-                }
+                BveXModel parsedForMeshImport = null;
+                bool hasParsedModel = resolvedModelPath != null &&
+                    parsedModels.TryGetValue(resolvedModelPath, out parsedForMeshImport) &&
+                    parsedForMeshImport != null && parsedForMeshImport.IsValid;
 
-                if (part != null)
+                if (hasParsedModel)
                 {
-                    result.Diagnostics.AddRange(part.Diagnostics);
-                    if (part.IsValid && part.Root != null)
+                    // One Mesh per step: very large .x files often contain a
+                    // single Mesh (still one expensive build), but multi-Mesh
+                    // scenery no longer creates every Unity mesh in one frame.
+                    for (int meshIndex = 0;
+                        meshIndex < parsedForMeshImport.Meshes.Count;
+                        meshIndex++)
                     {
-                        var reparentedObjects = new HashSet<GameObject>();
-                        foreach (KeyValuePair<int, List<GameObject>> modelPair in part.Models)
+                        BveStructureModelLoadResult meshPart = null;
+                        try
                         {
-                            result.Models[modelPair.Key] = modelPair.Value;
-                            if (modelPair.Value == null) continue;
-                            for (int modelIndex = 0; modelIndex < modelPair.Value.Count; modelIndex++)
-                            {
-                                GameObject modelObject = modelPair.Value[modelIndex];
-                                if (modelObject != null && reparentedObjects.Add(modelObject))
-                                    modelObject.transform.SetParent(combinedRoot.transform, false);
-                            }
+                            meshPart = Load(one, scenarioTree, availablePaths,
+                                parsedModels, meshIndex);
                         }
-                        foreach (KeyValuePair<int, List<GameObject>> templatePair in part.Templates)
+                        catch (Exception ex)
                         {
-                            result.Templates[templatePair.Key] = templatePair.Value;
-                            if (templatePair.Value == null) continue;
-                            for (int templateIndex = 0; templateIndex < templatePair.Value.Count; templateIndex++)
-                            {
-                                GameObject templateObject = templatePair.Value[templateIndex];
-                                if (templateObject != null && reparentedObjects.Add(templateObject))
-                                    templateObject.transform.SetParent(combinedRoot.transform, false);
-                            }
+                            result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                                ") Mesh " + meshIndex + " の生成に失敗しました: " +
+                                ex.Message);
                         }
-                        result.Textures.AddRange(part.Textures);
-                        result.Meshes.AddRange(part.Meshes);
-                        result.Materials.AddRange(part.Materials);
-                        result.CreatedMeshInstanceCount += part.CreatedMeshInstanceCount;
-                        result.TotalPlacementCommandCount += part.TotalPlacementCommandCount;
-
-                        UnityEngine.Object.Destroy(part.Root);
-                        part.Root = null;
-                        part.Textures.Clear();
-                        part.Meshes.Clear();
-                        part.Materials.Clear();
+                        MergeIncrementalPart(result, meshPart, combinedRoot);
+                        progress(completedCount, total);
+                        yield return null;
                     }
-                    else
+                }
+                else
+                {
+                    BveStructureModelLoadResult part = null;
+                    try
                     {
-                        if (part.Root != null)
-                            UnityEngine.Object.Destroy(part.Root);
-                        DestroyOwnedResources(part);
+                        part = Load(one, scenarioTree, availablePaths, parsedModels);
                     }
+                    catch (Exception ex)
+                    {
+                        result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                            ") のモデル読み込みに失敗しました: " + ex.Message);
+                    }
+                    MergeIncrementalPart(result, part, combinedRoot);
                 }
 
                 completedCount++;
@@ -974,6 +978,73 @@ public static class BveStructureModelLoader
                 DestroyOwnedResources(result);
             }
         }
+    }
+
+    private static void MergeIncrementalPart(
+        BveStructureModelLoadResult target,
+        BveStructureModelLoadResult part,
+        GameObject combinedRoot)
+    {
+        if (target == null || part == null) return;
+        if (part.Diagnostics != null)
+            target.Diagnostics.AddRange(part.Diagnostics);
+
+        if (!part.IsValid || part.Root == null)
+        {
+            if (part.Root != null)
+                UnityEngine.Object.Destroy(part.Root);
+            DestroyOwnedResources(part);
+            return;
+        }
+
+        var reparentedObjects = new HashSet<GameObject>();
+        foreach (KeyValuePair<int, List<GameObject>> pair in part.Models)
+        {
+            List<GameObject> combined;
+            if (!target.Models.TryGetValue(pair.Key, out combined))
+            {
+                combined = new List<GameObject>();
+                target.Models.Add(pair.Key, combined);
+            }
+            if (pair.Value == null) continue;
+            for (int i = 0; i < pair.Value.Count; i++)
+            {
+                GameObject item = pair.Value[i];
+                if (item == null) continue;
+                if (reparentedObjects.Add(item))
+                    item.transform.SetParent(combinedRoot.transform, false);
+                combined.Add(item);
+            }
+        }
+        foreach (KeyValuePair<int, List<GameObject>> pair in part.Templates)
+        {
+            List<GameObject> combined;
+            if (!target.Templates.TryGetValue(pair.Key, out combined))
+            {
+                combined = new List<GameObject>();
+                target.Templates.Add(pair.Key, combined);
+            }
+            if (pair.Value == null) continue;
+            for (int i = 0; i < pair.Value.Count; i++)
+            {
+                GameObject item = pair.Value[i];
+                if (item == null) continue;
+                if (reparentedObjects.Add(item))
+                    item.transform.SetParent(combinedRoot.transform, false);
+                combined.Add(item);
+            }
+        }
+        target.Textures.AddRange(part.Textures);
+        target.Meshes.AddRange(part.Meshes);
+        target.Materials.AddRange(part.Materials);
+        target.CreatedMeshInstanceCount += part.CreatedMeshInstanceCount;
+        target.TotalPlacementCommandCount += part.TotalPlacementCommandCount;
+
+        UnityEngine.Object.Destroy(part.Root);
+        part.Root = null;
+        part.Textures.Clear();
+        part.Meshes.Clear();
+        part.Materials.Clear();
     }
 
     public static void DestroyOwnedResources(BveStructureModelLoadResult resources)
