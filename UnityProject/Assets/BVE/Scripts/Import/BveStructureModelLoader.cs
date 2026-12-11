@@ -496,7 +496,52 @@ public static class BveStructureModelLoader
 
     
     /// <summary>
+    /// FreeObj uses the same per-declaration frame-yielding importer while
+    /// preserving its route-specific placement catalog in the runtime stage.
+    /// </summary>
+    public static System.Collections.IEnumerator LoadIncrementally(
+        BveFreeObjCatalog sourceCatalog,
+        IBveScenarioTree scenarioTree,
+        ISet<string> indexedPaths,
+        Action<int, int> progress,
+        Action<BveStructureModelLoadResult> completed)
+    {
+        if (sourceCatalog == null)
+        {
+            var missing = new BveStructureModelLoadResult();
+            missing.Diagnostics.Add("FreeObj カタログがありません。");
+            if (completed != null) completed(missing);
+            yield break;
+        }
+
+        var converted = new BveStructureLoadCatalog();
+        foreach (KeyValuePair<int, BveFreeObjDeclaration> pair
+            in sourceCatalog.Declarations)
+        {
+            BveFreeObjDeclaration item = pair.Value;
+            if (item == null) continue;
+            converted.Declarations[pair.Key] = new BveStructureLoadDeclaration
+            {
+                Index = item.Index, ModelPath = item.ModelPath,
+                SourcePath = item.SourcePath, LineNumber = item.LineNumber
+            };
+        }
+        if (sourceCatalog.Diagnostics != null)
+            converted.Diagnostics.AddRange(sourceCatalog.Diagnostics);
+
+        System.Collections.IEnumerator routine = LoadIncrementally(
+            converted, scenarioTree, indexedPaths, progress, completed);
+        while (routine.MoveNext())
+            yield return routine.Current;
+    }
+
+    /// <summary>
     /// Imports one Structure declaration per coroutine step. File enumeration and
+    /// Structure List expansion happen once; Unity object creation for each model
+    /// is isolated so a route containing many separate structures can yield to
+    /// the player between declarations. A single large .x file is still parsed
+    /// synchronously and may require further parser-level chunking.
+    /// </summary> File enumeration and
     /// Structure List expansion happen once; Unity object creation for each model
     /// is isolated so a route containing many separate structures can yield to
     /// the player between declarations. A single large .x file is still parsed
