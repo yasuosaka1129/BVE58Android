@@ -2093,11 +2093,28 @@ public sealed class BveWorldRuntime : MonoBehaviour
         filter.sharedMesh = mesh;
         MeshRenderer renderer = meshObject.AddComponent<MeshRenderer>();
         BveShadowRuntime.ConfigureRenderer(renderer);
-        Shader shader = Shader.Find("Standard");
-        if (shader == null) return;
 
-        Material material = new Material(shader);
-        if (applyColor) material.color = color;
+        // Do not assume the Built-in Render Pipeline's Standard shader is
+        // present. Android builds may use URP, where that shader can be
+        // unavailable or stripped. Use the same pipeline-aware resolver as
+        // imported BVE structures and the player preview.
+        Material material;
+        string materialDiagnostic;
+        if (!BveRuntimeMaterialUtility.TryCreateMaterial(
+            objectName + " Material",
+            applyColor ? color : Color.white,
+            out material, out materialDiagnostic))
+        {
+            // A renderer without a supported material appears bright magenta
+            // in Unity. Hide only this failed mesh and retain the rest of the
+            // route instead of displaying an error-colored placeholder.
+            renderer.enabled = false;
+            Debug.LogWarning(
+                "BVE 3Dオブジェクトのマテリアルを作成できません: " +
+                objectName + " / " + materialDiagnostic);
+            return;
+        }
+
         ownedMaterials.Add(material);
         renderer.sharedMaterial = material;
     }
