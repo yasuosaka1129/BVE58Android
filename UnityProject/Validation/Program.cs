@@ -64,6 +64,7 @@ internal static class Program
             TestAirBrakeConsistPressurePropagation();
             TestAirBrakePerCarDistributorAndReservoirs();
             TestAirBrakePerCarForceAndMassCoupling();
+            TestAirBrakeShoeFrictionNumericalStability();
             TestAirBrakePressureWaveLeakAndEmergencyValve();
             TestVehicleControllerPneumaticIntegration();
             TestVehicleConsistLayout();
@@ -6695,6 +6696,35 @@ internal static class Program
         vehicleController.SetConsistLayout(layout);
         Assert(Math.Abs(vehicleController.MotionConfig.MassKg - 65000.0) < 1e-6,
             "vehicle motion model was not synchronized with consist effective inertial mass");
+    }
+
+    private static void TestAirBrakeShoeFrictionNumericalStability()
+    {
+        const double a = 0.26;
+        const double b = 0.01;
+        const double c = 0.025;
+        double atZero = BveAirBrakeModel.CalculateShoeFriction(0.0, a, b, c);
+        double atOne = BveAirBrakeModel.CalculateShoeFriction(1.0, a, b, c);
+        double atSixty = BveAirBrakeModel.CalculateShoeFriction(60.0, a, b, c);
+        double expectedSixty = a * (1.0 + b * 60.0) / (1.0 + c * 60.0);
+        double atExtremeFiniteSpeed = BveAirBrakeModel.CalculateShoeFriction(
+            1.0e308, a, b, c);
+
+        Assert(Math.Abs(atZero - a) < 1e-12,
+            "shoe friction at standstill did not equal coefficient A");
+        Assert(Math.Abs(atOne - a * (1.0 + b) / (1.0 + c)) < 1e-12,
+            "shoe friction changed at the direct/scaled calculation boundary");
+        Assert(Math.Abs(atSixty - expectedSixty) < 1e-12,
+            "shoe friction did not follow the BVE speed-dependent coefficient curve");
+        Assert(!double.IsNaN(atExtremeFiniteSpeed) &&
+            !double.IsInfinity(atExtremeFiniteSpeed) &&
+            Math.Abs(atExtremeFiniteSpeed - (a * b / c)) < 1e-12,
+            "shoe friction overflowed for an extreme but finite speed input");
+        Assert(BveAirBrakeModel.CalculateShoeFriction(
+                double.NaN, a, b, c) == 0.0 &&
+            BveAirBrakeModel.CalculateShoeFriction(
+                double.PositiveInfinity, a, b, c) == 0.0,
+            "shoe friction accepted non-finite speed input");
     }
 
     private static void TestAirBrakePressureWaveLeakAndEmergencyValve()
