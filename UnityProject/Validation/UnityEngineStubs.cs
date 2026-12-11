@@ -292,11 +292,6 @@ namespace UnityEngine
         public bool HasProperty(string propertyName)
         {
             return propertyName == "_Glossiness" ||
-                propertyName == "_Smoothness" ||
-                propertyName == "_BaseColor" ||
-                propertyName == "_BaseMap" ||
-                propertyName == "_Surface" ||
-                propertyName == "_Blend" ||
                 propertyName == "_SpecColor" ||
                 propertyName == "_EmissionColor" ||
                 propertyName == "_Mode" ||
