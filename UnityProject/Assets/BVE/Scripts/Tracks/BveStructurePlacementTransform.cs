@@ -176,36 +176,148 @@ public static class BveStructurePlacementTransform
 
         double minDistance = geometry.Samples[0].TrackPosition;
         double maxDistance = geometry.Samples[geometry.Samples.Count - 1].TrackPosition;
-        double availableHalfArc = Math.Min(
-            centerDistance - minDistance, maxDistance - centerDistance);
-        if (availableHalfArc <= 0.0) return false;
-
-        double low = 0.0;
-        double high = Math.Min(chordLength, availableHalfArc);
-        BveRouteVector3 start, end;
-        if (!TrySamplePosition(geometry, centerDistance - high, out start) ||
-            !TrySamplePosition(geometry, centerDistance + high, out end) ||
-            (end - start).Magnitude < chordLength - 1e-5)
+        if (!IsFinite(minDistance) || !IsFinite(maxDistance) ||
+            centerDistance < minDistance || centerDistance > maxDistance)
             return false;
 
-        // Find the arc half-length whose endpoint separation equals the
-        // requested chord length. This avoids treating span as an arc length
-        // on curved track.
+        double backwardAvailable = centerDistance - minDistance;
+        double forwardAvailable = maxDistance - centerDistance;
+        double symmetricAvailable = Math.Min(
+            backwardAvailable, forwardAvailable);
+
+        // Prefer the centered chord because it gives the structure a stable
+        // orientation around its placement point. At the beginning/end of a
+        // route, however, a centered chord may extend outside the sampled rail.
+        // In that case use a one-sided chord while keeping the structure origin
+        // at the requested route distance. This is essential for repeaters
+        // starting at 0m and for structures near the route terminus.
+        if (symmetricAvailable > 1e-6)
+        {
+            double low = 0.0;
+            double high = Math.Min(chordLength, symmetricAvailable);
+            BveRouteVector3 start, end;
+            if (TrySamplePosition(geometry, centerDistance - high, out start) &&
+                TrySamplePosition(geometry, centerDistance + high, out end) &&
+                (end - start).Magnitude >= chordLength - 1e-5)
+            {
+                for (int i = 0; i < 40; i++)
+                {
+                    double middle = (low + high) * 0.5;
+                    if (!TrySamplePosition(geometry, centerDistance - middle, out start) ||
+                        !TrySamplePosition(geometry, centerDistance + middle, out end))
+                        return false;
+                    double measuredChord = (end - start).Magnitude;
+                    if (measuredChord < chordLength) low = middle;
+                    else high = middle;
+                }
+
+                double halfArc = (low + high) * 0.5;
+                if (!TrySamplePosition(geometry, centerDistance - halfArc, out start) ||
+                    !TrySamplePosition(geometry, centerDistance + halfArc, out end))
+                    return false;
+                tangent = (end - start).Normalized;
+                if (IsFiniteVector(tangent) && tangent.Magnitude > 0.5)
+                    return true;
+            }
+        }
+
+        // Use the side with more remaining route geometry first. For a
+        // backward chord, reverse the vector so the result still points in
+        // increasing route-distance direction.
+        if (forwardAvailable >= backwardAvailable)
+        {
+            if (TrySampleOneSidedChord(
+                geometry, centerDistance, chordLength, true,
+                forwardAvailable, out tangent))
+                return true;
+            if (TrySampleOneSidedChord(
+                geometry, centerDistance, chordLength, false,
+                backwardAvailable, out tangent))
+                return true;
+        }
+        else
+        {
+            if (TrySampleOneSidedChord(
+                geometry, centerDistance, chordLength, false,
+                backwardAvailable, out tangent))
+                return true;
+            if (TrySampleOneSidedChord(
+                geometry, centerDistance, chordLength, true,
+                forwardAvailable, out tangent))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool TrySampleOneSidedChord(
+        BveTrackRailGeometry geometry,
+        double centerDistance,
+        double chordLength,
+        bool forward,
+        double availableDistance,
+        out BveRouteVector3 tangent)
+    {
+        tangent = new BveRouteVector3();
+        if (!IsFinite(availableDistance) || availableDistance <= 0.0)
+            return false;
+
+        BveRouteVector3 start, end;
+        double low = 0.0;
+        double high = availableDistance;
+        if (forward)
+        {
+            if (!TrySamplePosition(geometry, centerDistance, out start) ||
+                !TrySamplePosition(geometry, centerDistance + high, out end))
+                return false;
+        }
+        else
+        {
+            if (!TrySamplePosition(geometry, centerDistance - high, out start) ||
+                !TrySamplePosition(geometry, centerDistance, out end))
+                return false;
+        }
+
+        if ((end - start).Magnitude < chordLength - 1e-5)
+            return false;
+
+        // Solve for the arc distance whose straight endpoint separation is the
+        // requested chord length; span is not simply a distance-along-track.
         for (int i = 0; i < 40; i++)
         {
             double middle = (low + high) * 0.5;
-            if (!TrySamplePosition(geometry, centerDistance - middle, out start) ||
-                !TrySamplePosition(geometry, centerDistance + middle, out end))
-                return false;
-            double measuredChord = (end - start).Magnitude;
-            if (measuredChord < chordLength) low = middle;
-            else high = middle;
+            if (forward)
+            {
+                if (!TrySamplePosition(geometry, centerDistance, out start) ||
+                    !TrySamplePosition(geometry, centerDistance + middle, out end))
+                    return false;
+            }
+            else
+            {
+                if (!TrySamplePosition(geometry, centerDistance - middle, out start) ||
+                    !TrySamplePosition(geometry, centerDistance, out end))
+                    return false;
+            }
+
+            if ((end - start).Magnitude < chordLength)
+                low = middle;
+            else
+                high = middle;
         }
 
-        double halfArc = (low + high) * 0.5;
-        if (!TrySamplePosition(geometry, centerDistance - halfArc, out start) ||
-            !TrySamplePosition(geometry, centerDistance + halfArc, out end))
-            return false;
+        double arcDistance = (low + high) * 0.5;
+        if (forward)
+        {
+            if (!TrySamplePosition(geometry, centerDistance, out start) ||
+                !TrySamplePosition(geometry, centerDistance + arcDistance, out end))
+                return false;
+        }
+        else
+        {
+            if (!TrySamplePosition(geometry, centerDistance - arcDistance, out start) ||
+                !TrySamplePosition(geometry, centerDistance, out end))
+                return false;
+        }
+
         tangent = (end - start).Normalized;
         return IsFiniteVector(tangent) && tangent.Magnitude > 0.5;
     }
