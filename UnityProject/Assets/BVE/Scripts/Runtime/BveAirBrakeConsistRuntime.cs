@@ -327,6 +327,15 @@ public static class BveAirBrakeConsistModel
                 EquilibriumReservoirPressurePa = car.EquilibriumReservoirPressurePa,
                 StraightAirPipePressurePa = car.StraightAirPipePressurePa,
                 BrakeCylinderPressurePa = car.BrakeCylinderPressurePa,
+                AuxiliaryReservoirPressurePa = car.AuxiliaryReservoirPressurePa,
+                EmergencyReservoirPressurePa = car.EmergencyReservoirPressurePa,
+                DistributorReferenceBrakePipePressurePa =
+                    car.DistributorReferenceBrakePipePressurePa,
+                DistributorBrakeDemandPressurePa =
+                    car.DistributorBrakeDemandPressurePa,
+                DistributorApplying = car.DistributorApplying,
+                DistributorReleasing = car.DistributorReleasing,
+                DistributorEmergencyActive = car.DistributorEmergencyActive,
                 CompressorRunning = car.CompressorRunning,
                 RequestedBrakeNotch = car.RequestedBrakeNotch,
                 AppliedBrakeNotch = car.AppliedBrakeNotch,
