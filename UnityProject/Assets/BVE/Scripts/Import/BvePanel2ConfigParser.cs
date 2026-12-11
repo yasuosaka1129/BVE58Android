@@ -25,6 +25,7 @@ public sealed class BvePanel2Element
     public double LocationY;
     public double OriginX;
     public double OriginY;
+    public bool HasOrigin;
     public double Minimum;
     public double Maximum = 1000.0;
     public double InitialAngle = -120.0;
@@ -262,6 +263,8 @@ public static class BvePanel2ConfigParser
         {
             if (!TryPair(value, out element.OriginX, out element.OriginY))
                 result.Diagnostics.Add(line + "行目: Origin が不正です。");
+            else
+                element.HasOrigin = true;
         }
         else if (string.Equals(key, "DaytimeImage", StringComparison.OrdinalIgnoreCase))
             element.DaytimeImagePath = ResolveImage(result, value, directory, line);
