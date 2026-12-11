@@ -201,73 +201,125 @@ public static class BveTrackGeometryBuilder
                 if (!IsFinite(step) || step <= 0.0)
                     return Fail(geometry, "サンプリング距離を前進できません。");
 
-                double nextHeading = heading;
-                double curvature;
+                // A constant-radius arc is integrated analytically below. During a
+                // transition, however, curvature changes continuously. Subdivide
+                // the integration independently of the visible sample interval so
+                // long render samples do not turn a clothoid-like transition into
+                // a coarse sequence of circular arcs.
+                int integrationSteps = 1;
                 if (active.CurveTransitionToNext)
                 {
-                    double progress = (distance + step * 0.5 - active.TrackPosition) /
-                        (next.TrackPosition - active.TrackPosition);
-                    progress = Math.Max(0.0, Math.Min(1.0, progress));
-                    if (active.CurveInterpolationFunction == 0)
-                        progress = Math.Sin(progress * Math.PI * 0.5);
                     double startCurvature = active.CurveRadius == 0.0
                         ? 0.0 : 1.0 / active.CurveRadius;
                     double endCurvature = next.CurveRadius == 0.0
                         ? 0.0 : 1.0 / next.CurveRadius;
-                    curvature = startCurvature +
-                        (endCurvature - startCurvature) * progress;
-                }
-                else
-                {
-                    curvature = active.CurveRadius == 0.0
-                        ? 0.0 : 1.0 / active.CurveRadius;
-                }
-                // BVE other-track RadiusH is relative curvature: its
-                // reciprocal is added to the player's rail curvature.
-                if (active.RelativeHorizontalRadius != 0.0)
-                    curvature += 1.0 / active.RelativeHorizontalRadius;
-                if (!IsFinite(curvature))
-                    return Fail(geometry, "曲線半径が小さすぎるため計算できません。");
+                    double relativeCurvature = active.RelativeHorizontalRadius == 0.0
+                        ? 0.0 : 1.0 / active.RelativeHorizontalRadius;
+                    double maximumCurvature = Math.Max(
+                        Math.Abs(startCurvature + relativeCurvature),
+                        Math.Abs(endCurvature + relativeCurvature));
+                    if (!IsFinite(maximumCurvature))
+                        return Fail(geometry, "曲線半径が小さすぎるため計算できません。");
 
-                nextHeading += step * curvature;
-                if (!IsFinite(nextHeading))
-                    return Fail(geometry, "曲線の方向計算で不正な値が発生しました。");
-
-                if (Math.Abs(curvature) >= StraightCurvatureThreshold)
-                {
-                    x += (Math.Cos(heading) - Math.Cos(nextHeading)) / curvature;
-                    z += (Math.Sin(nextHeading) - Math.Sin(heading)) / curvature;
-                }
-                else
-                {
-                    double middleHeading = (heading + nextHeading) * 0.5;
-                    z += step * Math.Cos(middleHeading);
-                    x += step * Math.Sin(middleHeading);
+                    const double maximumIntegrationDistance = 1.0;
+                    const double maximumHeadingStep = 0.004363323129985824;
+                    integrationSteps = Math.Max(
+                        1, (int)Math.Ceiling(step / maximumIntegrationDistance));
+                    if (maximumCurvature > 0.0)
+                    {
+                        double angularSteps = Math.Ceiling(
+                            step * maximumCurvature / maximumHeadingStep);
+                        if (angularSteps > 100000.0)
+                            return Fail(geometry,
+                                "曲線遷移の積分分割数が上限を超えました。");
+                        integrationSteps = Math.Max(
+                            integrationSteps, (int)angularSteps);
+                    }
+                    if (integrationSteps > 100000)
+                        return Fail(geometry,
+                            "曲線遷移の積分分割数が上限を超えました。");
                 }
 
-                double gradient = active.Gradient;
-                double gradientProgressAtMidpoint =
-                    (distance + step * 0.5 - active.TrackPosition) /
-                    (next.TrackPosition - active.TrackPosition);
-                gradientProgressAtMidpoint = Math.Max(0.0,
-                    Math.Min(1.0, gradientProgressAtMidpoint));
-                if (active.GradientTransitionToNext)
-                    gradient += (next.Gradient - gradient) *
-                        gradientProgressAtMidpoint;
-
-                // Track[key].Position RadiusV and Track[key].Y.Interpolate
-                // Radius are relative vertical radii. Their curvature adds to
-                // the player's vertical profile and changes the rail's grade.
+                double integrationStep = step / integrationSteps;
                 double relativeVerticalCurvature =
                     active.RelativeVerticalRadius == 0.0
                         ? 0.0 : 1.0 / active.RelativeVerticalRadius;
                 if (!IsFinite(relativeVerticalCurvature))
                     return Fail(geometry,
                         "相対縦曲線の半径が小さすぎるため計算できません。");
-                double relativeGradientAtMidpoint =
-                    relativeGradient + relativeVerticalCurvature * step * 0.5;
-                y += step * (gradient + relativeGradientAtMidpoint);
-                relativeGradient += relativeVerticalCurvature * step;
+
+                for (int integrationIndex = 0;
+                    integrationIndex < integrationSteps; integrationIndex++)
+                {
+                    double subStart = distance + integrationStep * integrationIndex;
+                    double subMidpoint = subStart + integrationStep * 0.5;
+                    double subEnd = subStart + integrationStep;
+                    double curvature;
+
+                    if (active.CurveTransitionToNext)
+                    {
+                        double progress = (subMidpoint - active.TrackPosition) /
+                            (next.TrackPosition - active.TrackPosition);
+                        progress = Math.Max(0.0, Math.Min(1.0, progress));
+                        if (active.CurveInterpolationFunction == 0)
+                            progress = Math.Sin(progress * Math.PI * 0.5);
+                        double startCurvature = active.CurveRadius == 0.0
+                            ? 0.0 : 1.0 / active.CurveRadius;
+                        double endCurvature = next.CurveRadius == 0.0
+                            ? 0.0 : 1.0 / next.CurveRadius;
+                        curvature = startCurvature +
+                            (endCurvature - startCurvature) * progress;
+                    }
+                    else
+                    {
+                        curvature = active.CurveRadius == 0.0
+                            ? 0.0 : 1.0 / active.CurveRadius;
+                    }
+
+                    // BVE other-track RadiusH is relative curvature: its
+                    // reciprocal is added to the player's rail curvature.
+                    if (active.RelativeHorizontalRadius != 0.0)
+                        curvature += 1.0 / active.RelativeHorizontalRadius;
+                    if (!IsFinite(curvature))
+                        return Fail(geometry, "曲線半径が小さすぎるため計算できません。");
+
+                    double nextHeading = heading + integrationStep * curvature;
+                    if (!IsFinite(nextHeading))
+                        return Fail(geometry, "曲線の方向計算で不正な値が発生しました。");
+
+                    if (Math.Abs(curvature) >= StraightCurvatureThreshold)
+                    {
+                        x += (Math.Cos(heading) - Math.Cos(nextHeading)) / curvature;
+                        z += (Math.Sin(nextHeading) - Math.Sin(heading)) / curvature;
+                    }
+                    else
+                    {
+                        double middleHeading = (heading + nextHeading) * 0.5;
+                        z += integrationStep * Math.Cos(middleHeading);
+                        x += integrationStep * Math.Sin(middleHeading);
+                    }
+
+                    double gradient = active.Gradient;
+                    double gradientProgressAtMidpoint =
+                        (subMidpoint - active.TrackPosition) /
+                        (next.TrackPosition - active.TrackPosition);
+                    gradientProgressAtMidpoint = Math.Max(0.0,
+                        Math.Min(1.0, gradientProgressAtMidpoint));
+                    if (active.GradientTransitionToNext)
+                        gradient += (next.Gradient - gradient) *
+                            gradientProgressAtMidpoint;
+
+                    // Integrate the vertical profile at the same substeps.
+                    // Linear gradient transitions and constant relative
+                    // vertical curvature are integrated with midpoint values.
+                    double relativeGradientAtMidpoint =
+                        relativeGradient + relativeVerticalCurvature *
+                            integrationStep * 0.5;
+                    y += integrationStep *
+                        (gradient + relativeGradientAtMidpoint);
+                    relativeGradient += relativeVerticalCurvature * integrationStep;
+                    heading = nextHeading;
+                }
 
                 double sampleGradient = active.Gradient;
                 if (active.GradientTransitionToNext)
