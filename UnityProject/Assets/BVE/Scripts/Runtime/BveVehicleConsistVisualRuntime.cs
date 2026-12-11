@@ -146,10 +146,36 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
         string[] scenarioRelativeModelPaths,
         out string diagnostic)
     {
+        System.Collections.Generic.List<string> indexDiagnostics;
+        System.Collections.Generic.HashSet<string> index =
+            BveVehicleConsistModelAssetLoader.BuildAssetPathIndex(
+                scenarioTree, indexDiagnostics = new System.Collections.Generic.List<string>());
+        if (indexDiagnostics.Count > 0 && index.Count == 0)
+        {
+            diagnostic = string.Join(" | ", indexDiagnostics.ToArray());
+            return false;
+        }
+        return ConfigureFromScenarioTree(
+            vehicleController, scenarioTree, scenarioRelativeModelPaths,
+            index, out diagnostic);
+    }
+
+    /// <summary>
+    /// Variant for multi-train routes. Pass the scenario-session path index
+    /// shared with Structure/FreeObj and other train consists to avoid a full
+    /// SAF directory enumeration for each opposing train.
+    /// </summary>
+    public bool ConfigureFromScenarioTree(
+        BveVehicleRuntimeController vehicleController,
+        IBveScenarioTree scenarioTree,
+        string[] scenarioRelativeModelPaths,
+        System.Collections.Generic.ISet<string> indexedPaths,
+        out string diagnostic)
+    {
         BveVehicleConsistModelAssetSet assets;
         System.Collections.Generic.List<string> loadDiagnostics;
         if (!BveVehicleConsistModelAssetLoader.TryLoad(
-            scenarioTree, scenarioRelativeModelPaths,
+            scenarioTree, scenarioRelativeModelPaths, indexedPaths,
             out assets, out loadDiagnostics))
         {
             diagnostic = loadDiagnostics == null
