@@ -3688,9 +3688,10 @@ internal static class Program
             world.StructureModels.Models[
                 world.StructureModels.StructureKeyToIndex["Rail"]];
         Assert(Math.Abs(placedRailObjects[0].transform.position.z) < 1e-5 &&
-            Math.Abs(placedRailObjects[1].transform.position.z - 50.0f) < 1e-5 &&
-            Math.Abs(placedRailObjects[2].transform.position.z - 100.0f) < 1e-5,
-            "BVE named rail and Repeater structures did not follow their declared route positions");
+            Math.Abs(placedRailObjects[1].transform.position.z) < 1e-5 &&
+            Math.Abs(placedRailObjects[2].transform.position.z - 50.0f) < 1e-5 &&
+            Math.Abs(placedRailObjects[3].transform.position.z - 100.0f) < 1e-5,
+            "BVE named rail Put and Repeater instances did not follow their declared route positions");
         Assert(world.FreeObjModels != null && world.FreeObjModels.IsValid &&
             world.FreeObjModels.Root != null &&
             world.FreeObjModels.Models.ContainsKey(3) &&
