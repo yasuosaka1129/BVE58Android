@@ -2164,6 +2164,55 @@ internal static class Program
             UnityEngine.Object.Destroy(largeModelResult.Root);
         BveStructureModelLoader.DestroyOwnedResources(largeModelResult);
 
+        // A single oversized Mesh is split into bounded face-corner chunks,
+        // so even one large source Mesh does not require one huge Unity build.
+        const int repeatedFaceCount = 11000;
+        var singleMeshText = new StringBuilder();
+        singleMeshText.Append("xof 0303txt 0032\\n");
+        singleMeshText.Append("Mesh RepeatedTriangles { 3; 0;0;0;, 1;0;0;, 0;1;0;; ");
+        singleMeshText.Append(repeatedFaceCount).Append("; ");
+        for (int faceIndex = 0; faceIndex < repeatedFaceCount; faceIndex++)
+            singleMeshText.Append("3; 0,1,2;; ");
+        singleMeshText.Append("}\\n//").Append(new string('x', 300000));
+        var chunkedModelTree = new InMemoryScenarioTree();
+        chunkedModelTree.Add("Scenery/ChunkedMesh.x", singleMeshText.ToString());
+        var chunkedModelCatalog = new BveStructureLoadCatalog();
+        chunkedModelCatalog.Declarations[32] = new BveStructureLoadDeclaration
+        {
+            Index = 32,
+            ModelPath = "ChunkedMesh.x",
+            SourcePath = "Scenery/route.map"
+        };
+        BveStructureModelLoadResult chunkedModelResult = null;
+        System.Collections.IEnumerator chunkedModelRoutine =
+            BveStructureModelLoader.LoadIncrementally(
+                chunkedModelCatalog, chunkedModelTree, null,
+                delegate { },
+                delegate(BveStructureModelLoadResult value)
+                {
+                    chunkedModelResult = value;
+                });
+        int chunkedModelYields = 0;
+        while (chunkedModelRoutine.MoveNext())
+        {
+            chunkedModelYields++;
+            System.Threading.Thread.Sleep(1);
+        }
+        Assert(chunkedModelResult != null && chunkedModelResult.IsValid &&
+            chunkedModelResult.Models.ContainsKey(32) &&
+            chunkedModelResult.Models[32].Count == 3 && chunkedModelYields >= 4,
+            "oversized single Mesh was not split into bounded imports: valid=" +
+            (chunkedModelResult != null && chunkedModelResult.IsValid) +
+            ", objects=" + (chunkedModelResult == null ||
+                !chunkedModelResult.Models.ContainsKey(32) ? -1 :
+                chunkedModelResult.Models[32].Count) +
+            ", yields=" + chunkedModelYields + ", diagnostics=" +
+            (chunkedModelResult == null ? "no result" :
+                string.Join(" | ", chunkedModelResult.Diagnostics.ToArray())));
+        if (chunkedModelResult != null && chunkedModelResult.Root != null)
+            UnityEngine.Object.Destroy(chunkedModelResult.Root);
+        BveStructureModelLoader.DestroyOwnedResources(chunkedModelResult);
+
         byte[] truncatedBinary = CreateBinaryXFixture(false);
         Array.Resize(ref truncatedBinary, truncatedBinary.Length - 3);
         BveXModel truncated = BveXModelParser.Parse(truncatedBinary);
