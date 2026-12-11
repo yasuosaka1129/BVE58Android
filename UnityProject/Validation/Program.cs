@@ -1371,7 +1371,9 @@ internal static class Program
         Assert(dedicatedCommandsResult.RailStates.ContainsKey(0) &&
             dedicatedCommandsResult.Diagnostics.Count == 0,
             "commands handled by dedicated structure/safety parsers were incorrectly reported as geometry failures: " +
-                string.Join(" | ", dedicatedCommandsResult.Diagnostics.ToArray()));
+                string.Join(" | ", dedicatedCommandsResult.Diagnostics.ToArray()) +
+                "; parsed=" + string.Join(" || ", dedicatedCommandsDocument.Commands.ConvertAll(
+                    x => x.CommandName + "(" + string.Join(",", x.Arguments.ToArray()) + ")").ToArray()));
 
         BveRouteDocument stillUnsupportedDocument = BveRouteTextParser.Parse(
             "still-unsupported-route-command.map",
