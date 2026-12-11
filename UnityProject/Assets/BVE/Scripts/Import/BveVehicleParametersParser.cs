@@ -307,6 +307,7 @@ public static class BveVehicleParametersParser
         if (document == null || document.BrakeSystemSection == null)
             return null;
 
+        int diagnosticsBeforeAirBrakeParsing = document.Diagnostics.Count;
         var config = new BveAirBrakeConfiguration
         {
             Type = string.Equals(document.BrakeSystemSection, "Smee",
@@ -419,6 +420,9 @@ public static class BveVehicleParametersParser
                 config.BrakeShoeFrictionC = shoeFriction[2];
             }
         }
+
+        if (document.Diagnostics.Count > diagnosticsBeforeAirBrakeParsing)
+            return null;
 
         string diagnostic;
         if (!config.IsValid(out diagnostic))
