@@ -2122,9 +2122,14 @@ internal static class Program
         // A padded but valid large text .x file crosses the incremental
         // worker-parse threshold. Give the worker time between coroutine
         // advances, then verify the parsed cache still reaches Unity import.
+        int secondMeshStart = fixture.IndexOf("Mesh Platform {",
+            StringComparison.Ordinal);
+        string secondMesh = fixture.Substring(secondMeshStart)
+            .Replace("Mesh Platform {", "Mesh PlatformSecondary {");
         var largeModelTree = new InMemoryScenarioTree();
         largeModelTree.Add(
-            "Scenery/LargePlatform.x", fixture + "//" + new string('x', 300000));
+            "Scenery/LargePlatform.x", fixture + secondMesh +
+            "//" + new string('x', 300000));
         var largeModelCatalog = new BveStructureLoadCatalog();
         largeModelCatalog.Declarations[31] = new BveStructureLoadDeclaration
         {
@@ -2149,7 +2154,7 @@ internal static class Program
         }
         Assert(largeModelResult != null && largeModelResult.IsValid &&
             largeModelResult.Models.ContainsKey(31) &&
-            largeModelResult.Models[31].Count == 1 && largeModelYields >= 1,
+            largeModelResult.Models[31].Count == 2 && largeModelYields >= 3,
             "large incremental .x model was not imported: valid=" +
             (largeModelResult != null && largeModelResult.IsValid) +
             ", yields=" + largeModelYields + ", diagnostics=" +
