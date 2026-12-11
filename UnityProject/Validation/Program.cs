@@ -4221,7 +4221,7 @@ internal static class Program
             "Routes/Shared/Rail.x"
         };
         BveAssetReferenceResult sharedModel = BveAssetReferenceResolver.Resolve(
-            "Routes/parts/Structures/List.txt", "../Shared/Rail.x", sharedAssets);
+            "Routes/parts/Structures/List.txt", "../../Shared/Rail.x", sharedAssets);
         Assert(sharedModel.Exists && sharedModel.ResolvedPath == "Routes/Shared/Rail.x",
             "BVE shared model path into a sibling folder was not resolved");
         BveAssetReferenceResult outsideModel = BveAssetReferenceResolver.Resolve(
