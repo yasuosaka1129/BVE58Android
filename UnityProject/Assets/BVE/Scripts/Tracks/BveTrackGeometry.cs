@@ -335,7 +335,6 @@ public static class BveTrackGeometryBuilder
                     sampleGradient += (next.Gradient - sampleGradient) * sampleProgress;
                 }
                 sampleGradient += relativeGradient;
-                heading = nextHeading;
                 distance = targetDistance;
                 if (!IsFinite(x) || !IsFinite(y) || !IsFinite(z))
                     return Fail(geometry, "Rail の座標計算で不正な値が発生しました。");
