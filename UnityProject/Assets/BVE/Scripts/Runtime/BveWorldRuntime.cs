@@ -80,12 +80,16 @@ public static class BveTrackRibbonMeshBuilder
                 !FitsUnityFloat(sample.Position.Z) ||
                 !FitsUnityFloat(sample.Binormal.X) ||
                 !FitsUnityFloat(sample.Binormal.Y) ||
-                !FitsUnityFloat(sample.Binormal.Z) ||
-                sample.Tangent.Magnitude <= 1e-9 ||
+                !FitsUnityFloat(sample.Binormal.Z))
+            {
+                diagnostic = "Rail sample にUnityのfloatで表現できない座標・距離・方向ベクトルがあります（項目 " + sampleIndex + "）。";
+                return false;
+            }
+            if (sample.Tangent.Magnitude <= 1e-9 ||
                 sample.Normal.Magnitude <= 1e-9 ||
                 sample.Binormal.Magnitude <= 1e-9)
             {
-                diagnostic = "Rail sample にUnityのfloatで表現できない座標・距離・方向ベクトルがあります（項目 " + sampleIndex + "）。";
+                diagnostic = "Rail sample の方向ベクトルがゼロです（項目 " + sampleIndex + "）。";
                 return false;
             }
 
