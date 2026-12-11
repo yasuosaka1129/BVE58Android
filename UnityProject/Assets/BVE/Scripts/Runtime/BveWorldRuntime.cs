@@ -1320,6 +1320,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
         HashSet<string> assetPaths = null;
         yield return GetScenarioAssetPathIndexIncrementally(
             scenarioTree, diagnostics,
+            delegate(int visited, int total) { progress(visited, 0); },
             delegate(HashSet<string> value) { assetPaths = value; });
         if (scenarioAssetIndexDiagnostics != null &&
             scenarioAssetIndexDiagnostics.Count > 0)
