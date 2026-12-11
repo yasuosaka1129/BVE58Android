@@ -7,27 +7,46 @@ using UnityEngine;
 /// </summary>
 public static class BveRuntimeMaterialUtility
 {
-    private static readonly string[] ShaderCandidates =
+    private static readonly string[] BuiltInShaderCandidates =
     {
         "Standard",
         "Diffuse",
         "Unlit/Color",
+        "Sprites/Default",
+        "UI/Default"
+    };
+
+    private static readonly string[] UniversalRenderPipelineShaderCandidates =
+    {
         "Universal Render Pipeline/Lit",
         "Universal Render Pipeline/Simple Lit",
         "Universal Render Pipeline/Unlit",
+        "Unlit/Color",
         "Sprites/Default",
-        "UI/Default"
+        "UI/Default",
+        "Standard"
     };
 
     public static Shader FindCompatibleShader(out string diagnostic)
     {
         diagnostic = string.Empty;
-        for (int i = 0; i < ShaderCandidates.Length; i++)
+        // Shader.Find only checks whether a shader asset can be found; it does
+        // not guarantee that the shader is supported by the active pipeline.
+        // Prefer URP shaders whenever a Scriptable Render Pipeline is active,
+        // otherwise a found Built-in Standard shader can render bright pink.
+        bool scriptablePipelineActive =
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
+        string[] candidates = scriptablePipelineActive
+            ? UniversalRenderPipelineShaderCandidates
+            : BuiltInShaderCandidates;
+
+        for (int i = 0; i < candidates.Length; i++)
         {
-            Shader shader = Shader.Find(ShaderCandidates[i]);
+            Shader shader = Shader.Find(candidates[i]);
             if (shader != null)
             {
-                diagnostic = "描画シェーダー: " + ShaderCandidates[i];
+                diagnostic = "描画シェーダー: " + candidates[i] +
+                    (scriptablePipelineActive ? " (SRP)" : " (Built-in)");
                 return shader;
             }
         }
