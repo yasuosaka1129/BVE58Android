@@ -2047,7 +2047,7 @@ internal static class Program
         var incrementalTree = new InMemoryScenarioTree();
         incrementalTree.Add(
             "Scenery/list.txt",
-            "BveTs Structure List 2.00:utf-8\\nplatform,BinaryPlatform.x\\n");
+            "BveTs Structure List 2.00:utf-8\nplatform,BinaryPlatform.x\n");
         incrementalTree.AddBytes(
             "Scenery/BinaryPlatform.x", CreateBinaryXFixture(false));
         var incrementalCatalog = new BveStructureLoadCatalog();
@@ -2080,7 +2080,13 @@ internal static class Program
             incrementalStructure.Models[0].Count == 1 &&
             incrementalYields == 1 &&
             incrementalProgress == 1 && incrementalTotal == 1,
-            "incremental Structure List import did not yield once per model and report progress");
+            "incremental Structure List import failed: valid=" +
+            (incrementalStructure != null && incrementalStructure.IsValid) +
+            ", models=" + (incrementalStructure == null ? -1 : incrementalStructure.Models.Count) +
+            ", yields=" + incrementalYields + ", progress=" +
+            incrementalProgress + "/" + incrementalTotal + ", diagnostics=" +
+            (incrementalStructure == null ? "no result" :
+                string.Join(" | ", incrementalStructure.Diagnostics.ToArray())));
         if (incrementalStructure.Root != null)
             UnityEngine.Object.Destroy(incrementalStructure.Root);
         BveStructureModelLoader.DestroyOwnedResources(incrementalStructure);
