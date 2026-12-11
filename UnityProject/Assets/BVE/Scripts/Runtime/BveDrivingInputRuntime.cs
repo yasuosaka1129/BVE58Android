@@ -198,6 +198,22 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (controller != null)
             controller.SetController(powerNotch, brakeNotch, direction);
         LoadPanel2Textures(scenarioTree);
+        if (panelConfig != null && !panelConfig.IsValid &&
+            panelConfig.Diagnostics != null)
+        {
+            int diagnosticCount = Math.Min(6, panelConfig.Diagnostics.Count);
+            for (int i = 0; i < diagnosticCount; i++)
+            {
+                string message = panelConfig.Diagnostics[i];
+                if (string.IsNullOrWhiteSpace(message)) continue;
+                panelTextureDiagnostic +=
+                    (panelTextureDiagnostic.Length == 0 ? string.Empty : "\n") +
+                    message;
+            }
+            if (panelConfig.Diagnostics.Count > diagnosticCount)
+                panelTextureDiagnostic += "\nほか " +
+                    (panelConfig.Diagnostics.Count - diagnosticCount) + " 件";
+        }
 #if UNITY_2021_3_OR_NEWER
         BuildToolkitHud();
         UpdateToolkitHud();
@@ -493,20 +509,25 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             panel2Config == null ? string.Empty : panel2Config.DaytimeBackgroundPath,
             panel2Config == null ? string.Empty : panel2Config.NighttimeBackgroundPath,
             nightMode);
+        Texture2D background = null;
         if (panel2Config != null && !string.IsNullOrEmpty(backgroundPath))
         {
-            Texture2D background;
             string backgroundKey = BuildPanelTextureKey(backgroundPath,
                 panel2Config.TransparentColor);
-            if (panelTextures.TryGetValue(backgroundKey, out background) &&
-                background != null)
-            {
-                DrawLoadedPanel2(background, nightMode);
-                if (!string.IsNullOrEmpty(panelTextureDiagnostic))
-                    GUI.Label(new Rect(8f, 108f, GameplayViewportWidth - 16f, 34f),
-                        panelTextureDiagnostic);
-                return;
-            }
+            panelTextures.TryGetValue(backgroundKey, out background);
+        }
+
+        // Panel2 elements are independent of the optional background bitmap.
+        // Render needles, lamps and digital gauges on the transparent cab view
+        // when the config defines elements but has no background image.
+        if (panel2Config != null &&
+            (background != null || panel2Config.Elements.Count > 0))
+        {
+            DrawLoadedPanel2(background, nightMode);
+            if (!string.IsNullOrEmpty(panelTextureDiagnostic))
+                GUI.Label(new Rect(8f, 108f, GameplayViewportWidth - 16f, 54f),
+                    panelTextureDiagnostic);
+            return;
         }
 
         float panelWidth = GameplayViewportWidth - 16f;
@@ -544,6 +565,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             GUI.Label(new Rect(panelX + 10f, panelY + 94f, panelWidth - 20f, 16f),
                 "Panel2要素 " + panel2Config.Elements.Count + " 件 / X解像度 " +
                 panel2Config.Width);
+        if (!string.IsNullOrEmpty(panelTextureDiagnostic))
+            GUI.Label(new Rect(panelX + 8f, panelY + 112f,
+                panelWidth - 16f, 52f), panelTextureDiagnostic);
     }
 
     private static bool IsPanelNightTime()
@@ -564,18 +588,27 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     private void DrawLoadedPanel2(Texture2D background, bool nightMode)
     {
+        if (panel2Config == null)
+            return;
+        int imageWidth = background != null
+            ? background.width : panel2Config.Width;
+        int imageHeight = background != null
+            ? background.height : panel2Config.Height;
         float scale, left, top;
         if (!TryCalculatePanel2ImageLayout(
             GameplayViewportWidth, Screen.height,
-            background.width, background.height,
+            imageWidth, imageHeight,
             panel2Config.Width, panel2Config.Height,
             panel2Config.CenterX, panel2Config.CenterY,
             out scale, out left, out top))
             return;
-        float width = background.width * scale;
-        float height = background.height * scale;
-        Rect panelRect = new Rect(left, top, width, height);
-        GUI.DrawTexture(panelRect, background);
+        if (background != null)
+        {
+            float width = background.width * scale;
+            float height = background.height * scale;
+            Rect panelRect = new Rect(left, top, width, height);
+            GUI.DrawTexture(panelRect, background);
+        }
 
         var order = new List<int>();
         for (int i = 0; i < panel2Config.Elements.Count; i++)
@@ -1068,7 +1101,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         string key = (subject ?? string.Empty).Trim().ToLowerInvariant();
         if (key == "bc" || key == "bp" || key == "er" ||
             key == "mr" || key == "sap" || key == "door" ||
-            key == "csc" || key == "motor" || key == "atc")
+            key == "csc")
             return true;
 
         if (IsIndexedPanelSubject(key, "doorl", 0, 99) ||
