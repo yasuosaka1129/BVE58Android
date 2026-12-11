@@ -38,6 +38,7 @@ public static class BveStructureModelLoader
     // unbounded allocation on Android while decoding a route.
     private const int MaxModelFileBytes = 64 * 1024 * 1024;
     private const int MaxTextureFileBytes = 32 * 1024 * 1024;
+    private const int MaxStructureListFileBytes = 16 * 1024 * 1024;
 
     public static HashSet<string> BuildAssetPathIndex(
         IBveScenarioTree scenarioTree, IList<string> diagnostics)
@@ -182,7 +183,26 @@ public static class BveStructureModelLoader
 
                 try
                 {
+                    IBveScenarioFileSizeProvider listSizeProvider =
+                        scenarioTree as IBveScenarioFileSizeProvider;
+                    long listSize;
+                    if (listSizeProvider != null &&
+                        listSizeProvider.TryGetFileSize(listAsset.ResolvedPath, out listSize) &&
+                        (listSize <= 0 || listSize > MaxStructureListFileBytes))
+                    {
+                        result.Diagnostics.Add("Structure List のサイズが対応範囲外です（1 byte～16 MB）: " +
+                            listAsset.ResolvedPath);
+                        continue;
+                    }
+
                     byte[] listBytes = scenarioTree.ReadAllBytes(listAsset.ResolvedPath);
+                    if (listBytes == null || listBytes.Length == 0 ||
+                        listBytes.Length > MaxStructureListFileBytes)
+                    {
+                        result.Diagnostics.Add("Structure List のサイズが対応範囲外です（1 byte～16 MB）: " +
+                            listAsset.ResolvedPath);
+                        continue;
+                    }
                     string listText = BveTextEncodingDecoder.DecodeAuto(listBytes, "windows-31j");
                     BveStructureListDocument listDocument =
                         BveStructureListParser.Parse(listAsset.ResolvedPath, listText);
