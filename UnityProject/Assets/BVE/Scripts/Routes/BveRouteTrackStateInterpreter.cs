@@ -709,6 +709,13 @@ public static class BveRouteTrackStateInterpreter
                     continue;
                 }
 
+                // These commands are consumed by dedicated route subsystems
+                // (structure/free-object placement and signal/safety parsing).
+                // They are not geometry-interpreter failures and must not be
+                // reported as unsupported geometry commands.
+                if (IsHandledByDedicatedRouteParser(name))
+                    continue;
+
                 AddDiagnostic(result, command,
                     "路線コマンド '" + name + "' は geometry interpreter で未対応のため実行していません。");
             }
@@ -721,6 +728,34 @@ public static class BveRouteTrackStateInterpreter
             result.TrackKeyToRailIndex[pair.Key] = pair.Value;
 
         return result;
+    }
+
+    private static bool IsHandledByDedicatedRouteParser(string commandName)
+    {
+        if (string.IsNullOrEmpty(commandName)) return false;
+
+        if (string.Equals(commandName, "Structure.Load",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(commandName, "Structure", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(commandName, "Put", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(commandName, "FreeObj", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(commandName, "Structure.FreeObj",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(commandName, "Signal.Load",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(commandName, "Beacon.Put",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(commandName, "Section.Begin",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(commandName, "Section.BeginNew",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(commandName, "Section.SetSpeedLimit",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(commandName, "Signal.SpeedLimit",
+                StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return false;
     }
 
     private static bool TryParseTrainStop(
