@@ -5547,6 +5547,22 @@ internal static class Program
             "vehicle model manifest did not configure a textured consist: " + diagnostic);
         manifestVisual.Clear();
 
+        var indexedManifestVisual = new BveVehicleConsistVisualRuntime();
+        var sharedVehiclePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Vehicles/consist.txt",
+            "Vehicles/car.x",
+            "Vehicles/body.png"
+        };
+        Assert(indexedManifestVisual.ConfigureFromScenarioManifest(
+            controller, texturedTree, "Vehicles/consist.txt",
+            sharedVehiclePaths, out diagnostic) &&
+            indexedManifestVisual.ConfiguredCarCount == 3 &&
+            indexedManifestVisual.RefreshPoses(out diagnostic),
+            "vehicle manifest did not reuse the supplied Scenarios asset index: " +
+            diagnostic);
+        indexedManifestVisual.Clear();
+
         var missingVehicleResult = new BveScenarioWorldLoadResult
         {
             Plan = new BveScenarioLaunchPlan { RoutePath = "route.map" },
