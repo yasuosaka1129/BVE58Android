@@ -1520,6 +1520,31 @@ public sealed class BveWorldRuntime : MonoBehaviour
             controller.ConfigureRouteSignalRuntime(
                 loadResult.RouteSafetyEvents, loadResult.SignalAspects);
 
+            if (loadResult.VehicleParameters != null)
+            {
+                BveAirBrakeConfiguration airBrakeConfiguration =
+                    loadResult.VehicleParameters.AirBrakeConfiguration;
+                string airBrakeDiagnostic;
+                int airBrakeCarCount = Math.Max(1,
+                    loadResult.VehicleParameters.MotorcarCount +
+                    loadResult.VehicleParameters.TrailerCount);
+                if (controller.ConfigureAirBrakeSystem(
+                    airBrakeConfiguration, airBrakeCarCount,
+                    out airBrakeDiagnostic))
+                {
+                    loadResult.Diagnostics.Add(
+                        "空気ブレーキ系統を接続しました (" +
+                        loadResult.VehicleParameters.BrakeSystemSection +
+                        ", 編成 " + airBrakeCarCount + " 両)。");
+                }
+                else if (!string.IsNullOrEmpty(airBrakeDiagnostic))
+                {
+                    loadResult.Diagnostics.Add(
+                        "空気ブレーキ系統を利用できません: " +
+                        airBrakeDiagnostic);
+                }
+            }
+
             if (loadResult.VehiclePerformance != null)
             {
                 // Initialize first so the controller's fresh-run reset does
