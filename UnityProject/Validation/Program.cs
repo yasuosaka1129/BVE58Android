@@ -1361,10 +1361,10 @@ internal static class Program
 
         BveRouteDocument dedicatedCommandsDocument = BveRouteTextParser.Parse(
             "dedicated-route-commands.map",
-            "BveTs Map 2.02:utf-8\\n" +
+            "BveTs Map 2.02:utf-8\n" +
             "0; .Rail(0).Curve(0); .Structure.Load('Structures/List.txt'); " +
                 ".Structure(0); .Put(0, 0, 0); " +
-                ".Beacon.Put(1, 0, 0); .Section.Begin(0)\\n");
+                ".Beacon.Put(1, 0, 0); .Section.Begin(0)\n");
         BveRouteTrackStateResult dedicatedCommandsResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(dedicatedCommandsDocument));
