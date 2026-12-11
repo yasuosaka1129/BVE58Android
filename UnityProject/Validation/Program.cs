@@ -4024,6 +4024,23 @@ internal static class Program
             forward.Y > 0.01 && up.X < -0.01,
             "BVE Structure tilt=3 did not inherit gradient and cant");
 
+        // Reject malformed orientation values instead of creating a NaN pose
+        // or passing an invalid tilt through to Unity's quaternion builder.
+        double savedRotationY = placement.RotationY;
+        placement.RotationY = double.NaN;
+        Assert(!BveStructurePlacementTransform.TryEvaluate(
+            bankedGeometry, placement, out position, out forward, out up, out diagnostic) &&
+            diagnostic.Contains("回転"),
+            "Structure.Put accepted a non-finite rotation");
+        placement.RotationY = savedRotationY;
+        int savedTilt = placement.Tilt;
+        placement.Tilt = 4;
+        Assert(!BveStructurePlacementTransform.TryEvaluate(
+            bankedGeometry, placement, out position, out forward, out up, out diagnostic) &&
+            diagnostic.Contains("tilt"),
+            "Structure.Put accepted a tilt outside the supported range");
+        placement.Tilt = savedTilt;
+
         // Modern BVE z advances the route distance. Span samples a chord
         // around that resulting position and must remain inside the rail range.
         placement.TrackPosition = 50.0;
