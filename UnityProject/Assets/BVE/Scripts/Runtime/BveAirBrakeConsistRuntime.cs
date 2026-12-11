@@ -420,11 +420,17 @@ public static class BveAirBrakeConsistModel
                 carResult.EffectiveInertialMassKg = effectiveMass;
                 carResult.BrakeDecelerationMps2 =
                     carResult.PerCarPneumaticBrakeForceN / effectiveMass;
+                carResult.TotalBrakeDecelerationMps2 =
+                    (carResult.PerCarPneumaticBrakeForceN +
+                        carResult.ElectricBrakeForceN) / effectiveMass;
                 totalEffectiveInertialMass += effectiveMass;
             }
             if (!BveAirBrakeConfiguration.IsFinite(
                     carResult.BrakeDecelerationMps2) ||
-                carResult.BrakeDecelerationMps2 < 0.0)
+                carResult.BrakeDecelerationMps2 < 0.0 ||
+                !BveAirBrakeConfiguration.IsFinite(
+                    carResult.TotalBrakeDecelerationMps2) ||
+                carResult.TotalBrakeDecelerationMps2 < 0.0)
             {
                 next = null;
                 diagnostic = "編成 " + (i + 1) +
