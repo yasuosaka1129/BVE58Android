@@ -16,6 +16,7 @@ public sealed class BveVehicleParametersDocument
     public bool LoadCompensating = true;
     public string CabSection;
     public string BrakeSystemSection;
+    public BveAirBrakeConfiguration AirBrakeConfiguration;
 
     public int BrakeNotchCount = 8;
     public int PowerNotchCount = 5;
@@ -272,6 +273,8 @@ public static class BveVehicleParametersParser
         if (result.BrakeSystemSection == null)
             result.Diagnostics.Add("制動方式の Ecb / Smee / Cl が指定されていません。");
 
+        result.AirBrakeConfiguration = BuildAirBrakeConfiguration(result);
+
         ReadDouble(result, "Dynamics", "MotorcarWeight",
             ref result.MotorcarWeightKg, 0.0, 1000000.0);
         ReadDouble(result, "Dynamics", "TrailerWeight",
@@ -296,6 +299,184 @@ public static class BveVehicleParametersParser
         if (result.TotalMassKg <= 0.0 || double.IsNaN(result.TotalMassKg) ||
             double.IsInfinity(result.TotalMassKg))
             result.Diagnostics.Add("Dynamics から有効な編成総質量を計算できません。");
+    }
+
+    private static BveAirBrakeConfiguration BuildAirBrakeConfiguration(
+        BveVehicleParametersDocument document)
+    {
+        if (document == null || document.BrakeSystemSection == null)
+            return null;
+
+        var config = new BveAirBrakeConfiguration
+        {
+            Type = string.Equals(document.BrakeSystemSection, "Smee",
+                StringComparison.OrdinalIgnoreCase)
+                ? BveAirBrakeType.Smee
+                : (string.Equals(document.BrakeSystemSection, "Cl",
+                    StringComparison.OrdinalIgnoreCase)
+                    ? BveAirBrakeType.Automatic : BveAirBrakeType.Ecb),
+            BrakeNotchCount = Math.Max(1, document.BrakeNotchCount)
+        };
+
+        ReadAirBrakeDouble(document, document.BrakeSystemSection,
+            "MaximumPressure", ref config.MaximumPressurePa, 1.0, 2000000.0);
+        ReadAirBrakeDouble(document, document.BrakeSystemSection,
+            "SapBcRatio", ref config.SapBcRatio, 0.0, 5.0);
+        ReadAirBrakeDouble(document, document.BrakeSystemSection,
+            "SapBcOffset", ref config.SapBcOffsetPa, 0.0, 2000000.0);
+        ReadAirBrakeDouble(document, document.BrakeSystemSection,
+            "BpInitialPressure", ref config.BpInitialPressurePa, 1.0, 2000000.0);
+        ReadAirBrakeDouble(document, document.BrakeSystemSection,
+            "LeverDelay", ref config.LeverDelaySeconds, 0.0, 30.0);
+        config.PressureRates = ReadAirBrakeList(
+            document, document.BrakeSystemSection, "PressureRates", 0.0, 3.0);
+
+        ReadAirBrakeDouble(document, "Sap", "ApplySpeed",
+            ref config.SapApplySpeed, 0.0, 1000000.0);
+        ReadAirBrakeDouble(document, "Sap", "ReleaseSpeed",
+            ref config.SapReleaseSpeed, 0.0, 1000000.0);
+        ReadAirBrakeDouble(document, "Sap", "VolumeRatio",
+            ref config.SapVolumeRatio, 0.001, 100000.0);
+
+        ReadAirBrakeDouble(document, "Er", "ApplySpeed",
+            ref config.ErApplySpeed, 0.0, 1000000.0);
+        ReadAirBrakeDouble(document, "Er", "ReleaseSpeed",
+            ref config.ErReleaseSpeed, 0.0, 1000000.0);
+        ReadAirBrakeDouble(document, "Er", "RapidReleaseSpeed",
+            ref config.ErRapidReleaseSpeed, 0.0, 1000000.0);
+        ReadAirBrakeDouble(document, "Er", "VolumeRatio",
+            ref config.ErVolumeRatio, 0.001, 100000.0);
+
+        ReadAirBrakeDouble(document, "Bp", "ApplySpeed",
+            ref config.BpApplySpeed, 0.0, 1000000.0);
+        ReadAirBrakeDouble(document, "Bp", "ReleaseSpeed",
+            ref config.BpReleaseSpeed, 0.0, 1000000.0);
+        ReadAirBrakeDouble(document, "Bp", "RapidReleaseSpeed",
+            ref config.BpRapidReleaseSpeed, 0.0, 1000000.0);
+        ReadAirBrakeDouble(document, "Bp", "VolumeRatio",
+            ref config.BpVolumeRatio, 0.001, 100000.0);
+
+        bool hasBc = document.Sections.ContainsKey("Bc");
+        bool hasBcServo = document.Sections.ContainsKey("BcServo");
+        if (hasBc && hasBcServo)
+            document.Diagnostics.Add("[Bc] と [BcServo] は同時に指定できません。");
+        string bcSection = hasBcServo ? "BcServo" : "Bc";
+        ReadAirBrakeDouble(document, bcSection, "ApplySpeed",
+            ref config.BcApplySpeed, 0.0, 1000000.0);
+        ReadAirBrakeDouble(document, bcSection, "ReleaseSpeed",
+            ref config.BcReleaseSpeed, 0.0, 1000000.0);
+        ReadAirBrakeDouble(document, bcSection, "VolumeRatio",
+            ref config.BcVolumeRatio, 0.001, 100000.0);
+        ReadAirBrakeDouble(document, bcSection, "ApplyStart",
+            ref config.BcApplyStartPa, 0.0, 2000000.0);
+        ReadAirBrakeDouble(document, bcSection, "ApplyStop",
+            ref config.BcApplyStopPa, 0.0, 2000000.0);
+        ReadAirBrakeDouble(document, bcSection, "ReleaseStart",
+            ref config.BcReleaseStartPa, 0.0, 2000000.0);
+        ReadAirBrakeDouble(document, bcSection, "ReleaseStop",
+            ref config.BcReleaseStopPa, 0.0, 2000000.0);
+
+        ReadAirBrakeDouble(document, "Compressor", "LowerPressure",
+            ref config.CompressorLowerPressurePa, 0.0, 2000000.0);
+        ReadAirBrakeDouble(document, "Compressor", "UpperPressure",
+            ref config.CompressorUpperPressurePa, 1.0, 2000000.0);
+        ReadAirBrakeDouble(document, "Compressor", "CompressionSpeed",
+            ref config.CompressorCompressionSpeedPaPerSecond, 0.001, 1000000.0);
+
+        bool hasAirSupplement = document.Sections.ContainsKey("AirSupplement");
+        bool hasLockoutValve = document.Sections.ContainsKey("LockoutValve");
+        if (hasAirSupplement && hasLockoutValve)
+            document.Diagnostics.Add("[AirSupplement] と [LockoutValve] は同時に指定できません。");
+        if (hasAirSupplement)
+            config.BlendMode = BveAirBrakeBlendMode.AirSupplement;
+        else if (hasLockoutValve)
+            config.BlendMode = BveAirBrakeBlendMode.LockoutValve;
+        string blendSection = hasLockoutValve ? "LockoutValve" : "AirSupplement";
+        if (hasAirSupplement || hasLockoutValve)
+        {
+            ReadAirBrakeDouble(document, blendSection, "MaximumPressure",
+                ref config.BlendMaximumPressurePa, 0.0, 2000000.0);
+            ReadAirBrakeDouble(document, blendSection, "InitialPressure",
+                ref config.BlendInitialPressurePa, 0.0, 2000000.0);
+            ReadAirBrakeDouble(document, blendSection, "RegenerationLimit",
+                ref config.RegenerationLimitKph, 0.0, 1000.0);
+            ReadAirBrakeDouble(document, blendSection, "ShoeFriction",
+                ref config.AirSupplementShoeFriction, 0.0, 2.0);
+        }
+
+        ReadAirBrakeDouble(document, "Brake", "PistonArea",
+            ref config.BrakePistonAreaM2, 0.0001, 10.0);
+        double[] shoeFriction = ReadAirBrakeList(
+            document, "Brake", "ShoeFriction", 0.0, 2.0);
+        if (shoeFriction != null)
+        {
+            if (shoeFriction.Length != 3)
+                document.Diagnostics.Add("[Brake] ShoeFriction は a,b,c の3値が必要です。");
+            else
+            {
+                config.BrakeShoeFrictionA = shoeFriction[0];
+                config.BrakeShoeFrictionB = shoeFriction[1];
+                config.BrakeShoeFrictionC = shoeFriction[2];
+            }
+        }
+
+        string diagnostic;
+        if (!config.IsValid(out diagnostic))
+        {
+            document.Diagnostics.Add("空気ブレーキ設定を使用できません: " + diagnostic);
+            return null;
+        }
+        return config;
+    }
+
+    private static void ReadAirBrakeDouble(
+        BveVehicleParametersDocument document, string section,
+        string key, ref double target, double minimum, double maximum)
+    {
+        string raw = Get(document, section, key);
+        if (raw == null) return;
+        double parsed;
+        if (!double.TryParse(raw, NumberStyles.Float,
+            CultureInfo.InvariantCulture, out parsed) ||
+            double.IsNaN(parsed) || double.IsInfinity(parsed) ||
+            parsed < minimum || parsed > maximum)
+        {
+            document.Diagnostics.Add("[" + section + "] " + key +
+                " の数値が範囲外、または不正です: " + raw);
+            return;
+        }
+        target = parsed;
+    }
+
+    private static double[] ReadAirBrakeList(
+        BveVehicleParametersDocument document, string section,
+        string key, double minimum, double maximum)
+    {
+        string raw = Get(document, section, key);
+        if (raw == null) return null;
+        string[] parts = raw.Split(',');
+        if (parts.Length == 0 || parts.Length > 66)
+        {
+            document.Diagnostics.Add("[" + section + "] " + key +
+                " の要素数が不正です。");
+            return null;
+        }
+        var values = new double[parts.Length];
+        for (int i = 0; i < parts.Length; i++)
+        {
+            double parsed;
+            if (!double.TryParse(parts[i].Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out parsed) ||
+                double.IsNaN(parsed) || double.IsInfinity(parsed) ||
+                parsed < minimum || parsed > maximum)
+            {
+                document.Diagnostics.Add("[" + section + "] " + key +
+                    " の値が不正です: " + parts[i]);
+                return null;
+            }
+            values[i] = parsed;
+        }
+        return values;
     }
 
     private static string Get(BveVehicleParametersDocument document,
