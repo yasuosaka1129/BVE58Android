@@ -6164,15 +6164,18 @@ internal static class Program
                 "Cl brake-pipe application failed: " + diagnostic);
             state = next;
         }
+        double erKPa = 0.0;
+        double bpKPa = 0.0;
+        double clBcKPa = 0.0;
         Assert(state.EquilibriumReservoirPressurePa < 110000.0 &&
             state.BrakePipePressurePa < 120000.0 &&
             state.BrakeCylinderPressurePa > 380000.0 &&
             BveAirBrakeModel.TryGetPressureKPa(
-                automaticConfig, state, "er", out double erKPa) &&
+                automaticConfig, state, "er", out erKPa) &&
             BveAirBrakeModel.TryGetPressureKPa(
-                automaticConfig, state, "bp", out double bpKPa) &&
+                automaticConfig, state, "bp", out bpKPa) &&
             BveAirBrakeModel.TryGetPressureKPa(
-                automaticConfig, state, "bc", out double clBcKPa),
+                automaticConfig, state, "bc", out clBcKPa),
             "Cl service command did not reduce ER/BP and apply BC pressure");
         for (int i = 0; i < 100; i++)
         {
