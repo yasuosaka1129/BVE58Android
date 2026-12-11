@@ -122,8 +122,12 @@ public static class BveStructurePlacementParser
                         continue;
                     }
                     if (activeRepeaters.ContainsKey(repeaterKey))
+                    {
                         result.Diagnostics.Add(Source(command) +
-                            " Repeater['" + repeaterKey + "'] は既に開始されています。");
+                            " Repeater['" + repeaterKey +
+                            "'] は既に開始されています。最初の Begin を保持します。");
+                        continue;
+                    }
                     activeRepeaters[repeaterKey] = state;
                 }
                 else if (string.Equals(repeaterMethod, "End",
@@ -214,6 +218,13 @@ public static class BveStructurePlacementParser
                 SourcePath = SourcePath(command, document),
                 LineNumber = command.LineNumber
             });
+        }
+        foreach (KeyValuePair<string, BveRepeaterPlacementState> active in activeRepeaters)
+        {
+            if (active.Value != null)
+                result.Diagnostics.Add("[line " + active.Value.LineNumber +
+                    "] Repeater['" + active.Key +
+                    "'] に対応する End() がありません。連続配置を展開できません。");
         }
         return result;
     }
@@ -446,8 +457,23 @@ public static class BveStructurePlacementParser
             return;
         }
 
-        double countValue = Math.Floor(
-            (endDistance - state.StartDistance) / state.Interval) + 1.0;
+        // BVE places structures only at route distances that are integer
+        // multiples of interval. Begin/End delimit the active range; they do
+        // not reset the interval grid to the Begin distance.
+        double firstIntervalIndex = Math.Ceiling(
+            state.StartDistance / state.Interval - 1e-9);
+        double lastIntervalIndex = Math.Floor(
+            endDistance / state.Interval + 1e-9);
+        if (!IsFinite(firstIntervalIndex) || !IsFinite(lastIntervalIndex))
+        {
+            result.Diagnostics.Add("[line " + state.LineNumber +
+                "] Repeater の距離と interval の比が数値範囲外です。");
+            return;
+        }
+        if (lastIntervalIndex < firstIntervalIndex)
+            return;
+
+        double countValue = lastIntervalIndex - firstIntervalIndex + 1.0;
         if (!IsFinite(countValue) || countValue < 1 ||
             countValue > MaxExpandedRepeaterPlacements ||
             result.Placements.Count + countValue > MaxExpandedRepeaterPlacements)
@@ -461,13 +487,15 @@ public static class BveStructurePlacementParser
         int count = (int)countValue;
         for (int i = 0; i < count; i++)
         {
-            double distance = state.StartDistance + state.Interval * i;
-            if (!IsFinite(distance) || distance > endDistance + 1e-7) break;
+            double intervalIndex = firstIntervalIndex + i;
+            double distance = intervalIndex * state.Interval;
+            if (!IsFinite(distance) || distance > endDistance + 1e-7)
+                break;
+            if (distance < state.StartDistance - 1e-7)
+                continue;
 
-            // BVE cycles the supplied structure keys according to the absolute
-            // interval index along the route, rather than restarting at key 1
-            // whenever a Repeater.Begin command is encountered.
-            double intervalIndex = Math.Floor(distance / state.Interval + 1e-9);
+            // Structure selection is based on the absolute interval number:
+            // (distance / interval) mod N + 1.
             int keyIndex = (int)(intervalIndex % state.StructureKeys.Count);
             result.Placements.Add(new BveStructurePlacement
             {
