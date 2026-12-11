@@ -546,12 +546,14 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         GUI.Label(new Rect(panelX + 10f, panelY + 42f, panelWidth - 20f, 18f),
             "速度  " + BuildInstrumentBar(speedKmh, 160f) +
             "  " + speedKmh.ToString("0.0") + " km/h");
-        string currentText = controller.HasPowerCurrent ?
-            "力行 " + controller.PowerCurrentA.ToString("0") + " A" : "力行 --";
-        if (controller.HasBrakeCurrent)
-            currentText += "   制動 " + controller.BrakeCurrentA.ToString("0") + " A";
-        else
-            currentText += "   制動 --";
+        double signedCurrent;
+        string currentText = TryGetSignedPanelCurrent(
+            controller.PowerNotch, controller.BrakeNotch,
+            controller.HasPowerCurrent, controller.PowerCurrentA,
+            controller.HasBrakeCurrent, controller.BrakeCurrentA,
+            controller.HasCurrentTelemetrySource, out signedCurrent)
+            ? "電流 " + signedCurrent.ToString("0") + " A"
+            : "電流 --";
         GUI.Label(new Rect(panelX + 10f, panelY + 60f, panelWidth - 20f, 18f), currentText);
         string accelerationText = controller.HasMotionTelemetry
             ? "加速度 " + controller.LongitudinalAccelerationMps2.ToString("+0.00;-0.00;0.00") + " m/s²"
@@ -1072,7 +1074,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             if (!TryGetSignedPanelCurrent(controller.PowerNotch,
                 controller.BrakeNotch, controller.HasPowerCurrent,
                 controller.PowerCurrentA, controller.HasBrakeCurrent,
-                controller.BrakeCurrentA, out current))
+                controller.BrakeCurrentA, controller.HasCurrentTelemetrySource,
+                out current))
                 return false;
             baseValue = key == "amabs" ? Math.Abs(current) : current;
         }
@@ -1157,7 +1160,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     internal static bool TryGetSignedPanelCurrent(int powerNotch,
         int brakeNotch, bool hasPowerCurrent, double powerCurrentA,
-        bool hasBrakeCurrent, double brakeCurrentA, out double currentA)
+        bool hasBrakeCurrent, double brakeCurrentA,
+        bool hasTelemetrySource, out double currentA)
     {
         currentA = 0.0;
         if (powerNotch > 0)
@@ -1176,6 +1180,11 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             currentA = -Math.Abs(brakeCurrentA);
             return true;
         }
+        // With loaded Power/Brake Current tables, zero handle notches
+        // mean a measured zero current while coasting. Without those tables,
+        // do not display a fabricated zero.
+        if (hasTelemetrySource)
+            return true;
         if (!hasPowerCurrent && !hasBrakeCurrent)
             return false;
         return true;
@@ -1507,13 +1516,16 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
         if (toolkitInstrumentLabel != null)
         {
+            double signedCurrent;
+            bool hasCurrent = TryGetSignedPanelCurrent(
+                controller.PowerNotch, controller.BrakeNotch,
+                controller.HasPowerCurrent, controller.PowerCurrentA,
+                controller.HasBrakeCurrent, controller.BrakeCurrentA,
+                controller.HasCurrentTelemetrySource, out signedCurrent);
             string currentText = "速度計  " + speed.ToString("0.0") + " km/h";
-            currentText += controller.HasPowerCurrent
-                ? "    力行 " + controller.PowerCurrentA.ToString("0") + " A"
-                : "    力行 --";
-            currentText += controller.HasBrakeCurrent
-                ? "    制動 " + controller.BrakeCurrentA.ToString("0") + " A"
-                : "    制動 --";
+            currentText += hasCurrent
+                ? "    電流 " + signedCurrent.ToString("0") + " A"
+                : "    電流 --";
             toolkitInstrumentLabel.text = currentText;
             toolkitInstrumentLabel.style.display = cabView
                 ? DisplayStyle.Flex : DisplayStyle.None;
