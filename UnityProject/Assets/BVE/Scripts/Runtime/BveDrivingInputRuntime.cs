@@ -548,7 +548,6 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             "  " + speedKmh.ToString("0.0") + " km/h");
         double signedCurrent;
         string currentText = TryGetSignedPanelCurrent(
-            controller.PowerNotch, controller.BrakeNotch,
             controller.HasPowerCurrent, controller.PowerCurrentA,
             controller.HasBrakeCurrent, controller.BrakeCurrentA,
             controller.HasCurrentTelemetrySource, out signedCurrent)
@@ -1071,11 +1070,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         else if (key == "am" || key == "amabs")
         {
             double current;
-            if (!TryGetSignedPanelCurrent(controller.PowerNotch,
-                controller.BrakeNotch, controller.HasPowerCurrent,
-                controller.PowerCurrentA, controller.HasBrakeCurrent,
-                controller.BrakeCurrentA, controller.HasCurrentTelemetrySource,
-                out current))
+            if (!TryGetSignedPanelCurrent(
+                controller.HasPowerCurrent, controller.PowerCurrentA,
+                controller.HasBrakeCurrent, controller.BrakeCurrentA,
+                controller.HasCurrentTelemetrySource, out current))
                 return false;
             baseValue = key == "amabs" ? Math.Abs(current) : current;
         }
@@ -1158,36 +1156,30 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         return 1;
     }
 
-    internal static bool TryGetSignedPanelCurrent(int powerNotch,
-        int brakeNotch, bool hasPowerCurrent, double powerCurrentA,
+    internal static bool TryGetSignedPanelCurrent(
+        bool hasPowerCurrent, double powerCurrentA,
         bool hasBrakeCurrent, double brakeCurrentA,
         bool hasTelemetrySource, out double currentA)
     {
         currentA = 0.0;
-        if (powerNotch > 0)
+        if (hasPowerCurrent)
         {
-            if (!hasPowerCurrent || double.IsNaN(powerCurrentA) ||
-                double.IsInfinity(powerCurrentA))
+            if (double.IsNaN(powerCurrentA) || double.IsInfinity(powerCurrentA))
                 return false;
-            currentA = Math.Abs(powerCurrentA);
-            return true;
+            currentA += Math.Abs(powerCurrentA);
         }
-        if (brakeNotch > 0)
+        if (hasBrakeCurrent)
         {
-            if (!hasBrakeCurrent || double.IsNaN(brakeCurrentA) ||
-                double.IsInfinity(brakeCurrentA))
+            if (double.IsNaN(brakeCurrentA) || double.IsInfinity(brakeCurrentA))
                 return false;
-            currentA = -Math.Abs(brakeCurrentA);
-            return true;
+            currentA -= Math.Abs(brakeCurrentA);
         }
-        // With loaded Power/Brake Current tables, zero handle notches
-        // mean a measured zero current while coasting. Without those tables,
-        // do not display a fabricated zero.
-        if (hasTelemetrySource)
-            return true;
-        if (!hasPowerCurrent && !hasBrakeCurrent)
-            return false;
-        return true;
+
+        // The runtime only publishes a sample when the corresponding
+        // performance curve is active. Thus an empty sample with loaded
+        // Power/Brake Current tables is a measured zero during coasting or
+        // automatic deadband, while missing tables remain unavailable.
+        return hasTelemetrySource || hasPowerCurrent || hasBrakeCurrent;
     }
 
     internal static bool TryGetPanelClockSubjectValue(string subject,
@@ -1518,7 +1510,6 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         {
             double signedCurrent;
             bool hasCurrent = TryGetSignedPanelCurrent(
-                controller.PowerNotch, controller.BrakeNotch,
                 controller.HasPowerCurrent, controller.PowerCurrentA,
                 controller.HasBrakeCurrent, controller.BrakeCurrentA,
                 controller.HasCurrentTelemetrySource, out signedCurrent);
