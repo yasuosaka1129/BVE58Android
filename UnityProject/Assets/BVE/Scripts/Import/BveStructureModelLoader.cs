@@ -34,6 +34,11 @@ public sealed class BveStructureModelLoadResult
 
 public static class BveStructureModelLoader
 {
+    // Keep malformed or unusually large scenery assets from causing an
+    // unbounded allocation on Android while decoding a route.
+    private const int MaxModelFileBytes = 64 * 1024 * 1024;
+    private const int MaxTextureFileBytes = 32 * 1024 * 1024;
+
     public static HashSet<string> BuildAssetPathIndex(
         IBveScenarioTree scenarioTree, IList<string> diagnostics)
     {
@@ -273,6 +278,9 @@ public static class BveStructureModelLoader
                         byte[] bytes = scenarioTree.ReadAllBytes(reference.ResolvedPath);
                         if (bytes == null)
                             throw new InvalidOperationException("モデルファイルの読み込み結果が null です。");
+                        if (bytes.Length == 0 || bytes.Length > MaxModelFileBytes)
+                            throw new InvalidOperationException(
+                                "モデルファイルのサイズが対応範囲外です（1 byte～64 MB）。");
 
                         // The byte parser detects text and uncompressed binary .x
                         // headers before decoding. Cache only valid parsed models:
@@ -342,6 +350,14 @@ public static class BveStructureModelLoader
                                 {
                                     byte[] textureBytes =
                                         scenarioTree.ReadAllBytes(textureReference.ResolvedPath);
+                                    if (textureBytes == null || textureBytes.Length == 0 ||
+                                        textureBytes.Length > MaxTextureFileBytes)
+                                    {
+                                        result.Diagnostics.Add(
+                                            "テクスチャのサイズが対応範囲外です（1 byte～32 MB）: " +
+                                            textureReference.ResolvedPath);
+                                        continue;
+                                    }
                                     string textureDiagnostic;
                                     if (!BveXUnityTextureLoader.TryLoad(
                                         textureReference.ResolvedPath,
