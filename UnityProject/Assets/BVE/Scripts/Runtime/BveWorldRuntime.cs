@@ -2516,7 +2516,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
         worldObject.AddComponent<BveGraphicsSettingsRuntime>();
 
         activeInstance.SelectionUI = worldObject.AddComponent<BveScenarioSelectionUI>();
-        activeInstance.ShowStartupPreview();
+        // Do not draw a fabricated track before a BVE scenario is selected.
+        // The visible route will be built from that scenario's referenced assets.
     }
 
     // Build the launcher before the first scene is activated. This avoids
