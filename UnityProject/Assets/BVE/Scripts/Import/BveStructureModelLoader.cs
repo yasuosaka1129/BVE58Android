@@ -238,6 +238,21 @@ public static class BveStructureModelLoader
         int chunkEndFace,
         IDictionary<string, Texture2D> textureCache)
     {
+        return Load(catalog, scenarioTree, indexedPaths, parsedModelCache,
+            onlyMeshIndex, chunkFirstFace, chunkEndFace, textureCache, false);
+    }
+
+    public static BveStructureModelLoadResult Load(
+        BveStructureLoadCatalog catalog,
+        IBveScenarioTree scenarioTree,
+        ISet<string> indexedPaths,
+        IDictionary<string, BveXModel> parsedModelCache,
+        int onlyMeshIndex,
+        int chunkFirstFace,
+        int chunkEndFace,
+        IDictionary<string, Texture2D> textureCache,
+        bool texturesPreloaded)
+    {
         var result = new BveStructureModelLoadResult();
         if (catalog == null)
         {
@@ -554,9 +569,20 @@ public static class BveStructureModelLoader
                                     availablePaths);
                             if (textureReference == null || !textureReference.Exists)
                             {
-                                result.Diagnostics.Add("Structure.Load(" + pair.Key +
-                                    ") のテクスチャを解決できません: " +
-                                    sourceMaterial.TextureFilename);
+                                if (!texturesPreloaded)
+                                    result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                                        ") のテクスチャを解決できません: " +
+                                        sourceMaterial.TextureFilename);
+                                continue;
+                            }
+
+                            if (texturesPreloaded)
+                            {
+                                Texture2D preloadedTexture;
+                                if (loadedTextures.TryGetValue(
+                                    textureReference.ResolvedPath, out preloadedTexture) &&
+                                    preloadedTexture != null)
+                                    model.Materials[materialIndex].mainTexture = preloadedTexture;
                                 continue;
                             }
 
