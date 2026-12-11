@@ -2091,6 +2091,33 @@ internal static class Program
             UnityEngine.Object.Destroy(incrementalStructure.Root);
         BveStructureModelLoader.DestroyOwnedResources(incrementalStructure);
 
+        var incrementalFreeObjCatalog = new BveFreeObjCatalog();
+        incrementalFreeObjCatalog.Declarations[3] = new BveFreeObjDeclaration
+        {
+            Index = 3,
+            ModelPath = "BinaryPlatform.x",
+            SourcePath = "Scenery/route.map"
+        };
+        BveStructureModelLoadResult incrementalFreeObj = null;
+        System.Collections.IEnumerator incrementalFreeObjRoutine =
+            BveStructureModelLoader.LoadIncrementally(
+                incrementalFreeObjCatalog, incrementalTree, null,
+                delegate { },
+                delegate(BveStructureModelLoadResult value)
+                {
+                    incrementalFreeObj = value;
+                });
+        int incrementalFreeObjYields = 0;
+        while (incrementalFreeObjRoutine.MoveNext())
+            incrementalFreeObjYields++;
+        Assert(incrementalFreeObj != null && incrementalFreeObj.IsValid &&
+            incrementalFreeObj.Models.ContainsKey(3) &&
+            incrementalFreeObjYields == 1,
+            "incremental FreeObj import did not yield once per model");
+        if (incrementalFreeObj.Root != null)
+            UnityEngine.Object.Destroy(incrementalFreeObj.Root);
+        BveStructureModelLoader.DestroyOwnedResources(incrementalFreeObj);
+
         byte[] truncatedBinary = CreateBinaryXFixture(false);
         Array.Resize(ref truncatedBinary, truncatedBinary.Length - 3);
         BveXModel truncated = BveXModelParser.Parse(truncatedBinary);
