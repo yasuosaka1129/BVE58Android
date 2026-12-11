@@ -573,7 +573,14 @@ internal static class Program
             placements.Placements.Count == 2 &&
             placements.Placements[0].StructureKey == "platform" &&
             placements.Placements[1].StructureKey == "platform",
-            "Structure.Load or Structure.Put declarations from included maps were lost");
+            "Structure.Load or Structure.Put declarations from included maps were lost: lists=" +
+            structures.StructureLists.Count + ", placements=" +
+            placements.Placements.Count + ", structure diagnostics=" +
+            string.Join(" | ", structures.Diagnostics.ToArray()) +
+            ", placement diagnostics=" +
+            string.Join(" | ", placements.Diagnostics.ToArray()) +
+            ", raw commands=" + string.Join(" || ",
+                loaded.Document.Commands.ConvertAll(c => c.RawStatement).ToArray()));
     }
 
     private static void TestBveRouteNumericVariables()
