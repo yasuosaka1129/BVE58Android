@@ -827,6 +827,8 @@ public static class BveStructureModelLoader
             result.StructureKeyToIndex[pair.Key] = pair.Value;
 
         int total = expanded.Declarations.Count;
+        const int ProgressUnitsPerDeclaration = 1000;
+        int progressTotal = Math.Max(1, total) * ProgressUnitsPerDeclaration;
         int completedCount = 0;
         GameObject combinedRoot = null;
         bool handedOff = false;
@@ -935,7 +937,7 @@ public static class BveStructureModelLoader
                     result.Diagnostics.Add("Structure.Load(" + pair.Key +
                         ") のモデル読み込みに失敗しました: " + preparseError);
                     completedCount++;
-                    progress(completedCount, total);
+                    progress(completedCount * ProgressUnitsPerDeclaration, progressTotal);
                     yield return null;
                     continue;
                 }
@@ -980,7 +982,9 @@ public static class BveStructureModelLoader
                                     " の生成に失敗しました: " + ex.Message);
                             }
                             MergeIncrementalPart(result, meshPart, combinedRoot);
-                            progress(completedCount, total);
+                            progress(completedCount * ProgressUnitsPerDeclaration +
+                                ((chunkIndex + 1) * ProgressUnitsPerDeclaration /
+                                    Math.Max(1, faceRanges.Count)), progressTotal);
                             // Limit each Unity mesh build to a small face-corner
                             // budget, then give Unity a frame to render progress.
                             yield return null;
