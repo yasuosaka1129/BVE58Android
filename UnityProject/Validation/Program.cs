@@ -662,9 +662,13 @@ internal static class Program
             new BveScenarioLaunchPlan { RoutePath = "Routes/legacy.map" },
             legacyIncludeTree);
         Assert(legacyIncludeLoaded.Success &&
-            legacyIncludeLoaded.Document.Commands.Count == 2 &&
+            legacyIncludeLoaded.Document.Commands.Count == 4 &&
             legacyIncludeLoaded.Document.Commands[0].SourcePath ==
-                "Routes/parts/objects.map",
+                "Routes/parts/objects.map" &&
+            legacyIncludeLoaded.Document.Commands[1].SourcePath ==
+                "Routes/parts/objects.map" &&
+            legacyIncludeLoaded.Document.Commands[2].SourcePath ==
+                "Routes/legacy.map",
             "legacy Include without whitespace was not expanded; commands=" +
                 (legacyIncludeLoaded.Document == null ? -1 :
                     legacyIncludeLoaded.Document.Commands.Count) +
