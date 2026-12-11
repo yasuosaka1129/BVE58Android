@@ -266,7 +266,9 @@ public sealed class BveAirBrakeStepResult
     public double PneumaticBrakeForceN;
     public double ElectricBrakeForceN;
     public double EffectiveInertialMassKg;
+    // BrakeDecelerationMps2 remains pneumatic-only for compatibility.
     public double BrakeDecelerationMps2;
+    public double TotalBrakeDecelerationMps2;
     public int AppliedBrakeNotch;
     public bool CompressorRunning;
 }
