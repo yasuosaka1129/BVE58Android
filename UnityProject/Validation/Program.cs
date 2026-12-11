@@ -33,6 +33,7 @@ internal static class Program
             TestXModelUnityMeshBuilder();
             TestTrackRibbonMeshBuilder();
         TestTrackSleeperMeshBuilder();
+            TestIncrementalTrackMeshChunking();
         TestTrackBallastMeshBuilder();
             TestRouteGroundMeshBuilder();
             TestBveShadowRuntime();
@@ -2911,6 +2912,29 @@ internal static class Program
             mesh.SubmeshTriangles[0].Count == mesh.Vertices.Count / 8 * 36,
             "sleeper mesh box faces were not fully triangulated");
 
+        // Split at 6m with an overlapping boundary sample. The sleeper at
+        // exactly 6m must belong to the first chunk and not be duplicated.
+        var firstSleeperChunk = new BveTrackRailGeometry { RailIndex = 0 };
+        var secondSleeperChunk = new BveTrackRailGeometry { RailIndex = 0 };
+        for (int i = 0; i <= 3; i++)
+            firstSleeperChunk.Samples.Add(geometry.Samples[i]);
+        for (int i = 3; i < geometry.Samples.Count; i++)
+            secondSleeperChunk.Samples.Add(geometry.Samples[i]);
+        UnityEngine.Mesh firstSleeperMesh, secondSleeperMesh;
+        Assert(BveTrackSleeperMeshBuilder.TryBuildRange(
+            firstSleeperChunk, 0.6f, 1.067f, 0.24f, 0.14f,
+            true, out firstSleeperMesh, out diagnostic),
+            "first sleeper chunk failed: " + diagnostic);
+        Assert(BveTrackSleeperMeshBuilder.TryBuildRange(
+            secondSleeperChunk, 0.6f, 1.067f, 0.24f, 0.14f,
+            false, out secondSleeperMesh, out diagnostic),
+            "second sleeper chunk failed: " + diagnostic);
+        int firstSleeperCount = firstSleeperMesh.Vertices.Count / 8;
+        int secondSleeperCount = secondSleeperMesh.Vertices.Count / 8;
+        Assert(firstSleeperCount == 11 && secondSleeperCount == 10 &&
+            firstSleeperCount + secondSleeperCount == mesh.Vertices.Count / 8,
+            "chunked sleeper generation omitted or duplicated the sleeper on the shared boundary");
+
         var irregularSleeperGeometry = new BveTrackRailGeometry
         {
             RailIndex = 0,
@@ -2985,6 +3009,71 @@ internal static class Program
             "sleeper coordinates outside Unity float range were accepted");
         geometry.Samples[1].Position = new BveRouteVector3(originalX,
             geometry.Samples[1].Position.Y, geometry.Samples[1].Position.Z);
+    }
+
+    private static void TestIncrementalTrackMeshChunking()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 5000.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            4, states, 2.0, out geometry) &&
+            geometry.Samples.Count > 2048,
+            "long-route chunking fixture did not exceed one mesh batch");
+
+        var runtime = new BveWorldRuntime();
+        var root = new UnityEngine.GameObject("chunk validation root");
+        var meshes = new List<UnityEngine.Mesh>();
+        var materials = new List<UnityEngine.Material>();
+        var diagnostics = new List<string>();
+        bool completed = false;
+        bool succeeded = false;
+        System.Reflection.MethodInfo append =
+            typeof(BveWorldRuntime).GetMethod(
+                "AppendRailGeometryInChunks",
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic);
+        Assert(append != null,
+            "incremental track renderer method was not found");
+        System.Collections.IEnumerator operation =
+            (System.Collections.IEnumerator)append.Invoke(
+                runtime,
+                new object[]
+                {
+                    geometry, true, root, meshes, materials, diagnostics,
+                    new Action<bool>(delegate(bool value)
+                    {
+                        completed = true;
+                        succeeded = value;
+                    })
+                });
+
+        int yields = 0;
+        while (operation.MoveNext())
+            yields++;
+
+        Assert(completed && succeeded && yields == 2,
+            "long-route track rendering did not complete in two yielding chunks: " +
+            string.Join(" | ", diagnostics));
+        Assert(meshes.Count == 8,
+            "rail, ground, sleepers and ballast were not all split into two meshes");
+        Assert(materials.Count == 4,
+            "long-route mesh chunks allocated duplicate per-chunk materials");
+        for (int i = 0; i < meshes.Count; i++)
+        {
+            Assert(meshes[i] != null && meshes[i].Vertices.Count > 0 &&
+                meshes[i].Vertices.Count <= 65535,
+                "chunked track mesh exceeded the 16-bit vertex budget or was empty (mesh " + i + ")");
+        }
+
+        // The mesh order for each chunk is rail, ground, sleepers, ballast.
+        Assert(meshes[0].Vertices.Count == 2048 * 24 &&
+            meshes[1].Vertices.Count == 2048 * 2 &&
+            meshes[3].Vertices.Count == 2048 * 4,
+            "first track chunk did not contain the expected rail, ground and ballast geometry");
     }
 
     private static void TestTrackBallastMeshBuilder()
