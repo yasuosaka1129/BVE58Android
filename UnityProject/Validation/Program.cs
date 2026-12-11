@@ -2168,12 +2168,12 @@ internal static class Program
         // so even one large source Mesh does not require one huge Unity build.
         const int repeatedFaceCount = 11000;
         var singleMeshText = new StringBuilder();
-        singleMeshText.Append("xof 0303txt 0032\\n");
+        singleMeshText.Append("xof 0303txt 0032\n");
         singleMeshText.Append("Mesh RepeatedTriangles { 3; 0;0;0;, 1;0;0;, 0;1;0;; ");
         singleMeshText.Append(repeatedFaceCount).Append("; ");
         for (int faceIndex = 0; faceIndex < repeatedFaceCount; faceIndex++)
             singleMeshText.Append("3; 0,1,2;; ");
-        singleMeshText.Append("}\\n//").Append(new string('x', 300000));
+        singleMeshText.Append("}\n//").Append(new string('x', 300000));
         var chunkedModelTree = new InMemoryScenarioTree();
         chunkedModelTree.Add("Scenery/ChunkedMesh.x", singleMeshText.ToString());
         var chunkedModelCatalog = new BveStructureLoadCatalog();
