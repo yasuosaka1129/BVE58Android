@@ -975,16 +975,135 @@ public static class BveStructureModelLoader
 
                 if (hasParsedModel)
                 {
-                    // One Mesh per step: very large .x files often contain a
-                    // single Mesh (still one expensive build), but multi-Mesh
-                    // scenery no longer creates every Unity mesh in one frame.
+                    // Resolve and load each distinct texture once before mesh
+                    // creation. Texture decoding/upload stays on Unity's main
+                    // thread, but one image is handled per coroutine step.
+                    var texturePaths = new List<string>();
+                    var uniqueTexturePaths = new HashSet<string>(
+                        StringComparer.OrdinalIgnoreCase);
+                    var missingTextureRequests = new HashSet<string>(
+                        StringComparer.OrdinalIgnoreCase);
+                    for (int sourceMeshIndex = 0;
+                        sourceMeshIndex < parsedForMeshImport.Meshes.Count;
+                        sourceMeshIndex++)
+                    {
+                        BveXMesh sourceMesh = parsedForMeshImport.Meshes[sourceMeshIndex];
+                        if (sourceMesh == null || sourceMesh.Materials == null) continue;
+                        for (int materialIndex = 0;
+                            materialIndex < sourceMesh.Materials.Count;
+                            materialIndex++)
+                        {
+                            BveXMaterial sourceMaterial = sourceMesh.Materials[materialIndex];
+                            if (sourceMaterial == null ||
+                                string.IsNullOrWhiteSpace(sourceMaterial.TextureFilename))
+                                continue;
+
+                            BveAssetReferenceResult textureReference =
+                                BveAssetReferenceResolver.Resolve(
+                                    resolvedModelPath,
+                                    sourceMaterial.TextureFilename,
+                                    availablePaths);
+                            if (textureReference == null || !textureReference.Exists)
+                            {
+                                string missingKey = resolvedModelPath + "\\n" +
+                                    sourceMaterial.TextureFilename;
+                                if (missingTextureRequests.Add(missingKey))
+                                    result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                                        ") のテクスチャを解決できません: " +
+                                        sourceMaterial.TextureFilename);
+                                continue;
+                            }
+                            if (uniqueTexturePaths.Add(textureReference.ResolvedPath))
+                                texturePaths.Add(textureReference.ResolvedPath);
+                        }
+                    }
+
+                    int textureProgressUnits = texturePaths.Count > 0 ? 400 : 0;
+                    for (int textureIndex = 0;
+                        textureIndex < texturePaths.Count;
+                        textureIndex++)
+                    {
+                        string texturePath = texturePaths[textureIndex];
+                        if (!sharedTextures.ContainsKey(texturePath))
+                        {
+                            Texture2D texture = null;
+                            string textureError = string.Empty;
+                            try
+                            {
+                                IBveScenarioFileSizeProvider sizeProvider =
+                                    scenarioTree as IBveScenarioFileSizeProvider;
+                                long textureSize;
+                                if (sizeProvider != null &&
+                                    sizeProvider.TryGetFileSize(texturePath, out textureSize) &&
+                                    (textureSize <= 0 || textureSize > MaxTextureFileBytes))
+                                {
+                                    textureError = "テクスチャのサイズが対応範囲外です（1 byte～32 MB）: " +
+                                        texturePath;
+                                }
+                                else
+                                {
+                                    byte[] textureBytes = scenarioTree.ReadAllBytes(texturePath);
+                                    if (textureBytes == null || textureBytes.Length == 0 ||
+                                        textureBytes.Length > MaxTextureFileBytes)
+                                    {
+                                        textureError = "テクスチャのサイズが対応範囲外です（1 byte～32 MB）: " +
+                                            texturePath;
+                                    }
+                                    else
+                                    {
+                                        string textureDiagnostic;
+                                        if (BveXUnityTextureLoader.TryLoad(
+                                            texturePath, textureBytes,
+                                            out texture, out textureDiagnostic))
+                                        {
+                                            result.Textures.Add(texture);
+                                        }
+                                        else
+                                        {
+                                            textureError = textureDiagnostic;
+                                        }
+                                    }
+                                }
+                            }
+                            catch (Exception textureException)
+                            {
+                                textureError = "テクスチャ読み込みに失敗しました: " +
+                                    texturePath + " (" + textureException.Message + ")";
+                            }
+                            sharedTextures[texturePath] = texture;
+                            if (!string.IsNullOrEmpty(textureError))
+                                result.Diagnostics.Add(textureError);
+                        }
+
+                        progress(completedCount * ProgressUnitsPerDeclaration +
+                            ((textureIndex + 1) * textureProgressUnits /
+                                Math.Max(1, texturePaths.Count)), progressTotal);
+                        // Each unique image is decoded and uploaded separately,
+                        // keeping large texture uploads from monopolizing a frame.
+                        yield return null;
+                    }
+
+                    var faceRangesPerMesh = new List<List<int[]>>();
+                    int totalMeshChunks = 0;
                     for (int meshIndex = 0;
                         meshIndex < parsedForMeshImport.Meshes.Count;
                         meshIndex++)
                     {
-                        BveXMesh sourceMesh = parsedForMeshImport.Meshes[meshIndex];
-                        List<int[]> faceRanges = BuildIncrementalMeshFaceRanges(sourceMesh);
-                        for (int chunkIndex = 0; chunkIndex < faceRanges.Count; chunkIndex++)
+                        List<int[]> ranges = BuildIncrementalMeshFaceRanges(
+                            parsedForMeshImport.Meshes[meshIndex]);
+                        faceRangesPerMesh.Add(ranges);
+                        totalMeshChunks += ranges.Count;
+                    }
+
+                    int completedMeshChunks = 0;
+                    for (int meshIndex = 0;
+                        meshIndex < parsedForMeshImport.Meshes.Count;
+                        meshIndex++)
+                    {
+                        List<int[]> faceRanges = faceRangesPerMesh[meshIndex];
+                        for (int chunkIndex = 0;
+                            chunkIndex < faceRanges.Count;
+                            chunkIndex++)
                         {
                             int[] faceRange = faceRanges[chunkIndex];
                             BveStructureModelLoadResult meshPart = null;
@@ -992,7 +1111,7 @@ public static class BveStructureModelLoader
                             {
                                 meshPart = Load(one, scenarioTree, availablePaths,
                                     parsedModels, meshIndex,
-                                    faceRange[0], faceRange[1], sharedTextures);
+                                    faceRange[0], faceRange[1], sharedTextures, true);
                             }
                             catch (Exception ex)
                             {
@@ -1001,9 +1120,12 @@ public static class BveStructureModelLoader
                                     " の生成に失敗しました: " + ex.Message);
                             }
                             MergeIncrementalPart(result, meshPart, combinedRoot);
+                            completedMeshChunks++;
+                            int meshProgressUnits = 1000 - textureProgressUnits;
                             progress(completedCount * ProgressUnitsPerDeclaration +
-                                ((chunkIndex + 1) * ProgressUnitsPerDeclaration /
-                                    Math.Max(1, faceRanges.Count)), progressTotal);
+                                textureProgressUnits +
+                                (completedMeshChunks * meshProgressUnits /
+                                    Math.Max(1, totalMeshChunks)), progressTotal);
                             // Limit each Unity mesh build to a small face-corner
                             // budget, then give Unity a frame to render progress.
                             yield return null;
