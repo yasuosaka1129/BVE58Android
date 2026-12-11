@@ -3104,6 +3104,21 @@ internal static class Program
             Math.Abs(mesh.Uvs[(geometry.Samples.Count - 1) * 4].y - 1f) < 0.0001f,
             "ballast UVs did not span the width or repeat once per ten metres");
 
+        float topDx = mesh.Vertices[1].x - mesh.Vertices[0].x;
+        float topDy = mesh.Vertices[1].y - mesh.Vertices[0].y;
+        float topDz = mesh.Vertices[1].z - mesh.Vertices[0].z;
+        float topWidth = (float)Math.Sqrt(
+            topDx * topDx + topDy * topDy + topDz * topDz);
+        float baseDx = mesh.Vertices[3].x - mesh.Vertices[2].x;
+        float baseDy = mesh.Vertices[3].y - mesh.Vertices[2].y;
+        float baseDz = mesh.Vertices[3].z - mesh.Vertices[2].z;
+        float baseWidth = (float)Math.Sqrt(
+            baseDx * baseDx + baseDy * baseDy + baseDz * baseDz);
+        Assert(baseWidth > topWidth + 0.3f &&
+            Math.Abs(baseWidth -
+                ((float)geometry.Samples[0].Gauge + 0.96f)) < 0.001f,
+            "ballast bed did not form a wider trapezoidal base beneath its narrower top");
+
         Assert(!BveTrackBallastMeshBuilder.TryBuild(
             geometry, 1.067f, -0.1f, 0.22f, out mesh, out diagnostic) &&
             mesh == null && !string.IsNullOrEmpty(diagnostic),
