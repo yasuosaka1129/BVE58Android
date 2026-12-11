@@ -665,8 +665,13 @@ internal static class Program
             legacyIncludeLoaded.Document.Commands.Count == 2 &&
             legacyIncludeLoaded.Document.Commands[0].SourcePath ==
                 "Routes/parts/objects.map",
-            "legacy Include without whitespace was not expanded: " +
-                (legacyIncludeLoaded.Document == null ? "no document" :
+            "legacy Include without whitespace was not expanded; commands=" +
+                (legacyIncludeLoaded.Document == null ? -1 :
+                    legacyIncludeLoaded.Document.Commands.Count) +
+                "; first=" + (legacyIncludeLoaded.Document == null ||
+                    legacyIncludeLoaded.Document.Commands.Count == 0 ? "<none>" :
+                    legacyIncludeLoaded.Document.Commands[0].RawStatement) +
+                "; diagnostics=" + (legacyIncludeLoaded.Document == null ? "no document" :
                     string.Join(" | ", legacyIncludeLoaded.Document.Diagnostics.ToArray())));
 
         Assert(loaded.Document.Commands[0].SourcePath ==
