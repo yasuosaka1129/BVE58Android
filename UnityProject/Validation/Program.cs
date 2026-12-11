@@ -259,11 +259,11 @@ internal static class Program
             "Panel2 Resolution without both width and height was accepted");
 
         string configWithoutNeedleOrigin = config.Replace(
-            "Origin = 12, 48\\n", string.Empty);
+            "Origin = 12, 48\n", string.Empty);
         BvePanel2ConfigDocument defaultOrigin = BvePanel2ConfigParser.Parse(
             "Train/panel2.cfg", configWithoutNeedleOrigin);
         Assert(defaultOrigin.IsValid &&
-            defaultOrigin.Elements.Count == 1 &&
+            defaultOrigin.Elements.Count == 3 &&
             !defaultOrigin.Elements[0].HasOrigin,
             "Panel2 needle without Origin should retain the centered-image default");
     }
