@@ -4477,7 +4477,14 @@ internal static class Program
             repeaterWorld.CreatedMeshInstanceCount == 2 &&
             repeaterWorld.Models.ContainsKey(3) &&
             repeaterWorld.Models[3].Count == 2,
-            "Repeater placements did not create real Structure mesh instances");
+            "Repeater placements did not create real Structure mesh instances: " +
+            "parsed=" + repeaterCatalog.Placements.Count +
+            ", valid=" + repeaterWorld.IsValid +
+            ", root=" + (repeaterWorld.Root != null) +
+            ", rendered=" + repeaterWorld.CreatedMeshInstanceCount +
+            ", models=" + (repeaterWorld.Models.ContainsKey(3)
+                ? repeaterWorld.Models[3].Count : 0) +
+            ", diagnostics=" + string.Join(" | ", repeaterWorld.Diagnostics));
         Assert(Math.Abs(repeaterWorld.Models[3][0].transform.position.z - 50.0f) < 1e-5 &&
             Math.Abs(repeaterWorld.Models[3][1].transform.position.z - 60.0f) < 1e-5,
             "Repeater scene instances did not use their route-aligned distances");
