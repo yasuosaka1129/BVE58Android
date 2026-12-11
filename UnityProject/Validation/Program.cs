@@ -4513,6 +4513,28 @@ internal static class Program
         Assert(Math.Abs(repeaterWorld.Models[3][0].transform.position.z - 50.0f) < 1e-5 &&
             Math.Abs(repeaterWorld.Models[3][1].transform.position.z - 60.0f) < 1e-5,
             "Repeater scene instances did not use their route-aligned distances");
+        BveRouteDocument boundaryRepeaterRoute = BveRouteTextParser.Parse(
+            "Structures/repeater-boundary-scene.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Repeater['Boundary'].Begin0('1', 3, 20, 10, 'RepeaterA')\n" +
+            "20; .Repeater['Boundary'].End()\n");
+        BveStructurePlacementCatalog boundaryRepeaterCatalog =
+            BveStructurePlacementParser.ParseDocument(boundaryRepeaterRoute);
+        BveStructureModelLoadResult boundaryRepeaterWorld =
+            BveStructurePlacementSceneBuilder.Build(
+                source, boundaryRepeaterCatalog,
+                new List<BveTrackRailGeometry> { geometry });
+        Assert(boundaryRepeaterCatalog.Placements.Count == 3 &&
+            boundaryRepeaterWorld.IsValid && boundaryRepeaterWorld.Root != null &&
+            boundaryRepeaterWorld.CreatedMeshInstanceCount == 3 &&
+            boundaryRepeaterWorld.Models.ContainsKey(3) &&
+            boundaryRepeaterWorld.Models[3].Count == 3,
+            "Repeater beginning at 0m did not instantiate the boundary mesh: " +
+            string.Join(" | ", boundaryRepeaterWorld.Diagnostics));
+        Assert(Math.Abs(boundaryRepeaterWorld.Models[3][0].transform.position.z) < 1e-5 &&
+            Math.Abs(boundaryRepeaterWorld.Models[3][1].transform.position.z - 10.0f) < 1e-5 &&
+            Math.Abs(boundaryRepeaterWorld.Models[3][2].transform.position.z - 20.0f) < 1e-5,
+            "Repeater scenery at the route boundary was not placed at its exact interval distances");
     }
 
     private static void TestIncrementalStructurePlacementBuilder()
