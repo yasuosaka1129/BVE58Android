@@ -4099,6 +4099,28 @@ internal static class Program
             "Repeater placements were not aligned to absolute interval multiples " +
             "or did not accept an empty main-track key");
 
+        BveRouteDocument missingRepeaterEndRoute = BveRouteTextParser.Parse(
+            "Structures/repeater-missing-end.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Repeater['Unclosed'].Begin0('0', 3, 5, 5, 'Sleeper')\n");
+        BveStructurePlacementCatalog missingRepeaterEnd =
+            BveStructurePlacementParser.ParseDocument(missingRepeaterEndRoute);
+        Assert(missingRepeaterEnd.Placements.Count == 0 &&
+            missingRepeaterEnd.Diagnostics.Exists(x =>
+                x.Contains("Repeater['Unclosed']") && x.Contains("End()")),
+            "Repeater without End was silently treated as a valid placement group");
+
+        BveRouteDocument orphanRepeaterEndRoute = BveRouteTextParser.Parse(
+            "Structures/repeater-orphan-end.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "20; .Repeater['Orphan'].End()\n");
+        BveStructurePlacementCatalog orphanRepeaterEnd =
+            BveStructurePlacementParser.ParseDocument(orphanRepeaterEndRoute);
+        Assert(orphanRepeaterEnd.Placements.Count == 0 &&
+            orphanRepeaterEnd.Diagnostics.Exists(x =>
+                x.Contains("対応する Repeater.Begin がありません")),
+            "Repeater End without Begin was not diagnosed");
+
         BveRouteDocument namedTracksRoute = BveRouteTextParser.Parse(
             "Structures/named-tracks.map",
             "BveTs Map 2.02:utf-8\n" +
