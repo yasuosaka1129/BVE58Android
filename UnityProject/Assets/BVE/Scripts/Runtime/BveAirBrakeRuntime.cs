@@ -804,9 +804,24 @@ public static class BveAirBrakeModel
             !BveAirBrakeConfiguration.IsFinite(b) || b < 0.0 ||
             !BveAirBrakeConfiguration.IsFinite(c) || c < 0.0)
             return 0.0;
-        double denominator = 1.0 + c * speedKph;
-        if (denominator <= 0.0) return 0.0;
-        return a * (1.0 + b * speedKph) / denominator;
+        // Evaluate the BVE shoe-friction curve without overflowing the
+        // intermediate products at very high (but finite) input speeds.
+        // For v > 1 km/h, divide numerator and denominator by v:
+        //   a * (1 + b*v) / (1 + c*v)
+        // = a * (1/v + b) / (1/v + c).
+        // This is algebraically identical to the documented curve and keeps
+        // ordinary-speed results unchanged.
+        if (speedKph > 1.0)
+        {
+            double inverseSpeed = 1.0 / speedKph;
+            double denominator = inverseSpeed + c;
+            if (denominator <= 0.0) return 0.0;
+            return a * (inverseSpeed + b) / denominator;
+        }
+
+        double directDenominator = 1.0 + c * speedKph;
+        if (directDenominator <= 0.0) return 0.0;
+        return a * (1.0 + b * speedKph) / directDenominator;
     }
 
     public static bool TryGetPressureKPa(
