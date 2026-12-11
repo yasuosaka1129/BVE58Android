@@ -456,32 +456,23 @@ public static class BveStructureLoadParser
 
         value = value.Replace('\\', '/');
         if (value.StartsWith("/", StringComparison.Ordinal) ||
+            value.StartsWith("//", StringComparison.Ordinal) ||
             (value.Length >= 2 && char.IsLetter(value[0]) && value[1] == ':'))
         {
             diagnostic = "Structure.Load の絶対パスは使用できません。";
             return false;
         }
 
-        string[] segments = value.Split('/');
-        var safe = new List<string>();
-        for (int i = 0; i < segments.Length; i++)
+        // BVE route packs often keep shared structures in a sibling folder.
+        // Preserve relative ".." segments here; BveAssetReferenceResolver
+        // resolves them against the declaring Map/Structure List and rejects
+        // only references that actually escape the selected Scenarios tree.
+        if (!BveScenarioReferenceResolver.TryNormalizeReference(value, out normalized) ||
+            string.IsNullOrWhiteSpace(normalized))
         {
-            string segment = segments[i].Trim();
-            if (segment.Length == 0 || segment == ".") continue;
-            if (segment == "..")
-            {
-                diagnostic = "Structure.Load の model path が Scenarios の範囲外を指しています。";
-                return false;
-            }
-            safe.Add(segment);
-        }
-        if (safe.Count == 0)
-        {
-            diagnostic = "Structure.Load の model path が空です。";
+            diagnostic = "Structure.Load の model path が不正です。";
             return false;
         }
-
-        normalized = string.Join("/", safe.ToArray());
         return true;
     }
 
