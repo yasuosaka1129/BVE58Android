@@ -4457,6 +4457,30 @@ internal static class Program
             Math.Abs(betweenFlag1.sharedMesh.vertices[1].x - 4.0f) < 1e-5 &&
             Math.Abs(betweenFlag1.sharedMesh.vertices[1].y) < 1e-5,
             "PutBetween flag=1 did not restrict deformation to the horizontal direction");
+        // Exercise the complete route-command -> Repeater expansion ->
+        // structure-key resolution -> rail pose -> Unity mesh placement path.
+        source.StructureKeyToIndex["RepeaterA"] = 3;
+        source.StructureKeyToIndex["RepeaterB"] = 3;
+        BveRouteDocument repeaterRoute = BveRouteTextParser.Parse(
+            "Structures/repeater-scene.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "43; .Repeater['Scenery'].Begin0('1', 3, 20, 10, 'RepeaterA', 'RepeaterB')\\n" +
+            "66; .Repeater['Scenery'].End()\\n");
+        BveStructurePlacementCatalog repeaterCatalog =
+            BveStructurePlacementParser.ParseDocument(repeaterRoute);
+        BveStructureModelLoadResult repeaterWorld =
+            BveStructurePlacementSceneBuilder.Build(
+                source, repeaterCatalog,
+                new List<BveTrackRailGeometry> { geometry });
+        Assert(repeaterCatalog.Placements.Count == 2 &&
+            repeaterWorld.IsValid && repeaterWorld.Root != null &&
+            repeaterWorld.CreatedMeshInstanceCount == 2 &&
+            repeaterWorld.Models.ContainsKey(3) &&
+            repeaterWorld.Models[3].Count == 2,
+            "Repeater placements did not create real Structure mesh instances");
+        Assert(Math.Abs(repeaterWorld.Models[3][0].transform.position.z - 50.0f) < 1e-5 &&
+            Math.Abs(repeaterWorld.Models[3][1].transform.position.z - 60.0f) < 1e-5,
+            "Repeater scene instances did not use their route-aligned distances");
     }
 
     private static void TestIncrementalStructurePlacementBuilder()
