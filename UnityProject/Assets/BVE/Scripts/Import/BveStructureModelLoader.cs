@@ -961,21 +961,30 @@ public static class BveStructureModelLoader
                         meshIndex < parsedForMeshImport.Meshes.Count;
                         meshIndex++)
                     {
-                        BveStructureModelLoadResult meshPart = null;
-                        try
+                        BveXMesh sourceMesh = parsedForMeshImport.Meshes[meshIndex];
+                        List<int[]> faceRanges = BuildIncrementalMeshFaceRanges(sourceMesh);
+                        for (int chunkIndex = 0; chunkIndex < faceRanges.Count; chunkIndex++)
                         {
-                            meshPart = Load(one, scenarioTree, availablePaths,
-                                parsedModels, meshIndex, sharedTextures);
+                            int[] faceRange = faceRanges[chunkIndex];
+                            BveStructureModelLoadResult meshPart = null;
+                            try
+                            {
+                                meshPart = Load(one, scenarioTree, availablePaths,
+                                    parsedModels, meshIndex,
+                                    faceRange[0], faceRange[1], sharedTextures);
+                            }
+                            catch (Exception ex)
+                            {
+                                result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                                    ") Mesh " + meshIndex + " Chunk " + chunkIndex +
+                                    " の生成に失敗しました: " + ex.Message);
+                            }
+                            MergeIncrementalPart(result, meshPart, combinedRoot);
+                            progress(completedCount, total);
+                            // Limit each Unity mesh build to a small face-corner
+                            // budget, then give Unity a frame to render progress.
+                            yield return null;
                         }
-                        catch (Exception ex)
-                        {
-                            result.Diagnostics.Add("Structure.Load(" + pair.Key +
-                                ") Mesh " + meshIndex + " の生成に失敗しました: " +
-                                ex.Message);
-                        }
-                        MergeIncrementalPart(result, meshPart, combinedRoot);
-                        progress(completedCount, total);
-                        yield return null;
                     }
                 }
                 else
