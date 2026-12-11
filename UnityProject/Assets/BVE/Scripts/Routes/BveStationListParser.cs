@@ -17,8 +17,10 @@ public sealed class BveStationListEntry
     public bool IsTerminal;
     public bool HasArrivalTime;
     public float ArrivalTimeHours;
+    public int ArrivalTimeSecondsOfDay;
     public bool HasDepartureTime;
     public float DepartureTimeHours;
+    public int DepartureTimeSecondsOfDay;
     public bool HasStoppageTime;
     public double StoppageTimeSeconds;
     public bool HasDefaultTime;
@@ -145,7 +147,8 @@ public static class BveStationListParser
             {
                 if (string.Equals(value, "p", StringComparison.OrdinalIgnoreCase))
                     station.IsPassThrough = true;
-                else if (TryParseTime(value, out station.ArrivalTimeHours))
+                else if (TryParseTime(value, out station.ArrivalTimeHours,
+                    out station.ArrivalTimeSecondsOfDay))
                     station.HasArrivalTime = true;
                 else
                     AddFieldDiagnostic(result, i + 1, "arrivalTime", value);
@@ -155,7 +158,8 @@ public static class BveStationListParser
             {
                 if (string.Equals(value, "t", StringComparison.OrdinalIgnoreCase))
                     station.IsTerminal = true;
-                else if (TryParseTime(value, out station.DepartureTimeHours))
+                else if (TryParseTime(value, out station.DepartureTimeHours,
+                    out station.DepartureTimeSecondsOfDay))
                     station.HasDepartureTime = true;
                 else
                     AddFieldDiagnostic(result, i + 1, "depertureTime", value);
@@ -174,7 +178,7 @@ public static class BveStationListParser
 
             if (TryField(fields, 5, out value) && value.Length > 0)
             {
-                if (TryParseTime(value, out station.DefaultTimeHours))
+                if (TryParseTime(value, out station.DefaultTimeHours, out int ignoredDefaultSeconds))
                     station.HasDefaultTime = true;
                 else AddFieldDiagnostic(result, i + 1, "defaultTime", value);
             }
@@ -265,9 +269,11 @@ public static class BveStationListParser
             " の値が不正です: " + value);
     }
 
-    private static bool TryParseTime(string source, out float hours)
+    private static bool TryParseTime(
+        string source, out float hours, out int secondsOfDay)
     {
         hours = 0f;
+        secondsOfDay = 0;
         string value = (source ?? string.Empty).Trim().Trim('"', '\'');
         string[] parts = value.Split(':');
         if (parts.Length != 2 && parts.Length != 3) return false;
@@ -280,7 +286,8 @@ public static class BveStationListParser
                 CultureInfo.InvariantCulture, out s)) ||
             h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59)
             return false;
-        hours = h + m / 60f + s / 3600f;
+        secondsOfDay = h * 3600 + m * 60 + s;
+        hours = secondsOfDay / 3600f;
         return !float.IsNaN(hours) && !float.IsInfinity(hours);
     }
 
