@@ -834,6 +834,35 @@ internal static class Program
         Assert(geometry.Samples[2].Position.X > 0.0,
             "positive curve radius did not curve toward the positive lateral axis");
 
+        // Curve-transition integration must remain accurate even when the
+        // caller requests coarse visible samples. Compare its endpoint with a
+        // fine-sample reference over the same varying-curvature interval.
+        var transitionAccuracyStates = new List<BveRailState>
+        {
+            new BveRailState
+            {
+                TrackPosition = 0.0, CurveRadius = 0.0,
+                CurveTransitionToNext = true,
+                CurveInterpolationFunction = 1
+            },
+            new BveRailState { TrackPosition = 100.0, CurveRadius = 250.0 }
+        };
+        BveTrackRailGeometry coarseTransitionGeometry;
+        BveTrackRailGeometry fineTransitionGeometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            10, transitionAccuracyStates, 10.0, out coarseTransitionGeometry) &&
+            BveTrackGeometryBuilder.TryBuildRail(
+                10, transitionAccuracyStates, 0.1, out fineTransitionGeometry),
+            "curve transition failed at coarse or fine output sampling");
+        BveRouteVector3 coarseTransitionEnd =
+            coarseTransitionGeometry.Samples[
+                coarseTransitionGeometry.Samples.Count - 1].Position;
+        BveRouteVector3 fineTransitionEnd =
+            fineTransitionGeometry.Samples[
+                fineTransitionGeometry.Samples.Count - 1].Position;
+        Assert((coarseTransitionEnd - fineTransitionEnd).Magnitude < 1e-4,
+            "curve transition endpoint changed with the requested output sample interval");
+
         var combinedCurveGradeStates = new List<BveRailState>
         {
             new BveRailState
