@@ -3,6 +3,16 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine.Networking;
 
+namespace UnityEngine.Rendering
+{
+    public class RenderPipelineAsset : UnityEngine.ScriptableObject { }
+
+    public static class GraphicsSettings
+    {
+        public static RenderPipelineAsset currentRenderPipeline;
+    }
+}
+
 namespace UnityEngine
 {
     [AttributeUsage(AttributeTargets.Class)]
