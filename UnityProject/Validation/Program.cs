@@ -258,11 +258,10 @@ internal static class Program
             { return item.IndexOf("Resolution", StringComparison.OrdinalIgnoreCase) >= 0; }),
             "Panel2 Resolution without both width and height was accepted");
 
+        string configWithoutNeedleOrigin = config.Replace(
+            "Origin = 12, 48\\n", string.Empty);
         BvePanel2ConfigDocument defaultOrigin = BvePanel2ConfigParser.Parse(
-            "Train/panel2.cfg",
-            "BveTs Instrument Panel 2.01:utf-8\n" +
-            "[This]\nResolution = 800, 600\n" +
-            "[Needle]\nSubject = kmph\nDaytimeImage = needle.png\n");
+            "Train/panel2.cfg", configWithoutNeedleOrigin);
         Assert(defaultOrigin.IsValid &&
             defaultOrigin.Elements.Count == 1 &&
             !defaultOrigin.Elements[0].HasOrigin,
