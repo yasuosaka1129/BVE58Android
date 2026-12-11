@@ -1007,7 +1007,7 @@ public static class BveStructureModelLoader
                 }
 
                 completedCount++;
-                progress(completedCount, total);
+                progress(completedCount * ProgressUnitsPerDeclaration, progressTotal);
                 // Yield after each declaration so Unity can render progress and
                 // process input before the next model is imported.
                 yield return null;
