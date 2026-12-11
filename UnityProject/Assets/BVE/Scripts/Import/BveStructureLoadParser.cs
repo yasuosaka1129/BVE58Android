@@ -468,13 +468,33 @@ public static class BveStructureLoadParser
         // Preserve relative ".." segments here; BveAssetReferenceResolver
         // resolves them against the declaring Map/Structure List and rejects
         // only references that actually escape the selected Scenarios tree.
-        if (!BveScenarioReferenceResolver.TryNormalizeReference(value, out normalized) ||
-            string.IsNullOrWhiteSpace(normalized) ||
+        string reference;
+        if (!BveScenarioReferenceResolver.TryNormalizeReference(value, out reference) ||
+            string.IsNullOrWhiteSpace(reference) ||
+            !TryNormalizeReferenceSegments(reference, out normalized) ||
             !IsReferenceWithinScenarios(sourcePath, normalized))
         {
             diagnostic = "Structure.Load の model path が不正、または Scenarios フォルダー外を指しています。";
             return false;
         }
+        return true;
+    }
+
+    private static bool TryNormalizeReferenceSegments(
+        string reference, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(reference)) return false;
+        string[] segments = reference.Replace('\\', '/').Split('/');
+        var safe = new List<string>();
+        for (int i = 0; i < segments.Length; i++)
+        {
+            string segment = segments[i].Trim();
+            if (segment.Length == 0 || segment == ".") continue;
+            safe.Add(segment); // Preserve ".." for source-relative tree validation.
+        }
+        if (safe.Count == 0) return false;
+        normalized = string.Join("/", safe.ToArray());
         return true;
     }
 
