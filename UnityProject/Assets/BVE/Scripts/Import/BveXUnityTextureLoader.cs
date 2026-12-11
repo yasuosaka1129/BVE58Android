@@ -51,14 +51,14 @@ public static class BveXUnityTextureLoader
             if (isBmp)
             {
                 int width, height;
-                Color[] pixels;
-                if (!TryDecodeBmp(bytes, out width, out height, out pixels, out diagnostic))
+                byte[] rgbaPixels;
+                if (!TryDecodeBmp(bytes, out width, out height, out rgbaPixels, out diagnostic))
                 {
                     diagnostic = "BMP画像を展開できません: " + relativePath + " (" + diagnostic + ")";
                     return false;
                 }
                 candidate = new Texture2D(width, height, TextureFormat.RGBA32, false);
-                candidate.SetPixels(pixels);
+                candidate.LoadRawTextureData(rgbaPixels);
                 candidate.Apply(false, true);
             }
             else if (isDds)
@@ -76,14 +76,14 @@ public static class BveXUnityTextureLoader
                     return false;
                 }
 
-                Color[] pixels;
-                if (!TryDecodeDxtBaseLevel(bytes, info, out pixels, out diagnostic))
+                byte[] rgbaPixels;
+                if (!TryDecodeDxtBaseLevel(bytes, info, out rgbaPixels, out diagnostic))
                 {
                     diagnostic = "DDS画像を展開できません: " + relativePath + " (" + diagnostic + ")";
                     return false;
                 }
                 candidate = new Texture2D(info.Width, info.Height, TextureFormat.RGBA32, false);
-                candidate.SetPixels(pixels);
+                candidate.LoadRawTextureData(rgbaPixels);
                 candidate.Apply(false, true);
             }
             else
@@ -115,11 +115,11 @@ public static class BveXUnityTextureLoader
 
     private static bool TryDecodeBmp(
         byte[] bytes, out int width, out int height,
-        out Color[] pixels, out string diagnostic)
+        out byte[] rgbaPixels, out string diagnostic)
     {
         width = 0;
         height = 0;
-        pixels = null;
+        rgbaPixels = null;
         diagnostic = string.Empty;
         if (bytes == null || bytes.Length < 54 ||
             bytes[0] != (byte)'B' || bytes[1] != (byte)'M')
@@ -162,7 +162,7 @@ public static class BveXUnityTextureLoader
             return false;
         }
 
-        pixels = new Color[width * height];
+        rgbaPixels = new byte[checked(width * height * 4)];
         int bytesPerPixel = bitsPerPixel / 8;
         for (int sourceY = 0; sourceY < height; sourceY++)
         {
@@ -172,11 +172,12 @@ public static class BveXUnityTextureLoader
             for (int x = 0; x < width; x++)
             {
                 int pixel = (int)(rowStart + (long)x * bytesPerPixel);
-                float blue = bytes[pixel] / 255f;
-                float green = bytes[pixel + 1] / 255f;
-                float red = bytes[pixel + 2] / 255f;
+                int destination = (destinationY * width + x) * 4;
+                rgbaPixels[destination] = bytes[pixel + 2];
+                rgbaPixels[destination + 1] = bytes[pixel + 1];
+                rgbaPixels[destination + 2] = bytes[pixel];
                 // BI_RGB's fourth byte is reserved in common 32-bit BMPs.
-                pixels[destinationY * width + x] = new Color(red, green, blue, 1f);
+                rgbaPixels[destination + 3] = 255;
             }
         }
         return true;
@@ -197,9 +198,9 @@ public static class BveXUnityTextureLoader
 
     private static bool TryDecodeDxtBaseLevel(
         byte[] bytes, BveDdsTextureInfo info,
-        out Color[] pixels, out string diagnostic)
+        out byte[] rgbaPixels, out string diagnostic)
     {
-        pixels = null;
+        rgbaPixels = null;
         diagnostic = string.Empty;
         if (info == null || info.DataOffset < 128 ||
             info.Width <= 0 || info.Height <= 0 ||
@@ -219,7 +220,7 @@ public static class BveXUnityTextureLoader
             return false;
         }
 
-        pixels = new Color[info.Width * info.Height];
+        rgbaPixels = new byte[checked(info.Width * info.Height * 4)];
         int offset = info.DataOffset;
         // Reuse block work buffers; allocating arrays for every 4x4 block
         // creates substantial garbage on large scenery textures.
@@ -257,15 +258,26 @@ public static class BveXUnityTextureLoader
                         int pixelIndex = localY * 4 + localX;
                         int colorIndex = (int)((colorIndices >> (pixelIndex * 2)) & 3u);
                         Color color = colors[colorIndex];
-                        if (hasAlpha) color.a = alpha[pixelIndex] / 255f;
+                        byte alphaValue = hasAlpha ? alpha[pixelIndex] : (byte)255;
                         // DDS rows are top-down; Unity texture pixels are bottom-up.
-                        pixels[(info.Height - 1 - y) * info.Width + x] = color;
+                        int destination = ((info.Height - 1 - y) * info.Width + x) * 4;
+                        rgbaPixels[destination] = ToByte(color.r);
+                        rgbaPixels[destination + 1] = ToByte(color.g);
+                        rgbaPixels[destination + 2] = ToByte(color.b);
+                        rgbaPixels[destination + 3] = alphaValue;
                     }
                 }
                 offset += blockBytes;
             }
         }
         return true;
+    }
+
+    private static byte ToByte(float value)
+    {
+        if (value <= 0f) return 0;
+        if (value >= 1f) return 255;
+        return (byte)Math.Round(value * 255f, MidpointRounding.AwayFromZero);
     }
 
     private static void DecodeColorBlock(
