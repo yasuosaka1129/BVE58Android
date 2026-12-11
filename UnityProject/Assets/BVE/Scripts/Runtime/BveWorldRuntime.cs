@@ -1106,7 +1106,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
         HashSet<string> builtIndex = null;
         List<string> builtDiagnostics = null;
         yield return BveStructureModelLoader.BuildAssetPathIndexIncrementally(
-            scenarioTree, 256, null,
+            scenarioTree, 64, null,
             delegate(HashSet<string> paths, List<string> messages)
             {
                 builtIndex = paths;
