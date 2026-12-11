@@ -314,7 +314,8 @@ public static class BveScenarioWorldLauncher
                 delegate(int done, int total)
                 {
                     float fraction = total <= 0 ? 1f : (float)done / total;
-                    progress("ストラクチャ配置中 (" + done + " / " + total + ")",
+                    int percent = (int)(fraction * 100f);
+                    progress("ストラクチャ配置中 (" + percent + "%)",
                         72f + fraction * 8f);
                 },
                 delegate(bool success, List<string> structureDiagnostics)
@@ -379,7 +380,8 @@ public static class BveScenarioWorldLauncher
                 delegate(int done, int total)
                 {
                     float fraction = total <= 0 ? 1f : (float)done / total;
-                    progress("FreeObj配置中 (" + done + " / " + total + ")",
+                    int percent = (int)(fraction * 100f);
+                    progress("FreeObj配置中 (" + percent + "%)",
                         91f + fraction * 3f);
                 },
                 delegate(bool success, List<string> freeObjDiagnostics)
