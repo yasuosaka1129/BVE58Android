@@ -313,8 +313,8 @@ public static class BveAirBrakeModel
             // Smee is an electrically commanded straight-air system. The
             // straight-air pipe is the pressure command for the cylinder.
             targetSapPressure = maximumCommandPressure;
-            targetBcPressure = Math.Max(0.0,
-                (targetSapPressure - config.SapBcOffsetPa) * config.SapBcRatio);
+            // The cylinder follows the measured SAP pressure after the pipe
+            // regulator has moved it, not the driver's notched target.
         }
         else
         {
@@ -324,29 +324,6 @@ public static class BveAirBrakeModel
             targetErPressure = Math.Max(0.0,
                 config.BpInitialPressurePa - maximumCommandPressure);
             targetBpPressure = targetErPressure;
-        }
-
-        if (config.BlendMode == BveAirBrakeBlendMode.AirSupplement &&
-            targetBcPressure > 0.0)
-        {
-            double friction = CalculateShoeFriction(
-                speedKph, config.BrakeShoeFrictionA,
-                config.BrakeShoeFrictionB, config.BrakeShoeFrictionC);
-            double requestedForce = targetBcPressure *
-                config.BrakePistonAreaM2 * friction * carCount;
-            if (requestedForce > 1e-6)
-            {
-                double pneumaticShare = Math.Max(0.0,
-                    Math.Min(1.0, (requestedForce - electricBrakeForceN) /
-                        requestedForce));
-                targetBcPressure *= pneumaticShare;
-            }
-        }
-        else if (config.BlendMode == BveAirBrakeBlendMode.LockoutValve &&
-            electricBrakeForceN > 1.0 && speedKph > config.RegenerationLimitKph)
-        {
-            targetBcPressure = Math.Max(config.BlendInitialPressurePa,
-                targetBcPressure - config.BlendMaximumPressurePa);
         }
 
         double reservoirConsumption = 0.0;
@@ -387,11 +364,40 @@ public static class BveAirBrakeModel
                     config.SapVolumeRatio;
         }
 
-        if (config.Type == BveAirBrakeType.Automatic)
+        if (config.Type == BveAirBrakeType.Smee)
+        {
+            targetBcPressure = Math.Max(0.0,
+                (next.StraightAirPipePressurePa - config.SapBcOffsetPa) *
+                    config.SapBcRatio);
+        }
+        else if (config.Type == BveAirBrakeType.Automatic)
         {
             targetBcPressure = Math.Max(0.0, Math.Min(
                 config.MaximumPressurePa,
                 config.BpInitialPressurePa - next.BrakePipePressurePa));
+        }
+
+        if (config.BlendMode == BveAirBrakeBlendMode.AirSupplement &&
+            targetBcPressure > 0.0)
+        {
+            double friction = CalculateShoeFriction(
+                speedKph, config.BrakeShoeFrictionA,
+                config.BrakeShoeFrictionB, config.BrakeShoeFrictionC);
+            double requestedForce = targetBcPressure *
+                config.BrakePistonAreaM2 * friction * carCount;
+            if (requestedForce > 1e-6)
+            {
+                double pneumaticShare = Math.Max(0.0,
+                    Math.Min(1.0, (requestedForce - electricBrakeForceN) /
+                        requestedForce));
+                targetBcPressure *= pneumaticShare;
+            }
+        }
+        else if (config.BlendMode == BveAirBrakeBlendMode.LockoutValve &&
+            electricBrakeForceN > 1.0 && speedKph > config.RegenerationLimitKph)
+        {
+            targetBcPressure = Math.Max(config.BlendInitialPressurePa,
+                targetBcPressure - config.BlendMaximumPressurePa);
         }
 
         targetBcPressure = Math.Max(0.0, Math.Min(
