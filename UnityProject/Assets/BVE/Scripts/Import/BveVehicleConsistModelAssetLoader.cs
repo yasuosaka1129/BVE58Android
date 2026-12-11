@@ -140,30 +140,32 @@ public static class BveVehicleConsistModelAssetLoader
                 return false;
             }
 
-            byte[] modelBytes;
-            try
-            {
-                modelBytes = scenarioTree.ReadAllBytes(modelPath);
-            }
-            catch (Exception ex)
-            {
-                diagnostics.Add((carIndex + 1) + "両目のモデルを読み込めません: " +
-                    modelPath + " (" + ex.Message + ")");
-                DestroyTextures(result.OwnedTextures);
-                return false;
-            }
-            if (modelBytes == null || modelBytes.Length == 0 ||
-                modelBytes.Length > MaximumModelBytes)
-            {
-                diagnostics.Add((carIndex + 1) +
-                    "両目のモデルが空、または64MBを超えています: " + modelPath);
-                DestroyTextures(result.OwnedTextures);
-                return false;
-            }
-
             BveXModel model;
             if (!parsedModelCache.TryGetValue(modelPath, out model))
             {
+                // Resolve the cache before touching the SAF tree: repeated cars
+                // that share one .x file must not reread the same document bytes.
+                byte[] modelBytes;
+                try
+                {
+                    modelBytes = scenarioTree.ReadAllBytes(modelPath);
+                }
+                catch (Exception ex)
+                {
+                    diagnostics.Add((carIndex + 1) + "両目のモデルを読み込めません: " +
+                        modelPath + " (" + ex.Message + ")");
+                    DestroyTextures(result.OwnedTextures);
+                    return false;
+                }
+                if (modelBytes == null || modelBytes.Length == 0 ||
+                    modelBytes.Length > MaximumModelBytes)
+                {
+                    diagnostics.Add((carIndex + 1) +
+                        "両目のモデルが空、または64MBを超えています: " + modelPath);
+                    DestroyTextures(result.OwnedTextures);
+                    return false;
+                }
+
                 model = BveXModelParser.Parse(modelBytes);
                 if (model == null || !model.IsValid)
                 {
