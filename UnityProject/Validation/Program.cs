@@ -4225,7 +4225,7 @@ internal static class Program
         Assert(sharedModel.Exists && sharedModel.ResolvedPath == "Routes/Shared/Rail.x",
             "BVE shared model path into a sibling folder was not resolved");
         BveAssetReferenceResult outsideModel = BveAssetReferenceResolver.Resolve(
-            "Routes/parts/Structures/List.txt", "../../../outside.x", sharedAssets);
+            "Routes/parts/Structures/List.txt", "../../../../outside.x", sharedAssets);
         Assert(!outsideModel.Exists,
             "asset resolver accepted a path escaping the Scenarios tree");
 
