@@ -4321,13 +4321,38 @@ internal static class Program
             Math.Abs(position.Y - expectedAtZ.Position.Y) < 1e-5 &&
             Math.Abs(position.Z - expectedAtZ.Position.Z) < 1e-5,
             "BVE Structure z did not move the placement along the route distance");
-        placement.TrackPosition = 5.0;
+        placement.TrackPosition = 0.0;
         placement.Z = 0.0;
         placement.Span = 20.0;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            bankedGeometry, placement, out position, out forward, out up, out diagnostic) &&
+            Math.Abs(position.Z - bankedGeometry.Samples[0].Position.Z) < 1e-5 &&
+            Math.Abs(forward.Magnitude - 1.0) < 1e-6,
+            "BVE Structure span at the first route sample did not use a forward chord: " +
+            diagnostic);
+
+        placement.TrackPosition = 5.0;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            bankedGeometry, placement, out position, out forward, out up, out diagnostic) &&
+            Math.Abs(forward.Magnitude - 1.0) < 1e-6,
+            "BVE Structure span near the first route sample was rejected instead of using a one-sided chord: " +
+            diagnostic);
+
+        placement.TrackPosition = 100.0;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            bankedGeometry, placement, out position, out forward, out up, out diagnostic) &&
+            Math.Abs(position.Z - bankedGeometry.Samples[
+                bankedGeometry.Samples.Count - 1].Position.Z) < 1e-5 &&
+            Math.Abs(forward.Magnitude - 1.0) < 1e-6,
+            "BVE Structure span at the final route sample did not use a backward chord: " +
+            diagnostic);
+
+        placement.TrackPosition = 5.0;
+        placement.Span = 200.0;
         Assert(!BveStructurePlacementTransform.TryEvaluate(
             bankedGeometry, placement, out position, out forward, out up, out diagnostic) &&
             diagnostic.Contains("span"),
-            "BVE Structure span extending beyond rail bounds was not rejected");
+            "BVE Structure span larger than the available route geometry was not rejected");
 
         placement.TrackPosition = 120.0;
         Assert(!BveStructurePlacementTransform.TryEvaluate(
