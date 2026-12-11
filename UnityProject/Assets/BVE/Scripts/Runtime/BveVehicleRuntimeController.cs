@@ -25,6 +25,10 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public int LastTravelDirection { get; private set; }
     public BVE.Unity.BveVehicleAudioRuntime AudioRuntime { get; private set; }
     public BveVehiclePerformanceLoader.Result VehiclePerformance { get; private set; }
+    public BveAirBrakeConfiguration AirBrakeConfiguration { get; private set; }
+    public BveAirBrakePressureState AirBrakePressureState { get; private set; }
+    public double PneumaticBrakeForceN { get; private set; }
+    public int AirBrakeCarCount { get; private set; }
     public BveAtsRuntime AtsRuntime { get; private set; }
     public BveRouteSafetyEventDispatcher RouteSafetyEventDispatcher { get; private set; }
     public BveRouteSignalRuntime RouteSignalRuntime { get; private set; }
@@ -402,6 +406,10 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         SignalSceneController = null;
         lastAppliedSignalStateRevision = int.MinValue;
         AudioRuntime = vehicleObject.GetComponent<BVE.Unity.BveVehicleAudioRuntime>();
+        AirBrakeConfiguration = null;
+        AirBrakePressureState = null;
+        PneumaticBrakeForceN = 0.0;
+        AirBrakeCarCount = 1;
         RailGeometry = railGeometry;
         RouteStartTrackPosition = routeStartTrackPosition;
         MotionConfig = motionConfig;
@@ -423,6 +431,51 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         BrakeStepState = null;
         CurrentPose = null;
         return ApplyPose();
+    }
+
+    /// <summary>
+    /// Connects the parsed Vehicle Parameters pneumatic brake configuration.
+    /// The model runs alongside the electric brake performance table and feeds
+    /// its cylinder force into the same longitudinal motion step.
+    /// </summary>
+    public bool ConfigureAirBrakeSystem(
+        BveAirBrakeConfiguration configuration,
+        int carCount,
+        out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (configuration == null)
+        {
+            diagnostic = "Vehicle Parameters に対応する Ecb / Smee / Cl 設定がありません。";
+            return false;
+        }
+        if (carCount < 1 || carCount > 100)
+        {
+            diagnostic = "空気ブレーキの編成車両数が範囲外です。";
+            return false;
+        }
+        if (!configuration.IsValid(out diagnostic))
+            return false;
+
+        BveAirBrakePressureState initial =
+            BveAirBrakeModel.CreateInitialState(configuration);
+        if (initial == null)
+        {
+            diagnostic = "空気ブレーキの初期圧力状態を作成できません。";
+            return false;
+        }
+        AirBrakeConfiguration = configuration;
+        AirBrakePressureState = initial;
+        AirBrakeCarCount = carCount;
+        PneumaticBrakeForceN = 0.0;
+        return true;
+    }
+
+    public bool TryGetAirBrakePressureKPa(string subject, out double pressureKPa)
+    {
+        return BveAirBrakeModel.TryGetPressureKPa(
+            AirBrakeConfiguration, AirBrakePressureState,
+            subject, out pressureKPa);
     }
 
     /// <summary>Sets optional parsed consist geometry for car and passenger placement.</summary>
@@ -617,13 +670,38 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
                 return false;
         }
 
-        BveVehicleMotionState nextState;
-        if (VehiclePerformance != null)
+        BveAirBrakePressureState nextAirBrakeState = AirBrakePressureState;
+        BveAirBrakeStepResult nextAirBrakeResult = null;
+        double pneumaticBrakeForceN = 0.0;
+        if (AirBrakeConfiguration != null)
         {
-            double tractiveForceN = nextPowerSample == null
-                ? 0.0 : nextPowerSample.AppliedForceN;
-            double brakingForceN = nextBrakeSample == null
+            double electricBrakeForceN = nextBrakeSample == null
                 ? 0.0 : nextBrakeSample.AppliedForceN;
+            if (!BveAirBrakeModel.TryStep(
+                AirBrakeConfiguration, AirBrakePressureState,
+                effectiveBrakeNotch, atsBrakeOverride,
+                electricBrakeForceN,
+                Math.Abs(MotionState.SpeedMps) * 3.6,
+                Math.Max(1, AirBrakeCarCount),
+                deltaTimeSeconds,
+                out nextAirBrakeState, out nextAirBrakeResult,
+                out diagnostic))
+                return false;
+            pneumaticBrakeForceN = nextAirBrakeResult.PneumaticBrakeForceN;
+        }
+
+        BveVehicleMotionState nextState;
+        if (VehiclePerformance != null || AirBrakeConfiguration != null)
+        {
+            double tractiveForceN = VehiclePerformance != null
+                ? (nextPowerSample == null ? 0.0 : nextPowerSample.AppliedForceN)
+                : MotionConfig.MaximumTractiveEffortN *
+                    (MotionConfig.PowerNotchCount > 0
+                        ? (double)effectivePowerNotch / MotionConfig.PowerNotchCount
+                        : 0.0);
+            double electricBrakeForceN = nextBrakeSample == null
+                ? 0.0 : nextBrakeSample.AppliedForceN;
+            double brakingForceN = electricBrakeForceN + pneumaticBrakeForceN;
             if (!BveVehicleMotionModel.TryStepWithForces(
                 MotionConfig, MotionState, tractiveForceN, brakingForceN,
                 Direction, deltaTimeSeconds, out nextState, out diagnostic))
@@ -673,6 +751,11 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             BrakeStepState = nextBrakeStep;
             LastPowerSample = nextPowerSample;
             LastBrakeSample = nextBrakeSample;
+        }
+        if (AirBrakeConfiguration != null)
+        {
+            AirBrakePressureState = nextAirBrakeState;
+            PneumaticBrakeForceN = pneumaticBrakeForceN;
         }
         VehicleObject.transform.position = ToUnity(nextPose.Position);
         VehicleObject.transform.rotation = Quaternion.LookRotation(
