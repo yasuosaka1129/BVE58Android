@@ -275,6 +275,14 @@ public static class BveStructureModelLoader
                     BveXModel parsed;
                     if (!parsedModels.TryGetValue(reference.ResolvedPath, out parsed))
                     {
+                        IBveScenarioFileSizeProvider modelSizeProvider =
+                            scenarioTree as IBveScenarioFileSizeProvider;
+                        long modelSize;
+                        if (modelSizeProvider != null &&
+                            modelSizeProvider.TryGetFileSize(reference.ResolvedPath, out modelSize) &&
+                            (modelSize <= 0 || modelSize > MaxModelFileBytes))
+                            throw new InvalidOperationException(
+                                "モデルファイルのサイズが対応範囲外です（1 byte～64 MB）。");
                         byte[] bytes = scenarioTree.ReadAllBytes(reference.ResolvedPath);
                         if (bytes == null)
                             throw new InvalidOperationException("モデルファイルの読み込み結果が null です。");
@@ -348,6 +356,19 @@ public static class BveStructureModelLoader
                                 if (!loadedTextures.TryGetValue(
                                     textureReference.ResolvedPath, out texture))
                                 {
+                                    IBveScenarioFileSizeProvider textureSizeProvider =
+                                        scenarioTree as IBveScenarioFileSizeProvider;
+                                    long textureSize;
+                                    if (textureSizeProvider != null &&
+                                        textureSizeProvider.TryGetFileSize(
+                                            textureReference.ResolvedPath, out textureSize) &&
+                                        (textureSize <= 0 || textureSize > MaxTextureFileBytes))
+                                    {
+                                        result.Diagnostics.Add(
+                                            "テクスチャのサイズが対応範囲外です（1 byte～32 MB）: " +
+                                            textureReference.ResolvedPath);
+                                        continue;
+                                    }
                                     byte[] textureBytes =
                                         scenarioTree.ReadAllBytes(textureReference.ResolvedPath);
                                     if (textureBytes == null || textureBytes.Length == 0 ||
