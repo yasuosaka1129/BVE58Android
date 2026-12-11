@@ -1091,9 +1091,11 @@ public sealed class BveWorldRuntime : MonoBehaviour
     private System.Collections.IEnumerator GetScenarioAssetPathIndexIncrementally(
         IBveScenarioTree scenarioTree,
         List<string> diagnostics,
+        System.Action<int, int> progress,
         System.Action<HashSet<string>> completed)
     {
         if (completed == null) completed = delegate { };
+        if (progress == null) progress = delegate { };
         if (object.ReferenceEquals(indexedScenarioTree, scenarioTree) &&
             scenarioAssetPathIndex != null)
         {
@@ -1106,7 +1108,14 @@ public sealed class BveWorldRuntime : MonoBehaviour
         HashSet<string> builtIndex = null;
         List<string> builtDiagnostics = null;
         yield return BveStructureModelLoader.BuildAssetPathIndexIncrementally(
-            scenarioTree, 64, null,
+            scenarioTree, 64,
+            delegate(int visited, int total)
+            {
+                // The provider does not expose a reliable total while
+                // enumerating SAF documents. Keep the phase percentage stable
+                // and show the number of visited paths instead of inventing one.
+                progress(visited, total);
+            },
             delegate(HashSet<string> paths, List<string> messages)
             {
                 builtIndex = paths;
@@ -1143,6 +1152,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
         HashSet<string> assetPaths = null;
         yield return GetScenarioAssetPathIndexIncrementally(
             scenarioTree, diagnostics,
+            delegate(int visited, int total) { progress(visited, total); },
             delegate(HashSet<string> value) { assetPaths = value; });
         if (scenarioAssetIndexDiagnostics != null &&
             scenarioAssetIndexDiagnostics.Count > 0)
