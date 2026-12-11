@@ -3,6 +3,23 @@ using System.Collections.Generic;
 using System.Globalization;
 
 /// <summary>
+/// A parsed Train[key].Stop event. These values are retained for the
+/// separate other-train runtime; they are not geometry commands.
+/// </summary>
+[Serializable]
+public sealed class BveRouteTrainStopEvent
+{
+    public string TrainKey;
+    public double TrackPosition;
+    public double DecelerationKmPerHourPerSecond;
+    public double StopTimeSeconds;
+    public double AccelerationKmPerHourPerSecond;
+    public double SpeedKmPerHour;
+    public string SourcePath;
+    public int LineNumber;
+}
+
+/// <summary>
 /// Result of interpreting the currently supported geometry-related subset
 /// of a route timeline: player-rail curve/gradient state and named-track
 /// position, interpolation, gauge and cant state. Unsupported commands are
@@ -17,6 +34,8 @@ public sealed class BveRouteTrackStateResult
     public Dictionary<string, int> TrackKeyToRailIndex =
         new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     public List<string> Diagnostics = new List<string>();
+    public List<BveRouteTrainStopEvent> TrainStopEvents =
+        new List<BveRouteTrainStopEvent>();
 }
 
 /// <summary>
@@ -670,6 +689,19 @@ public static class BveRouteTrackStateInterpreter
                     continue;
                 }
 
+                BveRouteTrainStopEvent trainStop;
+                string trainStopDiagnostic;
+                if (TryParseTrainStop(command, out trainStop, out trainStopDiagnostic))
+                {
+                    result.TrainStopEvents.Add(trainStop);
+                    continue;
+                }
+                if (!string.IsNullOrEmpty(trainStopDiagnostic))
+                {
+                    AddDiagnostic(result, command, trainStopDiagnostic);
+                    continue;
+                }
+
                 if (string.Equals(name, "RailStart", StringComparison.OrdinalIgnoreCase))
                 {
                     AddDiagnostic(result, command,
@@ -689,6 +721,78 @@ public static class BveRouteTrackStateInterpreter
             result.TrackKeyToRailIndex[pair.Key] = pair.Value;
 
         return result;
+    }
+
+    private static bool TryParseTrainStop(
+        BveRouteCommand command,
+        out BveRouteTrainStopEvent trainStop,
+        out string diagnostic)
+    {
+        trainStop = null;
+        diagnostic = null;
+        if (command == null || string.IsNullOrEmpty(command.CommandName))
+            return false;
+
+        string name = command.CommandName;
+        if (!name.StartsWith("Train[", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        int close = name.IndexOf(']');
+        if (close <= 6 || close + 6 > name.Length ||
+            !name.Substring(close + 1).Equals(".Stop",
+                StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        string key = name.Substring(6, close - 6).Trim();
+        if (key.Length >= 2 &&
+            ((key[0] == '\'' && key[key.Length - 1] == '\'') ||
+             (key[0] == '"' && key[key.Length - 1] == '"')))
+            key = key.Substring(1, key.Length - 2);
+        if (key.Length == 0)
+        {
+            diagnostic = "Train[key].Stop の列車キーが空です。";
+            return true;
+        }
+
+        if (!command.HasParentheses || command.Arguments == null ||
+            command.Arguments.Count != 4)
+        {
+            diagnostic = "Train[key].Stop は減速度、停車時間、加速度、速度の4引数が必要です。";
+            return true;
+        }
+
+        double[] values = new double[4];
+        for (int i = 0; i < values.Length; i++)
+        {
+            string argument = command.Arguments[i];
+            if (string.IsNullOrWhiteSpace(argument))
+            {
+                values[i] = 0.0;
+                continue;
+            }
+            if (!double.TryParse(argument, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out values[i]) ||
+                double.IsNaN(values[i]) || double.IsInfinity(values[i]) ||
+                values[i] < 0.0)
+            {
+                diagnostic = "Train[key].Stop の引数 " + (i + 1) +
+                    " は0以上の有限数で指定してください。";
+                return true;
+            }
+        }
+
+        trainStop = new BveRouteTrainStopEvent
+        {
+            TrainKey = key,
+            TrackPosition = command.TrackPosition,
+            DecelerationKmPerHourPerSecond = values[0],
+            StopTimeSeconds = values[1],
+            AccelerationKmPerHourPerSecond = values[2],
+            SpeedKmPerHour = values[3],
+            SourcePath = command.SourcePath ?? string.Empty,
+            LineNumber = command.LineNumber
+        };
+        return true;
     }
 
     private static bool HasNamedTrackPositionAt(
