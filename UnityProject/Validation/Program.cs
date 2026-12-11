@@ -223,6 +223,8 @@ internal static class Program
             parsed.TransparentColor == "FF00FF",
             "Panel2 X resolution or global transparent color was not parsed");
         Assert(parsed.Elements.Count == 3, "Panel2 elements were not parsed");
+        Assert(parsed.Elements[0].HasOrigin,
+            "Panel2 explicitly configured needle Origin was not recorded");
         Assert(parsed.Elements[0].Type == BvePanel2ElementType.Needle &&
             parsed.Elements[0].Subject == "kmph" &&
             parsed.Elements[0].DaytimeImagePath == "Train/speed.png" &&
@@ -255,6 +257,16 @@ internal static class Program
             invalidResolution.Diagnostics.Exists(delegate(string item)
             { return item.IndexOf("Resolution", StringComparison.OrdinalIgnoreCase) >= 0; }),
             "Panel2 Resolution without both width and height was accepted");
+
+        BvePanel2ConfigDocument defaultOrigin = BvePanel2ConfigParser.Parse(
+            "Train/panel2.cfg",
+            "BveTs Instrument Panel 2.01:utf-8\\n" +
+            "[This]\\nResolution = 800, 600\\n" +
+            "[Needle]\\nSubject = kmph\\nDaytimeImage = needle.png\\n");
+        Assert(defaultOrigin.IsValid &&
+            defaultOrigin.Elements.Count == 1 &&
+            !defaultOrigin.Elements[0].HasOrigin,
+            "Panel2 needle without Origin should retain the centered-image default");
     }
 
     private static void TestCabInstrumentFormatting()
@@ -291,6 +303,18 @@ internal static class Program
             !BveDrivingInputRuntime.TryGetSignedPanelCurrent(0, 2,
             true, 0.0, false, 0.0, out missingCurrent),
             "Panel2 ammeter did not handle coasting or missing telemetry safely");
+        Assert(BveDrivingInputRuntime.TryGetPanelMotionSubjectValue(
+            "ms", -10.0, true, -1.25, out double speedMs) &&
+            Math.Abs(speedMs - 10.0) < 1e-9 &&
+            BveDrivingInputRuntime.TryGetPanelMotionSubjectValue(
+                "kmph", 10.0, true, 0.0, out double speedKmph) &&
+            Math.Abs(speedKmph - 36.0) < 1e-9 &&
+            BveDrivingInputRuntime.TryGetPanelMotionSubjectValue(
+                "acc", 10.0, true, -1.25, out double acceleration) &&
+            Math.Abs(acceleration + 1.25) < 1e-9 &&
+            !BveDrivingInputRuntime.TryGetPanelMotionSubjectValue(
+                "acc", 10.0, false, 0.0, out double ignoredAcceleration),
+            "Panel2 ms/kmph/acc subjects did not return live motion telemetry");
         Assert(Math.Abs(BveDrivingInputRuntime.MetersPerSecondToMilesPerHour(10.0) -
             22.369362920544) < 1e-9 &&
             BveDrivingInputRuntime.MetersPerSecondToMilesPerHour(-10.0) > 22.36 &&
@@ -329,6 +353,39 @@ internal static class Program
             !BveDrivingInputRuntime.IsDigitalGaugeArcPixelVisible(
             180.0, 120.0, 240.0, false),
             "DigitalGauge counter-clockwise arc mask was incorrect");
+        double needleAngle = -120.0;
+        double needleVelocity = 0.0;
+        for (int frame = 0; frame < 120; frame++)
+            Assert(BveDrivingInputRuntime.IntegrateDampedNeedle(
+                ref needleAngle, ref needleVelocity, 120.0,
+                40.0, 0.7, 0.05),
+                "underdamped Panel2 needle integration rejected valid input");
+        Assert(Math.Abs(needleAngle - 120.0) < 0.01 &&
+            Math.Abs(needleVelocity) < 0.1,
+            "underdamped Panel2 needle did not converge stably to its target");
+
+        needleAngle = 0.0;
+        needleVelocity = 0.0;
+        Assert(BveDrivingInputRuntime.IntegrateDampedNeedle(
+            ref needleAngle, ref needleVelocity, 30.0,
+            8.0, 1.0, 0.05) &&
+            needleAngle > 0.0 && needleAngle < 30.0,
+            "critically damped Panel2 needle did not advance smoothly");
+
+        needleAngle = 0.0;
+        needleVelocity = 0.0;
+        for (int frame = 0; frame < 120; frame++)
+            Assert(BveDrivingInputRuntime.IntegrateDampedNeedle(
+                ref needleAngle, ref needleVelocity, 30.0,
+                8.0, 2.0, 0.05),
+                "overdamped Panel2 needle integration rejected valid input");
+        Assert(Math.Abs(needleAngle - 30.0) < 0.01,
+            "overdamped Panel2 needle did not converge to its target");
+
+        Assert(!BveDrivingInputRuntime.IntegrateDampedNeedle(
+            ref needleAngle, ref needleVelocity, 0.0,
+            0.0, 0.7, 0.05),
+            "Panel2 needle integration accepted a zero natural frequency");
         Assert(BveDrivingInputRuntime.MapPanelReverserValue(-1) == 0 &&
             BveDrivingInputRuntime.MapPanelReverserValue(0) == 1 &&
             BveDrivingInputRuntime.MapPanelReverserValue(1) == 2,
