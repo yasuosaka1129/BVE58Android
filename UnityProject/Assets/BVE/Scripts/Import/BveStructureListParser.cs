@@ -72,14 +72,17 @@ public static class BveStructureListParser
 
             string key = fields[0].Trim();
             string modelPath;
+            string rawModelPath = fields[1].Trim().Replace('\\', '/');
             if (key.Length == 0 || key.Length > 256)
             {
                 result.Diagnostics.Add("[" + sourcePath + ":" + (i + 1) +
                     "] Structure List の key が空、または長すぎます。");
                 continue;
             }
-            if (!BveScenarioReferenceResolver.TryNormalizeTreePath(
-                fields[1].Trim().Replace('\\', '/'), out modelPath))
+            if (rawModelPath.Length > 4096 ||
+                rawModelPath.IndexOfAny(new[] { '\\0', '\\r', '\\n' }) >= 0 ||
+                !BveScenarioReferenceResolver.TryNormalizeReference(
+                    rawModelPath, out modelPath))
             {
                 result.Diagnostics.Add("[" + sourcePath + ":" + (i + 1) +
                     "] Structure List のモデルパスが不正です: " + fields[1]);
