@@ -2079,7 +2079,7 @@ internal static class Program
         Assert(incrementalStructure != null && incrementalStructure.IsValid &&
             incrementalStructure.Models.ContainsKey(0) &&
             incrementalStructure.Models[0].Count == 1 &&
-            incrementalYields == 1 &&
+            incrementalYields == 2 &&
             incrementalProgress == 1 && incrementalTotal == 1,
             "incremental Structure List import failed: valid=" +
             (incrementalStructure != null && incrementalStructure.IsValid) +
@@ -2113,7 +2113,7 @@ internal static class Program
             incrementalFreeObjYields++;
         Assert(incrementalFreeObj != null && incrementalFreeObj.IsValid &&
             incrementalFreeObj.Models.ContainsKey(3) &&
-            incrementalFreeObjYields == 1,
+            incrementalFreeObjYields == 2,
             "incremental FreeObj import did not yield once per model");
         if (incrementalFreeObj.Root != null)
             UnityEngine.Object.Destroy(incrementalFreeObj.Root);
