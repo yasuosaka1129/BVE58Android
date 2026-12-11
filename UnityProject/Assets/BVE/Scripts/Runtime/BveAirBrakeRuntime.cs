@@ -138,7 +138,12 @@ public sealed class BveAirBrakeConfiguration
             !IsFinite(BlendMaximumPressurePa) || BlendMaximumPressurePa < 0.0 ||
             !IsFinite(BlendInitialPressurePa) || BlendInitialPressurePa < 0.0 ||
             !IsFinite(RegenerationLimitKph) || RegenerationLimitKph < 0.0 ||
-            !IsFinite(AirSupplementShoeFriction) || AirSupplementShoeFriction < 0.0)
+            !IsFinite(AirSupplementShoeFriction) || AirSupplementShoeFriction < 0.0 ||
+            (BlendMode == BveAirBrakeBlendMode.AirSupplement &&
+             AirSupplementShoeFriction <= 0.0) ||
+            (BlendMode == BveAirBrakeBlendMode.LockoutValve &&
+             BlendMaximumPressurePa <= 0.0) ||
+            BlendInitialPressurePa > MaximumPressurePa)
         {
             diagnostic = "基本制動装置または電空協調の設定値が不正です。";
             return false;
