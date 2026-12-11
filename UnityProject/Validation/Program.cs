@@ -2213,6 +2213,49 @@ internal static class Program
             UnityEngine.Object.Destroy(chunkedModelResult.Root);
         BveStructureModelLoader.DestroyOwnedResources(chunkedModelResult);
 
+        // Texture decoding/upload is also frame-batched: one unique image
+        // is loaded before the mesh import coroutine advances to Mesh creation.
+        var texturedTree = new InMemoryScenarioTree();
+        string texturedFixture = fixture.Replace("platform.dds", "platform.bmp");
+        texturedTree.AddBytes(
+            "Scenery/TexturedPlatform.x", Encoding.UTF8.GetBytes(texturedFixture));
+        texturedTree.AddBytes("Scenery/platform.bmp", CreateBmpFixture());
+        var texturedCatalog = new BveStructureLoadCatalog();
+        texturedCatalog.Declarations[42] = new BveStructureLoadDeclaration
+        {
+            Index = 42,
+            ModelPath = "TexturedPlatform.x",
+            SourcePath = "Scenery/route.map"
+        };
+        BveStructureModelLoadResult texturedResult = null;
+        System.Collections.IEnumerator texturedRoutine =
+            BveStructureModelLoader.LoadIncrementally(
+                texturedCatalog, texturedTree, null,
+                delegate { },
+                delegate(BveStructureModelLoadResult value)
+                {
+                    texturedResult = value;
+                });
+        int texturedYields = 0;
+        while (texturedRoutine.MoveNext())
+        {
+            texturedYields++;
+            System.Threading.Thread.Sleep(1);
+        }
+        Assert(texturedResult != null && texturedResult.IsValid &&
+            texturedResult.Models.ContainsKey(42) &&
+            texturedResult.Models[42].Count == 1 &&
+            texturedResult.Textures.Count == 1 && texturedYields >= 3,
+            "incremental texture loading did not yield before mesh creation: valid=" +
+            (texturedResult != null && texturedResult.IsValid) +
+            ", textures=" + (texturedResult == null ? -1 : texturedResult.Textures.Count) +
+            ", yields=" + texturedYields + ", diagnostics=" +
+            (texturedResult == null ? "no result" :
+                string.Join(" | ", texturedResult.Diagnostics.ToArray())));
+        if (texturedResult != null && texturedResult.Root != null)
+            UnityEngine.Object.Destroy(texturedResult.Root);
+        BveStructureModelLoader.DestroyOwnedResources(texturedResult);
+
         byte[] truncatedBinary = CreateBinaryXFixture(false);
         Array.Resize(ref truncatedBinary, truncatedBinary.Length - 3);
         BveXModel truncated = BveXModelParser.Parse(truncatedBinary);
