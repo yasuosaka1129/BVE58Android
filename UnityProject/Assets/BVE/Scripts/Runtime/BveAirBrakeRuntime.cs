@@ -44,6 +44,16 @@ public sealed class BveAirBrakeConfiguration
     public double BpRapidReleaseSpeed = 1000.0;
     public double BpVolumeRatio = 20.0;
 
+    // Runtime-only fault and protection tuning; these are not Vehicle
+    // Parameters keys. Leaks default to zero unless a fault profile is enabled.
+    public double BrakePipeLeakRatePaPerSecond;
+    public double StraightAirPipeLeakRatePaPerSecond;
+    public double MainReservoirLeakRatePaPerSecond;
+    public double EmergencyValveTriggerRatePaPerSecond = 1000000.0;
+    public double EmergencyValveMinimumDropPa = 45000.0;
+    public double EmergencyValveResetPressureRatio = 0.98;
+    public double EmergencyValveResetDelaySeconds = 2.0;
+
     public double BcApplySpeed = 500.0;
     public double BcReleaseSpeed = 500.0;
     public double BcVolumeRatio = 20.0;
@@ -151,6 +161,32 @@ public sealed class BveAirBrakeConfiguration
             return false;
         }
 
+        if (!IsFinite(BrakePipeLeakRatePaPerSecond) ||
+            BrakePipeLeakRatePaPerSecond < 0.0 ||
+            BrakePipeLeakRatePaPerSecond > 1000000.0 ||
+            !IsFinite(StraightAirPipeLeakRatePaPerSecond) ||
+            StraightAirPipeLeakRatePaPerSecond < 0.0 ||
+            StraightAirPipeLeakRatePaPerSecond > 1000000.0 ||
+            !IsFinite(MainReservoirLeakRatePaPerSecond) ||
+            MainReservoirLeakRatePaPerSecond < 0.0 ||
+            MainReservoirLeakRatePaPerSecond > 1000000.0 ||
+            !IsFinite(EmergencyValveTriggerRatePaPerSecond) ||
+            EmergencyValveTriggerRatePaPerSecond <= 0.0 ||
+            EmergencyValveTriggerRatePaPerSecond > 100000000.0 ||
+            !IsFinite(EmergencyValveMinimumDropPa) ||
+            EmergencyValveMinimumDropPa < 0.0 ||
+            EmergencyValveMinimumDropPa > BpInitialPressurePa ||
+            !IsFinite(EmergencyValveResetPressureRatio) ||
+            EmergencyValveResetPressureRatio < 0.5 ||
+            EmergencyValveResetPressureRatio > 1.0 ||
+            !IsFinite(EmergencyValveResetDelaySeconds) ||
+            EmergencyValveResetDelaySeconds < 0.0 ||
+            EmergencyValveResetDelaySeconds > 60.0)
+        {
+            diagnostic = "空気漏れまたは非常弁の保護設定が不正です。";
+            return false;
+        }
+
         if (PressureRates != null)
         {
             if (PressureRates.Length > 66)
@@ -208,6 +244,8 @@ public sealed class BveAirBrakePressureState
     public bool DistributorApplying;
     public bool DistributorReleasing;
     public bool DistributorEmergencyActive;
+    public bool EmergencyValveLatched;
+    public double EmergencyValveResetElapsedSeconds;
 
     public bool CompressorRunning;
 
@@ -255,6 +293,8 @@ public static class BveAirBrakeModel
             DistributorApplying = false,
             DistributorReleasing = false,
             DistributorEmergencyActive = false,
+            EmergencyValveLatched = false,
+            EmergencyValveResetElapsedSeconds = 0.0,
             CompressorRunning = false,
             RequestedBrakeNotch = 0,
             AppliedBrakeNotch = 0,
@@ -271,6 +311,62 @@ public static class BveAirBrakeModel
         double speedKph,
         int carCount,
         double deltaTimeSeconds,
+        out BveAirBrakePressureState next,
+        out BveAirBrakeStepResult result,
+        out string diagnostic)
+    {
+        return TryStepInternal(
+            config, current, requestedBrakeNotch, emergency,
+            electricBrakeForceN, speedKph, carCount, deltaTimeSeconds,
+            false, 0.0, out next, out result, out diagnostic);
+    }
+
+    /// <summary>
+    /// Advances one car using a brake-pipe pressure wave delivered from the
+    /// preceding car. The pressure is a moving target, not an instantaneous
+    /// assignment, so local valve speed and pipe leakage are still applied.
+    /// </summary>
+    public static bool TryStepWithBrakePipePressure(
+        BveAirBrakeConfiguration config,
+        BveAirBrakePressureState current,
+        int requestedBrakeNotch,
+        bool emergency,
+        double electricBrakeForceN,
+        double speedKph,
+        int carCount,
+        double deltaTimeSeconds,
+        double deliveredBrakePipePressurePa,
+        out BveAirBrakePressureState next,
+        out BveAirBrakeStepResult result,
+        out string diagnostic)
+    {
+        if (!BveAirBrakeConfiguration.IsFinite(deliveredBrakePipePressurePa) ||
+            deliveredBrakePipePressurePa < 0.0 ||
+            deliveredBrakePipePressurePa > 5000000.0)
+        {
+            next = null;
+            result = null;
+            diagnostic = "伝播してきたブレーキ管圧力が不正です。";
+            return false;
+        }
+        return TryStepInternal(
+            config, current, requestedBrakeNotch, emergency,
+            electricBrakeForceN, speedKph, carCount, deltaTimeSeconds,
+            true, deliveredBrakePipePressurePa,
+            out next, out result, out diagnostic);
+    }
+
+    private static bool TryStepInternal(
+        BveAirBrakeConfiguration config,
+        BveAirBrakePressureState current,
+        int requestedBrakeNotch,
+        bool emergency,
+        double electricBrakeForceN,
+        double speedKph,
+        int carCount,
+        double deltaTimeSeconds,
+        bool hasDeliveredBrakePipePressure,
+        double deliveredBrakePipePressurePa,
         out BveAirBrakePressureState next,
         out BveAirBrakeStepResult result,
         out string diagnostic)
@@ -373,13 +469,34 @@ public static class BveAirBrakeModel
         if (config.HasBrakePipe)
         {
             double old = next.BrakePipePressurePa;
-            next.BrakePipePressurePa = MovePressure(
-                old, targetBpPressure, config.BpApplySpeed,
-                emergency ? config.BpRapidReleaseSpeed : config.BpReleaseSpeed,
-                dt, next.MainReservoirPressurePa);
-            if (next.BrakePipePressurePa > old)
-                reservoirConsumption +=
-                    (next.BrakePipePressurePa - old) / config.BpVolumeRatio;
+            if (hasDeliveredBrakePipePressure)
+            {
+                double requestedDrop = Math.Max(
+                    0.0, old - deliveredBrakePipePressurePa);
+                bool rapidWave = emergency ||
+                    current.EmergencyValveLatched ||
+                    (requestedDrop >= config.EmergencyValveMinimumDropPa &&
+                     requestedDrop / dt >=
+                        config.EmergencyValveTriggerRatePaPerSecond);
+                next.BrakePipePressurePa = MovePressure(
+                    old, deliveredBrakePipePressurePa,
+                    config.BpApplySpeed,
+                    rapidWave ? config.BpRapidReleaseSpeed : config.BpReleaseSpeed,
+                    dt, next.MainReservoirPressurePa);
+            }
+            else
+            {
+                next.BrakePipePressurePa = MovePressure(
+                    old, targetBpPressure, config.BpApplySpeed,
+                    emergency ? config.BpRapidReleaseSpeed : config.BpReleaseSpeed,
+                    dt, next.MainReservoirPressurePa);
+                if (next.BrakePipePressurePa > old)
+                    reservoirConsumption +=
+                        (next.BrakePipePressurePa - old) / config.BpVolumeRatio;
+            }
+            next.BrakePipePressurePa = Math.Max(0.0,
+                next.BrakePipePressurePa -
+                    config.BrakePipeLeakRatePaPerSecond * dt);
         }
 
         if (config.HasStraightAirPipe)
@@ -388,6 +505,9 @@ public static class BveAirBrakeModel
             next.StraightAirPipePressurePa = MovePressure(
                 old, targetSapPressure, config.SapApplySpeed,
                 config.SapReleaseSpeed, dt, next.MainReservoirPressurePa);
+            next.StraightAirPipePressurePa = Math.Max(0.0,
+                next.StraightAirPipePressurePa -
+                    config.StraightAirPipeLeakRatePaPerSecond * dt);
             if (next.StraightAirPipePressurePa > old)
                 reservoirConsumption +=
                     (next.StraightAirPipePressurePa - old) /
@@ -409,10 +529,38 @@ public static class BveAirBrakeModel
             double bpReduction = Math.Max(0.0,
                 next.DistributorReferenceBrakePipePressurePa -
                 next.BrakePipePressurePa);
+            double measuredBpDrop = Math.Max(0.0,
+                current.BrakePipePressurePa - next.BrakePipePressurePa);
+            if (emergency ||
+                (measuredBpDrop >= config.EmergencyValveMinimumDropPa &&
+                 measuredBpDrop / dt >=
+                    config.EmergencyValveTriggerRatePaPerSecond))
+            {
+                next.EmergencyValveLatched = true;
+                next.EmergencyValveResetElapsedSeconds = 0.0;
+            }
+            else if (next.BrakePipePressurePa >=
+                config.BpInitialPressurePa *
+                    config.EmergencyValveResetPressureRatio)
+            {
+                next.EmergencyValveResetElapsedSeconds += dt;
+                if (next.EmergencyValveResetElapsedSeconds >=
+                    config.EmergencyValveResetDelaySeconds)
+                {
+                    next.EmergencyValveLatched = false;
+                    next.EmergencyValveResetElapsedSeconds = 0.0;
+                }
+            }
+            else
+            {
+                next.EmergencyValveResetElapsedSeconds = 0.0;
+            }
+
+            bool localEmergency = emergency || next.EmergencyValveLatched;
             next.DistributorBrakeDemandPressurePa = Math.Min(
                 config.MaximumPressurePa, bpReduction);
-            next.DistributorEmergencyActive = emergency;
-            targetBcPressure = emergency
+            next.DistributorEmergencyActive = localEmergency;
+            targetBcPressure = localEmergency
                 ? config.MaximumPressurePa
                 : next.DistributorBrakeDemandPressurePa;
 
@@ -531,11 +679,14 @@ public static class BveAirBrakeModel
 
         double oldBc = next.BrakeCylinderPressurePa;
         double brakeCylinderSupplyPressurePa = next.MainReservoirPressurePa;
+        bool useEmergencyReservoir = emergency ||
+            (config.Type == BveAirBrakeType.Automatic &&
+             next.EmergencyValveLatched);
         if (config.Type == BveAirBrakeType.Smee)
             brakeCylinderSupplyPressurePa =
                 next.StraightAirPipePressurePa;
         else if (config.Type == BveAirBrakeType.Automatic)
-            brakeCylinderSupplyPressurePa = emergency
+            brakeCylinderSupplyPressurePa = useEmergencyReservoir
                 ? next.EmergencyReservoirPressurePa
                 : next.AuxiliaryReservoirPressurePa;
 
@@ -562,7 +713,7 @@ public static class BveAirBrakeModel
                 config.BcVolumeRatio;
             if (config.Type == BveAirBrakeType.Automatic)
             {
-                if (emergency)
+                if (useEmergencyReservoir)
                     next.EmergencyReservoirPressurePa = Math.Max(
                         0.0, next.EmergencyReservoirPressurePa -
                             cylinderAirConsumption);
@@ -585,7 +736,8 @@ public static class BveAirBrakeModel
         }
 
         next.MainReservoirPressurePa = Math.Max(0.0,
-            next.MainReservoirPressurePa - reservoirConsumption);
+            next.MainReservoirPressurePa - reservoirConsumption -
+                config.MainReservoirLeakRatePaPerSecond * dt);
 
         if (!next.CompressorRunning &&
             next.MainReservoirPressurePa < config.CompressorLowerPressurePa)
@@ -731,6 +883,9 @@ public static class BveAirBrakeModel
             DistributorApplying = state.DistributorApplying,
             DistributorReleasing = state.DistributorReleasing,
             DistributorEmergencyActive = state.DistributorEmergencyActive,
+            EmergencyValveLatched = state.EmergencyValveLatched,
+            EmergencyValveResetElapsedSeconds =
+                state.EmergencyValveResetElapsedSeconds,
             CompressorRunning = state.CompressorRunning,
             RequestedBrakeNotch = state.RequestedBrakeNotch,
             AppliedBrakeNotch = state.AppliedBrakeNotch,
@@ -752,6 +907,8 @@ public static class BveAirBrakeModel
             IsPressure(state.EmergencyReservoirPressurePa) &&
             IsPressure(state.DistributorReferenceBrakePipePressurePa) &&
             IsPressure(state.DistributorBrakeDemandPressurePa) &&
+            BveAirBrakeConfiguration.IsFinite(state.EmergencyValveResetElapsedSeconds) &&
+            state.EmergencyValveResetElapsedSeconds >= 0.0 &&
             BveAirBrakeConfiguration.IsFinite(state.LeverDelayElapsedSeconds) &&
             state.LeverDelayElapsedSeconds >= 0.0;
     }

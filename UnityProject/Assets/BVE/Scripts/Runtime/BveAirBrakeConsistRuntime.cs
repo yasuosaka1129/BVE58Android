@@ -19,11 +19,20 @@ public sealed class BveAirBrakeConsistCommandEvent
 /// Cars are ordered from the first car (front) to the last car (rear).
 /// </summary>
 [Serializable]
+public sealed class BveAirBrakePressureWaveEvent
+{
+    public double TimeSeconds;
+    public double BrakePipePressurePa;
+}
+
+[Serializable]
 public sealed class BveAirBrakeConsistPressureState
 {
     public BveAirBrakePressureState[] Cars;
     public List<BveAirBrakeConsistCommandEvent> CommandHistory =
         new List<BveAirBrakeConsistCommandEvent>();
+    public List<BveAirBrakePressureWaveEvent> BrakePipePressureWaves =
+        new List<BveAirBrakePressureWaveEvent>();
     public double ElapsedSeconds;
     public double CarLengthM;
     public double PropagationSpeedMps;
@@ -56,6 +65,7 @@ public static class BveAirBrakeConsistModel
     public const double DefaultPropagationSpeedMps = 180.0;
     public const double DefaultCarLengthM = 20.0;
     private const int MaximumCommandHistory = 512;
+    private const int MaximumPressureWaveHistory = 8192;
 
     public static BveAirBrakeConsistPressureState CreateInitialState(
         BveAirBrakeConfiguration configuration,
@@ -87,6 +97,14 @@ public static class BveAirBrakeConsistModel
             state.Cars[i] = BveAirBrakeModel.CreateInitialState(configuration);
             if (state.Cars[i] == null)
                 return null;
+        }
+        if (configuration.HasBrakePipe)
+        {
+            state.BrakePipePressureWaves.Add(new BveAirBrakePressureWaveEvent
+            {
+                TimeSeconds = 0.0,
+                BrakePipePressurePa = configuration.BpInitialPressurePa
+            });
         }
         return state;
     }
@@ -126,7 +144,8 @@ public static class BveAirBrakeConsistModel
             !BveAirBrakeConfiguration.IsFinite(speedKph) || speedKph < 0.0 ||
             !BveAirBrakeConfiguration.IsFinite(deltaTimeSeconds) ||
             deltaTimeSeconds <= 0.0 || deltaTimeSeconds > 1.0 ||
-            current.CommandHistory == null)
+            current.CommandHistory == null ||
+            current.BrakePipePressureWaves == null)
         {
             diagnostic = "編成空気ブレーキの入力値または伝播設定が不正です。";
             return false;
@@ -156,6 +175,25 @@ public static class BveAirBrakeConsistModel
                 return false;
             }
             previousCommandTime = item.TimeSeconds;
+        }
+
+        double previousWaveTime = -1.0;
+        for (int i = 0; i < current.BrakePipePressureWaves.Count; i++)
+        {
+            BveAirBrakePressureWaveEvent wave = current.BrakePipePressureWaves[i];
+            if (wave == null ||
+                !BveAirBrakeConfiguration.IsFinite(wave.TimeSeconds) ||
+                wave.TimeSeconds < 0.0 ||
+                wave.TimeSeconds < previousWaveTime ||
+                wave.TimeSeconds > current.ElapsedSeconds ||
+                !BveAirBrakeConfiguration.IsFinite(wave.BrakePipePressurePa) ||
+                wave.BrakePipePressurePa < 0.0 ||
+                wave.BrakePipePressurePa > 5000000.0)
+            {
+                diagnostic = "ブレーキ管圧力波の履歴が不正です。";
+                return false;
+            }
+            previousWaveTime = wave.TimeSeconds;
         }
 
         int carCount = current.Cars.Length;
@@ -197,33 +235,108 @@ public static class BveAirBrakeConsistModel
         var carResults = new BveAirBrakeStepResult[carCount];
         double totalForce = 0.0;
         double electricForcePerCar = electricBrakeForceN / carCount;
+        BveAirBrakePressureState frontPreview = null;
+        BveAirBrakeStepResult frontPreviewResult = null;
+
+        if (configuration.Type == BveAirBrakeType.Automatic)
+        {
+            // The driver's equalizing reservoir is represented at the first
+            // car. Its actual brake-pipe pressure becomes the wave sent down
+            // the train; trailing cars respond to their local measured BP.
+            if (!BveAirBrakeModel.TryStep(
+                configuration, current.Cars[0],
+                requestedBrakeNotch, emergency,
+                electricForcePerCar, speedKph, 1, deltaTimeSeconds,
+                out frontPreview, out frontPreviewResult, out diagnostic))
+            {
+                next = null;
+                diagnostic = "先頭車のブレーキ管圧力波を計算できません: " +
+                    diagnostic;
+                return false;
+            }
+
+            double lastWavePressure = next.BrakePipePressureWaves.Count > 0
+                ? next.BrakePipePressureWaves[
+                    next.BrakePipePressureWaves.Count - 1].BrakePipePressurePa
+                : configuration.BpInitialPressurePa;
+            if (Math.Abs(frontPreview.BrakePipePressurePa -
+                lastWavePressure) > 0.5)
+            {
+                if (next.BrakePipePressureWaves.Count >=
+                    MaximumPressureWaveHistory)
+                {
+                    next = null;
+                    diagnostic = "ブレーキ管圧力波の履歴上限に達しました。";
+                    return false;
+                }
+                next.BrakePipePressureWaves.Add(
+                    new BveAirBrakePressureWaveEvent
+                    {
+                        TimeSeconds = next.ElapsedSeconds,
+                        BrakePipePressurePa = frontPreview.BrakePipePressurePa
+                    });
+            }
+        }
 
         for (int i = 0; i < carCount; i++)
         {
-            // Dynamics order is front-to-rear. The first car receives the
-            // command immediately; each following car is one car-length
-            // farther along the modeled pneumatic command path.
-            double delay = configuration.Type == BveAirBrakeType.Ecb
-                ? 0.0
-                : i * current.CarLengthM / current.PropagationSpeedMps;
-            double deliveredAt = next.ElapsedSeconds - delay;
-            int deliveredNotch;
-            bool deliveredEmergency;
-            GetCommandAtTime(next.CommandHistory, deliveredAt,
-                out deliveredNotch, out deliveredEmergency);
-
             BveAirBrakePressureState carNext;
             BveAirBrakeStepResult carResult;
-            if (!BveAirBrakeModel.TryStep(
-                configuration, current.Cars[i],
-                deliveredNotch, deliveredEmergency,
-                electricForcePerCar, speedKph, 1, deltaTimeSeconds,
-                out carNext, out carResult, out diagnostic))
+            if (configuration.Type == BveAirBrakeType.Automatic)
             {
-                next = null;
-                diagnostic = "編成 " + (i + 1) + " 両目の空気ブレーキ計算に失敗しました: " +
-                    diagnostic;
-                return false;
+                if (i == 0)
+                {
+                    // Do not advance the leading vehicle twice in one tick.
+                    carNext = frontPreview;
+                    carResult = frontPreviewResult;
+                }
+                else
+                {
+                    double delay = i * current.CarLengthM /
+                        current.PropagationSpeedMps;
+                    double queryTime = next.ElapsedSeconds - delay;
+                    double deliveredPressure = GetBrakePipePressureAtTime(
+                        next.BrakePipePressureWaves, queryTime,
+                        configuration.BpInitialPressurePa);
+                    if (!BveAirBrakeModel.TryStepWithBrakePipePressure(
+                        configuration, current.Cars[i],
+                        0, false, electricForcePerCar, speedKph, 1,
+                        deltaTimeSeconds, deliveredPressure,
+                        out carNext, out carResult, out diagnostic))
+                    {
+                        next = null;
+                        diagnostic = "編成 " + (i + 1) +
+                            " 両目のブレーキ管圧力波を処理できません: " +
+                            diagnostic;
+                        return false;
+                    }
+                }
+            }
+            else
+            {
+                // Ecb remains electrically commanded. Smee retains its
+                // command delay on the straight-air pipe.
+                double delay = configuration.Type == BveAirBrakeType.Ecb
+                    ? 0.0
+                    : i * current.CarLengthM / current.PropagationSpeedMps;
+                double deliveredAt = next.ElapsedSeconds - delay;
+                int deliveredNotch;
+                bool deliveredEmergency;
+                GetCommandAtTime(next.CommandHistory, deliveredAt,
+                    out deliveredNotch, out deliveredEmergency);
+
+                if (!BveAirBrakeModel.TryStep(
+                    configuration, current.Cars[i],
+                    deliveredNotch, deliveredEmergency,
+                    electricForcePerCar, speedKph, 1, deltaTimeSeconds,
+                    out carNext, out carResult, out diagnostic))
+                {
+                    next = null;
+                    diagnostic = "編成 " + (i + 1) +
+                        " 両目の空気ブレーキ計算に失敗しました: " +
+                        diagnostic;
+                    return false;
+                }
             }
             next.Cars[i] = carNext;
             carResults[i] = carResult;
@@ -239,6 +352,7 @@ public static class BveAirBrakeConsistModel
         }
 
         TrimCommandHistory(next, maximumDelay);
+        TrimPressureWaveHistory(next, maximumDelay);
         result = new BveAirBrakeConsistStepResult
         {
             Cars = carResults,
@@ -262,6 +376,52 @@ public static class BveAirBrakeConsistModel
             return false;
         return BveAirBrakeModel.TryGetPressureKPa(
             configuration, state.Cars[carIndex], subject, out pressureKPa);
+    }
+
+    private static double GetBrakePipePressureAtTime(
+        List<BveAirBrakePressureWaveEvent> history,
+        double timeSeconds,
+        double defaultPressurePa)
+    {
+        if (history == null || history.Count == 0 || timeSeconds < 0.0)
+            return defaultPressurePa;
+
+        int low = 0;
+        int high = history.Count - 1;
+        int match = -1;
+        while (low <= high)
+        {
+            int middle = low + (high - low) / 2;
+            if (history[middle].TimeSeconds <= timeSeconds)
+            {
+                match = middle;
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+        return match >= 0
+            ? history[match].BrakePipePressurePa
+            : defaultPressurePa;
+    }
+
+    private static void TrimPressureWaveHistory(
+        BveAirBrakeConsistPressureState state,
+        double maximumDelay)
+    {
+        double oldestNeededTime = state.ElapsedSeconds - maximumDelay;
+        int lastBaselineIndex = -1;
+        for (int i = 0; i < state.BrakePipePressureWaves.Count; i++)
+        {
+            if (state.BrakePipePressureWaves[i].TimeSeconds <= oldestNeededTime)
+                lastBaselineIndex = i;
+            else
+                break;
+        }
+        if (lastBaselineIndex > 0)
+            state.BrakePipePressureWaves.RemoveRange(0, lastBaselineIndex);
     }
 
     private static void GetCommandAtTime(
@@ -309,6 +469,8 @@ public static class BveAirBrakeConsistModel
             Cars = new BveAirBrakePressureState[source.Cars.Length],
             CommandHistory = new List<BveAirBrakeConsistCommandEvent>(
                 source.CommandHistory.Count),
+            BrakePipePressureWaves = new List<BveAirBrakePressureWaveEvent>(
+                source.BrakePipePressureWaves.Count),
             ElapsedSeconds = source.ElapsedSeconds,
             CarLengthM = source.CarLengthM,
             PropagationSpeedMps = source.PropagationSpeedMps,
@@ -343,6 +505,16 @@ public static class BveAirBrakeConsistModel
                 BrakeCylinderApplying = car.BrakeCylinderApplying,
                 BrakeCylinderReleasing = car.BrakeCylinderReleasing
             };
+        }
+        for (int i = 0; i < source.BrakePipePressureWaves.Count; i++)
+        {
+            BveAirBrakePressureWaveEvent wave = source.BrakePipePressureWaves[i];
+            if (wave == null) return null;
+            copy.BrakePipePressureWaves.Add(new BveAirBrakePressureWaveEvent
+            {
+                TimeSeconds = wave.TimeSeconds,
+                BrakePipePressurePa = wave.BrakePipePressurePa
+            });
         }
         for (int i = 0; i < source.CommandHistory.Count; i++)
         {

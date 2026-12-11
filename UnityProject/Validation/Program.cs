@@ -63,6 +63,7 @@ internal static class Program
             TestAirBrakePressureModel();
             TestAirBrakeConsistPressurePropagation();
             TestAirBrakePerCarDistributorAndReservoirs();
+            TestAirBrakePressureWaveLeakAndEmergencyValve();
             TestVehicleControllerPneumaticIntegration();
             TestVehicleConsistLayout();
             TestVehicleModelManifest();
@@ -6454,7 +6455,7 @@ internal static class Program
             BpInitialPressurePa = 500000.0,
             LeverDelaySeconds = 0.0,
             ErApplySpeed = 1000.0,
-            ErReleaseSpeed = 1000.0,
+            ErReleaseSpeed = 500.0,
             ErRapidReleaseSpeed = 1500.0,
             BpApplySpeed = 1000.0,
             BpReleaseSpeed = 1000.0,
@@ -6546,6 +6547,130 @@ internal static class Program
                 initialEmergencyReservoir &&
             state.Cars[0].BrakeCylinderPressurePa > 300000.0,
             "emergency brake did not use the car's separate emergency reservoir");
+    }
+
+    private static void TestAirBrakePressureWaveLeakAndEmergencyValve()
+    {
+        var config = new BveAirBrakeConfiguration
+        {
+            Type = BveAirBrakeType.Automatic,
+            BrakeNotchCount = 4,
+            MaximumPressurePa = 400000.0,
+            BpInitialPressurePa = 500000.0,
+            LeverDelaySeconds = 0.0,
+            ErApplySpeed = 1000.0,
+            ErReleaseSpeed = 500.0,
+            ErRapidReleaseSpeed = 1500.0,
+            BpApplySpeed = 1500.0,
+            BpReleaseSpeed = 1500.0,
+            BpRapidReleaseSpeed = 2000.0,
+            BcApplySpeed = 1000.0,
+            BcReleaseSpeed = 1000.0,
+            BcApplyStartPa = 0.0,
+            BcApplyStopPa = 0.0,
+            BcReleaseStartPa = 0.0,
+            BcReleaseStopPa = 0.0
+        };
+        BveAirBrakeConsistPressureState state =
+            BveAirBrakeConsistModel.CreateInitialState(
+                config, 3, 20.0, 100.0);
+        Assert(state != null && state.BrakePipePressureWaves.Count == 1,
+            "the brake pipe did not create an initial charged-pressure wave");
+
+        BveAirBrakeConsistStepResult result = null;
+        string diagnostic;
+        for (int i = 0; i < 3; i++)
+        {
+            Assert(BveAirBrakeConsistModel.TryStep(
+                config, state, 4, false, 0.0, 40.0, 0.05,
+                out BveAirBrakeConsistPressureState next,
+                out result, out diagnostic),
+                "leading brake-pipe wave generation failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.Cars[0].BrakePipePressurePa < config.BpInitialPressurePa &&
+            state.Cars[2].BrakePipePressurePa == config.BpInitialPressurePa &&
+            !state.Cars[0].EmergencyValveLatched,
+            "service brake-pipe pressure wave reached the tail too early or falsely triggered emergency");
+
+        for (int i = 0; i < 15; i++)
+        {
+            Assert(BveAirBrakeConsistModel.TryStep(
+                config, state, 4, false, 0.0, 40.0, 0.05,
+                out BveAirBrakeConsistPressureState next,
+                out result, out diagnostic),
+                "brake-pipe wave propagation failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.Cars[2].BrakePipePressurePa < config.BpInitialPressurePa &&
+            state.Cars[2].BrakeCylinderPressurePa > 0.0 &&
+            result.TotalPneumaticBrakeForceN > 0.0,
+            "tail car did not react after the brake-pipe pressure wave arrived");
+
+        // A small leak is modeled as a continuous pressure loss and is
+        // deliberately below the emergency-valve threshold.
+        var leakConfig = new BveAirBrakeConfiguration
+        {
+            Type = BveAirBrakeType.Automatic,
+            BrakeNotchCount = 4,
+            BpInitialPressurePa = 500000.0,
+            BrakePipeLeakRatePaPerSecond = 10000.0,
+            EmergencyValveTriggerRatePaPerSecond = 1000000.0,
+            EmergencyValveMinimumDropPa = 45000.0
+        };
+        state = BveAirBrakeConsistModel.CreateInitialState(
+            leakConfig, 1, 20.0, 100.0);
+        Assert(BveAirBrakeConsistModel.TryStep(
+            leakConfig, state, 0, false, 0.0, 0.0, 0.05,
+            out BveAirBrakeConsistPressureState leakNext,
+            out result, out diagnostic),
+            "brake-pipe leak step failed: " + diagnostic);
+        Assert(leakNext.Cars[0].BrakePipePressurePa <
+            leakConfig.BpInitialPressurePa &&
+            !leakNext.Cars[0].EmergencyValveLatched,
+            "small brake-pipe leak did not lower pressure without emergency activation");
+
+        // A sufficiently rapid BP reduction automatically opens the local
+        // emergency valve. The rear car only opens after the wave reaches it.
+        state = BveAirBrakeConsistModel.CreateInitialState(
+            config, 3, 20.0, 100.0);
+        for (int i = 0; i < 4; i++)
+        {
+            Assert(BveAirBrakeConsistModel.TryStep(
+                config, state, 4, true, 0.0, 50.0, 0.05,
+                out BveAirBrakeConsistPressureState next,
+                out result, out diagnostic),
+                "emergency BP wave generation failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.Cars[0].EmergencyValveLatched &&
+            state.Cars[0].DistributorEmergencyActive &&
+            !state.Cars[2].EmergencyValveLatched,
+            "emergency valve did not trigger locally at the train head before the tail");
+
+        for (int i = 0; i < 12; i++)
+        {
+            Assert(BveAirBrakeConsistModel.TryStep(
+                config, state, 4, true, 0.0, 50.0, 0.05,
+                out BveAirBrakeConsistPressureState next,
+                out result, out diagnostic),
+                "emergency pressure wave delivery failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.Cars[2].EmergencyValveLatched &&
+            state.Cars[2].EmergencyReservoirPressurePa <
+                config.BpInitialPressurePa &&
+            state.Cars[2].BrakeCylinderPressurePa > 0.0,
+            "tail car did not open its emergency valve and use its emergency reservoir");
+
+        // Invalid pressure-wave history is rejected instead of crashing
+        // during binary-search lookup.
+        state.BrakePipePressureWaves[0].BrakePipePressurePa = double.NaN;
+        Assert(!BveAirBrakeConsistModel.TryStep(
+            config, state, 4, true, 0.0, 50.0, 0.05,
+            out BveAirBrakeConsistPressureState invalidNext,
+            out result, out diagnostic) && !string.IsNullOrEmpty(diagnostic),
+            "invalid pressure-wave history was accepted");
     }
 
     private static void TestVehicleControllerPneumaticIntegration()
