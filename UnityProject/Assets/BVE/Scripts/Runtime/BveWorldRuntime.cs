@@ -527,16 +527,23 @@ public static class BveTrackBallastMeshBuilder
 
             double sampleGauge = IsFinite(sample.Gauge) && sample.Gauge > 0.0
                 ? sample.Gauge : gauge;
-            BveRouteVector3 across = sample.Binormal.Normalized *
-                (sampleGauge * 0.5 + shoulderWidth);
+            BveRouteVector3 side = sample.Binormal.Normalized;
             BveRouteVector3 normal = sample.Normal.Normalized;
+            // The ballast shoulder slopes outward toward its wider base:
+            // the top stays close to the sleeper ends while the lower bed
+            // spreads out to support the track formation.
+            double topHalfWidth = sampleGauge * 0.5 +
+                Math.Min(shoulderWidth * 0.6, 0.30);
+            double bottomHalfWidth = sampleGauge * 0.5 + shoulderWidth;
+            BveRouteVector3 topAcross = side * topHalfWidth;
+            BveRouteVector3 bottomAcross = side * bottomHalfWidth;
             BveRouteVector3 topCenter = sample.Position - normal * 0.20;
             BveRouteVector3 bottomCenter = topCenter - normal * topThickness;
             int b = vertices.Count;
-            AddVertex(vertices, topCenter - across);
-            AddVertex(vertices, topCenter + across);
-            AddVertex(vertices, bottomCenter - across);
-            AddVertex(vertices, bottomCenter + across);
+            AddVertex(vertices, topCenter - topAcross);
+            AddVertex(vertices, topCenter + topAcross);
+            AddVertex(vertices, bottomCenter - bottomAcross);
+            AddVertex(vertices, bottomCenter + bottomAcross);
             float longitudinalUv = (float)((sample.TrackPosition - firstDistance) / 10.0);
             uvs.Add(new Vector2(0f, longitudinalUv));
             uvs.Add(new Vector2(1f, longitudinalUv));
