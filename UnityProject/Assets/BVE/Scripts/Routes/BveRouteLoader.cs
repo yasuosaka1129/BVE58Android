@@ -126,6 +126,12 @@ public static class BveRouteLoader
                 if (command != null) expanded.Add(command);
                 continue;
             }
+            if (!string.IsNullOrEmpty(includeDiagnostic))
+            {
+                document.Diagnostics.Add(FormatIncludeSource(command) +
+                    " " + includeDiagnostic);
+                continue;
+            }
 
             if (depth >= MaximumIncludeDepth)
             {
