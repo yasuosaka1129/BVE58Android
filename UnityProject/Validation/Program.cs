@@ -3475,6 +3475,17 @@ internal static class Program
             Math.Abs(world.StructurePlacementCatalog.Placements[0].X - 1.5) < 1e-9 &&
             world.StructurePlacementCatalog.Placements[0].TrackPosition == 0.0,
             "route document Structure.Put placements were not connected to the Unity world runtime");
+
+        System.Reflection.FieldInfo previewRootField =
+            typeof(BveWorldRuntime).GetField(
+                "trackRoot",
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic);
+        Assert(previewRootField != null &&
+            previewRootField.GetValue(world) == null &&
+            diagnostics.Exists(x => x.Contains("Structure List") &&
+                x.Contains(".x")),
+            "BVE route loading kept synthetic preview rails instead of reserving visible track for referenced .x assets");
     }
 
 
@@ -3502,10 +3513,14 @@ internal static class Program
         tree.Add("Sample/route.map",
             "BveTs Map 2.02:utf-8\n" +
             "0; .Structure.Load(7, \"Structures/Platform.x\")\n" +
+            "0; .Structure.Load(\"Structures/List.txt\")\n" +
             "0; .Structure(7).Put(0, 0, 0)\n" +
+            "0; .Structure['Rail'].Put('0', 0, 0, 0, 0, 0, 0, 3, 20)\n" +
+            "0; .Repeater['Sleepers'].Begin0('0', 3, 20, 50, 'Rail')\n" +
             "0; .Structure.FreeObj(3, \"Structures/Platform.x\")\n" +
             "0; .Rail(0).Curve(0)\n" +
             "25; .Rail(0).FreeObj(3).Put(2, 0, 10)\n" +
+            "100; .Repeater['Sleepers'].End()\n" +
             "100; .Curve(0)\n");
         tree.Add("Sample/Structures/Platform.x",
             "xof 0303txt 0032\n" +
@@ -3517,6 +3532,20 @@ internal static class Program
             " MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; }\n" +
             " MeshMaterialList { 1; 1; 0;; " +
             "Material PlatformMat { 1;1;1;1;; 16; 0;0;0;; 0;0;0;; } }\n" +
+            "}\n");
+        tree.Add("Sample/Structures/List.txt",
+            "BveTs Structure List 2.00:utf-8\n" +
+            "Rail, Rail.x\n");
+        tree.Add("Sample/Structures/Rail.x",
+            "xof 0303txt 0032\n" +
+            "Mesh Rail {\n" +
+            "4; -0.5;0;0;, 0.5;0;0;, 0.5;0.2;0;, -0.5;0.2;0;;\n" +
+            "1; 4; 0,1,2,3;;\n" +
+            " MeshNormals { 4; 0;0;1;, 0;0;1;, 0;0;1;, 0;0;1;; " +
+            "1; 4; 0,1,2,3;; }\n" +
+            " MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; }\n" +
+            " MeshMaterialList { 1; 1; 0;; " +
+            "Material RailMat { 0.3;0.3;0.3;1;; 16; 0;0;0;; 0;0;0;; } }\n" +
             "}\n");
         tree.Add("Sample/Vehicle/Vehicle.txt",
             "BveTs Vehicle 2.00:utf-8\n" +
@@ -3638,7 +3667,7 @@ internal static class Program
             opened.VehicleMotionConfig.PowerNotchCount == 6 &&
             opened.VehicleMotionConfig.BrakeNotchCount == 7,
             "scenario launch did not prepare motion config from vehicle parameters");
-        Assert(opened.Route != null && opened.Route.Document.Commands.Count == 10,
+        Assert(opened.Route != null && opened.Route.Document.Commands.Count == 14,
             "route commands did not reach the world launch result");
         Assert(world.StructureModels != null && world.StructureModels.IsValid &&
             world.StructureModels.Root != null &&
@@ -3648,6 +3677,20 @@ internal static class Program
         UnityEngine.GameObject placedStructure = world.StructureModels.Models[7][0];
         Assert(Math.Abs(placedStructure.transform.position.z) < 1e-6,
             "scenario-launched Structure.Put model was not placed at its declared track position");
+
+        Assert(world.StructureModels.StructureKeyToIndex.ContainsKey("Rail") &&
+            world.StructureModels.Models.ContainsKey(
+                world.StructureModels.StructureKeyToIndex["Rail"]) &&
+            world.StructureModels.Models[
+                world.StructureModels.StructureKeyToIndex["Rail"]].Count == 4,
+            "BVE 5.8 Structure List .x rail was not loaded and placed by named Put and Repeater commands");
+        List<UnityEngine.GameObject> placedRailObjects =
+            world.StructureModels.Models[
+                world.StructureModels.StructureKeyToIndex["Rail"]];
+        Assert(Math.Abs(placedRailObjects[0].transform.position.z) < 1e-5 &&
+            Math.Abs(placedRailObjects[1].transform.position.z - 50.0f) < 1e-5 &&
+            Math.Abs(placedRailObjects[2].transform.position.z - 100.0f) < 1e-5,
+            "BVE named rail and Repeater structures did not follow their declared route positions");
         Assert(world.FreeObjModels != null && world.FreeObjModels.IsValid &&
             world.FreeObjModels.Root != null &&
             world.FreeObjModels.Models.ContainsKey(3) &&
