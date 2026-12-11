@@ -329,6 +329,7 @@ namespace UnityEngine
         public int width;
         public int height;
         private Color[] pixels;
+        private byte[] rawPixels;
         public Texture2D(int width, int height, TextureFormat format, bool mipChain)
         {
             this.width = width;
@@ -336,13 +337,31 @@ namespace UnityEngine
         }
         public Color[] GetPixels()
         {
-            return pixels == null
-                ? new Color[Math.Max(0, width * height)]
-                : (Color[])pixels.Clone();
+            if (pixels != null) return (Color[])pixels.Clone();
+            if (rawPixels != null && rawPixels.Length == width * height * 4)
+            {
+                var decoded = new Color[width * height];
+                for (int i = 0; i < decoded.Length; i++)
+                    decoded[i] = new Color(
+                        rawPixels[i * 4] / 255f,
+                        rawPixels[i * 4 + 1] / 255f,
+                        rawPixels[i * 4 + 2] / 255f,
+                        rawPixels[i * 4 + 3] / 255f);
+                return decoded;
+            }
+            return new Color[Math.Max(0, width * height)];
         }
         public void SetPixels(Color[] colors)
         {
             pixels = colors == null ? null : (Color[])colors.Clone();
+            rawPixels = null;
+        }
+        public void LoadRawTextureData(byte[] data)
+        {
+            if (data == null || data.Length != width * height * 4)
+                throw new ArgumentException("Raw texture byte count does not match RGBA32 dimensions.");
+            rawPixels = (byte[])data.Clone();
+            pixels = null;
         }
         public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
     }
