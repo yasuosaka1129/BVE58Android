@@ -270,6 +270,23 @@ internal static class Program
 
     private static void TestCabInstrumentFormatting()
     {
+        Assert(BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("bc") &&
+            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime(" BP ") &&
+            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("er") &&
+            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("mr") &&
+            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("sap") &&
+            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("door") &&
+            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("csc"),
+            "Panel2 pneumatic, door or constant-speed subjects were not marked as awaiting subsystem telemetry");
+        Assert(BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("doorl0") &&
+            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("doorl99") &&
+            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("doorr0") &&
+            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("ats0") &&
+            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("ats255") &&
+            !BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("doorl100") &&
+            !BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("ats256") &&
+            !BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("unknown"),
+            "Panel2 indexed door/ATS subjects were accepted outside their supported index ranges");
         UnityEngine.Color[] keyedPixels =
         {
             new UnityEngine.Color(0f, 0f, 1f, 1f),
