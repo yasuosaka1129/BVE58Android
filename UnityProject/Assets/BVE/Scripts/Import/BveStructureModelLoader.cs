@@ -659,19 +659,35 @@ public static class BveStructureModelLoader
                     result.Diagnostics.AddRange(part.Diagnostics);
                     if (part.IsValid && part.Root != null)
                     {
+                        var reparentedObjects = new HashSet<GameObject>();
                         foreach (KeyValuePair<int, List<GameObject>> modelPair in part.Models)
+                        {
                             result.Models[modelPair.Key] = modelPair.Value;
+                            if (modelPair.Value == null) continue;
+                            for (int modelIndex = 0; modelIndex < modelPair.Value.Count; modelIndex++)
+                            {
+                                GameObject modelObject = modelPair.Value[modelIndex];
+                                if (modelObject != null && reparentedObjects.Add(modelObject))
+                                    modelObject.transform.SetParent(combinedRoot.transform, false);
+                            }
+                        }
                         foreach (KeyValuePair<int, List<GameObject>> templatePair in part.Templates)
+                        {
                             result.Templates[templatePair.Key] = templatePair.Value;
+                            if (templatePair.Value == null) continue;
+                            for (int templateIndex = 0; templateIndex < templatePair.Value.Count; templateIndex++)
+                            {
+                                GameObject templateObject = templatePair.Value[templateIndex];
+                                if (templateObject != null && reparentedObjects.Add(templateObject))
+                                    templateObject.transform.SetParent(combinedRoot.transform, false);
+                            }
+                        }
                         result.Textures.AddRange(part.Textures);
                         result.Meshes.AddRange(part.Meshes);
                         result.Materials.AddRange(part.Materials);
                         result.CreatedMeshInstanceCount += part.CreatedMeshInstanceCount;
                         result.TotalPlacementCommandCount += part.TotalPlacementCommandCount;
 
-                        while (part.Root.transform.childCount > 0)
-                            part.Root.transform.GetChild(0).SetParent(
-                                combinedRoot.transform, false);
                         UnityEngine.Object.Destroy(part.Root);
                         part.Root = null;
                         part.Textures.Clear();
