@@ -10,8 +10,12 @@ public sealed class BveRouteTimetableStop
     public double TrackPosition { get; set; }
     public bool HasArrivalTime { get; set; }
     public float ArrivalTimeHours { get; set; }
+    public bool HasPreciseArrivalTime { get; set; }
+    public int ArrivalTimeSecondsOfDay { get; set; }
     public bool HasDepartureTime { get; set; }
     public float DepartureTimeHours { get; set; }
+    public bool HasPreciseDepartureTime { get; set; }
+    public int DepartureTimeSecondsOfDay { get; set; }
     public string StationKey { get; set; }
     public int DoorDirection { get; set; }
     public double RearStopMarginM { get; set; }
@@ -41,6 +45,13 @@ public sealed class BveRouteTimetableStop
     {
         get
         {
+            if (HasPreciseArrivalTime && HasPreciseDepartureTime)
+            {
+                int seconds = DepartureTimeSecondsOfDay -
+                    ArrivalTimeSecondsOfDay;
+                if (seconds < 0) seconds += 24 * 60 * 60;
+                return seconds;
+            }
             if (HasArrivalTime && HasDepartureTime)
             {
                 double seconds = (DepartureTimeHours - ArrivalTimeHours) * 3600.0;
@@ -116,8 +127,12 @@ public sealed class BveRouteTimetable
                 IsTerminal = definition.IsTerminal,
                 HasArrivalTime = definition.HasArrivalTime,
                 ArrivalTimeHours = definition.ArrivalTimeHours,
+                HasPreciseArrivalTime = definition.HasArrivalTime,
+                ArrivalTimeSecondsOfDay = definition.ArrivalTimeSecondsOfDay,
                 HasDepartureTime = definition.HasDepartureTime,
                 DepartureTimeHours = definition.DepartureTimeHours,
+                HasPreciseDepartureTime = definition.HasDepartureTime,
+                DepartureTimeSecondsOfDay = definition.DepartureTimeSecondsOfDay,
                 HasStoppageTime = definition.HasStoppageTime,
                 StoppageTimeSeconds = definition.StoppageTimeSeconds,
                 HasDefaultTime = definition.HasDefaultTime,
