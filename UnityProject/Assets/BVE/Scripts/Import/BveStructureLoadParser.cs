@@ -434,7 +434,7 @@ public static class BveStructureLoadParser
         string value = raw == null ? string.Empty : raw.Trim();
         if (value.Length >= 2 &&
             ((value[0] == '"' && value[value.Length - 1] == '"') ||
-             (value[0] == '\'' && value[value.Length - 1] == '\''))
+             (value[0] == '\'' && value[value.Length - 1] == '\'')))
         {
             char quote = value[0];
             value = value.Substring(1, value.Length - 2);
