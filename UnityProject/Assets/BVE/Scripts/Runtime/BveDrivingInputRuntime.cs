@@ -592,13 +592,35 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             return;
         int imageWidth = background != null
             ? background.width : panel2Config.Width;
-        int imageHeight = background != null
-            ? background.height : panel2Config.Height;
+        double resolutionHeight;
+        int imageHeight;
+        if (panel2Config.HasExplicitResolutionHeight)
+        {
+            resolutionHeight = panel2Config.Height;
+            imageHeight = background != null
+                ? background.height : panel2Config.Height;
+        }
+        else
+        {
+            // Standard BVE Panel2 Resolution specifies horizontal resolution
+            // only. Its vertical coordinate scale follows the base-image
+            // aspect ratio; without a base image, follow the active viewport.
+            double aspectHeight = background != null && background.width > 0
+                ? panel2Config.Width * (double)background.height / background.width
+                : panel2Config.Width * (double)Screen.height /
+                    Math.Max(1.0, (double)GameplayViewportWidth);
+            if (double.IsNaN(aspectHeight) || double.IsInfinity(aspectHeight) ||
+                aspectHeight <= 0.0 || aspectHeight > 8192.0)
+                return;
+            resolutionHeight = aspectHeight;
+            imageHeight = background != null
+                ? background.height : Math.Max(1, (int)Math.Round(aspectHeight));
+        }
         float scale, left, top;
         if (!TryCalculatePanel2ImageLayout(
             GameplayViewportWidth, Screen.height,
             imageWidth, imageHeight,
-            panel2Config.Width, panel2Config.Height,
+            panel2Config.Width, resolutionHeight,
             panel2Config.CenterX, panel2Config.CenterY,
             out scale, out left, out top))
             return;
@@ -1031,12 +1053,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
         double baseValue;
         if (key == "true") baseValue = 1.0;
-        else if (key == "kmph" || key == "mph" || key == "ms" || key == "acc")
+        else if (key == "kmph" || key == "mph")
         {
-            double speedMps = controller.MotionState.SpeedMps;
-            if (!TryGetPanelMotionSubjectValue(key, speedMps,
-                controller.HasMotionTelemetry,
-                controller.LongitudinalAccelerationMps2, out baseValue))
+            if (!TryGetPanelMotionSubjectValue(
+                key, controller.MotionState.SpeedMps, out baseValue))
                 return false;
         }
         else if (key == "hour" || key == "min" || key == "sec")
@@ -1075,23 +1095,15 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     }
 
     internal static bool TryGetPanelMotionSubjectValue(
-        string subject, double speedMps, bool hasAcceleration,
-        double accelerationMps2, out double value)
+        string subject, double speedMps, out double value)
     {
         value = 0.0;
-        if (double.IsNaN(speedMps) || double.IsInfinity(speedMps) ||
-            double.IsNaN(accelerationMps2) || double.IsInfinity(accelerationMps2))
+        if (double.IsNaN(speedMps) || double.IsInfinity(speedMps))
             return false;
 
         string key = (subject ?? string.Empty).Trim().ToLowerInvariant();
         if (key == "kmph") value = Math.Abs(speedMps) * 3.6;
         else if (key == "mph") value = MetersPerSecondToMilesPerHour(speedMps);
-        else if (key == "ms") value = Math.Abs(speedMps);
-        else if (key == "acc")
-        {
-            if (!hasAcceleration) return false;
-            value = accelerationMps2;
-        }
         else return false;
         return !double.IsNaN(value) && !double.IsInfinity(value);
     }
