@@ -589,6 +589,9 @@ public static class BveAirBrakeConsistModel
                 DistributorApplying = car.DistributorApplying,
                 DistributorReleasing = car.DistributorReleasing,
                 DistributorEmergencyActive = car.DistributorEmergencyActive,
+                EmergencyValveLatched = car.EmergencyValveLatched,
+                EmergencyValveResetElapsedSeconds =
+                    car.EmergencyValveResetElapsedSeconds,
                 CompressorRunning = car.CompressorRunning,
                 RequestedBrakeNotch = car.RequestedBrakeNotch,
                 AppliedBrakeNotch = car.AppliedBrakeNotch,
