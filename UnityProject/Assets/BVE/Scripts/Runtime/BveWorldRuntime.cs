@@ -1035,8 +1035,10 @@ public sealed class BveWorldRuntime : MonoBehaviour
             return false;
         }
 
-        HashSet<string> assetPaths =
-            GetScenarioAssetPathIndex(scenarioTree, diagnostics);
+        HashSet<string> assetPaths = null;
+        yield return GetScenarioAssetPathIndexIncrementally(
+            scenarioTree, diagnostics,
+            delegate(HashSet<string> value) { assetPaths = value; });
         if (scenarioAssetIndexDiagnostics != null &&
             scenarioAssetIndexDiagnostics.Count > 0)
             return false;
@@ -1088,6 +1090,40 @@ public sealed class BveWorldRuntime : MonoBehaviour
         return scenarioAssetPathIndex;
     }
 
+    private System.Collections.IEnumerator GetScenarioAssetPathIndexIncrementally(
+        IBveScenarioTree scenarioTree,
+        List<string> diagnostics,
+        System.Action<HashSet<string>> completed)
+    {
+        if (completed == null) completed = delegate { };
+        if (object.ReferenceEquals(indexedScenarioTree, scenarioTree) &&
+            scenarioAssetPathIndex != null)
+        {
+            if (diagnostics != null && scenarioAssetIndexDiagnostics != null)
+                diagnostics.AddRange(scenarioAssetIndexDiagnostics);
+            completed(scenarioAssetPathIndex);
+            yield break;
+        }
+
+        HashSet<string> builtIndex = null;
+        List<string> builtDiagnostics = null;
+        yield return BveStructureModelLoader.BuildAssetPathIndexIncrementally(
+            scenarioTree, 256, null,
+            delegate(HashSet<string> paths, List<string> messages)
+            {
+                builtIndex = paths;
+                builtDiagnostics = messages;
+            });
+
+        indexedScenarioTree = scenarioTree;
+        scenarioAssetPathIndex = builtIndex ??
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        scenarioAssetIndexDiagnostics = builtDiagnostics ?? new List<string>();
+        if (diagnostics != null)
+            diagnostics.AddRange(scenarioAssetIndexDiagnostics);
+        completed(scenarioAssetPathIndex);
+    }
+
     /// <summary>
     /// Loads and places Structure models in frame-bounded batches.
     /// </summary>
@@ -1106,8 +1142,10 @@ public sealed class BveWorldRuntime : MonoBehaviour
             yield break;
         }
 
-        HashSet<string> assetPaths =
-            GetScenarioAssetPathIndex(scenarioTree, diagnostics);
+        HashSet<string> assetPaths = null;
+        yield return GetScenarioAssetPathIndexIncrementally(
+            scenarioTree, diagnostics,
+            delegate(HashSet<string> value) { assetPaths = value; });
         if (scenarioAssetIndexDiagnostics != null &&
             scenarioAssetIndexDiagnostics.Count > 0)
         {
