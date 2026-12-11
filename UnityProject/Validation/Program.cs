@@ -4080,7 +4080,7 @@ internal static class Program
             },
             new BveStructureLoadInput
             {
-                CommandText = ".Structure.Load(13, \"../outside.x\")",
+                CommandText = ".Structure.Load(13, \"../../outside.x\")",
                 SourcePath = "route/main.map",
                 LineNumber = 44,
                 TrackPosition = 1270.0
@@ -4137,6 +4137,15 @@ internal static class Program
             }, out quoted, out diagnostic) &&
             quoted.ModelPath == "Models/Platform, Upper.x",
             "quoted comma in Structure.Load filename was split incorrectly");
+        Assert(BveStructureLoadParser.TryParse(
+            new BveStructureLoadInput
+            {
+                CommandText = ".Structure.Load(17, \"../Common/Platform.x\")",
+                SourcePath = "Routes/Sub/main.map",
+                TrackPosition = 20
+            }, out quoted, out diagnostic) &&
+            quoted.ModelPath == "../Common/Platform.x",
+            "Structure.Load rejected a shared BVE asset in a sibling Scenarios folder");
 
         Assert(!BveStructureLoadParser.TryParse(
             new BveStructureLoadInput
@@ -4158,6 +4167,14 @@ internal static class Program
         Assert(loadCatalog.StructureLists.Count == 1 &&
             loadCatalog.StructureLists[0].ListPath == "Structures/List.txt",
             "BVE 5.8 one-argument Structure.Load list reference was not parsed");
+        BveStructureLoadCatalog parentListCatalog =
+            BveStructureLoadParser.ParseRouteText(
+                "Routes/Sub/objects.map",
+                "BveTs Map 2.02:utf-8\\n" +
+                "0; .Structure.Load(\"../Structures/List.txt\")\\n");
+        Assert(parentListCatalog.StructureLists.Count == 1 &&
+            parentListCatalog.StructureLists[0].ListPath == "../Structures/List.txt",
+            "BVE Structure.Load rejected an in-tree parent-folder Structure List reference");
 
         BveStructureListDocument parsed = BveStructureListParser.Parse(
             "Routes/Structures/List.txt",
@@ -4171,6 +4188,13 @@ internal static class Program
             parsed.Entries["bridge"].Index == 1 &&
             parsed.Entries["bridge"].ModelPath == "models/bridge, upper.x",
             "BVE 5.8 structure list entries, quoted commas or comments were not parsed");
+        BveStructureListDocument shared = BveStructureListParser.Parse(
+            "Routes/Structures/List.txt",
+            "BveTs Structure List 2.00:UTF-8\\n" +
+            "rail,../Shared/Rail.x\\n");
+        Assert(shared.Entries.ContainsKey("rail") &&
+            shared.Entries["rail"].ModelPath == "../Shared/Rail.x",
+            "Structure List rejected a model path into a sibling shared-assets folder");
 
         // An included Map keeps its own source path. Structure.Load resolves the
         // list relative to that Map, then each list entry resolves relative to
@@ -4192,6 +4216,18 @@ internal static class Program
         Assert(listedModel.Exists &&
             listedModel.ResolvedPath == "Routes/parts/Structures/models/platform.x",
             "Structure List model path was not resolved relative to the list file");
+        var sharedAssets = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Routes/Shared/Rail.x"
+        };
+        BveAssetReferenceResult sharedModel = BveAssetReferenceResolver.Resolve(
+            "Routes/parts/Structures/List.txt", "../Shared/Rail.x", sharedAssets);
+        Assert(sharedModel.Exists && sharedModel.ResolvedPath == "Routes/Shared/Rail.x",
+            "BVE shared model path into a sibling folder was not resolved");
+        BveAssetReferenceResult outsideModel = BveAssetReferenceResolver.Resolve(
+            "Routes/parts/Structures/List.txt", "../../../outside.x", sharedAssets);
+        Assert(!outsideModel.Exists,
+            "asset resolver accepted a path escaping the Scenarios tree");
 
         BveStructureListDocument invalid = BveStructureListParser.Parse(
             "Routes/Structures/invalid.txt",
