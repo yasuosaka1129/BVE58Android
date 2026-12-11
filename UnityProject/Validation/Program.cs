@@ -2911,6 +2911,9 @@ internal static class Program
         Assert(mesh.subMeshCount == 1 &&
             mesh.SubmeshTriangles[0].Count == mesh.Vertices.Count / 8 * 36,
             "sleeper mesh box faces were not fully triangulated");
+        Assert(Math.Abs(mesh.Vertices[1].y) < 1e-5f &&
+            Math.Abs(mesh.Vertices[0].y + 0.14f) < 1e-5f,
+            "sleeper top was not aligned with the rail foot or its base depth was incorrect");
 
         // Split at 6m with an overlapping boundary sample. The sleeper at
         // exactly 6m must belong to the first chunk and not be duplicated.
@@ -2983,7 +2986,7 @@ internal static class Program
             interpolatedSleeperZ += mesh.Vertices[i].z / 8.0;
         }
         Assert(Math.Abs(interpolatedSleeperX - 4.0) < 1e-5 &&
-            Math.Abs(interpolatedSleeperY + 0.12) < 1e-5 &&
+            Math.Abs(interpolatedSleeperY + 0.07) < 1e-5 &&
             Math.Abs(interpolatedSleeperZ - 2.0) < 1e-5,
             "binary-search sleeper sampling interpolated the wrong route interval");
 
@@ -3118,6 +3121,19 @@ internal static class Program
             Math.Abs(baseWidth -
                 ((float)geometry.Samples[0].Gauge + 0.96f)) < 0.001f,
             "ballast bed did not form a wider trapezoidal base beneath its narrower top");
+
+        UnityEngine.Mesh sleeperMesh;
+        Assert(BveTrackSleeperMeshBuilder.TryBuild(
+            geometry, 0.6f, 1.067f, 0.24f, 0.14f,
+            out sleeperMesh, out diagnostic),
+            "sleeper fixture for ballast contact test could not be generated");
+        float sleeperBottom = float.MaxValue;
+        for (int i = 0; i < 8; i++)
+            sleeperBottom = Math.Min(sleeperBottom, sleeperMesh.Vertices[i].y);
+        float ballastTop = (mesh.Vertices[0].y + mesh.Vertices[1].y) * 0.5f;
+        Assert(Math.Abs(sleeperBottom - ballastTop) < 1e-5f &&
+            Math.Abs(ballastTop + 0.14f) < 1e-5f,
+            "ballast top did not contact the underside of the sleeper bed");
 
         Assert(!BveTrackBallastMeshBuilder.TryBuild(
             geometry, 1.067f, -0.1f, 0.22f, out mesh, out diagnostic) &&
