@@ -27,9 +27,66 @@ public static class BveVehicleConsistModelAssetLoader
     private const int MaximumTextureBytes = 32 * 1024 * 1024;
     private const int MaximumCars = 200;
 
+    /// <summary>
+    /// Builds one case-insensitive Scenarios path index that can be shared by
+    /// the player consist, opposing consists, Structure and FreeObj loaders.
+    /// Build this once per scenario session rather than recursively enumerating
+    /// the Android document tree for every train.
+    /// </summary>
+    public static HashSet<string> BuildAssetPathIndex(
+        IBveScenarioTree scenarioTree, IList<string> diagnostics)
+    {
+        var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (scenarioTree == null)
+        {
+            if (diagnostics != null)
+                diagnostics.Add("Scenarios フォルダーが接続されていません。");
+            return available;
+        }
+        try
+        {
+            foreach (string path in scenarioTree.EnumerateFilesRecursively())
+            {
+                string normalized;
+                if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
+                    available.Add(normalized);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (diagnostics != null)
+                diagnostics.Add("Scenarios 内のファイル一覧を取得できません: " + ex.Message);
+        }
+        return available;
+    }
+
     public static bool TryLoad(
         IBveScenarioTree scenarioTree,
         string[] scenarioRelativeModelPaths,
+        out BveVehicleConsistModelAssetSet assets,
+        out List<string> diagnostics)
+    {
+        diagnostics = new List<string>();
+        HashSet<string> available = BuildAssetPathIndex(scenarioTree, diagnostics);
+        if (diagnostics.Count > 0 && available.Count == 0)
+        {
+            assets = null;
+            return false;
+        }
+        return TryLoad(
+            scenarioTree, scenarioRelativeModelPaths, available,
+            out assets, out diagnostics);
+    }
+
+    /// <summary>
+    /// Loads a consist using a caller-owned scenario path index. This overload
+    /// is intended for multiple trains in one route, so every opposing train
+    /// can resolve its own car models without rescanning the whole SAF tree.
+    /// </summary>
+    public static bool TryLoad(
+        IBveScenarioTree scenarioTree,
+        string[] scenarioRelativeModelPaths,
+        ISet<string> indexedPaths,
         out BveVehicleConsistModelAssetSet assets,
         out List<string> diagnostics)
     {
@@ -48,24 +105,24 @@ public static class BveVehicleConsistModelAssetLoader
             return false;
         }
 
-        var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
+        if (indexedPaths == null)
         {
-            foreach (string path in scenarioTree.EnumerateFilesRecursively())
-            {
-                string normalized;
-                if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
-                    available.Add(normalized);
-            }
-        }
-        catch (Exception ex)
-        {
-            diagnostics.Add("Scenarios 内のファイル一覧を取得できません: " + ex.Message);
+            diagnostics.Add("共有 Scenarios 素材インデックスがありません。");
             return false;
         }
 
+        // Reuse the case-insensitive index supplied by the scenario session.
+        // Copy only when the caller's set uses a case-sensitive comparer.
+        HashSet<string> available = indexedPaths as HashSet<string>;
+        if (available == null ||
+            !available.Comparer.Equals(StringComparer.OrdinalIgnoreCase))
+            available = new HashSet<string>(
+                indexedPaths, StringComparer.OrdinalIgnoreCase);
+
         var result = new BveVehicleConsistModelAssetSet();
         var textureCache = new Dictionary<string, Texture2D>(
+            StringComparer.OrdinalIgnoreCase);
+        var parsedModelCache = new Dictionary<string, BveXModel>(
             StringComparer.OrdinalIgnoreCase);
         var loadedModels = new BveXModel[scenarioRelativeModelPaths.Length];
 
@@ -104,15 +161,20 @@ public static class BveVehicleConsistModelAssetLoader
                 return false;
             }
 
-            BveXModel model = BveXModelParser.Parse(modelBytes);
-            if (model == null || !model.IsValid)
+            BveXModel model;
+            if (!parsedModelCache.TryGetValue(modelPath, out model))
             {
-                if (model != null && model.Diagnostics != null)
-                    diagnostics.AddRange(model.Diagnostics);
-                diagnostics.Add((carIndex + 1) +
-                    "両目のDirectX .x モデルを解析できません: " + modelPath);
-                DestroyTextures(result.OwnedTextures);
-                return false;
+                model = BveXModelParser.Parse(modelBytes);
+                if (model == null || !model.IsValid)
+                {
+                    if (model != null && model.Diagnostics != null)
+                        diagnostics.AddRange(model.Diagnostics);
+                    diagnostics.Add((carIndex + 1) +
+                        "両目のDirectX .x モデルを解析できません: " + modelPath);
+                    DestroyTextures(result.OwnedTextures);
+                    return false;
+                }
+                parsedModelCache.Add(modelPath, model);
             }
             loadedModels[carIndex] = model;
 
