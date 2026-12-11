@@ -1358,6 +1358,29 @@ internal static class Program
             trainStopResult.TrainStopEvents[1].TrainKey == "506" &&
             Math.Abs(trainStopResult.TrainStopEvents[1].DecelerationKmPerHourPerSecond - 2.5) < 1e-9,
             "Train[key].Stop events were not retained or empty optional arguments were mishandled");
+
+        BveRouteDocument dedicatedCommandsDocument = BveRouteTextParser.Parse(
+            "dedicated-route-commands.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Rail(0).Curve(0); .Structure.Load('Structures/List.txt'); " +
+                ".Structure(0); .Put(0, 0, 0); " +
+                ".Beacon.Put(1, 0, 0); .Section.Begin(0)\\n");
+        BveRouteTrackStateResult dedicatedCommandsResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(dedicatedCommandsDocument));
+        Assert(dedicatedCommandsResult.RailStates.ContainsKey(0) &&
+            dedicatedCommandsResult.Diagnostics.Count == 0,
+            "commands handled by dedicated structure/safety parsers were incorrectly reported as geometry failures");
+
+        BveRouteDocument stillUnsupportedDocument = BveRouteTextParser.Parse(
+            "still-unsupported-route-command.map",
+            "BveTs Map 2.02:utf-8\\n0; .Background(1)\\n");
+        BveRouteTrackStateResult stillUnsupportedResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(stillUnsupportedDocument));
+        Assert(stillUnsupportedResult.Diagnostics.Count > 0 &&
+            stillUnsupportedResult.Diagnostics[0].Contains("Background"),
+            "genuinely unsupported route command was hidden by dedicated-parser filtering");
     }
 
 
