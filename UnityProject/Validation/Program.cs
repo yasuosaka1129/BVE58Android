@@ -579,6 +579,10 @@ internal static class Program
             string.Join(" | ", structures.Diagnostics.ToArray()) +
             ", placement diagnostics=" +
             string.Join(" | ", placements.Diagnostics.ToArray()) +
+            ", listPath=" + (structures.StructureLists.Count == 0 ? "<none>" :
+                structures.StructureLists[0].ListPath) +
+            ", keys=" + string.Join(",", placements.Placements.ConvertAll(
+                p => p.StructureKey ?? "<null>").ToArray()) +
             ", raw commands=" + string.Join(" || ",
                 loaded.Document.Commands.ConvertAll(c => c.RawStatement).ToArray()));
     }
