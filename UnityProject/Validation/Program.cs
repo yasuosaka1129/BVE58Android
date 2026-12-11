@@ -4170,8 +4170,8 @@ internal static class Program
         BveStructureLoadCatalog parentListCatalog =
             BveStructureLoadParser.ParseRouteText(
                 "Routes/Sub/objects.map",
-                "BveTs Map 2.02:utf-8\\n" +
-                "0; .Structure.Load(\"../Structures/List.txt\")\\n");
+                "BveTs Map 2.02:utf-8\n" +
+                "0; .Structure.Load(\"../Structures/List.txt\")\n");
         Assert(parentListCatalog.StructureLists.Count == 1 &&
             parentListCatalog.StructureLists[0].ListPath == "../Structures/List.txt",
             "BVE Structure.Load rejected an in-tree parent-folder Structure List reference");
@@ -4190,8 +4190,8 @@ internal static class Program
             "BVE 5.8 structure list entries, quoted commas or comments were not parsed");
         BveStructureListDocument shared = BveStructureListParser.Parse(
             "Routes/Structures/List.txt",
-            "BveTs Structure List 2.00:UTF-8\\n" +
-            "rail,../Shared/Rail.x\\n");
+            "BveTs Structure List 2.00:UTF-8\n" +
+            "rail,../Shared/Rail.x\n");
         Assert(shared.Entries.ContainsKey("rail") &&
             shared.Entries["rail"].ModelPath == "../Shared/Rail.x",
             "Structure List rejected a model path into a sibling shared-assets folder");
