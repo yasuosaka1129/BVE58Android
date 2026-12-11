@@ -258,7 +258,7 @@ public static class BveXUnityTextureLoader
                         int pixelIndex = localY * 4 + localX;
                         int colorIndex = (int)((colorIndices >> (pixelIndex * 2)) & 3u);
                         Color color = colors[colorIndex];
-                        byte alphaValue = hasAlpha ? alpha[pixelIndex] : (byte)255;
+                        byte alphaValue = hasAlpha ? alpha[pixelIndex] : ToByte(color.a);
                         // DDS rows are top-down; Unity texture pixels are bottom-up.
                         int destination = ((info.Height - 1 - y) * info.Width + x) * 4;
                         rgbaPixels[destination] = ToByte(color.r);
