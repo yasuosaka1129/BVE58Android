@@ -86,6 +86,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveS
         AndroidJavaClass uriClass = null;
         AndroidJavaClass documents = null;
         documentUris.Clear();
+        documentSizes.Clear();
         visitedDirectoryIds.Clear();
         try
         {
@@ -111,6 +112,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveS
             if (!enumerated)
             {
                 documentUris.Clear();
+                documentSizes.Clear();
                 visitedDirectoryIds.Clear();
             }
         }
@@ -194,6 +196,7 @@ public sealed class BveAndroidSafScenarioTree : IBveScenarioSelectiveTree, IBveS
                     if (TryNormalizeRelativePath(relativePath, out normalized))
                     {
                         documentUris[normalized] = uriString;
+                        if (sizeBytes >= 0) documentSizes[normalized] = sizeBytes;
                         yield return normalized;
                     }
                 }
