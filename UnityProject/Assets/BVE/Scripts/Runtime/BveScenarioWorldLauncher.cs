@@ -21,6 +21,10 @@ public sealed class BveScenarioWorldLoadResult
     public BveRouteSafetyEventCatalog RouteSafetyEvents;
     public BveSignalAspectLoadResult SignalAspects;
     public BveSignalPlacementCatalog SignalPlacements;
+    public BveStationListLoadResult StationLists;
+    public BveStationPlacementCatalog StationPlacements;
+    public List<BveRouteTimetableStop> StationStops =
+        new List<BveRouteTimetableStop>();
     public List<BveSignalStructureBinding> SignalStructureBindings =
         new List<BveSignalStructureBinding>();
     public bool WorldRendered;
@@ -190,6 +194,24 @@ public static class BveScenarioWorldLauncher
                 result.Diagnostics.AddRange(BveSignalPlacementValidator.Validate(
                     result.SignalPlacements, result.SignalAspects));
             }
+
+            result.StationLists = BveStationListLoader.Load(
+                result.Route.Document, scenarioTree);
+            if (result.StationLists != null)
+            {
+                result.Diagnostics.AddRange(result.StationLists.Diagnostics);
+                if (result.StationLists.StationCount > 0)
+                    result.Diagnostics.Add("停車場リストを読み込みました。駅数: " +
+                        result.StationLists.StationCount);
+            }
+            result.StationPlacements =
+                BveStationPlacementParser.ParseDocument(result.Route.Document);
+            if (result.StationPlacements != null)
+            {
+                result.Diagnostics.AddRange(result.StationPlacements.Diagnostics);
+                result.Diagnostics.AddRange(BveStationPlacementParser.Validate(
+                    result.StationPlacements, result.StationLists));
+            }
         }
         if (result.Route == null || !result.Route.Success)
         {
@@ -220,6 +242,32 @@ public static class BveScenarioWorldLauncher
             result.Diagnostics.Add("現在対応しているコマンドから3D線路を生成できませんでした。");
             completed(result);
                 yield break;
+        }
+
+        progress("停車場・停車位置を反映", 57f);
+        yield return null;
+        if (world.Timetable != null &&
+            result.StationPlacements != null &&
+            result.StationPlacements.Placements != null &&
+            result.StationPlacements.Placements.Count > 0)
+        {
+            result.StationStops = world.Timetable.MergeStationListStops(
+                result.StationLists, result.StationPlacements, result.Diagnostics);
+            int scheduledStationCount = 0;
+            for (int i = 0; i < result.StationStops.Count; i++)
+                if (result.StationStops[i] != null &&
+                    result.StationStops[i].HasDepartureTime)
+                    scheduledStationCount++;
+            if (result.StationStops.Count > 0)
+                result.Diagnostics.Add("Station.Put の停止位置を時刻表へ反映しました: " +
+                    result.StationStops.Count + " 駅（発車時刻あり " +
+                    scheduledStationCount + " 駅）");
+            if (scheduledStationCount > 0)
+                result.Diagnostics.RemoveAll(delegate(string message)
+                {
+                    return message != null &&
+                        message.Contains("対応形式の DepartureTime(...) がありません");
+                });
         }
 
         progress("Vehicle.txtを読み込み", 60f);
