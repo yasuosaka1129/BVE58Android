@@ -60,6 +60,7 @@ internal static class Program
             TestVehicleFileLoader();
             TestVehicleDependencyResolver();
             TestVehicleParametersParser();
+            TestAirBrakePressureModel();
             TestVehicleConsistLayout();
             TestVehicleModelManifest();
             TestVehicleParametersLoader();
@@ -5963,6 +5964,261 @@ internal static class Program
                 "[Dynamics]\nMotorcarWeight = NaN\nMotorcarCount = 1000\n");
         Assert(invalid.Diagnostics.Count >= 6,
             "invalid vehicle parameter values or conflicting sections were not diagnosed");
+    }
+
+    private static void TestAirBrakePressureModel()
+    {
+        BveVehicleParametersDocument parsed =
+            BveVehicleParametersParser.Parse(
+                "Vehicle/AirBrakeParameters.txt",
+                "BveTs Vehicle Parameters 2.01:utf-8\n" +
+                "[Cab]\nBrakeNotchCount = 4\nPowerNotchCount = 5\n" +
+                "[Smee]\nMaximumPressure = 450000\n" +
+                "PressureRates = 0,0.25,0.5,0.75,1\n" +
+                "SapBcRatio = 0.9\nSapBcOffset = 20000\n" +
+                "BpInitialPressure = 500000\nLeverDelay = 0.3\n" +
+                "[Sap]\nApplySpeed = 600\nReleaseSpeed = 700\nVolumeRatio = 15\n" +
+                "[Bp]\nApplySpeed = 650\nReleaseSpeed = 750\n" +
+                "RapidReleaseSpeed = 1100\nVolumeRatio = 16\n" +
+                "[BcServo]\nApplySpeed = 800\nReleaseSpeed = 900\n" +
+                "VolumeRatio = 18\nApplyStart = 10000\nApplyStop = 2000\n" +
+                "ReleaseStart = 12000\nReleaseStop = 3000\n" +
+                "[AirSupplement]\nMaximumPressure = 450000\n" +
+                "InitialPressure = 40000\nRegenerationLimit = 5\nShoeFriction = 0.18\n" +
+                "[Brake]\nPistonArea = 0.42\nShoeFriction = 0.26,0.01,0.025\n" +
+                "[Compressor]\nLowerPressure = 700000\nUpperPressure = 800000\n" +
+                "CompressionSpeed = 5000\n");
+        Assert(parsed.AirBrakeConfiguration != null &&
+            parsed.AirBrakeConfiguration.Type == BveAirBrakeType.Smee &&
+            parsed.AirBrakeConfiguration.BrakeNotchCount == 4 &&
+            parsed.AirBrakeConfiguration.PressureRates.Length == 5 &&
+            Math.Abs(parsed.AirBrakeConfiguration.SapBcRatio - 0.9) < 1e-9 &&
+            Math.Abs(parsed.AirBrakeConfiguration.SapApplySpeed - 600.0) < 1e-9 &&
+            Math.Abs(parsed.AirBrakeConfiguration.BcVolumeRatio - 18.0) < 1e-9 &&
+            parsed.AirBrakeConfiguration.BlendMode == BveAirBrakeBlendMode.AirSupplement &&
+            Math.Abs(parsed.AirBrakeConfiguration.BrakePistonAreaM2 - 0.42) < 1e-9,
+            "Vehicle Parameters did not produce the typed Smee/Sap/Bc/Compressor brake configuration");
+
+        BveVehicleParametersDocument automatic =
+            BveVehicleParametersParser.Parse(
+                "Vehicle/ClParameters.txt",
+                "BveTs Vehicle Parameters 2.01:utf-8\n" +
+                "[Cab]\nBrakeNotchCount = 8\n" +
+                "[Cl]\nMaximumPressure = 440000\nBpInitialPressure = 490000\n" +
+                "[Er]\nApplySpeed = 500\nReleaseSpeed = 500\n" +
+                "RapidReleaseSpeed = 1000\nVolumeRatio = 20\n" +
+                "[Bp]\nApplySpeed = 500\nReleaseSpeed = 500\n" +
+                "RapidReleaseSpeed = 1000\nVolumeRatio = 20\n" +
+                "[Bc]\nApplySpeed = 500\nReleaseSpeed = 500\nVolumeRatio = 20\n" +
+                "[Compressor]\nLowerPressure = 700000\nUpperPressure = 800000\n");
+        Assert(automatic.AirBrakeConfiguration != null &&
+            automatic.AirBrakeConfiguration.Type == BveAirBrakeType.Automatic &&
+            automatic.AirBrakeConfiguration.HasBrakePipe &&
+            automatic.AirBrakeConfiguration.HasEquilibriumReservoir &&
+            !automatic.AirBrakeConfiguration.HasStraightAirPipe,
+            "Cl brake parameters did not enable ER/BP and suppress SAP telemetry");
+
+        BveVehicleParametersDocument invalidRates =
+            BveVehicleParametersParser.Parse(
+                "Vehicle/InvalidAirBrake.txt",
+                "BveTs Vehicle Parameters 2.01:utf-8\n" +
+                "[Cab]\nBrakeNotchCount = 4\n" +
+                "[Ecb]\nPressureRates = 0,0.5,NaN,1\n" +
+                "[Dynamics]\nMotorcarCount = 1\nTrailerCount = 0\n");
+        Assert(invalidRates.AirBrakeConfiguration == null &&
+            invalidRates.Diagnostics.Exists(delegate(string item)
+            { return item.Contains("PressureRates"); }),
+            "invalid BVE PressureRates were not rejected");
+
+        var ecb = new BveAirBrakeConfiguration
+        {
+            Type = BveAirBrakeType.Ecb,
+            BrakeNotchCount = 4,
+            MaximumPressurePa = 400000.0,
+            LeverDelaySeconds = 0.0,
+            PressureRates = new[] { 0.0, 0.25, 0.5, 0.75, 1.0 },
+            BcApplySpeed = 1000.0,
+            BcReleaseSpeed = 1000.0,
+            BcApplyStartPa = 0.0,
+            BcApplyStopPa = 0.0,
+            BcReleaseStartPa = 0.0,
+            BcReleaseStopPa = 0.0
+        };
+        Assert(ecb.IsValid(out string diagnostic),
+            "valid Ecb pressure model configuration was rejected: " + diagnostic);
+        BveAirBrakePressureState state =
+            BveAirBrakeModel.CreateInitialState(ecb);
+        BveAirBrakeStepResult step = null;
+        for (int i = 0; i < 80; i++)
+        {
+            Assert(BveAirBrakeModel.TryStep(ecb, state, 4, false,
+                0.0, 60.0, 10, 0.05,
+                out BveAirBrakePressureState next, out step, out diagnostic),
+                "Ecb apply step failed: " + diagnostic);
+            state = next;
+        }
+        Assert(Math.Abs(state.BrakeCylinderPressurePa - 400000.0) < 1.0 &&
+            state.MainReservoirPressurePa < 800000.0 &&
+            step != null && step.PneumaticBrakeForceN > 100000.0,
+            "Ecb brake handle did not raise BC pressure, consume MR air and create braking force");
+        Assert(BveAirBrakeModel.TryGetPressureKPa(
+            ecb, state, "bc", out double bcKPa) &&
+            Math.Abs(bcKPa - 400.0) < 0.01 &&
+            BveAirBrakeModel.TryGetPressureKPa(
+                ecb, state, "mr", out double mrKPa) && mrKPa < 800.0 &&
+            !BveAirBrakeModel.TryGetPressureKPa(
+                ecb, state, "sap", out double inactiveSap),
+            "Panel2 BC/MR pressure binding or inactive SAP detection failed");
+
+        for (int i = 0; i < 80; i++)
+        {
+            Assert(BveAirBrakeModel.TryStep(ecb, state, 0, false,
+                0.0, 60.0, 10, 0.05,
+                out BveAirBrakePressureState next, out step, out diagnostic),
+                "Ecb release step failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.BrakeCylinderPressurePa < 1.0,
+            "Ecb release command did not exhaust brake-cylinder pressure");
+
+        ecb.BlendMode = BveAirBrakeBlendMode.AirSupplement;
+        state = BveAirBrakeModel.CreateInitialState(ecb);
+        double fullPneumaticForce = 400000.0 * ecb.BrakePistonAreaM2 *
+            BveAirBrakeModel.CalculateShoeFriction(
+                60.0, ecb.BrakeShoeFrictionA,
+                ecb.BrakeShoeFrictionB, ecb.BrakeShoeFrictionC) * 10.0;
+        for (int i = 0; i < 80; i++)
+        {
+            Assert(BveAirBrakeModel.TryStep(ecb, state, 4, false,
+                fullPneumaticForce * 0.5, 60.0, 10, 0.05,
+                out BveAirBrakePressureState next, out step, out diagnostic),
+                "AirSupplement pressure step failed: " + diagnostic);
+            state = next;
+        }
+        Assert(step.PneumaticBrakeForceN > 0.0 &&
+            step.PneumaticBrakeForceN < fullPneumaticForce * 0.6,
+            "AirSupplement did not reduce pneumatic force by the electric-brake contribution");
+
+        var smee = new BveAirBrakeConfiguration
+        {
+            Type = BveAirBrakeType.Smee,
+            BrakeNotchCount = 4,
+            MaximumPressurePa = 400000.0,
+            SapBcOffsetPa = 20000.0,
+            SapBcRatio = 0.9,
+            LeverDelaySeconds = 0.0,
+            SapApplySpeed = 1000.0,
+            SapReleaseSpeed = 1000.0,
+            BcApplySpeed = 1000.0,
+            BcReleaseSpeed = 1000.0,
+            BcApplyStartPa = 0.0,
+            BcApplyStopPa = 0.0,
+            BcReleaseStartPa = 0.0,
+            BcReleaseStopPa = 0.0
+        };
+        state = BveAirBrakeModel.CreateInitialState(smee);
+        for (int i = 0; i < 80; i++)
+        {
+            Assert(BveAirBrakeModel.TryStep(smee, state, 4, false,
+                0.0, 20.0, 1, 0.05,
+                out BveAirBrakePressureState next, out step, out diagnostic),
+                "Smee pressure step failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.StraightAirPipePressurePa > 399000.0 &&
+            state.BrakeCylinderPressurePa > 340000.0 &&
+            BveAirBrakeModel.TryGetPressureKPa(
+                smee, state, "sap", out double sapKPa) &&
+            sapKPa > 399.0 &&
+            BveAirBrakeModel.TryGetPressureKPa(
+                smee, state, "bp", out double smeeBpKPa) &&
+            Math.Abs(smeeBpKPa - 490.0) < 0.01,
+            "Smee did not connect SAP command, BC ratio and Bp initial pressure");
+
+        var automaticConfig = new BveAirBrakeConfiguration
+        {
+            Type = BveAirBrakeType.Automatic,
+            BrakeNotchCount = 4,
+            MaximumPressurePa = 400000.0,
+            BpInitialPressurePa = 500000.0,
+            LeverDelaySeconds = 0.0,
+            ErApplySpeed = 1000.0,
+            ErReleaseSpeed = 1000.0,
+            ErRapidReleaseSpeed = 1500.0,
+            BpApplySpeed = 1000.0,
+            BpReleaseSpeed = 1000.0,
+            BpRapidReleaseSpeed = 1500.0,
+            BcApplySpeed = 1000.0,
+            BcReleaseSpeed = 1000.0,
+            BcApplyStartPa = 0.0,
+            BcApplyStopPa = 0.0,
+            BcReleaseStartPa = 0.0,
+            BcReleaseStopPa = 0.0
+        };
+        state = BveAirBrakeModel.CreateInitialState(automaticConfig);
+        for (int i = 0; i < 100; i++)
+        {
+            Assert(BveAirBrakeModel.TryStep(automaticConfig, state, 4, false,
+                0.0, 40.0, 1, 0.05,
+                out BveAirBrakePressureState next, out step, out diagnostic),
+                "Cl brake-pipe application failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.EquilibriumReservoirPressurePa < 110000.0 &&
+            state.BrakePipePressurePa < 120000.0 &&
+            state.BrakeCylinderPressurePa > 380000.0 &&
+            BveAirBrakeModel.TryGetPressureKPa(
+                automaticConfig, state, "er", out double erKPa) &&
+            BveAirBrakeModel.TryGetPressureKPa(
+                automaticConfig, state, "bp", out double bpKPa) &&
+            BveAirBrakeModel.TryGetPressureKPa(
+                automaticConfig, state, "bc", out double clBcKPa),
+            "Cl service command did not reduce ER/BP and apply BC pressure");
+        for (int i = 0; i < 100; i++)
+        {
+            Assert(BveAirBrakeModel.TryStep(automaticConfig, state, 0, false,
+                0.0, 40.0, 1, 0.05,
+                out BveAirBrakePressureState next, out step, out diagnostic),
+                "Cl brake-pipe release failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.EquilibriumReservoirPressurePa > 490000.0 &&
+            state.BrakePipePressurePa > 490000.0 &&
+            state.BrakeCylinderPressurePa < 10000.0 &&
+            Math.Abs(erKPa - 100.0) < 20.0 &&
+            Math.Abs(bpKPa - 100.0) < 30.0 &&
+            Math.Abs(clBcKPa - 400.0) < 30.0,
+            "Cl release did not restore ER/BP and exhaust BC pressure");
+
+        var delayed = new BveAirBrakeConfiguration
+        {
+            Type = BveAirBrakeType.Ecb,
+            BrakeNotchCount = 4,
+            MaximumPressurePa = 400000.0,
+            LeverDelaySeconds = 0.2
+        };
+        state = BveAirBrakeModel.CreateInitialState(delayed);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert(BveAirBrakeModel.TryStep(delayed, state, 4, false,
+                0.0, 0.0, 1, 0.05,
+                out BveAirBrakePressureState next, out step, out diagnostic),
+                "delayed brake command failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.AppliedBrakeNotch == 0,
+            "pneumatic brake lever delay applied before its configured time");
+        Assert(BveAirBrakeModel.TryStep(delayed, state, 4, false,
+            0.0, 0.0, 1, 0.05,
+            out BveAirBrakePressureState delayedNext, out step, out diagnostic) &&
+            delayedNext.AppliedBrakeNotch == 4,
+            "pneumatic brake lever delay did not apply at its configured time");
+
+        Assert(BveAirBrakeModel.CalculateShoeFriction(
+            60.0, 0.26, 0.01, 0.025) > 0.0 &&
+            Math.Abs(BveAirBrakeModel.CalculateShoeFriction(
+                60.0, 0.26, 0.01, 0.025) - 0.1664) < 1e-9,
+            "Vehicle Parameters shoe-friction curve was not evaluated correctly");
     }
 
     private static void TestVehicleConsistLayout()
