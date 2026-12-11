@@ -281,7 +281,8 @@ public static class BveAirBrakeModel
         else
         {
             if (requestedBrakeNotch != current.RequestedBrakeNotch)
-                next.LeverDelayElapsedSeconds = 0.0;
+                next.LeverDelayElapsedSeconds = Math.Min(
+                    config.LeverDelaySeconds, dt);
             else
                 next.LeverDelayElapsedSeconds = Math.Min(
                     config.LeverDelaySeconds,
