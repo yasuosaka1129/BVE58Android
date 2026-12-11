@@ -49,8 +49,13 @@ public sealed class BveAirBrakeConsistStepResult
 {
     public BveAirBrakeStepResult[] Cars;
     public double TotalPneumaticBrakeForceN;
+    public double TotalElectricBrakeForceN;
+    public double TotalBrakeForceN;
     public double TotalEffectiveInertialMassKg;
+    // Pneumatic-only deceleration is retained for compatibility with existing
+    // telemetry. The total value includes the electric brake contribution.
     public double EquivalentBrakeDecelerationMps2;
+    public double EquivalentTotalBrakeDecelerationMps2;
     public double MaximumCommandPropagationDelaySeconds;
     public int ActiveCarCount;
 }
@@ -264,6 +269,7 @@ public static class BveAirBrakeConsistModel
                 current.PropagationSpeedMps;
         var carResults = new BveAirBrakeStepResult[carCount];
         double totalForce = 0.0;
+        double totalElectricForce = 0.0;
         double totalEffectiveInertialMass = 0.0;
         var electricForceByCar = new double[carCount];
         if (consistLayout == null)
@@ -428,10 +434,13 @@ public static class BveAirBrakeConsistModel
             next.Cars[i] = carNext;
             carResults[i] = carResult;
             totalForce += carResult.PneumaticBrakeForceN;
+            totalElectricForce += carResult.ElectricBrakeForceN;
         }
 
         if (!BveAirBrakeConfiguration.IsFinite(totalForce) ||
-            totalForce < 0.0)
+            totalForce < 0.0 ||
+            !BveAirBrakeConfiguration.IsFinite(totalElectricForce) ||
+            totalElectricForce < 0.0)
         {
             next = null;
             diagnostic = "編成全体の空気ブレーキ力が不正です。";
@@ -444,10 +453,16 @@ public static class BveAirBrakeConsistModel
         {
             Cars = carResults,
             TotalPneumaticBrakeForceN = totalForce,
+            TotalElectricBrakeForceN = totalElectricForce,
+            TotalBrakeForceN = totalForce + totalElectricForce,
             TotalEffectiveInertialMassKg = totalEffectiveInertialMass,
             EquivalentBrakeDecelerationMps2 =
                 totalEffectiveInertialMass > 0.0
                     ? totalForce / totalEffectiveInertialMass : 0.0,
+            EquivalentTotalBrakeDecelerationMps2 =
+                totalEffectiveInertialMass > 0.0
+                    ? (totalForce + totalElectricForce) /
+                        totalEffectiveInertialMass : 0.0,
             MaximumCommandPropagationDelaySeconds = maximumDelay,
             ActiveCarCount = carCount
         };
