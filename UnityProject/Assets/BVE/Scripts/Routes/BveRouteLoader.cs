@@ -116,7 +116,7 @@ public static class BveRouteLoader
         {
             BveRouteCommand command = document.Commands[i];
             string includePath;
-            string includeDiagnostic;
+            string includeDiagnostic = string.Empty;
             if (command == null || !TryParseInclude(
                 command.RawStatement, out includePath, out includeDiagnostic))
             {
