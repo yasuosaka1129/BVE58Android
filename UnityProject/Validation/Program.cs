@@ -63,6 +63,7 @@ internal static class Program
             TestAirBrakePressureModel();
             TestAirBrakeConsistPressurePropagation();
             TestAirBrakePerCarDistributorAndReservoirs();
+            TestAirBrakePerCarForceAndMassCoupling();
             TestAirBrakePressureWaveLeakAndEmergencyValve();
             TestVehicleControllerPneumaticIntegration();
             TestVehicleConsistLayout();
@@ -6547,6 +6548,153 @@ internal static class Program
                 initialEmergencyReservoir &&
             state.Cars[0].BrakeCylinderPressurePa > 300000.0,
             "emergency brake did not use the car's separate emergency reservoir");
+    }
+
+    private static void TestAirBrakePerCarForceAndMassCoupling()
+    {
+        const string parametersText =
+            "BveTs Vehicle Parameters 2.01:utf-8\n" +
+            "FirstCar = M\n" +
+            "[Cab]\nPowerNotchCount = 5\nBrakeNotchCount = 2\n" +
+            "[Ecb]\nMaximumPressure = 400000\nLeverDelay = 0\n" +
+            "[Brake]\nPistonArea = 0.4\n" +
+            "ShoeFriction = 0.26,0.01,0.025\n" +
+            "[Dynamics]\nMotorcarWeight = 40000\nTrailerWeight = 20000\n" +
+            "MotorcarCount = 1\nTrailerCount = 1\n" +
+            "MotorcarInertiaFactor = 0.1\nTrailerInertiaFactor = 0.05\n" +
+            "CarLength = 20\n";
+        BveVehicleParametersDocument parameters =
+            BveVehicleParametersParser.Parse(
+                "Vehicle/PerCarBrakeParameters.txt", parametersText);
+        BveVehicleConsistLayout layout;
+        string diagnostic;
+        Assert(BveVehicleConsistLayout.TryCreate(
+            parameters, out layout, out diagnostic),
+            "per-car brake test could not build an M/T consist: " + diagnostic);
+        Assert(layout.Cars.Count == 2 &&
+            Math.Abs(layout.Cars[0].EffectiveInertialMassKg - 44000.0) < 1e-6 &&
+            Math.Abs(layout.Cars[1].EffectiveInertialMassKg - 21000.0) < 1e-6 &&
+            Math.Abs(layout.EffectiveInertialMassKg - 65000.0) < 1e-6,
+            "M/T brake mass did not include each car's inertia factor");
+
+        Assert(parameters.TryCreateMotionConfig(
+            out BveVehicleMotionConfig parsedMotionConfig, out diagnostic) &&
+            Math.Abs(parsedMotionConfig.MassKg - 65000.0) < 1e-6,
+            "motion config did not use the same inertia-inclusive consist mass");
+
+        var ecb = new BveAirBrakeConfiguration
+        {
+            Type = BveAirBrakeType.Ecb,
+            BrakeNotchCount = 2,
+            MaximumPressurePa = 400000.0,
+            LeverDelaySeconds = 0.0,
+            BrakePistonAreaM2 = 0.4,
+            BrakeShoeFrictionA = 0.26,
+            BrakeShoeFrictionB = 0.01,
+            BrakeShoeFrictionC = 0.025,
+            BcApplySpeed = 1000.0,
+            BcReleaseSpeed = 1000.0,
+            BcApplyStartPa = 1000000.0,
+            BcApplyStopPa = 0.0,
+            BcReleaseStartPa = 1000000.0,
+            BcReleaseStopPa = 0.0
+        };
+        BveAirBrakeConsistPressureState state =
+            BveAirBrakeConsistModel.CreateInitialState(
+                ecb, layout.Cars.Count, layout.CarLengthM, 180.0);
+        Assert(state != null, "per-car Ecb pressure states could not be initialized");
+        state.Cars[0].BrakeCylinderPressurePa = 100000.0;
+        state.Cars[1].BrakeCylinderPressurePa = 200000.0;
+
+        Assert(BveAirBrakeConsistModel.TryStep(
+            ecb, state, 0, false, 0.0, 60.0, 0.05, layout,
+            out BveAirBrakeConsistPressureState next,
+            out BveAirBrakeConsistStepResult result, out diagnostic),
+            "per-car Ecb force calculation failed: " + diagnostic);
+
+        double friction = BveAirBrakeModel.CalculateShoeFriction(
+            60.0, 0.26, 0.01, 0.025);
+        double expectedMotorForce = 100000.0 * 0.4 * friction;
+        double expectedTrailerForce = 200000.0 * 0.4 * friction;
+        Assert(Math.Abs(result.Cars[0].BrakeCylinderPressurePa - 100000.0) < 1e-6 &&
+            Math.Abs(result.Cars[1].BrakeCylinderPressurePa - 200000.0) < 1e-6 &&
+            Math.Abs(result.Cars[0].PneumaticBrakeForceN - expectedMotorForce) < 1e-6 &&
+            Math.Abs(result.Cars[1].PneumaticBrakeForceN - expectedTrailerForce) < 1e-6,
+            "per-car brake force was not calculated from each car's measured BC pressure");
+        Assert(Math.Abs(result.Cars[0].BrakeDecelerationMps2 -
+                expectedMotorForce / 44000.0) < 1e-9 &&
+            Math.Abs(result.Cars[1].BrakeDecelerationMps2 -
+                expectedTrailerForce / 21000.0) < 1e-9 &&
+            result.Cars[1].BrakeDecelerationMps2 >
+                result.Cars[0].BrakeDecelerationMps2,
+            "per-car brake deceleration did not reflect the actual car mass");
+        Assert(Math.Abs(result.TotalPneumaticBrakeForceN -
+                expectedMotorForce - expectedTrailerForce) < 1e-6 &&
+            Math.Abs(result.TotalEffectiveInertialMassKg - 65000.0) < 1e-6 &&
+            Math.Abs(result.EquivalentBrakeDecelerationMps2 -
+                (expectedMotorForce + expectedTrailerForce) / 65000.0) < 1e-9,
+            "aggregate brake force or equivalent deceleration did not match the per-car sum");
+
+        var smee = new BveAirBrakeConfiguration
+        {
+            Type = BveAirBrakeType.Smee,
+            BrakeNotchCount = 2,
+            MaximumPressurePa = 200000.0,
+            SapBcRatio = 1.0,
+            SapBcOffsetPa = 0.0,
+            LeverDelaySeconds = 0.0,
+            SapApplySpeed = 1000.0,
+            SapReleaseSpeed = 1000.0,
+            BcApplySpeed = 1000.0,
+            BcReleaseSpeed = 1000.0,
+            BcApplyStartPa = 0.0,
+            BcApplyStopPa = 0.0,
+            BcReleaseStartPa = 0.0,
+            BcReleaseStopPa = 0.0,
+            BlendMode = BveAirBrakeBlendMode.AirSupplement,
+            BlendMaximumPressurePa = 200000.0,
+            BlendInitialPressurePa = 0.0,
+            RegenerationLimitKph = 5.0,
+            AirSupplementShoeFriction = 0.18,
+            BrakePistonAreaM2 = 0.4
+        };
+        state = BveAirBrakeConsistModel.CreateInitialState(
+            smee, layout.Cars.Count, layout.CarLengthM, 180.0);
+        Assert(state != null, "per-car Smee pressure states could not be initialized");
+        for (int i = 0; i < 30; i++)
+        {
+            Assert(BveAirBrakeConsistModel.TryStep(
+                smee, state, 2, false, 1000.0, 60.0, 0.05, layout,
+                out BveAirBrakeConsistPressureState smeeNext,
+                out result, out diagnostic),
+                "M-car-only electric brake blending failed: " + diagnostic);
+            state = smeeNext;
+        }
+        Assert(result.Cars[0].ElectricBrakeForceN > 999.0 &&
+            result.Cars[1].ElectricBrakeForceN < 1e-9 &&
+            state.Cars[0].BrakeCylinderPressurePa <
+                state.Cars[1].BrakeCylinderPressurePa &&
+            Math.Abs(result.Cars[0].BrakePistonAreaM2 - 0.4) < 1e-9 &&
+            result.Cars[0].ShoeFrictionCoefficient > 0.0,
+            "electric-brake blending was not assigned to powered cars or did not change their BC target");
+
+        var vehicleController = new BveVehicleRuntimeController();
+        var railStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 100.0 }
+        };
+        BveTrackRailGeometry rail;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, railStates, 10.0, out rail),
+            "per-car brake controller reference rail could not be built");
+        Assert(vehicleController.Initialize(
+            new UnityEngine.GameObject("Per-car brake mass test"),
+            rail, 0.0, new BveVehicleMotionConfig()),
+            "per-car brake controller initialization failed");
+        vehicleController.SetConsistLayout(layout);
+        Assert(Math.Abs(vehicleController.MotionConfig.MassKg - 65000.0) < 1e-6,
+            "vehicle motion model was not synchronized with consist effective inertial mass");
     }
 
     private static void TestAirBrakePressureWaveLeakAndEmergencyValve()

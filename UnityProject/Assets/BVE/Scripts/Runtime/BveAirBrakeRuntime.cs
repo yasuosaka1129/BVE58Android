@@ -258,7 +258,15 @@ public sealed class BveAirBrakePressureState
 
 public sealed class BveAirBrakeStepResult
 {
+    public int CarIndex = -1;
+    public double BrakeCylinderPressurePa;
+    public double BrakePistonAreaM2;
+    public double ShoeFrictionCoefficient;
+    public double PerCarPneumaticBrakeForceN;
     public double PneumaticBrakeForceN;
+    public double ElectricBrakeForceN;
+    public double EffectiveInertialMassKg;
+    public double BrakeDecelerationMps2;
     public int AppliedBrakeNotch;
     public bool CompressorRunning;
 }
@@ -762,9 +770,13 @@ public static class BveAirBrakeModel
         double shoeFriction = CalculateShoeFriction(
             speedKph, config.BrakeShoeFrictionA,
             config.BrakeShoeFrictionB, config.BrakeShoeFrictionC);
-        double force = next.BrakeCylinderPressurePa *
-            config.BrakePistonAreaM2 * shoeFriction * carCount;
-        if (!BveAirBrakeConfiguration.IsFinite(force) || force < 0.0)
+        // PistonArea is the equivalent receiving area for one car.
+        // The consist runtime calls this with carCount=1 and sums each car.
+        double perCarForce = next.BrakeCylinderPressurePa *
+            config.BrakePistonAreaM2 * shoeFriction;
+        double force = perCarForce * carCount;
+        if (!BveAirBrakeConfiguration.IsFinite(force) || force < 0.0 ||
+            !BveAirBrakeConfiguration.IsFinite(perCarForce))
         {
             next = null;
             diagnostic = "空気ブレーキの制動力計算結果が不正です。";
@@ -773,6 +785,10 @@ public static class BveAirBrakeModel
 
         result = new BveAirBrakeStepResult
         {
+            BrakeCylinderPressurePa = next.BrakeCylinderPressurePa,
+            BrakePistonAreaM2 = config.BrakePistonAreaM2,
+            ShoeFrictionCoefficient = shoeFriction,
+            PerCarPneumaticBrakeForceN = perCarForce,
             PneumaticBrakeForceN = force,
             AppliedBrakeNotch = next.AppliedBrakeNotch,
             CompressorRunning = next.CompressorRunning

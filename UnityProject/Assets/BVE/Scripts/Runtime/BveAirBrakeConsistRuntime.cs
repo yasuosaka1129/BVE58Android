@@ -49,6 +49,8 @@ public sealed class BveAirBrakeConsistStepResult
 {
     public BveAirBrakeStepResult[] Cars;
     public double TotalPneumaticBrakeForceN;
+    public double TotalEffectiveInertialMassKg;
+    public double EquivalentBrakeDecelerationMps2;
     public double MaximumCommandPropagationDelaySeconds;
     public int ActiveCarCount;
 }
@@ -121,6 +123,25 @@ public static class BveAirBrakeConsistModel
         out BveAirBrakeConsistStepResult result,
         out string diagnostic)
     {
+        return TryStep(
+            configuration, current, requestedBrakeNotch, emergency,
+            electricBrakeForceN, speedKph, deltaTimeSeconds, null,
+            out next, out result, out diagnostic);
+    }
+
+    public static bool TryStep(
+        BveAirBrakeConfiguration configuration,
+        BveAirBrakeConsistPressureState current,
+        int requestedBrakeNotch,
+        bool emergency,
+        double electricBrakeForceN,
+        double speedKph,
+        double deltaTimeSeconds,
+        BveVehicleConsistLayout consistLayout,
+        out BveAirBrakeConsistPressureState next,
+        out BveAirBrakeConsistStepResult result,
+        out string diagnostic)
+    {
         next = null;
         result = null;
         diagnostic = string.Empty;
@@ -130,6 +151,15 @@ public static class BveAirBrakeConsistModel
         {
             if (string.IsNullOrEmpty(diagnostic))
                 diagnostic = "編成空気ブレーキ設定または車両別圧力状態がありません。";
+            return false;
+        }
+        if (consistLayout != null &&
+            (consistLayout.Cars == null ||
+             consistLayout.Cars.Count != current.Cars.Length ||
+             !BveAirBrakeConfiguration.IsFinite(consistLayout.EffectiveInertialMassKg) ||
+             consistLayout.EffectiveInertialMassKg <= 0.0))
+        {
+            diagnostic = "編成レイアウトと空気ブレーキ対象車両数または実効質量が一致しません。";
             return false;
         }
         if (!BveAirBrakeConfiguration.IsFinite(current.ElapsedSeconds) ||
@@ -234,7 +264,44 @@ public static class BveAirBrakeConsistModel
                 current.PropagationSpeedMps;
         var carResults = new BveAirBrakeStepResult[carCount];
         double totalForce = 0.0;
-        double electricForcePerCar = electricBrakeForceN / carCount;
+        double totalEffectiveInertialMass = 0.0;
+        var electricForceByCar = new double[carCount];
+        if (consistLayout == null)
+        {
+            // Unclassified consists retain the previous equal-share behavior.
+            for (int i = 0; i < carCount; i++)
+                electricForceByCar[i] = electricBrakeForceN / carCount;
+        }
+        else
+        {
+            double motorcarEffectiveMass = 0.0;
+            for (int i = 0; i < carCount; i++)
+            {
+                BveVehicleConsistCar car = consistLayout.Cars[i];
+                if (car == null ||
+                    !BveAirBrakeConfiguration.IsFinite(car.EffectiveInertialMassKg) ||
+                    car.EffectiveInertialMassKg <= 0.0)
+                {
+                    next = null;
+                    diagnostic = "編成内車両の実効慣性質量が不正です。";
+                    return false;
+                }
+                if (car.IsMotorcar)
+                    motorcarEffectiveMass += car.EffectiveInertialMassKg;
+            }
+            // The electric-brake force table is shared only by powered cars.
+            // Mass weighting gives motorcars a consistent deceleration share.
+            if (motorcarEffectiveMass > 0.0)
+            {
+                for (int i = 0; i < carCount; i++)
+                {
+                    BveVehicleConsistCar car = consistLayout.Cars[i];
+                    if (car.IsMotorcar)
+                        electricForceByCar[i] = electricBrakeForceN *
+                            car.EffectiveInertialMassKg / motorcarEffectiveMass;
+                }
+            }
+        }
         BveAirBrakePressureState frontPreview = null;
         BveAirBrakeStepResult frontPreviewResult = null;
 
@@ -246,7 +313,7 @@ public static class BveAirBrakeConsistModel
             if (!BveAirBrakeModel.TryStep(
                 configuration, current.Cars[0],
                 requestedBrakeNotch, emergency,
-                electricForcePerCar, speedKph, 1, deltaTimeSeconds,
+                electricForceByCar[0], speedKph, 1, deltaTimeSeconds,
                 out frontPreview, out frontPreviewResult, out diagnostic))
             {
                 next = null;
@@ -300,7 +367,7 @@ public static class BveAirBrakeConsistModel
                         configuration.BpInitialPressurePa);
                     if (!BveAirBrakeModel.TryStepWithBrakePipePressure(
                         configuration, current.Cars[i],
-                        0, false, electricForcePerCar, speedKph, 1,
+                        0, false, electricForceByCar[i], speedKph, 1,
                         deltaTimeSeconds, deliveredPressure,
                         out carNext, out carResult, out diagnostic))
                     {
@@ -328,7 +395,7 @@ public static class BveAirBrakeConsistModel
                 if (!BveAirBrakeModel.TryStep(
                     configuration, current.Cars[i],
                     deliveredNotch, deliveredEmergency,
-                    electricForcePerCar, speedKph, 1, deltaTimeSeconds,
+                        electricForceByCar[i], speedKph, 1, deltaTimeSeconds,
                     out carNext, out carResult, out diagnostic))
                 {
                     next = null;
@@ -337,6 +404,26 @@ public static class BveAirBrakeConsistModel
                         diagnostic;
                     return false;
                 }
+            }
+            carResult.CarIndex = i;
+            carResult.ElectricBrakeForceN = electricForceByCar[i];
+            if (consistLayout != null)
+            {
+                double effectiveMass =
+                    consistLayout.Cars[i].EffectiveInertialMassKg;
+                carResult.EffectiveInertialMassKg = effectiveMass;
+                carResult.BrakeDecelerationMps2 =
+                    carResult.PerCarPneumaticBrakeForceN / effectiveMass;
+                totalEffectiveInertialMass += effectiveMass;
+            }
+            if (!BveAirBrakeConfiguration.IsFinite(
+                    carResult.BrakeDecelerationMps2) ||
+                carResult.BrakeDecelerationMps2 < 0.0)
+            {
+                next = null;
+                diagnostic = "編成 " + (i + 1) +
+                    " 両目の空気制動減速度が不正です。";
+                return false;
             }
             next.Cars[i] = carNext;
             carResults[i] = carResult;
@@ -357,6 +444,10 @@ public static class BveAirBrakeConsistModel
         {
             Cars = carResults,
             TotalPneumaticBrakeForceN = totalForce,
+            TotalEffectiveInertialMassKg = totalEffectiveInertialMass,
+            EquivalentBrakeDecelerationMps2 =
+                totalEffectiveInertialMass > 0.0
+                    ? totalForce / totalEffectiveInertialMass : 0.0,
             MaximumCommandPropagationDelaySeconds = maximumDelay,
             ActiveCarCount = carCount
         };

@@ -28,6 +28,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public BveAirBrakeConfiguration AirBrakeConfiguration { get; private set; }
     public BveAirBrakePressureState AirBrakePressureState { get; private set; }
     public BveAirBrakeConsistPressureState AirBrakeConsistPressureState { get; private set; }
+    public BveAirBrakeConsistStepResult AirBrakeConsistTelemetry { get; private set; }
     public double AirBrakeMaximumPropagationDelaySeconds { get; private set; }
     public double PneumaticBrakeForceN { get; private set; }
     public int AirBrakeCarCount { get; private set; }
@@ -411,6 +412,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         AirBrakeConfiguration = null;
         AirBrakePressureState = null;
         AirBrakeConsistPressureState = null;
+        AirBrakeConsistTelemetry = null;
         AirBrakeMaximumPropagationDelaySeconds = 0.0;
         PneumaticBrakeForceN = 0.0;
         AirBrakeCarCount = 1;
@@ -500,10 +502,30 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             carIndex, subject, out pressureKPa);
     }
 
+    public bool TryGetAirBrakeCarBrakeTelemetry(
+        int carIndex, out BveAirBrakeStepResult telemetry)
+    {
+        telemetry = null;
+        if (AirBrakeConsistTelemetry == null ||
+            AirBrakeConsistTelemetry.Cars == null ||
+            carIndex < 0 || carIndex >= AirBrakeConsistTelemetry.Cars.Length)
+            return false;
+        telemetry = AirBrakeConsistTelemetry.Cars[carIndex];
+        return telemetry != null;
+    }
+
     /// <summary>Sets optional parsed consist geometry for car and passenger placement.</summary>
     public void SetConsistLayout(BveVehicleConsistLayout layout)
     {
         ConsistLayout = layout;
+        if (layout != null && MotionConfig != null &&
+            BveAirBrakeConfiguration.IsFinite(layout.EffectiveInertialMassKg) &&
+            layout.EffectiveInertialMassKg > 0.0)
+        {
+            // Dynamics inertia factors represent rotating mass. Motion and
+            // per-car brake telemetry use the same effective-mass basis.
+            MotionConfig.MassKg = layout.EffectiveInertialMassKg;
+        }
         // The world launcher attaches the aggregate consist metadata after
         // creating the train controller. Rebuild the not-yet-stepped brake
         // state with the real car length so rear-car command timing is correct.
@@ -727,7 +749,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
                 effectiveBrakeNotch, atsBrakeOverride,
                 electricBrakeForceN,
                 Math.Abs(MotionState.SpeedMps) * 3.6,
-                deltaTimeSeconds,
+                deltaTimeSeconds, ConsistLayout,
                 out nextAirBrakeConsistState, out nextAirBrakeConsistResult,
                 out diagnostic))
                 return false;
@@ -800,6 +822,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         if (AirBrakeConfiguration != null)
         {
             AirBrakeConsistPressureState = nextAirBrakeConsistState;
+            AirBrakeConsistTelemetry = nextAirBrakeConsistResult;
             AirBrakePressureState = nextAirBrakeConsistState.Cars[0];
             AirBrakeMaximumPropagationDelaySeconds =
                 nextAirBrakeConsistResult.MaximumCommandPropagationDelaySeconds;
