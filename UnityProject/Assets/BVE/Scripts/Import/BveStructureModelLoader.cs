@@ -767,6 +767,104 @@ public static class BveStructureModelLoader
             {
                 var one = new BveStructureLoadCatalog();
                 BveStructureLoadDeclaration item = pair.Value;
+
+                // Read the asset through the scenario provider on the Unity
+                // thread, then move expensive CPU-only decoding/tokenizing to
+                // a worker for larger files. Unity objects remain main-thread only.
+                string resolvedModelPath = null;
+                byte[] modelBytes = null;
+                string preparseError = string.Empty;
+                if (item != null)
+                {
+                    BveAssetReferenceResult modelReference =
+                        BveAssetReferenceResolver.Resolve(
+                            item.SourcePath, item.ModelPath, availablePaths);
+                    if (modelReference != null && modelReference.Exists)
+                    {
+                        resolvedModelPath = modelReference.ResolvedPath;
+                        if (!parsedModels.ContainsKey(resolvedModelPath))
+                        {
+                            try
+                            {
+                                IBveScenarioFileSizeProvider sizeProvider =
+                                    scenarioTree as IBveScenarioFileSizeProvider;
+                                long modelSize;
+                                if (sizeProvider != null &&
+                                    sizeProvider.TryGetFileSize(resolvedModelPath, out modelSize) &&
+                                    (modelSize <= 0 || modelSize > MaxModelFileBytes))
+                                    throw new InvalidOperationException(
+                                        "モデルファイルのサイズが対応範囲外です（1 byte～64 MB）。");
+                                modelBytes = scenarioTree.ReadAllBytes(resolvedModelPath);
+                                if (modelBytes == null || modelBytes.Length == 0 ||
+                                    modelBytes.Length > MaxModelFileBytes)
+                                    throw new InvalidOperationException(
+                                        "モデルファイルのサイズが対応範囲外です（1 byte～64 MB）。");
+                            }
+                            catch (Exception ex)
+                            {
+                                preparseError = ex.Message;
+                            }
+                        }
+                    }
+                }
+
+                if (string.IsNullOrEmpty(preparseError) &&
+                    modelBytes != null && resolvedModelPath != null)
+                {
+                    BveXModel parsedModel = null;
+                    if (modelBytes.Length >= AsyncParseThresholdBytes)
+                    {
+                        Task<BveXModel> parseTask = null;
+                        try
+                        {
+                            parseTask = Task.Run(() => BveXModelParser.Parse(modelBytes));
+                        }
+                        catch (Exception ex)
+                        {
+                            preparseError = ex.Message;
+                        }
+
+                        // This yield is deliberately outside try/catch: the
+                        // coroutine can now render progress while parsing runs.
+                        while (parseTask != null && !parseTask.IsCompleted)
+                            yield return null;
+                        if (parseTask != null)
+                        {
+                            if (parseTask.Status == TaskStatus.RanToCompletion)
+                                parsedModel = parseTask.Result;
+                            else
+                                preparseError = parseTask.Exception == null
+                                    ? "バックグラウンド解析が完了しませんでした。"
+                                    : parseTask.Exception.GetBaseException().Message;
+                        }
+                    }
+                    else
+                    {
+                        try
+                        {
+                            parsedModel = BveXModelParser.Parse(modelBytes);
+                        }
+                        catch (Exception ex)
+                        {
+                            preparseError = ex.Message;
+                        }
+                    }
+                    if (parsedModel != null && string.IsNullOrEmpty(preparseError))
+                        parsedModels[resolvedModelPath] = parsedModel;
+                    else if (string.IsNullOrEmpty(preparseError))
+                        preparseError = "Xモデルの解析結果がありません。";
+                }
+
+                if (!string.IsNullOrEmpty(preparseError))
+                {
+                    result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                        ") のモデル読み込みに失敗しました: " + preparseError);
+                    completedCount++;
+                    progress(completedCount, total);
+                    yield return null;
+                    continue;
+                }
+
                 one.Declarations[pair.Key] = item == null ? null :
                     new BveStructureLoadDeclaration
                     {
@@ -777,7 +875,7 @@ public static class BveStructureModelLoader
                 BveStructureModelLoadResult part = null;
                 try
                 {
-                    part = Load(one, scenarioTree, availablePaths);
+                    part = Load(one, scenarioTree, availablePaths, parsedModels);
                 }
                 catch (Exception ex)
                 {
