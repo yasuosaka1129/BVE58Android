@@ -4061,10 +4061,12 @@ internal static class Program
             "0; .Repeater['Sleepers'].Begin0('0', 3, 5, 10, 'SleeperA', 'SleeperB')\n" +
             "35; .Repeater['Sleepers'].End()\n" +
             "40; .Repeater['Fence'].Begin('Right', 1, 2, 0, 0, 0, 0, 3, 20, 10, 'Fence')\n" +
-            "60; .Repeater['Fence'].End()\n");
+            "60; .Repeater['Fence'].End()\\n" +
+            "43; .Repeater['Late'].Begin0(, 3, 20, 10, 'FenceA', 'FenceB')\\n" +
+            "66; .Repeater['Late'].End()\\n");
         BveStructurePlacementCatalog repeaterPlacements =
             BveStructurePlacementParser.ParseDocument(repeaterRoute);
-        Assert(repeaterPlacements.Placements.Count == 7,
+        Assert(repeaterPlacements.Placements.Count == 9,
             "Repeater Begin/End did not expand each interval into placements: " +
             repeaterPlacements.Placements.Count + " / " +
             string.Join(" | ", repeaterPlacements.Diagnostics));
@@ -4088,6 +4090,14 @@ internal static class Program
             repeaterPlacements.Placements[4].Y == 2 &&
             repeaterPlacements.Placements[4].Span == 20,
             "Repeater.Begin full form did not preserve track offsets and span");
+
+        Assert(repeaterPlacements.Placements[7].TrackPosition == 50 &&
+            repeaterPlacements.Placements[8].TrackPosition == 60 &&
+            repeaterPlacements.Placements[7].StructureKey == "FenceB" &&
+            repeaterPlacements.Placements[8].StructureKey == "FenceA" &&
+            repeaterPlacements.Placements[7].RailKey == "0",
+            "Repeater placements were not aligned to absolute interval multiples " +
+            "or did not accept an empty main-track key");
 
         BveRouteDocument namedTracksRoute = BveRouteTextParser.Parse(
             "Structures/named-tracks.map",
