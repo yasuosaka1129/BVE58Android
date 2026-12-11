@@ -61,6 +61,7 @@ internal static class Program
             TestVehicleDependencyResolver();
             TestVehicleParametersParser();
             TestAirBrakePressureModel();
+            TestVehicleControllerPneumaticIntegration();
             TestVehicleConsistLayout();
             TestVehicleModelManifest();
             TestVehicleParametersLoader();
@@ -6117,6 +6118,17 @@ internal static class Program
             BcReleaseStopPa = 0.0
         };
         state = BveAirBrakeModel.CreateInitialState(smee);
+        smee.SapApplySpeed = 100.0;
+        Assert(BveAirBrakeModel.TryStep(smee, state, 4, false,
+            0.0, 20.0, 1, 0.05,
+            out BveAirBrakePressureState firstSmeeStep,
+            out step, out diagnostic) &&
+            firstSmeeStep.StraightAirPipePressurePa > 0.0 &&
+            firstSmeeStep.StraightAirPipePressurePa < smee.SapBcOffsetPa &&
+            firstSmeeStep.BrakeCylinderPressurePa == 0.0,
+            "Smee BC began applying before the measured SAP pressure crossed SapBcOffset");
+        state = firstSmeeStep;
+        smee.SapApplySpeed = 1000.0;
         for (int i = 0; i < 80; i++)
         {
             Assert(BveAirBrakeModel.TryStep(smee, state, 4, false,
@@ -6156,6 +6168,18 @@ internal static class Program
             BcReleaseStopPa = 0.0
         };
         state = BveAirBrakeModel.CreateInitialState(automaticConfig);
+        automaticConfig.BpReleaseSpeed = 100.0;
+        Assert(BveAirBrakeModel.TryStep(automaticConfig, state, 4, false,
+            0.0, 40.0, 1, 0.05,
+            out BveAirBrakePressureState firstClStep,
+            out step, out diagnostic) &&
+            firstClStep.EquilibriumReservoirPressurePa <
+                state.EquilibriumReservoirPressurePa &&
+            firstClStep.BrakePipePressurePa < state.BrakePipePressurePa &&
+            firstClStep.BrakeCylinderPressurePa < 10000.0,
+            "Cl BC did not follow the measured BP reduction through the pressure regulator");
+        state = firstClStep;
+        automaticConfig.BpReleaseSpeed = 1000.0;
         for (int i = 0; i < 100; i++)
         {
             Assert(BveAirBrakeModel.TryStep(automaticConfig, state, 4, false,
@@ -6222,6 +6246,73 @@ internal static class Program
             Math.Abs(BveAirBrakeModel.CalculateShoeFriction(
                 60.0, 0.26, 0.01, 0.025) - 0.1664) < 1e-9,
             "Vehicle Parameters shoe-friction curve was not evaluated correctly");
+    }
+
+    private static void TestVehicleControllerPneumaticIntegration()
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 100.0 },
+            new BveRailState { TrackPosition = 200.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, states, 10.0, out geometry),
+            "air-brake controller reference rail was rejected");
+
+        var vehicleObject = new UnityEngine.GameObject("Air Brake Vehicle");
+        var controller = new BveVehicleRuntimeController();
+        var motionConfig = new BveVehicleMotionConfig
+        {
+            MassKg = 30000.0,
+            MaximumTractiveEffortN = 90000.0,
+            MaximumBrakeDecelerationMps2 = 1.0,
+            RollingResistanceN = 0.0,
+            AerodynamicDragNPerMpsSquared = 0.0,
+            PowerNotchCount = 5,
+            BrakeNotchCount = 8
+        };
+        Assert(controller.Initialize(vehicleObject, geometry, 100.0, motionConfig),
+            "air-brake vehicle controller initialization failed");
+
+        var airBrake = new BveAirBrakeConfiguration
+        {
+            Type = BveAirBrakeType.Ecb,
+            BrakeNotchCount = 8,
+            MaximumPressurePa = 440000.0,
+            LeverDelaySeconds = 0.0,
+            BcApplySpeed = 1000.0,
+            BcReleaseSpeed = 1000.0,
+            BcApplyStartPa = 0.0,
+            BcApplyStopPa = 0.0,
+            BcReleaseStartPa = 0.0,
+            BcReleaseStopPa = 0.0
+        };
+        string diagnostic;
+        Assert(controller.ConfigureAirBrakeSystem(
+            airBrake, 1, out diagnostic),
+            "vehicle controller rejected a valid pneumatic brake system: " + diagnostic);
+        controller.SetController(5, 0, 1);
+        for (int i = 0; i < 20; i++)
+            Assert(controller.Step(0.05, out diagnostic),
+                "air-brake integration acceleration step failed: " + diagnostic);
+        double speedBeforeBrake = controller.MotionState.SpeedMps;
+        Assert(speedBeforeBrake > 0.5,
+            "vehicle did not accelerate before the pneumatic braking test");
+
+        controller.SetController(0, 8, 1);
+        for (int i = 0; i < 60; i++)
+            Assert(controller.Step(0.05, out diagnostic),
+                "pneumatic braking motion step failed: " + diagnostic);
+        Assert(controller.MotionState.SpeedMps < speedBeforeBrake &&
+            controller.PneumaticBrakeForceN > 1000.0 &&
+            controller.TryGetAirBrakePressureKPa("bc", out double cylinderKPa) &&
+            cylinderKPa > 0.0 &&
+            controller.TryGetAirBrakePressureKPa("mr", out double reservoirKPa) &&
+            reservoirKPa < 800.0,
+            "pneumatic BC pressure did not feed braking force and the vehicle's motion step");
+        Assert(!controller.TryGetAirBrakePressureKPa("sap", out double inactiveSap),
+            "Ecb exposed an inactive straight-air pipe as live telemetry");
     }
 
     private static void TestVehicleConsistLayout()
