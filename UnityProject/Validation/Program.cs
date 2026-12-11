@@ -2803,16 +2803,37 @@ internal static class Program
 
         UnityEngine.Mesh mesh;
         string diagnostic;
+        const float railHeadWidth = 0.07f;
         Assert(BveTrackRibbonMeshBuilder.TryBuild(
-            geometry, 1.067f, 0.07f, out mesh, out diagnostic),
-            "valid rail geometry was not converted to a render mesh: " + diagnostic);
-        Assert(mesh != null && mesh.Vertices.Count == geometry.Samples.Count * 4,
-            "track ribbon mesh vertex count is incorrect");
-        Assert(mesh.subMeshCount == 1 && mesh.SubmeshTriangles[0].Count == 24,
-            "two rail strips were not triangulated across all samples");
+            geometry, 1.067f, railHeadWidth, out mesh, out diagnostic),
+            "valid rail geometry was not converted to a profiled render mesh: " + diagnostic);
+        int expectedVertices = geometry.Samples.Count * 24;
+        int expectedTriangles = (geometry.Samples.Count - 1) * 144;
+        Assert(mesh != null && mesh.Vertices.Count == expectedVertices,
+            "profiled rail mesh does not contain 12 cross-section points for each of two rails at every sample");
+        Assert(mesh.subMeshCount == 1 &&
+            mesh.SubmeshTriangles[0].Count == expectedTriangles,
+            "rail-head, web and foot cross-sections were not connected into continuous faces");
+        Assert(mesh.Uvs.Count == mesh.Vertices.Count,
+            "profiled rails did not provide UV coordinates for every cross-section point");
+
+        float headWidth = (mesh.Vertices[6] - mesh.Vertices[5]).magnitude;
+        float footWidth = (mesh.Vertices[11] - mesh.Vertices[0]).magnitude;
+        float railCenterSeparation =
+            (mesh.Vertices[12] - mesh.Vertices[0]).magnitude;
+        Assert(Math.Abs(headWidth - railHeadWidth) < 1e-5f &&
+            footWidth > headWidth &&
+            Math.Abs(railCenterSeparation - (float)geometry.Samples[0].Gauge) < 1e-4f,
+            "rail cross-section did not create a narrow head, wider foot and gauge-correct two-rail spacing");
+        Assert(Math.Abs(mesh.Vertices[5].y -
+                ((float)geometry.Samples[0].Position.Y + 0.16f)) < 1e-5f &&
+            mesh.Vertices[0].y < mesh.Vertices[5].y,
+            "rail head and foot heights were not extruded around the rail alignment");
+        Assert(Math.Abs(mesh.Uvs[mesh.Uvs.Count - 1].y - 2f) < 1e-5f,
+            "rail longitudinal UVs did not repeat once per ten metres");
 
         Assert(!BveTrackRibbonMeshBuilder.TryBuild(
-            geometry, 0f, 0.07f, out mesh, out diagnostic) &&
+            geometry, 0f, railHeadWidth, out mesh, out diagnostic) &&
             mesh == null && !string.IsNullOrEmpty(diagnostic),
             "invalid gauge was accepted by the track mesh builder");
 
@@ -2820,7 +2841,7 @@ internal static class Program
         geometry.Samples[0].Normal = new BveRouteVector3(
             double.NaN, originalNormal.Y, originalNormal.Z);
         Assert(!BveTrackRibbonMeshBuilder.TryBuild(
-            geometry, 1.067f, 0.07f, out mesh, out diagnostic) &&
+            geometry, 1.067f, railHeadWidth, out mesh, out diagnostic) &&
             mesh == null && diagnostic.Contains("方向ベクトル"),
             "non-finite rail normal was accepted by the track mesh builder");
         geometry.Samples[0].Normal = originalNormal;
@@ -2828,7 +2849,7 @@ internal static class Program
         BveRouteVector3 originalBinormal = geometry.Samples[0].Binormal;
         geometry.Samples[0].Binormal = new BveRouteVector3(0.0, 0.0, 0.0);
         Assert(!BveTrackRibbonMeshBuilder.TryBuild(
-            geometry, 1.067f, 0.07f, out mesh, out diagnostic) &&
+            geometry, 1.067f, railHeadWidth, out mesh, out diagnostic) &&
             mesh == null && diagnostic.Contains("ゼロ"),
             "zero rail binormal was accepted by the track mesh builder");
         geometry.Samples[0].Binormal = originalBinormal;
@@ -2837,7 +2858,7 @@ internal static class Program
         geometry.Samples[0].Position = new BveRouteVector3(
             1e100, originalPosition.Y, originalPosition.Z);
         Assert(!BveTrackRibbonMeshBuilder.TryBuild(
-            geometry, 1.067f, 0.07f, out mesh, out diagnostic) &&
+            geometry, 1.067f, railHeadWidth, out mesh, out diagnostic) &&
             mesh == null && diagnostic.Contains("floatで表現できない"),
             "out-of-range double rail position was accepted by Unity mesh builder");
         geometry.Samples[0].Position = originalPosition;
@@ -2845,13 +2866,13 @@ internal static class Program
         double originalTrackPosition = geometry.Samples[0].TrackPosition;
         geometry.Samples[0].TrackPosition = 1e100;
         Assert(!BveTrackRibbonMeshBuilder.TryBuild(
-            geometry, 1.067f, 0.07f, out mesh, out diagnostic) &&
+            geometry, 1.067f, railHeadWidth, out mesh, out diagnostic) &&
             mesh == null && diagnostic.Contains("floatで表現できない"),
-            "out-of-range track distance was accepted for Unity UV conversion");
+            "out-of-range track distance was accepted for rail UV conversion");
         geometry.Samples[0].TrackPosition = originalTrackPosition;
 
         Assert(BveTrackRibbonMeshBuilder.TryBuild(
-            geometry, 1.067f, 0.07f, out mesh, out diagnostic),
+            geometry, 1.067f, railHeadWidth, out mesh, out diagnostic),
             "restored valid rail frame could not be rendered: " + diagnostic);
     }
 
