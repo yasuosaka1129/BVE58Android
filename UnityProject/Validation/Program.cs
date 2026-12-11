@@ -3533,6 +3533,27 @@ internal static class Program
             parsed.Entries["bridge"].ModelPath == "models/bridge, upper.x",
             "BVE 5.8 structure list entries, quoted commas or comments were not parsed");
 
+        // An included Map keeps its own source path. Structure.Load resolves the
+        // list relative to that Map, then each list entry resolves relative to
+        // the Structure List file rather than the original top-level Map.
+        var includedAssetPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Routes/parts/Structures/List.txt",
+            "Routes/parts/Structures/models/platform.x"
+        };
+        BveAssetReferenceResult includedList = BveAssetReferenceResolver.Resolve(
+            "Routes/parts/objects.map", "Structures/List.txt", includedAssetPaths);
+        Assert(includedList.Exists &&
+            includedList.ResolvedPath == "Routes/parts/Structures/List.txt",
+            "Structure.Load list path was not resolved relative to the included Map");
+        BveAssetReferenceResult listedModel = BveAssetReferenceResolver.Resolve(
+            includedList.ResolvedPath,
+            parsed.Entries["platform"].ModelPath,
+            includedAssetPaths);
+        Assert(listedModel.Exists &&
+            listedModel.ResolvedPath == "Routes/parts/Structures/models/platform.x",
+            "Structure List model path was not resolved relative to the list file");
+
         BveStructureListDocument invalid = BveStructureListParser.Parse(
             "Routes/Structures/invalid.txt",
             "BveTs Structure List 2.00:UTF-8\n" +
