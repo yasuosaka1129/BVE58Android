@@ -5355,6 +5355,17 @@ internal static class Program
             BveVehicleFileLoader.Load(tree, "Sample/Vehicle/Missing.txt");
         Assert(missing.Diagnostics.Count > 0,
             "missing Vehicle.txt did not produce a diagnostic");
+
+        var selectiveTree = new SelectiveInMemoryScenarioTree();
+        selectiveTree.Add("Vehicle/Vehicle.txt",
+            "BveTs Vehicle 2.00:utf-8\nPerformanceCurve = curves/performance.txt\n");
+        selectiveTree.Add("Vehicle/curves/performance.txt", "performance");
+        BveVehicleFileDocument selectiveLoaded =
+            BveVehicleFileLoader.Load(selectiveTree, "Vehicle/Vehicle.txt");
+        Assert(selectiveLoaded.Get("PerformanceCurve").Exists &&
+            selectiveTree.RecursiveEnumerationCount == 0 &&
+            selectiveTree.ExistenceChecks > 0,
+            "Vehicle.txt loader recursively enumerated a selective Scenarios tree");
     }
 
     private static void TestVehicleDependencyResolver()
@@ -5721,6 +5732,26 @@ internal static class Program
         Assert(invalid.Diagnostics.Count > 0 &&
             !invalid.ResolvedReferences.ContainsKey("Power.Force"),
             "performance loader accepted a reference outside the Scenarios root");
+
+        var selectiveTree = new SelectiveInMemoryScenarioTree();
+        selectiveTree.Add("Vehicle/performance/curve.txt",
+            "[Power]\nForce = power/force.csv\nCurrent = power/current.csv\n" +
+            "[Brake]\nForce = brake/force.csv\nCurrent = brake/current.csv\n");
+        selectiveTree.Add("Vehicle/performance/power/force.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,90000\n");
+        selectiveTree.Add("Vehicle/performance/power/current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,900\n");
+        selectiveTree.Add("Vehicle/performance/brake/force.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,80000\n");
+        selectiveTree.Add("Vehicle/performance/brake/current.csv",
+            "BveTs Vehicle Performance Table 2.01:utf-8\n0,700\n");
+        BveVehiclePerformanceLoader.Result selectiveLoaded =
+            BveVehiclePerformanceLoader.Load(
+                selectiveTree, "Vehicle/performance/curve.txt");
+        Assert(selectiveLoaded.Tables.Count == 4 &&
+            selectiveTree.RecursiveEnumerationCount == 0 &&
+            selectiveTree.ExistenceChecks >= 4,
+            "performance loader recursively enumerated a selective Scenarios tree");
     }
 
     private static void TestVehicleSoundConfigParser()
