@@ -222,7 +222,7 @@ public static class BveScenarioWorldLauncher
                 yield break;
         }
 
-        progress("Vehicle・性能データを読み込み", 60f);
+        progress("Vehicle.txtを読み込み", 60f);
         yield return null;
 
         // Read the selected Vehicle.txt only after the route has rendered.
@@ -234,6 +234,8 @@ public static class BveScenarioWorldLauncher
             if (result.Vehicle != null)
                 result.Diagnostics.AddRange(result.Vehicle.Diagnostics);
 
+            progress("車両性能テーブルを読み込み", 63f);
+            yield return null;
             BveVehicleFileReference performanceReference =
                 result.Vehicle == null ? null : result.Vehicle.Get("PerformanceCurve");
             if (performanceReference != null && performanceReference.Exists)
@@ -244,6 +246,8 @@ public static class BveScenarioWorldLauncher
                     result.Diagnostics.AddRange(result.VehiclePerformance.Diagnostics);
             }
 
+            progress("車両Parametersを読み込み", 66f);
+            yield return null;
             BveVehicleFileReference parametersReference =
                 result.Vehicle == null ? null : result.Vehicle.Get("Parameters");
             if (parametersReference != null && parametersReference.Exists)
@@ -262,6 +266,8 @@ public static class BveScenarioWorldLauncher
                 }
             }
 
+            progress("運転台パネル設定を読み込み", 69f);
+            yield return null;
             BveVehicleFileReference panelReference =
                 result.Vehicle == null ? null : result.Vehicle.Get("Panel");
             if (panelReference != null && panelReference.Exists)
@@ -277,6 +283,8 @@ public static class BveScenarioWorldLauncher
                 }
             }
 
+            progress("車両サウンド設定を読み込み", 71f);
+            yield return null;
             BveVehicleFileReference soundReference =
                 result.Vehicle == null ? null : result.Vehicle.Get("Sound");
             if (soundReference != null && soundReference.Exists)
