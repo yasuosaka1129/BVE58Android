@@ -1377,7 +1377,8 @@ internal static class Program
 
         BveRouteDocument stillUnsupportedDocument = BveRouteTextParser.Parse(
             "still-unsupported-route-command.map",
-            "BveTs Map 2.02:utf-8\\n0; .Background(1)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Rail(0).Curve(0); .Background(1)\n");
         BveRouteTrackStateResult stillUnsupportedResult =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(stillUnsupportedDocument));
