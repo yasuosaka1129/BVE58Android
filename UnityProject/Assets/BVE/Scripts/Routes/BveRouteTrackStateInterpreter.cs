@@ -733,6 +733,9 @@ public static class BveRouteTrackStateInterpreter
     private static bool IsHandledByDedicatedRouteParser(string commandName)
     {
         if (string.IsNullOrEmpty(commandName)) return false;
+        if (commandName.StartsWith("Station[",
+            StringComparison.OrdinalIgnoreCase))
+            return true;
 
         if (string.Equals(commandName, "Structure.Load",
                 StringComparison.OrdinalIgnoreCase) ||
@@ -742,6 +745,8 @@ public static class BveRouteTrackStateInterpreter
             string.Equals(commandName, "Structure.FreeObj",
                 StringComparison.OrdinalIgnoreCase) ||
             string.Equals(commandName, "Signal.Load",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(commandName, "Station.Load",
                 StringComparison.OrdinalIgnoreCase) ||
             string.Equals(commandName, "Beacon.Put",
                 StringComparison.OrdinalIgnoreCase) ||
