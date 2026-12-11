@@ -207,6 +207,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private void LoadPanel2Textures(IBveScenarioTree scenarioTree)
     {
         panelTextures.Clear();
+        panelTextureDiagnostic = string.Empty;
         for (int i = 0; i < ownedPanelTextures.Count; i++)
             if (ownedPanelTextures[i] != null)
                 UnityEngine.Object.Destroy(ownedPanelTextures[i]);
@@ -658,14 +659,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 (element.LastAngle - element.InitialAngle) * ratio;
             if (element.HasNaturalFrequency && element.HasDampingRatio)
             {
-                double omega = element.NaturalFrequency;
-                if (omega <= 0.0) continue;
-                double acceleration = omega * omega *
-                    (targetAngle - needleAngles[i]) -
-                    2.0 * element.DampingRatio * omega *
-                    needleAngularVelocities[i];
-                needleAngularVelocities[i] += acceleration * dt;
-                needleAngles[i] += needleAngularVelocities[i] * dt;
+                IntegrateDampedNeedle(
+                    ref needleAngles[i], ref needleAngularVelocities[i],
+                    targetAngle, element.NaturalFrequency,
+                    element.DampingRatio, dt);
             }
             else
             {
@@ -673,6 +670,94 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 needleAngularVelocities[i] = 0.0;
             }
         }
+    }
+
+    /// <summary>
+    /// Advances a panel needle with the exact solution of a damped
+    /// second-order response over one fixed target interval. This avoids the
+    /// explicit-Euler instability that made high NaturalFreq needles vibrate
+    /// or diverge at mobile frame intervals.
+    /// </summary>
+    internal static bool IntegrateDampedNeedle(
+        ref double angle, ref double angularVelocity, double targetAngle,
+        double naturalFrequency, double dampingRatio, double deltaTimeSeconds)
+    {
+        if (!IsFinitePanelValue(angle) ||
+            !IsFinitePanelValue(angularVelocity) ||
+            !IsFinitePanelValue(targetAngle) ||
+            !IsFinitePanelValue(naturalFrequency) ||
+            !IsFinitePanelValue(dampingRatio) ||
+            !IsFinitePanelValue(deltaTimeSeconds) ||
+            naturalFrequency <= 0.0 || dampingRatio < 0.0 ||
+            deltaTimeSeconds < 0.0)
+            return false;
+        if (deltaTimeSeconds == 0.0)
+            return true;
+
+        double dt = Math.Min(0.05, deltaTimeSeconds);
+        double omega = naturalFrequency;
+        // A corrupt or extreme config should not overflow the trigonometric
+        // and exponential terms or inject NaN into the rendered needle.
+        if (omega > 10000.0 || dampingRatio > 1000.0)
+            return false;
+
+        double displacement = angle - targetAngle;
+        double nextDisplacement;
+        double nextVelocity;
+
+        if (dampingRatio < 1.0 - 1e-8)
+        {
+            double dampedFrequency = omega *
+                Math.Sqrt(1.0 - dampingRatio * dampingRatio);
+            double phase = dampedFrequency * dt;
+            double decay = Math.Exp(-dampingRatio * omega * dt);
+            double sine = Math.Sin(phase);
+            double cosine = Math.Cos(phase);
+            double coefficient = (angularVelocity +
+                dampingRatio * omega * displacement) / dampedFrequency;
+            double wave = displacement * cosine + coefficient * sine;
+            nextDisplacement = decay * wave;
+            nextVelocity = decay * (
+                -dampingRatio * omega * wave +
+                -displacement * dampedFrequency * sine +
+                coefficient * dampedFrequency * cosine);
+        }
+        else if (dampingRatio <= 1.0 + 1e-8)
+        {
+            double coefficient = angularVelocity + omega * displacement;
+            double decay = Math.Exp(-omega * dt);
+            nextDisplacement = decay *
+                (displacement + coefficient * dt);
+            nextVelocity = decay *
+                (angularVelocity - omega * coefficient * dt);
+        }
+        else
+        {
+            double root = Math.Sqrt(dampingRatio * dampingRatio - 1.0);
+            double rateSlow = -omega / (dampingRatio + root);
+            double rateFast = -omega * (dampingRatio + root);
+            double denominator = rateSlow - rateFast;
+            if (Math.Abs(denominator) < 1e-12)
+                return false;
+            double slowCoefficient =
+                (angularVelocity - rateFast * displacement) / denominator;
+            double fastCoefficient =
+                (rateSlow * displacement - angularVelocity) / denominator;
+            double slowDecay = Math.Exp(rateSlow * dt);
+            double fastDecay = Math.Exp(rateFast * dt);
+            nextDisplacement = slowCoefficient * slowDecay +
+                fastCoefficient * fastDecay;
+            nextVelocity = slowCoefficient * rateSlow * slowDecay +
+                fastCoefficient * rateFast * fastDecay;
+        }
+
+        double newAngle = targetAngle + nextDisplacement;
+        if (!IsFinitePanelValue(newAngle) ||
+            !IsFinitePanelValue(nextVelocity))
+            return false;
+        angle = newAngle;
+        angularVelocity = nextVelocity;
+        return true;
     }
 
     internal static bool TryCalculatePanel2ImageLayout(
@@ -906,14 +991,13 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
         double baseValue;
         if (key == "true") baseValue = 1.0;
-        else if (key == "kmph")
+        else if (key == "kmph" || key == "mph" || key == "ms" || key == "acc")
         {
-            baseValue = Math.Abs(controller.MotionState.SpeedMps) * 3.6;
-        }
-        else if (key == "mph")
-        {
-            baseValue = MetersPerSecondToMilesPerHour(
-                Math.Abs(controller.MotionState.SpeedMps));
+            double speedMps = controller.MotionState.SpeedMps;
+            if (!TryGetPanelMotionSubjectValue(key, speedMps,
+                controller.HasMotionTelemetry,
+                controller.LongitudinalAccelerationMps2, out baseValue))
+                return false;
         }
         else if (key == "hour" || key == "min" || key == "sec")
         {
@@ -942,6 +1026,28 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             value = ExtractPanelSubjectDigit(baseValue, digit);
         }
         else value = baseValue;
+        return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    internal static bool TryGetPanelMotionSubjectValue(
+        string subject, double speedMps, bool hasAcceleration,
+        double accelerationMps2, out double value)
+    {
+        value = 0.0;
+        if (double.IsNaN(speedMps) || double.IsInfinity(speedMps) ||
+            double.IsNaN(accelerationMps2) || double.IsInfinity(accelerationMps2))
+            return false;
+
+        string key = (subject ?? string.Empty).Trim().ToLowerInvariant();
+        if (key == "kmph") value = Math.Abs(speedMps) * 3.6;
+        else if (key == "mph") value = MetersPerSecondToMilesPerHour(speedMps);
+        else if (key == "ms") value = Math.Abs(speedMps);
+        else if (key == "acc")
+        {
+            if (!hasAcceleration) return false;
+            value = accelerationMps2;
+        }
+        else return false;
         return !double.IsNaN(value) && !double.IsInfinity(value);
     }
 
@@ -1422,6 +1528,22 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
     }
 
+#endif
+#if UNITY_2021_3_OR_NEWER
+    // Unity 2021+ uses UI Toolkit for the HUD, but the BVE Panel2 artwork is
+    // still a 2D immediate-mode overlay. Keep this renderer enabled so that
+    // the real background, needles, lamps and digital instruments are visible.
+    private void OnGUI()
+    {
+        if (controller == null || controller.MotionState == null || !cabView)
+            return;
+
+        float viewportLeft = UsesLetterboxedWideLayout ? GameplayViewportLeft : 0f;
+        float viewportWidth = UsesLetterboxedWideLayout ? GameplayViewportWidth : Screen.width;
+        GUI.BeginGroup(new Rect(viewportLeft, 0f, viewportWidth, Screen.height));
+        DrawCabInstrumentPanel();
+        GUI.EndGroup();
+    }
 #endif
 
     private static void DrawSideSlideControl(Rect area, string title,
