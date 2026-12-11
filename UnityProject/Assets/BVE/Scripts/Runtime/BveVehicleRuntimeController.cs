@@ -27,6 +27,8 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public BveVehiclePerformanceLoader.Result VehiclePerformance { get; private set; }
     public BveAirBrakeConfiguration AirBrakeConfiguration { get; private set; }
     public BveAirBrakePressureState AirBrakePressureState { get; private set; }
+    public BveAirBrakeConsistPressureState AirBrakeConsistPressureState { get; private set; }
+    public double AirBrakeMaximumPropagationDelaySeconds { get; private set; }
     public double PneumaticBrakeForceN { get; private set; }
     public int AirBrakeCarCount { get; private set; }
     public BveAtsRuntime AtsRuntime { get; private set; }
@@ -408,6 +410,8 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         AudioRuntime = vehicleObject.GetComponent<BVE.Unity.BveVehicleAudioRuntime>();
         AirBrakeConfiguration = null;
         AirBrakePressureState = null;
+        AirBrakeConsistPressureState = null;
+        AirBrakeMaximumPropagationDelaySeconds = 0.0;
         PneumaticBrakeForceN = 0.0;
         AirBrakeCarCount = 1;
         RailGeometry = railGeometry;
@@ -457,16 +461,26 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         if (!configuration.IsValid(out diagnostic))
             return false;
 
-        BveAirBrakePressureState initial =
-            BveAirBrakeModel.CreateInitialState(configuration);
+        double carLengthM = ConsistLayout != null
+            ? ConsistLayout.CarLengthM
+            : BveAirBrakeConsistModel.DefaultCarLengthM;
+        BveAirBrakeConsistPressureState initial =
+            BveAirBrakeConsistModel.CreateInitialState(
+                configuration, carCount, carLengthM,
+                BveAirBrakeConsistModel.DefaultPropagationSpeedMps);
         if (initial == null)
         {
-            diagnostic = "空気ブレーキの初期圧力状態を作成できません。";
+            diagnostic = "車両ごとの空気ブレーキ初期圧力状態を作成できません。";
             return false;
         }
         AirBrakeConfiguration = configuration;
-        AirBrakePressureState = initial;
+        AirBrakeConsistPressureState = initial;
+        AirBrakePressureState = initial.Cars[0];
         AirBrakeCarCount = carCount;
+        AirBrakeMaximumPropagationDelaySeconds =
+            configuration.Type == BveAirBrakeType.Ecb ? 0.0 :
+            Math.Max(0, carCount - 1) * carLengthM /
+                BveAirBrakeConsistModel.DefaultPropagationSpeedMps;
         PneumaticBrakeForceN = 0.0;
         return true;
     }
@@ -476,6 +490,14 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         return BveAirBrakeModel.TryGetPressureKPa(
             AirBrakeConfiguration, AirBrakePressureState,
             subject, out pressureKPa);
+    }
+
+    public bool TryGetAirBrakeCarPressureKPa(
+        int carIndex, string subject, out double pressureKPa)
+    {
+        return BveAirBrakeConsistModel.TryGetCarPressureKPa(
+            AirBrakeConfiguration, AirBrakeConsistPressureState,
+            carIndex, subject, out pressureKPa);
     }
 
     /// <summary>Sets optional parsed consist geometry for car and passenger placement.</summary>
@@ -670,24 +692,25 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
                 return false;
         }
 
-        BveAirBrakePressureState nextAirBrakeState = AirBrakePressureState;
-        BveAirBrakeStepResult nextAirBrakeResult = null;
+        BveAirBrakeConsistPressureState nextAirBrakeConsistState =
+            AirBrakeConsistPressureState;
+        BveAirBrakeConsistStepResult nextAirBrakeConsistResult = null;
         double pneumaticBrakeForceN = 0.0;
         if (AirBrakeConfiguration != null)
         {
             double electricBrakeForceN = nextBrakeSample == null
                 ? 0.0 : nextBrakeSample.AppliedForceN;
-            if (!BveAirBrakeModel.TryStep(
-                AirBrakeConfiguration, AirBrakePressureState,
+            if (!BveAirBrakeConsistModel.TryStep(
+                AirBrakeConfiguration, AirBrakeConsistPressureState,
                 effectiveBrakeNotch, atsBrakeOverride,
                 electricBrakeForceN,
                 Math.Abs(MotionState.SpeedMps) * 3.6,
-                Math.Max(1, AirBrakeCarCount),
                 deltaTimeSeconds,
-                out nextAirBrakeState, out nextAirBrakeResult,
+                out nextAirBrakeConsistState, out nextAirBrakeConsistResult,
                 out diagnostic))
                 return false;
-            pneumaticBrakeForceN = nextAirBrakeResult.PneumaticBrakeForceN;
+            pneumaticBrakeForceN =
+                nextAirBrakeConsistResult.TotalPneumaticBrakeForceN;
         }
 
         BveVehicleMotionState nextState;
@@ -754,7 +777,10 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         }
         if (AirBrakeConfiguration != null)
         {
-            AirBrakePressureState = nextAirBrakeState;
+            AirBrakeConsistPressureState = nextAirBrakeConsistState;
+            AirBrakePressureState = nextAirBrakeConsistState.Cars[0];
+            AirBrakeMaximumPropagationDelaySeconds =
+                nextAirBrakeConsistResult.MaximumCommandPropagationDelaySeconds;
             PneumaticBrakeForceN = pneumaticBrakeForceN;
         }
         VehicleObject.transform.position = ToUnity(nextPose.Position);

@@ -61,6 +61,7 @@ internal static class Program
             TestVehicleDependencyResolver();
             TestVehicleParametersParser();
             TestAirBrakePressureModel();
+            TestAirBrakeConsistPressurePropagation();
             TestVehicleControllerPneumaticIntegration();
             TestVehicleConsistLayout();
             TestVehicleModelManifest();
@@ -6352,6 +6353,94 @@ internal static class Program
             Math.Abs(BveAirBrakeModel.CalculateShoeFriction(
                 60.0, 0.26, 0.01, 0.025) - 0.1664) < 1e-9,
             "Vehicle Parameters shoe-friction curve was not evaluated correctly");
+    }
+
+    private static void TestAirBrakeConsistPressurePropagation()
+    {
+        var config = new BveAirBrakeConfiguration
+        {
+            Type = BveAirBrakeType.Smee,
+            BrakeNotchCount = 4,
+            MaximumPressurePa = 400000.0,
+            SapBcOffsetPa = 10000.0,
+            SapBcRatio = 1.0,
+            LeverDelaySeconds = 0.0,
+            SapApplySpeed = 1000.0,
+            SapReleaseSpeed = 1000.0,
+            BcApplySpeed = 1000.0,
+            BcReleaseSpeed = 1000.0,
+            BcApplyStartPa = 0.0,
+            BcApplyStopPa = 0.0,
+            BcReleaseStartPa = 0.0,
+            BcReleaseStopPa = 0.0
+        };
+        BveAirBrakeConsistPressureState state =
+            BveAirBrakeConsistModel.CreateInitialState(config, 4, 20.0, 100.0);
+        Assert(state != null && state.Cars.Length == 4,
+            "independent per-car pneumatic states were not created");
+
+        BveAirBrakeConsistStepResult result = null;
+        string diagnostic;
+        for (int i = 0; i < 5; i++)
+        {
+            Assert(BveAirBrakeConsistModel.TryStep(
+                config, state, 4, false, 0.0, 30.0, 0.05,
+                out BveAirBrakeConsistPressureState next,
+                out result, out diagnostic),
+                "front-to-rear pressure command propagation failed: " + diagnostic);
+            state = next;
+        }
+
+        Assert(state.Cars[0].StraightAirPipePressurePa > 0.0 &&
+            state.Cars[3].StraightAirPipePressurePa == 0.0 &&
+            result.MaximumCommandPropagationDelaySeconds > 0.59 &&
+            result.MaximumCommandPropagationDelaySeconds < 0.61,
+            "the rear car received a pneumatic brake command before its propagation delay");
+
+        for (int i = 0; i < 20; i++)
+        {
+            Assert(BveAirBrakeConsistModel.TryStep(
+                config, state, 4, false, 0.0, 30.0, 0.05,
+                out BveAirBrakeConsistPressureState next,
+                out result, out diagnostic),
+                "rear-car pressure update failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.Cars[3].StraightAirPipePressurePa > 0.0 &&
+            state.Cars[0].BrakeCylinderPressurePa > 0.0 &&
+            state.Cars[3].BrakeCylinderPressurePa > 0.0 &&
+            result.TotalPneumaticBrakeForceN > 0.0 &&
+            result.ActiveCarCount == 4,
+            "independent car pressures did not produce summed consist braking force");
+
+        Assert(BveAirBrakeConsistModel.TryGetCarPressureKPa(
+            config, state, 3, "sap", out double tailSapKPa) &&
+            tailSapKPa > 0.0 &&
+            !BveAirBrakeConsistModel.TryGetCarPressureKPa(
+                config, state, 4, "sap", out double invalidKPa),
+            "per-car Panel2 pressure telemetry accepted an invalid car index");
+
+        // An Ecb's electrical brake command is delivered to every car in the
+        // same simulation tick rather than using the pneumatic line delay.
+        var ecb = new BveAirBrakeConfiguration
+        {
+            Type = BveAirBrakeType.Ecb,
+            BrakeNotchCount = 4,
+            MaximumPressurePa = 400000.0,
+            LeverDelaySeconds = 0.0,
+            BcApplySpeed = 1000.0,
+            BcApplyStartPa = 0.0,
+            BcApplyStopPa = 0.0
+        };
+        state = BveAirBrakeConsistModel.CreateInitialState(ecb, 3, 20.0, 100.0);
+        Assert(BveAirBrakeConsistModel.TryStep(
+            ecb, state, 4, false, 0.0, 30.0, 0.05,
+            out BveAirBrakeConsistPressureState ecbNext,
+            out BveAirBrakeConsistStepResult ecbResult, out diagnostic) &&
+            ecbNext.Cars[0].BrakeCylinderPressurePa > 0.0 &&
+            ecbNext.Cars[2].BrakeCylinderPressurePa > 0.0 &&
+            ecbResult.MaximumCommandPropagationDelaySeconds == 0.0,
+            "Ecb electric brake command was incorrectly delayed along the pneumatic consist");
     }
 
     private static void TestVehicleControllerPneumaticIntegration()
