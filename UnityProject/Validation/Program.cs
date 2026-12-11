@@ -1624,6 +1624,26 @@ internal static class Program
             "Structure model loading re-enumerated the Scenarios tree despite a shared path index");
         Assert(loaded != null && !loaded.IsValid,
             "empty Structure catalog unexpectedly produced loaded models");
+
+        tree.Add("Objects/list.txt",
+            "BveTs Structure List 2.00:utf-8\\nplatform,missing-platform.x\\n");
+        paths.Add("Objects/list.txt");
+        var listCatalog = new BveStructureLoadCatalog();
+        listCatalog.StructureLists.Add(new BveStructureListReference
+        {
+            ListPath = "list.txt",
+            SourcePath = "Objects/main.map",
+            LineNumber = 1
+        });
+        BveStructureModelLoadResult firstListLoad =
+            BveStructureModelLoader.Load(listCatalog, tree, paths);
+        BveStructureModelLoadResult secondListLoad =
+            BveStructureModelLoader.Load(listCatalog, tree, paths);
+        Assert(!firstListLoad.IsValid && !secondListLoad.IsValid &&
+            listCatalog.Declarations.Count == 0 &&
+            listCatalog.KeyToIndex.Count == 0 &&
+            listCatalog.StructureLists.Count == 1,
+            "Structure List loading mutated the source catalog or changed repeated-load state");
     }
 
     private static void TestDdsTextureHeader()
