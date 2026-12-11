@@ -40,6 +40,7 @@ internal static class Program
             TestBveDayNightLightingRuntime();
             TestBveRouteTimetableParser();
             TestWorldRuntimeRoutePipeline();
+            TestRouteIncludeExpansion();
             TestScenarioToWorldLaunch();
             TestScenarioScanSkipsOversizedText();
             TestScenarioSessionWorkflow();
@@ -527,6 +528,46 @@ internal static class Program
             dottedSelectorSegments[0].StartsWith(".Track['Right.Side']",
                 StringComparison.Ordinal),
             "period inside a quoted Track selector was treated as a command separator");
+    }
+
+    private static void TestRouteIncludeExpansion()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Routes/main.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "include 'parts/objects.map';\\n" +
+            "300; .Rail(0).Curve(0)\\n");
+        tree.Add("Routes/parts/objects.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Structure.Load('Structures/list.csv')\\n" +
+            "100; .Structure['platform'].Put('Right',0,0,0,0,0,0,0,0)\\n" +
+            "include 'nested/placements.map';\\n");
+        tree.Add("Routes/parts/nested/placements.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "200; .Structure['platform'].Put('Right',1,0,0,0,0,0,0,0)\\n");
+
+        BveRouteLoadResult loaded = BveRouteLoader.Load(
+            new BveScenarioLaunchPlan { RoutePath = "Routes/main.map" }, tree);
+        Assert(loaded.Success && loaded.Document.Commands.Count == 4,
+            "route loader did not expand a nested include into the command stream");
+        Assert(loaded.Document.Commands[0].SourcePath ==
+                "Routes/parts/objects.map" &&
+            loaded.Document.Commands[1].SourcePath ==
+                "Routes/parts/objects.map" &&
+            loaded.Document.Commands[2].SourcePath ==
+                "Routes/parts/nested/placements.map" &&
+            loaded.Document.Commands[3].SourcePath == "Routes/main.map",
+            "included route commands did not retain their original source paths");
+        BveStructureLoadCatalog structures =
+            BveStructureLoadParser.ParseDocument(loaded.Document);
+        BveStructurePlacementCatalog placements =
+            BveStructurePlacementParser.ParseDocument(loaded.Document);
+        Assert(structures.StructureLists.Count == 1 &&
+            structures.StructureLists[0].ListPath == "Structures/list.csv" &&
+            placements.Placements.Count == 2 &&
+            placements.Placements[0].StructureKey == "platform" &&
+            placements.Placements[1].StructureKey == "platform",
+            "Structure.Load or Structure.Put declarations from included maps were lost");
     }
 
     private static void TestBveRouteNumericVariables()
