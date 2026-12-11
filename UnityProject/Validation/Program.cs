@@ -3581,7 +3581,12 @@ internal static class Program
         BveRouteTrackStateResult geometry =
             BveRouteTrackStateInterpreter.Interpret(
                 BveRouteTimelineBuilder.Build(loadedRoute));
-        Assert(geometry.Diagnostics.Count == 0,
+        Assert(!geometry.Diagnostics.Exists(delegate(string message)
+            {
+                return message != null &&
+                    (message.Contains("Station.Load") ||
+                     message.Contains("Station["));
+            }),
             "Station.Load or Station.Put was incorrectly reported as an unsupported geometry command");
     }
 
