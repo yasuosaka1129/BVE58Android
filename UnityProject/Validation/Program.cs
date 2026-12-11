@@ -6031,6 +6031,40 @@ internal static class Program
             { return item.Contains("PressureRates"); }),
             "invalid BVE PressureRates were not rejected");
 
+        BveVehicleParametersDocument incompatibleValve =
+            BveVehicleParametersParser.Parse(
+                "Vehicle/IncompatibleAirBrake.txt",
+                "BveTs Vehicle Parameters 2.01:utf-8\\n" +
+                "[Cab]\\nBrakeNotchCount = 8\\n" +
+                "[Ecb]\\n" +
+                "[Sap]\\nApplySpeed = 500\\n" +
+                "[Dynamics]\\nMotorcarCount = 1\\nTrailerCount = 0\\n");
+        Assert(incompatibleValve.AirBrakeConfiguration == null &&
+            incompatibleValve.Diagnostics.Exists(delegate(string item)
+            { return item.Contains("[Sap]"); }),
+            "an Ecb vehicle accepted the Smee-only SAP pressure valve");
+        BveVehicleParametersDocument incompatibleReservoir =
+            BveVehicleParametersParser.Parse(
+                "Vehicle/IncompatibleReservoir.txt",
+                "BveTs Vehicle Parameters 2.01:utf-8\\n" +
+                "[Cab]\\nBrakeNotchCount = 8\\n" +
+                "[Smee]\\n" +
+                "[Er]\\nApplySpeed = 500\\n" +
+                "[Dynamics]\\nMotorcarCount = 1\\nTrailerCount = 0\\n");
+        Assert(incompatibleReservoir.AirBrakeConfiguration == null &&
+            incompatibleReservoir.Diagnostics.Exists(delegate(string item)
+            { return item.Contains("[Er]"); }),
+            "a Smee vehicle accepted the Cl-only equalizing reservoir valve");
+        BveVehicleParametersDocument conflictingBrakeTypes =
+            BveVehicleParametersParser.Parse(
+                "Vehicle/ConflictingBrakeTypes.txt",
+                "BveTs Vehicle Parameters 2.01:utf-8\\n" +
+                "[Cab]\\nBrakeNotchCount = 8\\n" +
+                "[Ecb]\\n[Smee]\\n" +
+                "[Dynamics]\\nMotorcarCount = 1\\nTrailerCount = 0\\n");
+        Assert(conflictingBrakeTypes.AirBrakeConfiguration == null,
+            "conflicting Ecb and Smee brake sections produced an active pressure model");
+
         var ecb = new BveAirBrakeConfiguration
         {
             Type = BveAirBrakeType.Ecb,
@@ -6099,6 +6133,77 @@ internal static class Program
         Assert(step.PneumaticBrakeForceN > 0.0 &&
             step.PneumaticBrakeForceN < fullPneumaticForce * 0.6,
             "AirSupplement did not reduce pneumatic force by the electric-brake contribution");
+
+        var lowSpeedBlend = new BveAirBrakeConfiguration
+        {
+            Type = BveAirBrakeType.Ecb,
+            BrakeNotchCount = 4,
+            MaximumPressurePa = 400000.0,
+            LeverDelaySeconds = 0.0,
+            BlendMode = BveAirBrakeBlendMode.AirSupplement,
+            BlendInitialPressurePa = 40000.0,
+            AirSupplementShoeFriction = 0.18,
+            RegenerationLimitKph = 5.0,
+            BcApplySpeed = 1000.0,
+            BcReleaseSpeed = 1000.0,
+            BcApplyStartPa = 0.0,
+            BcApplyStopPa = 0.0,
+            BcReleaseStartPa = 0.0,
+            BcReleaseStopPa = 0.0
+        };
+        state = BveAirBrakeModel.CreateInitialState(lowSpeedBlend);
+        for (int i = 0; i < 80; i++)
+        {
+            Assert(BveAirBrakeModel.TryStep(lowSpeedBlend, state, 4, false,
+                fullPneumaticForce * 0.5, 2.0, 10, 0.05,
+                out BveAirBrakePressureState next, out step, out diagnostic),
+                "AirSupplement low-speed fallback failed: " + diagnostic);
+            state = next;
+        }
+        Assert(step.PneumaticBrakeForceN > fullPneumaticForce * 0.99,
+            "AirSupplement incorrectly used electric blending below RegenerationLimit");
+
+        var lockout = new BveAirBrakeConfiguration
+        {
+            Type = BveAirBrakeType.Ecb,
+            BrakeNotchCount = 4,
+            MaximumPressurePa = 600000.0,
+            LeverDelaySeconds = 0.0,
+            BlendMode = BveAirBrakeBlendMode.LockoutValve,
+            BlendMaximumPressurePa = 400000.0,
+            BlendInitialPressurePa = 40000.0,
+            RegenerationLimitKph = 5.0,
+            BcApplySpeed = 1000.0,
+            BcReleaseSpeed = 1000.0,
+            BcApplyStartPa = 0.0,
+            BcApplyStopPa = 0.0,
+            BcReleaseStartPa = 0.0,
+            BcReleaseStopPa = 0.0
+        };
+        state = BveAirBrakeModel.CreateInitialState(lockout);
+        for (int i = 0; i < 80; i++)
+        {
+            Assert(BveAirBrakeModel.TryStep(lockout, state, 4, false,
+                100000.0, 40.0, 1, 0.05,
+                out BveAirBrakePressureState next, out step, out diagnostic),
+                "LockoutValve initial fill/blend step failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.BrakeCylinderPressurePa > 39000.0 &&
+            state.BrakeCylinderPressurePa < 50000.0,
+            "LockoutValve did not hold initial pressure while electric brake covered demand");
+        lockout.BlendMaximumPressurePa = 100000.0;
+        state = BveAirBrakeModel.CreateInitialState(lockout);
+        for (int i = 0; i < 80; i++)
+        {
+            Assert(BveAirBrakeModel.TryStep(lockout, state, 4, false,
+                100000.0, 40.0, 1, 0.05,
+                out BveAirBrakePressureState next, out step, out diagnostic),
+                "LockoutValve excess-pressure step failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.BrakeCylinderPressurePa > 290000.0,
+            "LockoutValve did not add pneumatic pressure above its electric-brake pressure threshold");
 
         var smee = new BveAirBrakeConfiguration
         {
