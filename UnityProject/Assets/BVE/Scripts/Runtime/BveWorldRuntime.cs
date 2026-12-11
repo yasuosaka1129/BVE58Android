@@ -1279,8 +1279,15 @@ public sealed class BveWorldRuntime : MonoBehaviour
             completed(false, diagnostics);
             yield break;
         }
-        BveStructureModelLoadResult loaded =
-            BveStructureModelLoader.Load(FreeObjCatalog, scenarioTree, assetPaths);
+        BveStructureModelLoadResult loaded = null;
+        yield return BveStructureModelLoader.LoadIncrementally(
+            FreeObjCatalog, scenarioTree, assetPaths,
+            delegate(int done, int total)
+            {
+                // Import the FreeObj templates in the first half of this stage.
+                progress(done, Math.Max(1, total * 2));
+            },
+            delegate(BveStructureModelLoadResult value) { loaded = value; });
         if (loaded != null && loaded.Diagnostics != null)
             diagnostics.AddRange(loaded.Diagnostics);
         if (loaded == null || !loaded.IsValid || loaded.Root == null)
@@ -1311,7 +1318,11 @@ public sealed class BveWorldRuntime : MonoBehaviour
         BveStructureModelLoadResult placed = null;
         yield return BveStructurePlacementSceneBuilder.BuildIncrementally(
             loaded, placements, routeGeometries,
-            progress,
+            delegate(int done, int total)
+            {
+                // Continue through the placement half without resetting progress.
+                progress(done + total, Math.Max(1, total * 2));
+            },
             delegate(BveStructureModelLoadResult value) { placed = value; });
 
         if (placed != null && placed.Diagnostics != null)
