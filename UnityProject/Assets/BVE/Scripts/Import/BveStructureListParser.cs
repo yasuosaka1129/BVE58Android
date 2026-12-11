@@ -80,9 +80,10 @@ public static class BveStructureListParser
                 continue;
             }
             if (rawModelPath.Length > 4096 ||
-                rawModelPath.IndexOfAny(new[] { '\\0', '\\r', '\\n' }) >= 0 ||
+                rawModelPath.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0 ||
                 !BveScenarioReferenceResolver.TryNormalizeReference(
-                    rawModelPath, out modelPath))
+                    rawModelPath, out modelPath) ||
+                !IsReferenceWithinScenarios(sourcePath, modelPath))
             {
                 result.Diagnostics.Add("[" + sourcePath + ":" + (i + 1) +
                     "] Structure List のモデルパスが不正です: " + fields[1]);
@@ -110,6 +111,25 @@ public static class BveStructureListParser
         if (result.Entries.Count == 0)
             result.Diagnostics.Add("有効な Structure List エントリーがありません。");
         return result;
+    }
+
+    private static bool IsReferenceWithinScenarios(
+        string sourcePath, string reference)
+    {
+        string normalizedSource = string.Empty;
+        if (!string.IsNullOrWhiteSpace(sourcePath) &&
+            !BveScenarioReferenceResolver.TryNormalizeTreePath(
+                sourcePath, out normalizedSource))
+            return false;
+
+        int slash = normalizedSource.LastIndexOf('/');
+        string directory = slash < 0
+            ? string.Empty : normalizedSource.Substring(0, slash);
+        string combined = directory.Length == 0
+            ? reference : directory + "/" + reference;
+        string resolved;
+        return BveScenarioReferenceResolver.TryNormalizeTreePath(
+            combined, out resolved);
     }
 
     private static string StripComment(string line)
