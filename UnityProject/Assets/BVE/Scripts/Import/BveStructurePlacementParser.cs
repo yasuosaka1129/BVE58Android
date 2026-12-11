@@ -504,7 +504,7 @@ public static class BveStructurePlacementParser
         key = value.Substring(token.Length, close - token.Length).Trim();
         if (key.Length >= 2 &&
             ((key[0] == '"' && key[key.Length - 1] == '"') ||
-             (key[0] == '\'' && key[key.Length - 1] == '\''))
+             (key[0] == '\'' && key[key.Length - 1] == '\'')))
         {
             key = key.Substring(1, key.Length - 2);
         }
