@@ -314,21 +314,27 @@ internal static class Program
             BveDrivingInputRuntime.BuildPanelTextureKey("panel.png", "FF00FF"),
             "Panel2 texture key validation or per-color texture caching failed");
         Assert(BveDrivingInputRuntime.TryGetSignedPanelCurrent(2, 0,
-            true, 420.0, true, 0.0, out double tractionCurrent) &&
+            true, 420.0, true, 0.0, false, out double tractionCurrent) &&
             tractionCurrent == 420.0,
             "Panel2 ammeter did not select positive traction current");
         Assert(BveDrivingInputRuntime.TryGetSignedPanelCurrent(0, 3,
-            true, 0.0, true, 180.0, out double brakingCurrent) &&
+            true, 0.0, true, 180.0, false, out double brakingCurrent) &&
             brakingCurrent == -180.0,
             "Panel2 ammeter did not show braking current as negative");
         Assert(BveDrivingInputRuntime.TryGetSignedPanelCurrent(0, 0,
-            true, 0.0, true, 0.0, out double coastingCurrent) &&
+            true, 0.0, true, 0.0, true, out double coastingCurrent) &&
             coastingCurrent == 0.0 &&
             !BveDrivingInputRuntime.TryGetSignedPanelCurrent(2, 0,
-            false, 0.0, true, 50.0, out double missingCurrent) &&
+            false, 0.0, true, 50.0, false, out double missingCurrent) &&
             !BveDrivingInputRuntime.TryGetSignedPanelCurrent(0, 2,
-            true, 0.0, false, 0.0, out missingCurrent),
+            true, 0.0, false, 0.0, false, out missingCurrent),
             "Panel2 ammeter did not handle coasting or missing telemetry safely");
+        Assert(BveDrivingInputRuntime.TryGetSignedPanelCurrent(0, 0,
+            false, 0.0, false, 0.0, true, out double sampledCoastingCurrent) &&
+            sampledCoastingCurrent == 0.0 &&
+            !BveDrivingInputRuntime.TryGetSignedPanelCurrent(0, 0,
+            false, 0.0, false, 0.0, false, out double unavailableCoastingCurrent),
+            "Panel2 ammeter did not distinguish measured coasting zero from unavailable current tables");
         Assert(BveDrivingInputRuntime.TryGetPanelMotionSubjectValue(
             "kmph", -10.0, out double speedKmph) &&
             Math.Abs(speedKmph - 36.0) < 1e-9 &&
