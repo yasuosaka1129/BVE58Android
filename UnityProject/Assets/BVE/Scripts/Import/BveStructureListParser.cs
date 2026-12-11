@@ -79,10 +79,12 @@ public static class BveStructureListParser
                     "] Structure List の key が空、または長すぎます。");
                 continue;
             }
+            string normalizedReference;
             if (rawModelPath.Length > 4096 ||
                 rawModelPath.IndexOfAny(new[] { '\0', '\r', '\n' }) >= 0 ||
                 !BveScenarioReferenceResolver.TryNormalizeReference(
-                    rawModelPath, out modelPath) ||
+                    rawModelPath, out normalizedReference) ||
+                !TryNormalizeReferenceSegments(normalizedReference, out modelPath) ||
                 !IsReferenceWithinScenarios(sourcePath, modelPath))
             {
                 result.Diagnostics.Add("[" + sourcePath + ":" + (i + 1) +
@@ -111,6 +113,24 @@ public static class BveStructureListParser
         if (result.Entries.Count == 0)
             result.Diagnostics.Add("有効な Structure List エントリーがありません。");
         return result;
+    }
+
+    private static bool TryNormalizeReferenceSegments(
+        string reference, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(reference)) return false;
+        string[] segments = reference.Replace('\\', '/').Split('/');
+        var safe = new List<string>();
+        for (int i = 0; i < segments.Length; i++)
+        {
+            string segment = segments[i].Trim();
+            if (segment.Length == 0 || segment == ".") continue;
+            safe.Add(segment); // Keep parent segments for source-relative resolution.
+        }
+        if (safe.Count == 0) return false;
+        normalized = string.Join("/", safe.ToArray());
+        return true;
     }
 
     private static bool IsReferenceWithinScenarios(
