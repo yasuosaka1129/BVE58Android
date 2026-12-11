@@ -307,6 +307,36 @@ public static class BveVehicleParametersParser
         if (document == null || document.BrakeSystemSection == null)
             return null;
 
+        int brakeTypeCount = 0;
+        if (document.Sections.ContainsKey("Ecb")) brakeTypeCount++;
+        if (document.Sections.ContainsKey("Smee")) brakeTypeCount++;
+        if (document.Sections.ContainsKey("Cl")) brakeTypeCount++;
+        if (brakeTypeCount != 1 || document.CabSection == null)
+        {
+            document.Diagnostics.Add(
+                "空気ブレーキ設定には Cab / OneLeverCab と Ecb / Smee / Cl をそれぞれ1つだけ指定してください。");
+            return null;
+        }
+
+        bool isSmee = string.Equals(document.BrakeSystemSection, "Smee",
+            StringComparison.OrdinalIgnoreCase);
+        bool isAutomatic = string.Equals(document.BrakeSystemSection, "Cl",
+            StringComparison.OrdinalIgnoreCase);
+        bool invalidSap = document.Sections.ContainsKey("Sap") && !isSmee;
+        bool invalidEr = document.Sections.ContainsKey("Er") && !isAutomatic;
+        bool invalidBp = document.Sections.ContainsKey("Bp") &&
+            !(isSmee || isAutomatic);
+        if (invalidSap || invalidEr || invalidBp)
+        {
+            if (invalidSap)
+                document.Diagnostics.Add("[Sap] は [Smee] 方式でのみ使用できます。");
+            if (invalidEr)
+                document.Diagnostics.Add("[Er] は [Cl] 方式でのみ使用できます。");
+            if (invalidBp)
+                document.Diagnostics.Add("[Bp] は [Smee] または [Cl] 方式でのみ使用できます。");
+            return null;
+        }
+
         int diagnosticsBeforeAirBrakeParsing = document.Diagnostics.Count;
         var config = new BveAirBrakeConfiguration
         {
