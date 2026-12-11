@@ -241,6 +241,23 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
         string manifestRelativePath,
         out string diagnostic)
     {
+        return ConfigureFromScenarioManifest(
+            vehicleController, scenarioTree, manifestRelativePath,
+            null, out diagnostic);
+    }
+
+    /// <summary>
+    /// Manifest import variant that reuses the route session's Scenarios
+    /// index. The index is shared with Structure/FreeObj so a long SAF tree
+    /// is not recursively enumerated again when the player train is created.
+    /// </summary>
+    public bool ConfigureFromScenarioManifest(
+        BveVehicleRuntimeController vehicleController,
+        IBveScenarioTree scenarioTree,
+        string manifestRelativePath,
+        System.Collections.Generic.ISet<string> indexedPaths,
+        out string diagnostic)
+    {
         diagnostic = string.Empty;
         if (scenarioTree == null)
         {
@@ -275,7 +292,7 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
         string text;
         try
         {
-            text = BveTextEncodingDecoder.Decode(bytes, "utf-8");
+            text = BveTextEncodingDecoder.DecodeAuto(bytes, "utf-8");
         }
         catch (Exception ex)
         {
@@ -293,9 +310,14 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
             return false;
         }
 
+        if (indexedPaths == null)
+            return ConfigureFromScenarioTree(
+                vehicleController, scenarioTree,
+                manifest.CarModelPaths.ToArray(), out diagnostic);
+
         return ConfigureFromScenarioTree(
             vehicleController, scenarioTree,
-            manifest.CarModelPaths.ToArray(), out diagnostic);
+            manifest.CarModelPaths.ToArray(), indexedPaths, out diagnostic);
     }
 
     /// <summary>
