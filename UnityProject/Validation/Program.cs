@@ -42,6 +42,7 @@ internal static class Program
             TestBveRouteTimetableParser();
             TestBveStationListParser();
             TestBveStationStopRuntime();
+            TestBveBackgroundChange();
             TestStationListParser();
             TestStationPlacementParser();
             TestWorldRuntimeRoutePipeline();
@@ -3763,6 +3764,100 @@ internal static class Program
         runtime.Update(205.0, -1, 0.0, 1.0);
         Assert(!runtime.IsWithinStopTolerance,
             "station runtime accepted a position outside Station.Put margins");
+    }
+
+    private static void TestBveBackgroundChange()
+    {
+        BveRouteDocument route = BveRouteTextParser.Parse(
+            "Routes/background.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Background.Change('SkyDay')\n" +
+            "100; .Background.Change(\"SkyNight\")\n" +
+            "100; .Background.Change('SkyRain')\n" +
+            "150; .Background.Change()\n");
+        BveBackgroundChangeCatalog catalog =
+            BveBackgroundChangeParser.ParseDocument(route);
+        Assert(catalog.Changes.Count == 3 &&
+            catalog.Changes[0].StructureKey == "SkyDay" &&
+            catalog.Changes[0].TrackPosition == 0.0 &&
+            catalog.Changes[1].StructureKey == "SkyNight" &&
+            catalog.Changes[1].TrackPosition == 100.0 &&
+            catalog.Changes[2].StructureKey == "SkyRain" &&
+            catalog.Changes[2].SourceOrder > catalog.Changes[1].SourceOrder &&
+            catalog.Diagnostics.Count == 1,
+            "Background.Change keys, route positions or invalid-command diagnostics were not parsed");
+
+        BveRouteTrackStateResult geometry =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(route));
+        Assert(!geometry.Diagnostics.Exists(delegate(string message)
+        {
+            return message != null && message.Contains("Background.Change");
+        }), "Background.Change was incorrectly reported as an unsupported geometry command");
+
+        var sourceModels = new BveStructureModelLoadResult { IsValid = true };
+        sourceModels.StructureKeyToIndex.Add("SkyDay", 0);
+        sourceModels.StructureKeyToIndex.Add("SkyNight", 1);
+        sourceModels.StructureKeyToIndex.Add("SkyRain", 2);
+        sourceModels.Templates.Add(0, new List<UnityEngine.GameObject>
+        {
+            CreateBackgroundTestTemplate("SkyDay")
+        });
+        sourceModels.Templates.Add(1, new List<UnityEngine.GameObject>
+        {
+            CreateBackgroundTestTemplate("SkyNight")
+        });
+        sourceModels.Templates.Add(2, new List<UnityEngine.GameObject>
+        {
+            CreateBackgroundTestTemplate("SkyRain")
+        });
+
+        var parent = new UnityEngine.GameObject("Background Test Camera");
+        var diagnostics = new List<string>();
+        BveBackgroundSceneController controller =
+            BveBackgroundSceneController.Build(
+                catalog, sourceModels, parent.transform, 0.0, diagnostics);
+        Assert(controller != null &&
+            controller.transform.parent == parent.transform &&
+            controller.LoadedBackgroundCount == 3 &&
+            controller.HasActiveBackground &&
+            controller.ActiveStructureKey == "SkyDay",
+            "Background.Change did not create and activate the first camera-centred background");
+
+        Assert(controller.ApplyTrackPosition(99.0) &&
+            controller.ActiveStructureKey == "SkyDay",
+            "Background.Change switched too early before its route distance");
+        Assert(controller.ApplyTrackPosition(100.0) &&
+            controller.ActiveStructureKey == "SkyRain",
+            "same-distance Background.Change did not let the last map command win");
+        Assert(controller.ApplyTrackPosition(50.0) &&
+            controller.ActiveStructureKey == "SkyDay",
+            "reverse travel did not restore the preceding route background");
+        Assert(!controller.ApplyTrackPosition(double.NaN) &&
+            controller.ActiveStructureKey == "SkyDay",
+            "invalid route position changed the active background");
+        Assert(diagnostics.Count == 1 &&
+            diagnostics[0].Contains("背景モデルを読み込みました"),
+            "valid background models produced unexpected loading diagnostics");
+
+        for (int i = 0; i < sourceModels.Templates.Count; i++)
+        {
+            foreach (UnityEngine.GameObject template in sourceModels.Templates[i].Values)
+                if (template != null) UnityEngine.Object.Destroy(template);
+        }
+        UnityEngine.Object.Destroy(controller.gameObject);
+        UnityEngine.Object.Destroy(parent);
+    }
+
+    private static UnityEngine.GameObject CreateBackgroundTestTemplate(string name)
+    {
+        var template = new UnityEngine.GameObject(name);
+        template.AddComponent<UnityEngine.MeshFilter>().sharedMesh =
+            new UnityEngine.Mesh();
+        UnityEngine.MeshRenderer renderer =
+            template.AddComponent<UnityEngine.MeshRenderer>();
+        renderer.enabled = false;
+        return template;
     }
 
     private static void TestWorldRuntimeRoutePipeline()
