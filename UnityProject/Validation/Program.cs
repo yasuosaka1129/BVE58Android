@@ -2644,7 +2644,7 @@ internal static class Program
             singleMeshText.Append("3; 0,1,2;; ");
         singleMeshText.Append(
             "MeshVertexColors { 3; " +
-            "0; 1;0;0;1;; 1; 0;1;0;1;; 2; 0;0;1;1;; } ");
+            "0; 1;0;0;1;; 1; 0;1;0;1;; 2; 0;0;1;0.5;; } ");
         singleMeshText.Append("}\n//").Append(new string('x', 300000));
         var chunkedModelTree = new InMemoryScenarioTree();
         chunkedModelTree.Add("Scenery/ChunkedMesh.x", singleMeshText.ToString());
@@ -2703,7 +2703,16 @@ internal static class Program
                     chunkMesh.Colors[1].g > 0.99f &&
                     chunkMesh.Colors[1].r < 0.01f &&
                     chunkMesh.Colors[2].b > 0.99f &&
-                    chunkMesh.Colors[2].r < 0.01f;
+                    chunkMesh.Colors[2].r < 0.01f &&
+                    Math.Abs(chunkMesh.Colors[2].a - 0.5f) < 1e-6;
+                UnityEngine.MeshRenderer chunkRenderer =
+                    chunkedModelResult.Models[32][chunkIndex]
+                        .GetComponent<UnityEngine.MeshRenderer>();
+                chunkVertexColorsPreserved = chunkVertexColorsPreserved &&
+                    chunkRenderer != null &&
+                    chunkRenderer.sharedMaterials != null &&
+                    chunkRenderer.sharedMaterials.Length == 1 &&
+                    chunkRenderer.sharedMaterials[0].renderQueue == 3000;
                 if (!chunkVertexColorsPreserved) break;
             }
         }
