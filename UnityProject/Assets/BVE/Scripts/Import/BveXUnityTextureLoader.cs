@@ -404,17 +404,19 @@ public static class BveXUnityTextureLoader
         ushort bitsPerPixel = ReadBmpUInt16(bytes, 28);
         uint compression = ReadBmpUInt32(bytes, 30);
         bool useBitfields = compression == 3u || compression == 6u;
-        bool useIndexed8 = bitsPerPixel == 8 && compression == 0u;
+        bool useRle8 = bitsPerPixel == 8 && compression == 1u;
+        bool useIndexed8 = bitsPerPixel == 8 && (compression == 0u || useRle8);
         bool useRgb555 = bitsPerPixel == 16 && compression == 0u;
         bool useMasks = useBitfields || useRgb555;
         if (dibSize < 40 || 14L + dibSize > bytes.Length ||
             signedWidth <= 0 || signedHeight == 0 ||
             signedHeight == int.MinValue || planes != 1 ||
             (bitsPerPixel != 8 && bitsPerPixel != 16 && bitsPerPixel != 24 && bitsPerPixel != 32) ||
-            (compression != 0 && !(useBitfields &&
-                (bitsPerPixel == 16 || bitsPerPixel == 32))))
+            (compression != 0 && !useRle8 && !(useBitfields &&
+                (bitsPerPixel == 16 || bitsPerPixel == 32))) ||
+            (useRle8 && signedHeight < 0))
         {
-            diagnostic = "対応するBMPは8bitパレット、16bit RGB555/ビットフィールド、24/32bit無圧縮、または16/32bit BI_BITFIELDS/BI_ALPHABITFIELDS形式です。";
+            diagnostic = "対応するBMPは8bitパレット/RLE8、16bit RGB555/ビットフィールド、24/32bit無圧縮、または16/32bit BI_BITFIELDS/BI_ALPHABITFIELDS形式です。";
             return false;
         }
 
@@ -543,9 +545,17 @@ public static class BveXUnityTextureLoader
         long requiredBytes = rowStride * height;
         if (pixelOffset < minimumPixelOffset ||
             pixelOffset > (uint)bytes.Length ||
-            requiredBytes > bytes.Length - (long)pixelOffset)
+            (!useRle8 && requiredBytes > bytes.Length - (long)pixelOffset))
         {
             diagnostic = "BMPのピクセルデータが途中で切れています。";
+            return false;
+        }
+
+        byte[] rleIndices = null;
+        if (useRle8 && !TryDecodeBmpRle8(
+            bytes, (int)pixelOffset, width, height, palette.Length,
+            out rleIndices, out diagnostic))
+        {
             return false;
         }
 
@@ -558,12 +568,14 @@ public static class BveXUnityTextureLoader
             long rowStart = pixelOffset + rowStride * sourceY;
             for (int x = 0; x < width; x++)
             {
-                int pixel = (int)(rowStart + (long)x * bytesPerPixel);
+                int pixel = useRle8 ? 0 : (int)(rowStart + (long)x * bytesPerPixel);
                 int destination = (destinationY * width + x) * 4;
                 byte alpha = 255;
                 if (useIndexed8)
                 {
-                    uint paletteIndex = bytes[pixel];
+                    uint paletteIndex = useRle8
+                        ? rleIndices[destinationY * width + x]
+                        : bytes[pixel];
                     if (paletteIndex >= (uint)palette.Length)
                     {
                         diagnostic = "BMPのピクセルが範囲外のパレット番号を参照しています。";
@@ -599,6 +611,109 @@ public static class BveXUnityTextureLoader
                 if (alpha < 255) hasTransparency = true;
             }
         }
+        return true;
+    }
+
+    private static bool TryDecodeBmpRle8(
+        byte[] bytes, int offset, int width, int height, int paletteCount,
+        out byte[] indices, out string diagnostic)
+    {
+        indices = null;
+        diagnostic = string.Empty;
+        if (bytes == null || offset < 0 || offset > bytes.Length ||
+            width <= 0 || height <= 0 || paletteCount <= 0 || paletteCount > 256)
+        {
+            diagnostic = "BMP RLE8 の入力範囲が不正です。";
+            return false;
+        }
+
+        byte[] decoded = new byte[checked(width * height)];
+        int cursor = offset;
+        int x = 0;
+        int y = 0;
+        bool ended = false;
+        while (cursor < bytes.Length && !ended)
+        {
+            if (cursor + 2 > bytes.Length)
+            {
+                diagnostic = "BMP RLE8 のランヘッダーが途中で切れています。";
+                return false;
+            }
+            int count = bytes[cursor++];
+            int value = bytes[cursor++];
+            if (count != 0)
+            {
+                if (y >= height || x > width - count || value >= paletteCount)
+                {
+                    diagnostic = "BMP RLE8 の連続ランが画像範囲またはパレット範囲外です。";
+                    return false;
+                }
+                for (int i = 0; i < count; i++)
+                    decoded[y * width + x++] = (byte)value;
+                continue;
+            }
+
+            if (value == 0) // End of line
+            {
+                if (y >= height)
+                {
+                    diagnostic = "BMP RLE8 の行終端が画像範囲外です。";
+                    return false;
+                }
+                x = 0;
+                y++;
+            }
+            else if (value == 1) // End of bitmap
+            {
+                ended = true;
+            }
+            else if (value == 2) // Delta
+            {
+                if (cursor + 2 > bytes.Length)
+                {
+                    diagnostic = "BMP RLE8 の delta 指定が途中で切れています。";
+                    return false;
+                }
+                int dx = bytes[cursor++];
+                int dy = bytes[cursor++];
+                if (x > width - dx || y > height - 1 - dy)
+                {
+                    diagnostic = "BMP RLE8 の delta が画像範囲外です。";
+                    return false;
+                }
+                x += dx;
+                y += dy;
+            }
+            else // Absolute mode; value is the number of literal pixels.
+            {
+                int literalCount = value;
+                int paddedCount = literalCount + (literalCount & 1);
+                if (y >= height || x > width - literalCount ||
+                    cursor + paddedCount > bytes.Length)
+                {
+                    diagnostic = "BMP RLE8 の絶対ランが画像範囲外、または途中で切れています。";
+                    return false;
+                }
+                for (int i = 0; i < literalCount; i++)
+                {
+                    int paletteIndex = bytes[cursor++];
+                    if (paletteIndex >= paletteCount)
+                    {
+                        diagnostic = "BMP RLE8 の絶対ランが範囲外のパレット番号を参照しています。";
+                        return false;
+                    }
+                    decoded[y * width + x++] = (byte)paletteIndex;
+                }
+                if ((literalCount & 1) != 0) cursor++;
+            }
+        }
+
+        if (!ended)
+        {
+            diagnostic = "BMP RLE8 のビットマップ終端コードがありません。";
+            return false;
+        }
+        indices = decoded;
         return true;
     }
 
