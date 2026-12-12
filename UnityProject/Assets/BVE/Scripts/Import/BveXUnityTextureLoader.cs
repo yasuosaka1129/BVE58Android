@@ -216,10 +216,11 @@ public static class BveXUnityTextureLoader
         }
 
         int alphaBits = descriptor & 0x0f;
-        bool hasAlphaChannel = trueColour && pixelDepth == 32 && alphaBits > 0;
-        if ((!trueColour || pixelDepth == 24) && alphaBits != 0)
+        bool hasAlphaChannel = trueColour && pixelDepth == 32 && alphaBits == 8;
+        if ((!trueColour || pixelDepth == 24) && alphaBits != 0 ||
+            trueColour && pixelDepth == 32 && alphaBits != 0 && alphaBits != 8)
         {
-            diagnostic = "画素形式と一致しないTGAアルファビット数です。";
+            diagnostic = "対応するTGAアルファは32bitカラーの8bit属性チャンネルです。";
             return false;
         }
 
