@@ -30,8 +30,10 @@ public sealed class BveXMaterial
     public float SpecularRed, SpecularGreen, SpecularBlue;
     public float EmissiveRed, EmissiveGreen, EmissiveBlue;
     public string TextureFilename;
-    // Set by the texture importer when the referenced image contains or may contain alpha.
+    // True only when the decoder (or a conservative legacy-cache fallback)
+    // has established the alpha capability of this referenced texture.
     public bool TextureHasTransparency;
+    public bool TextureTransparencyKnown;
 }
 
 [Serializable]
@@ -1291,7 +1293,8 @@ public static class BveXModelParser
             EmissiveGreen = source.EmissiveGreen,
             EmissiveBlue = source.EmissiveBlue,
             TextureFilename = source.TextureFilename,
-            TextureHasTransparency = source.TextureHasTransparency
+            TextureHasTransparency = source.TextureHasTransparency,
+            TextureTransparencyKnown = source.TextureTransparencyKnown
         };
     }
 
