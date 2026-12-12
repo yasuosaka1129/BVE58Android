@@ -5407,12 +5407,13 @@ internal static class Program
             tiltedPlaced.Models[10][0].GetComponent<UnityEngine.MeshFilter>().sharedMesh;
         UnityEngine.Mesh tiltedFlag1 =
             tiltedPlaced.Models[10][1].GetComponent<UnityEngine.MeshFilter>().sharedMesh;
+        // Mesh deformation is expressed relative to the route origin at 50m.
         UnityEngine.Vector3 expectedFlag0 = new UnityEngine.Vector3(
             (float)(tiltedRight.X * 4.0 + tiltedUp.X * 2.0),
-            (float)(tiltedRight.Y * 4.0 + tiltedUp.Y * 2.0), 0.0f);
+            (float)(tiltedRight.Y * 4.0 + tiltedUp.Y * 2.0), 50.0f);
         UnityEngine.Vector3 expectedFlag1 = new UnityEngine.Vector3(
             (float)(tiltedRight.X * 4.0),
-            (float)(tiltedRight.Y * 4.0), 0.0f);
+            (float)(tiltedRight.Y * 4.0), 50.0f);
         Assert(Math.Abs(tiltedFlag0.vertices[1].x - expectedFlag0.x) < 1e-5 &&
             Math.Abs(tiltedFlag0.vertices[1].y - expectedFlag0.y) < 1e-5 &&
             Math.Abs(tiltedFlag0.vertices[1].z - expectedFlag0.z) < 1e-5,
