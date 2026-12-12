@@ -294,6 +294,8 @@ namespace UnityEngine
         private readonly Dictionary<string, Texture> textures =
             new Dictionary<string, Texture>();
         private readonly HashSet<string> keywords = new HashSet<string>();
+        private readonly Dictionary<string, string> overrideTags =
+            new Dictionary<string, string>();
         private readonly string shaderName;
         public string name;
         public Color color;
@@ -361,6 +363,17 @@ namespace UnityEngine
         }
         public void EnableKeyword(string keyword) { keywords.Add(keyword); }
         public bool IsKeywordEnabled(string keyword) { return keywords.Contains(keyword); }
+        public void SetOverrideTag(string tag, string value)
+        {
+            if (string.IsNullOrEmpty(tag)) return;
+            overrideTags[tag] = value ?? string.Empty;
+        }
+        public string GetTag(string tag, bool searchFallbacks, string defaultValue)
+        {
+            string value;
+            return overrideTags.TryGetValue(tag, out value)
+                ? value : defaultValue;
+        }
     }
 
 
