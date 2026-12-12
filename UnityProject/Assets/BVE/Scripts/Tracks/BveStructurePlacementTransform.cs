@@ -451,13 +451,22 @@ public static class BveStructurePlacementSceneBuilder
         if (progress == null) progress = delegate { };
         if (completed == null) completed = delegate { };
         var result = new BveStructureModelLoadResult();
+        var ownedMeshSet = new System.Collections.Generic.HashSet<Mesh>();
         if (source != null)
         {
             foreach (System.Collections.Generic.KeyValuePair<string, int> pair
                 in source.StructureKeyToIndex)
                 result.StructureKeyToIndex[pair.Key] = pair.Value;
             if (source.Textures != null) result.Textures.AddRange(source.Textures);
-            if (source.Meshes != null) result.Meshes.AddRange(source.Meshes);
+            if (source.Meshes != null)
+            {
+                for (int i = 0; i < source.Meshes.Count; i++)
+                {
+                    Mesh mesh = source.Meshes[i];
+                    if (mesh != null && ownedMeshSet.Add(mesh))
+                        result.Meshes.Add(mesh);
+                }
+            }
             if (source.Materials != null) result.Materials.AddRange(source.Materials);
         }
         if (source == null || !source.IsValid || source.Models == null)
@@ -522,6 +531,18 @@ public static class BveStructurePlacementSceneBuilder
                 if (part.Diagnostics != null) result.Diagnostics.AddRange(part.Diagnostics);
                 if (part.Root != null)
                     part.Root.transform.SetParent(root.transform, false);
+                // BuildInternal carries source-owned meshes as well as any
+                // PutBetween meshes generated in this batch. The source meshes
+                // were registered once above; transfer only new references.
+                if (part.Meshes != null)
+                {
+                    for (int meshIndex = 0; meshIndex < part.Meshes.Count; meshIndex++)
+                    {
+                        Mesh mesh = part.Meshes[meshIndex];
+                        if (mesh != null && ownedMeshSet.Add(mesh))
+                            result.Meshes.Add(mesh);
+                    }
+                }
                 if (part.Templates != null)
                 {
                     foreach (System.Collections.Generic.KeyValuePair<int,
