@@ -2842,6 +2842,40 @@ internal static class Program
                 0.7071068f) < 1e-6,
             "DirectX AnimationSet frame binding or quaternion keys were not retained");
 
+        float[] sampledRotation;
+        Assert(BveXAnimationSampler.TrySample(animationModel.AnimationSets[0].Tracks[0], 5.0, out sampledRotation) &&
+            Math.Abs(sampledRotation[0] - 0.9238795f) < 1e-5 &&
+            Math.Abs(sampledRotation[2] - 0.3826834f) < 1e-5,
+            "DirectX quaternion animation was not shortest-path slerped");
+        float[] sampledRotationEnd;
+        Assert(BveXAnimationSampler.TrySample(animationModel.AnimationSets[0].Tracks[0], 100.0, out sampledRotationEnd) &&
+            Math.Abs(sampledRotationEnd[2] - 0.7071068f) < 1e-6,
+            "DirectX animation sampling did not clamp after the last key");
+
+        var scaleTrack = new BveXAnimationTrack
+        {
+            KeyType = 1,
+            Keys = new List<BveXAnimationKey>
+            {
+                new BveXAnimationKey { Time = 0, Values = new[] { 1f, 1f, 1f } },
+                new BveXAnimationKey { Time = 20, Values = new[] { 3f, 5f, 7f } }
+            }
+        };
+        float[] sampledScale;
+        Assert(BveXAnimationSampler.TrySample(scaleTrack, 10.0, out sampledScale) &&
+            sampledScale[0] == 2f && sampledScale[1] == 3f && sampledScale[2] == 4f,
+            "DirectX scale animation was not linearly interpolated");
+
+        var invalidRotationTrack = new BveXAnimationTrack
+        {
+            KeyType = 0,
+            Keys = new List<BveXAnimationKey>
+            { new BveXAnimationKey { Time = 0, Values = new[] { 0f, 0f, 0f, 0f } } }
+        };
+        float[] invalidSample;
+        Assert(!BveXAnimationSampler.TrySample(invalidRotationTrack, 0.0, out invalidSample) && invalidSample == null,
+            "zero-length DirectX quaternion was accepted");
+
         string malformedFrameFixture =
             "xof 0303txt 0032\nFrame Broken { " +
             "FrameTransformMatrix { 1;0;0;0; 0;1;0;0; 0;0;1;0; 0;0;0;; } " +
