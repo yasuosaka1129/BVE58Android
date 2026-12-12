@@ -101,7 +101,7 @@ public static class BveXUnityTextureLoader
                 }
                 candidate = new Texture2D(info.Width, info.Height, TextureFormat.RGBA32, true);
                 candidate.LoadRawTextureData(rgbaPixels);
-                candidate.Apply(false, true);
+                candidate.Apply(true, true);
             }
             else
             {
