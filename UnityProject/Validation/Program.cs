@@ -3201,12 +3201,17 @@ internal static class Program
             "xof 0303txt 0032\n" +
             "Mesh SkinnedPart { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
             "1; 3; 0,1,2;; " +
+            "XSkinMeshHeader { 2; 3; 1; } " +
             "SkinWeights { \"RootBone\"; 2; 0,2; 0.75,1.0; " +
             "1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1;; } }");
         Assert(model.IsValid && model.Meshes[0].SkinWeights.Count == 1 &&
             model.Meshes[0].SkinWeights[0].BoneName == "RootBone" &&
             model.Meshes[0].SkinWeights[0].VertexIndices.Count == 2 &&
             model.Meshes[0].SkinWeights[0].VertexIndices[1] == 2 &&
+            model.Meshes[0].HasSkinMeshHeader &&
+            model.Meshes[0].SkinMaxVertexWeights == 2 &&
+            model.Meshes[0].SkinMaxFaceWeights == 3 &&
+            model.Meshes[0].SkinBoneCount == 1 &&
             Math.Abs(model.Meshes[0].SkinWeights[0].Weights[0] - 0.75f) < 1e-6f,
             "SkinWeights bone name, vertex indices, weights or offset matrix were not retained");
 
