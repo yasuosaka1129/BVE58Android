@@ -47,15 +47,26 @@ public sealed class BveRouteTimetableStop
         {
             if (HasPreciseArrivalTime && HasPreciseDepartureTime)
             {
-                int seconds = DepartureTimeSecondsOfDay -
+                long seconds = (long)DepartureTimeSecondsOfDay -
                     ArrivalTimeSecondsOfDay;
-                if (seconds < 0) seconds += 24 * 60 * 60;
+                if (seconds < 0)
+                {
+                    long daysToAdd =
+                        ((-seconds) + 24L * 60L * 60L - 1L) /
+                        (24L * 60L * 60L);
+                    seconds += daysToAdd * 24L * 60L * 60L;
+                }
                 return seconds;
             }
             if (HasArrivalTime && HasDepartureTime)
             {
                 double seconds = (DepartureTimeHours - ArrivalTimeHours) * 3600.0;
-                if (seconds < 0.0) seconds += 24.0 * 3600.0;
+                if (seconds < 0.0)
+                {
+                    double daysToAdd = Math.Ceiling(
+                        -seconds / (24.0 * 60.0 * 60.0));
+                    seconds += daysToAdd * 24.0 * 60.0 * 60.0;
+                }
                 return seconds;
             }
             return HasStoppageTime ? StoppageTimeSeconds : 0.0;
@@ -400,10 +411,10 @@ public static class BveRouteTimetableParser
             if (!double.TryParse(parts[0].Trim(), NumberStyles.Float,
                 CultureInfo.InvariantCulture, out decimalHours) ||
                 double.IsNaN(decimalHours) || double.IsInfinity(decimalHours) ||
-                decimalHours < 0.0 || decimalHours >= 24.0)
+                decimalHours < 0.0 || decimalHours > float.MaxValue)
                 return false;
             hours = (float)decimalHours;
-            return true;
+            return !float.IsNaN(hours) && !float.IsInfinity(hours);
         }
         if (parts.Length != 2 && parts.Length != 3) return false;
         int h, m, sec = 0;
@@ -420,10 +431,12 @@ public static class BveRouteTimetableParser
     private static bool SetTime(int hour, int minute, int second, out float hours)
     {
         hours = 0f;
-        if (hour < 0 || hour > 23 || minute < 0 || minute > 59 ||
+        if (hour < 0 || minute < 0 || minute > 59 ||
             second < 0 || second > 59)
             return false;
+        // BVE service-day times may use 24:xx and later to indicate the
+        // chronological day after midnight; do not fold them into 0:xx.
         hours = hour + minute / 60f + second / 3600f;
-        return true;
+        return !float.IsNaN(hours) && !float.IsInfinity(hours);
     }
 }
