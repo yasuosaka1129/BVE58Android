@@ -82,16 +82,16 @@ A source-validation project compiles every C# script against a small set of Unit
 
 ## DirectX .x diffuse material conversion
 
-- Added `BveXUnityMaterialBuilder` to convert parsed .x material names and diffuse RGBA values into Unity `Material` instances using the Standard shader (Diffuse fallback).
-- Rejects non-finite color values, clamps finite out-of-range channels to Unity's 0–1 range with diagnostics, and reports referenced textures as unresolved runtime work rather than implying they were loaded.
+- Added `BveXUnityMaterialBuilder` to convert parsed `.x` material names and diffuse RGBA values into Unity `Material` instances. Built-in rendering prefers the vertex-colour-aware `BVE/VertexColorStandard` shader; URP uses a URP-compatible shader.
+- Rejects non-finite colour values, clamps finite out-of-range channels to Unity's 0–1 range with diagnostics, and applies resolved PNG/JPEG/BMP/DDS textures. Texture and diffuse alpha configure material blending where supported.
 - Added validation coverage for material name/color preservation, explicit texture limitation diagnostics and rejection of NaN values.
-- This is a material-color foundation only. It does not decode or upload DDS/PNG/JPEG pixels, implement full DirectX material lighting/specular behaviour, or place `Structure.Load` objects in the route world.
+- This remains a partial material implementation: it does not reproduce every DirectX material/render-state feature, nor guarantee identical sorting/lighting to BVE5.8. Scenery placement is connected separately through the route world.
 
 - Added `BveStructureLoadParser.ParseDocument` to extract `Structure.Load` declarations from the normalized route command stream while retaining source file, line and track distance.
-- `BveWorldRuntime.LoadRoute` now populates a `StructureCatalog` from each loaded route and reports declaration diagnostics. This is declaration indexing only: it does not yet resolve/read the model file, instantiate scenery objects, or apply route-distance placement.
+- `BveWorldRuntime` now uses the route `StructureCatalog` to resolve Structure List/model assets, import `.x` meshes, and instantiate placed scenery along the generated rail geometry. The Android SAF path now resolves referenced assets lazily without recursively enumerating the full Scenarios tree.
 - Added route-to-world regression coverage proving a `Structure.Load` statement reaches the runtime catalog, plus fixtures for quoted paths, semicolons in filenames, duplicate indexes and invalid references.
 - Added `BveXUnityModelFactory` to connect a validated .x mesh and its diffuse materials to a Unity `GameObject`, `MeshFilter` and `MeshRenderer`. A validation test confirms the object, mesh and material array are created together.
-- This creates a standalone model object only. It is not yet called by `Structure.Load`, does not resolve route placement/transforms, and does not load referenced image textures.
+- The Unity model factory is consumed by Structure/FreeObj scene import. Text and uncompressed-binary `.x` mesh subsets and a limited material/texture subset are supported; full DirectX template, material, skinning and animation parity remains outstanding.
 
 
 ## Structure.Put rail-aware scenery placement increment
@@ -106,10 +106,10 @@ A source-validation project compiles every C# script against a small set of Unit
 
 ## PNG/JPEG texture import increment
 
-- Added BveXUnityTextureLoader for PNG/JPG/JPEG texture bytes with a 32 MiB encoded-file limit, explicit extension checks, and diagnostics on decode failure.
+- Added `BveXUnityTextureLoader` for PNG/JPG/JPEG, uncompressed 24/32-bit BMP, and DXT1/DXT3/DXT5 DDS texture bytes, with a 32 MiB encoded-file limit, extension checks, alpha metadata and decode diagnostics.
 - Structure model loading now resolves each .x material texture path against the model directory/Scenarios tree, reads its bytes, decodes it with Unity ImageConversion and assigns the resulting Texture2D to the matching material.
 - Validation covers PNG/JPEG paths, sampling settings, empty input and unsupported DDS rejection. The validation stub does not implement real pixel decoding; Unity Editor and Android runtime decoding remain to be verified.
-- DDS decoding, texture resource lifetime cleanup, UTF-8/legacy .x encoding strategy and full DirectX material fidelity remain open.
+- DX10 DDS, non-DXT compressed formats, lower-mip reconstruction, full DirectX material fidelity and all `.x` encoding variants remain open.
 
 
 ## 2026-12-12 rendering and route-integration update
@@ -120,3 +120,13 @@ A source-validation project compiles every C# script against a small set of Unit
 - The source-validation workflow passed on commit `4c63ab19d2ff5868e4ab5f9f423d76c07e4b18e4`: C# compile and smoke tests (including PNG RGBA/tRNS alpha metadata fixtures), Android-conditional source compile and SAF packaging validation. GitHub Actions run: `48912002625`.
 - Existing route launch integration reads `Structure.Load` / Structure List templates, applies `Structure.Put` placements, loads `Background.Change` models and signal structures, then imports `FreeObj` models. Vehicle body models are loaded only from an explicit `consist.txt` manifest; the Panel2/runtime path already connects motion, BC/BP/MR/SAP/ER pressures and ATS intervention status.
 - **Not yet verified:** Unity 6000.0.32f1 Editor shader compilation, actual model rendering in the Android player, transparency sort order on complex scenery, real route asset orientation on Hankyu/Osaka Monorail data, live cab animation and braking feel on device. The GitHub Actions source stubs do not render scenes or validate a Unity player build. Compressed `.x`, full DirectX template/material/animation parity, all BVE5.8 commands and complete ATS plug-in equivalence remain outstanding.
+
+
+## 2026-12-12 lazy Scenarios asset resolution and Panel2 update
+
+- Added an `IBveScenarioSelectiveTree` overload to `BveAssetReferenceResolver`: it checks the Map-relative asset path first, then the Scenarios-root fallback, using the adapter's cached folder lookups. Path traversal and absolute paths remain rejected.
+- `BveWorldRuntime` now treats a selective SAF tree as a lazy asset provider and does not build a recursive path index for Structure, FreeObj or the player vehicle. `BveStructureModelLoader` uses lazy lookup for Structure List files, `.x` models and model textures; the vehicle consist asset loader resolves each manifest car model and texture on demand. Non-selective Editor/test adapters and callers supplying a shared index retain their existing index path.
+- Added end-to-end source tests proving Structure List + model import and vehicle manifest + texture import perform zero recursive enumerations on a selective tree, preserve local-first/root-fallback resolution and reject paths outside Scenarios.
+- Panel2 runtime added `ms` (absolute speed in m/s) and `acc` (signed longitudinal acceleration) subject mapping as optional compatibility extensions; the acceleration subject reports zero before the first successful physics step. Digit suffix handling now returns frame 10 for absent leading digits (for example, `kmphd1` below 10 km/h) and ordinary decimal digits for present positions.
+- Unity C# compile/smoke tests, Android-conditional source/JNI-stub compile and SAF packaging checks passed on commit `5611927537e71e538e0114e8299fa14f78e21771` (GitHub Actions run `48913874787`). Android APK packaging workflow was running separately when this audit entry was written.
+- **Remaining verification:** build/open in Unity 6000.0.32f1, device-side SAF provider behavior with real Scenarios trees, actual scene rendering/transparent sorting, station/track/model positions on the Osaka Monorail and Hankyu data, and complete BVE5.8 command/ATS plug-in parity.
