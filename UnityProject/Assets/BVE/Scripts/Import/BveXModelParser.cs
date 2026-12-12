@@ -119,6 +119,61 @@ public sealed class BveXModel
 /// Parses DirectX .x text, binary and MSZip-compressed text/binary mesh data.
 /// Mesh skinning and animation are not yet evaluated by the scenery renderer.
 /// </summary>
+/// <summary>
+/// Samples retained DirectX AnimationKey tracks. Quaternion tracks use
+/// shortest-path spherical interpolation; vector and matrix tracks use
+/// component interpolation. This is a CPU sampling stage, not yet a scene
+/// playback controller.
+/// </summary>
+public static class BveXAnimationSampler
+{
+    public static bool TrySample(BveXAnimationTrack track, double time, out float[] values)
+    {
+        values = null;
+        if (track == null || track.Keys == null || track.Keys.Count == 0 || double.IsNaN(time) || double.IsInfinity(time) || track.KeyType < 0 || track.KeyType > 3) return false;
+        int components = track.KeyType == 0 ? 4 : (track.KeyType == 3 ? 16 : 3);
+        BveXAnimationKey first = track.Keys[0];
+        if (!IsValidKey(first, components)) return false;
+        if (time <= first.Time) { values = (float[])first.Values.Clone(); return true; }
+        BveXAnimationKey last = track.Keys[track.Keys.Count - 1];
+        if (!IsValidKey(last, components)) return false;
+        if (time >= last.Time) { values = (float[])last.Values.Clone(); return true; }
+        for (int i = 0; i + 1 < track.Keys.Count; i++)
+        {
+            BveXAnimationKey a = track.Keys[i], b = track.Keys[i + 1];
+            if (!IsValidKey(a, components) || !IsValidKey(b, components) || b.Time <= a.Time) return false;
+            if (time > b.Time) continue;
+            float amount = (float)((time - a.Time) / (b.Time - a.Time));
+            values = new float[components];
+            if (track.KeyType == 0) return TrySlerpQuaternion(a.Values, b.Values, amount, values);
+            for (int c = 0; c < components; c++) { double value = a.Values[c] + ((double)b.Values[c] - a.Values[c]) * amount; if (double.IsNaN(value) || double.IsInfinity(value) || Math.Abs(value) > float.MaxValue) { values = null; return false; } values[c] = (float)value; }
+            return true;
+        }
+        values = (float[])last.Values.Clone(); return true;
+    }
+    private static bool IsValidKey(BveXAnimationKey key, int components)
+    {
+        if (key == null || key.Values == null || key.Values.Length != components) return false;
+        for (int i = 0; i < components; i++) if (float.IsNaN(key.Values[i]) || float.IsInfinity(key.Values[i])) return false;
+        return true;
+    }
+    private static bool TrySlerpQuaternion(float[] a, float[] b, float amount, float[] output)
+    {
+        double ax=a[0], ay=a[1], az=a[2], aw=a[3], bx=b[0], by=b[1], bz=b[2], bw=b[3];
+        double la=Math.Sqrt(ax*ax+ay*ay+az*az+aw*aw), lb=Math.Sqrt(bx*bx+by*by+bz*bz+bw*bw);
+        if (la < 1e-12 || lb < 1e-12 || double.IsNaN(la) || double.IsNaN(lb) || double.IsInfinity(la) || double.IsInfinity(lb)) return false;
+        ax/=la; ay/=la; az/=la; aw/=la; bx/=lb; by/=lb; bz/=lb; bw/=lb;
+        double dot=ax*bx+ay*by+az*bz+aw*bw;
+        if (dot < 0) { dot=-dot; bx=-bx; by=-by; bz=-bz; bw=-bw; }
+        dot=Math.Max(-1.0, Math.Min(1.0, dot));
+        double wa, wb;
+        if (dot > 0.9995) { wa=1.0-amount; wb=amount; }
+        else { double angle=Math.Acos(dot), sinAngle=Math.Sin(angle); if (Math.Abs(sinAngle)<1e-12) return false; wa=Math.Sin((1.0-amount)*angle)/sinAngle; wb=Math.Sin(amount*angle)/sinAngle; }
+        double x=wa*ax+wb*bx, y=wa*ay+wb*by, z=wa*az+wb*bz, w=wa*aw+wb*bw, length=Math.Sqrt(x*x+y*y+z*z+w*w);
+        if (length < 1e-12 || double.IsNaN(length) || double.IsInfinity(length)) return false;
+        output[0]=(float)(x/length); output[1]=(float)(y/length); output[2]=(float)(z/length); output[3]=(float)(w/length); return true;
+    }
+}
 public static class BveXModelParser
 {
     private const int MaxTokens = 2000000;
