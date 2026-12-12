@@ -5457,9 +5457,9 @@ internal static class Program
 
         BveRouteDocument largeDistanceRepeaterRoute = BveRouteTextParser.Parse(
             "Structures/repeater-large-distance.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "30000000010; .Repeater['Large'].Begin0('0', 3, 20, 10, 'FenceA', 'FenceB')\\n" +
-            "30000000020; .Repeater['Large'].End()\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "30000000010; .Repeater['Large'].Begin0('0', 3, 20, 10, 'FenceA', 'FenceB')\n" +
+            "30000000020; .Repeater['Large'].End()\n");
         BveStructurePlacementCatalog largeDistanceRepeater =
             BveStructurePlacementParser.ParseDocument(largeDistanceRepeaterRoute);
         Assert(largeDistanceRepeater.Placements.Count == 2 &&
