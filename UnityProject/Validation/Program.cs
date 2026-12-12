@@ -2884,6 +2884,12 @@ internal static class Program
             tzipModel.Meshes[0].Name == "CompressedText",
             "multi-block MSZIP-compressed text tzip .x was not imported");
 
+        BveXModel dictionaryModel = BveXModelParser.Parse(
+            CreateMsZipDictionaryFixture());
+        Assert(dictionaryModel.IsValid && dictionaryModel.Meshes.Count == 1 &&
+            dictionaryModel.Meshes[0].Name == "CompressedDictionary",
+            "MSZIP block did not resolve DEFLATE references into the previous 32 KiB dictionary");
+
         byte[] badMsZipSignature = (byte[])compressedBinary.Clone();
         badMsZipSignature[24] = 0;
         BveXModel badMsZipModel = BveXModelParser.Parse(badMsZipSignature);
@@ -3647,6 +3653,75 @@ internal static class Program
                 writer.Write(compressed);
                 position += count;
             }
+            writer.Flush();
+            return output.ToArray();
+        }
+    }
+
+    private static byte[] CreateMsZipDictionaryFixture()
+    {
+        // The second block is a raw DEFLATE stream produced with the first
+        // block as its preset dictionary. Its short output intentionally
+        // refers backwards into the first block instead of carrying literals.
+        byte[] phrase = Encoding.ASCII.GetBytes(
+            "CommonBVETextureAndSceneryDictionary_");
+        byte[] history = new byte[29600];
+        history[0] = (byte)'/';
+        history[1] = (byte)'*';
+        for (int i = 2; i < history.Length; i++)
+            history[i] = phrase[(i - 2) % phrase.Length];
+
+        byte[] secondBlock = Encoding.ASCII.GetBytes(
+            "CommonBVETextureAndSceneryDictionary_");
+        byte[] meshTail = Encoding.ASCII.GetBytes(
+            "*/Mesh CompressedDictionary { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,2;; }");
+        byte[] secondOutput = new byte[phrase.Length * 20 + meshTail.Length];
+        for (int i = 0; i < 20; i++)
+            Buffer.BlockCopy(secondBlock, 0, secondOutput, i * phrase.Length,
+                phrase.Length);
+        Buffer.BlockCopy(meshTail, 0, secondOutput, phrase.Length * 20,
+            meshTail.Length);
+
+        // Generated as raw DEFLATE with zdict=history. The stream uses
+        // distance references to bytes emitted by the previous MSZIP block.
+        byte[] dictionaryDeflate = new byte[]
+        {
+            0x1b, 0x0d, 0xa5, 0x51, 0x45, 0xc3, 0x5d, 0x91,
+            0x96, 0xbe, 0x6f, 0x6a, 0x71, 0x86, 0x02, 0x50,
+            0x6d, 0x41, 0x51, 0x6a, 0x71, 0x71, 0x6a, 0x0a,
+            0x42, 0x4e, 0xa1, 0x5a, 0xc1, 0xd8, 0x5a, 0xc1,
+            0xc0, 0x1a, 0x04, 0x75, 0x14, 0x0c, 0xa1, 0xb4,
+            0x81, 0x35, 0x88, 0x65, 0x0d, 0xe4, 0x83, 0x65,
+            0x75, 0x0c, 0x75, 0x8c, 0x80, 0xbc, 0x5a, 0x00
+        };
+
+        using (var output = new MemoryStream())
+        using (var writer = new BinaryWriter(output))
+        {
+            writer.Write(Encoding.ASCII.GetBytes("xof 0303tzip0032"));
+            writer.Write((uint)(16 + history.Length + secondOutput.Length));
+
+            byte[] firstCompressed;
+            using (var compressed = new MemoryStream())
+            {
+                using (var deflater = new DeflateStream(
+                    compressed, CompressionLevel.Optimal, true))
+                    deflater.Write(history, 0, history.Length);
+                firstCompressed = compressed.ToArray();
+            }
+
+            writer.Write((ushort)history.Length);
+            writer.Write((ushort)(firstCompressed.Length + 2));
+            writer.Write((byte)'C');
+            writer.Write((byte)'K');
+            writer.Write(firstCompressed);
+
+            writer.Write((ushort)secondOutput.Length);
+            writer.Write((ushort)(dictionaryDeflate.Length + 2));
+            writer.Write((byte)'C');
+            writer.Write((byte)'K');
+            writer.Write(dictionaryDeflate);
             writer.Flush();
             return output.ToArray();
         }
