@@ -5416,7 +5416,10 @@ internal static class Program
         Assert(Math.Abs(tiltedFlag0.vertices[1].x - expectedFlag0.x) < 1e-5 &&
             Math.Abs(tiltedFlag0.vertices[1].y - expectedFlag0.y) < 1e-5 &&
             Math.Abs(tiltedFlag0.vertices[1].z - expectedFlag0.z) < 1e-5,
-            "PutBetween flag=0 did not deform only in the track-local X/Y plane");
+            "PutBetween flag=0 did not deform only in the track-local X/Y plane. Actual=(" +
+            tiltedFlag0.vertices[1].x + "," + tiltedFlag0.vertices[1].y + "," +
+            tiltedFlag0.vertices[1].z + ") expected=(" + expectedFlag0.x + "," +
+            expectedFlag0.y + "," + expectedFlag0.z + ")");
         Assert(Math.Abs(tiltedFlag1.vertices[1].x - expectedFlag1.x) < 1e-5 &&
             Math.Abs(tiltedFlag1.vertices[1].y - expectedFlag1.y) < 1e-5 &&
             Math.Abs(tiltedFlag1.vertices[1].z - expectedFlag1.z) < 1e-5,
