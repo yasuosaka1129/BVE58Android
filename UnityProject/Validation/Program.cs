@@ -2842,6 +2842,22 @@ internal static class Program
                 0.7071068f) < 1e-6,
             "DirectX AnimationSet frame binding or quaternion keys were not retained");
 
+        // An explicit hierarchical reference disambiguates repeated local
+        // Frame names in nested DirectX models.
+        string hierarchicalAnimationFixture =
+            "xof 0303txt 0032\\n" +
+            "Frame Parent { Frame Child { " +
+            "Mesh Triangle { 3; 0;0;0;, 1;0;0;, 0;1;0;; 1; 3; 0,1,2;; } } } " +
+            "AnimationSet Nested { Animation { { Parent/Child } " +
+            "AnimationKey { 2; 1; 0; 3; 1,2,3;;; } } }";
+        BveXModel hierarchicalAnimationModel =
+            BveXModelParser.Parse(hierarchicalAnimationFixture);
+        Assert(hierarchicalAnimationModel.IsValid &&
+            hierarchicalAnimationModel.AnimationSets.Count == 1 &&
+            hierarchicalAnimationModel.AnimationSets[0].Tracks[0].BoundFramePath ==
+                "Parent/Child",
+            "explicit hierarchical Animation Frame path was not resolved");
+
         List<BveXAnimationFramePose> sampledPoses;
         string poseDiagnostic;
         Assert(BveXAnimationPoseSampler.TrySample(animationModel.AnimationSets[0], 5.0,
