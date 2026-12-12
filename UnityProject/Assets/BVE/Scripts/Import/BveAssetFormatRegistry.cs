@@ -102,7 +102,7 @@ public static class BveAssetFormatRegistry
             ".tga", ".ktx", ".ktx2");
 
         Add(result, BveAssetKind.Image, BveAssetSupportLevel.RuntimePartial,
-            "PNG/JPEG/BMP画像", "PNG/JPEGはUnityデコード、BMPは24/32bit無圧縮の画素デコードにより .x の材質テクスチャとして読み込めます。PNGのアルファチャンネルを材質の透過設定に引き継ぎます。汎用画像表示や全BVE画像用途には未対応です。",
+            "PNG/JPEG/BMP画像", "PNG/JPEGはUnityデコード、BMPは24/32bit BI_RGBと32bit BI_BITFIELDS/BI_ALPHABITFIELDSの画素デコードにより .x の材質テクスチャとして読み込めます。PNGのアルファチャンネルとBMPの明示的なアルファマスクを材質の透過設定に引き継ぎます。汎用画像表示や全BVE画像用途には未対応です。",
             ".png", ".jpg", ".jpeg", ".bmp");
         Add(result, BveAssetKind.Image, BveAssetSupportLevel.RecognizedOnly,
             "その他の画像", "拡張子の認識のみです。BMP/GIF/TIFF/WebPのデコードは未実装です。",
