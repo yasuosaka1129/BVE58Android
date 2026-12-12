@@ -3779,6 +3779,129 @@ internal static class Program
         var mergeDiagnostics = new List<string>();
         List<BveRouteTimetableStop> merged = timetable.MergeStationListStops(
             lists, placements, mergeDiagnostics);
+        Assert(merged.Count == 1 &&
+            merged[0].StationKey == "Umeda" &&
+            merged[0].StationName == "大阪梅田" &&
+            merged[0].TrackPosition == 100.0 &&
+            merged[0].DoorDirection == 1 &&
+            Math.Abs(merged[0].DwellSeconds - 90.0) < 1e-6 &&
+            timetable.HasFirstDepartureTime &&
+            Math.Abs(timetable.FirstDepartureTimeHours -
+                (8f + 31f / 60f + 30f / 3600f)) < 1e-5,
+            "Station List timetable and Station.Put stop position were not merged: " +
+            "merged=" + merged.Count +
+            (merged.Count > 0
+                ? ", key=" + merged[0].StationKey +
+                  ", name=" + merged[0].StationName +
+                  ", pos=" + merged[0].TrackPosition +
+                  ", door=" + merged[0].DoorDirection +
+                  ", dwell=" + merged[0].DwellSeconds +
+                  ", arr=" + merged[0].HasArrivalTime + "/" + merged[0].ArrivalTimeHours +
+                  ", dep=" + merged[0].HasDepartureTime + "/" + merged[0].DepartureTimeHours
+                : string.Empty) +
+            ", first=" + timetable.HasFirstDepartureTime +
+            "/" + timetable.FirstDepartureTimeHours +
+            ", expected=" + (8f + 31f / 60f + 30f / 3600f) +
+            ", diagnostics=" + string.Join(" | ", mergeDiagnostics));
+        Assert(timetable.FindNextStop(0.0, 1) == merged[0] &&
+            timetable.FindNextStop(150.0, -1) == merged[0],
+            "modern Station.Put stop was not included in next-stop lookup");
+
+        BveStationPlacementCatalog unknown = BveStationPlacementParser.ParseDocument(
+            BveRouteTextParser.Parse("Routes/unknown.map",
+                "BveTs Map 2.02:utf-8\n" +
+                "0; .Station['Missing'].Put(-1, -2, 3)\n"));
+        Assert(BveStationPlacementParser.Validate(unknown, lists).Count == 1,
+            "Station.Put referencing a missing station key was not diagnosed");
+
+        BveRouteTrackStateResult geometry =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(loadedRoute));
+        Assert(!geometry.Diagnostics.Exists(delegate(string message)
+            {
+                return message != null &&
+                    (message.Contains("Station.Load") ||
+                     message.Contains("Station["));
+            }),
+            "Station.Load or Station.Put was incorrectly reported as an unsupported geometry command");
+    }
+
+    private static void TestBveStationListParser()
+    {
+        const string stationListText =
+            "BveTs Station List 2.00:utf-8\n" +
+            "# key,name,arrival,departure,stoppage,default,signal,alighting,passengers,sounds,door settings\n" +
+            "Central,Central Station,08:00:00,08:02:00,120,08:00:00,1,25,0.4,arrive,depart,0.05,2\n" +
+            "Express,Express Station,p,08:10:00,0,,,,,,,,\n" +
+            "Terminal,Terminal Station,,t,180,,,,,,,,\n" +
+            "Unscheduled,Unscheduled Station,,,,,,,,,,,\n";
+
+        BveStationListDocument parsed = BveStationListParser.Parse(
+            "Routes/Stations/List.txt", stationListText);
+        Assert(parsed.Stations.Count == 3 &&
+            parsed.ByKey.ContainsKey("Central") &&
+            parsed.ByKey["Central"].Name == "Central Station" &&
+            parsed.ByKey["Central"].HasArrivalTime &&
+            parsed.ByKey["Central"].HasDepartureTime &&
+            Math.Abs(parsed.ByKey["Central"].StoppageTimeSeconds - 120.0) < 1e-9 &&
+            parsed.ByKey["Central"].SignalFlag == 1 &&
+            Math.Abs(parsed.ByKey["Central"].Passengers - 0.4) < 1e-9 &&
+            parsed.ByKey["Central"].ArrivalSoundKey == "arrive" &&
+            parsed.ByKey["Central"].DepartureSoundKey == "depart" &&
+            Math.Abs(parsed.ByKey["Central"].DoorReopen - 0.05) < 1e-9 &&
+            Math.Abs(parsed.ByKey["Central"].StuckInDoorSeconds - 2.0) < 1e-9,
+            "BVE Station List columns were not parsed into their named fields");
+        Assert(parsed.ByKey["Express"].IsPassThrough &&
+            parsed.ByKey["Express"].HasDepartureTime &&
+            parsed.ByKey["Terminal"].IsTerminal &&
+            !parsed.ByKey["Terminal"].HasArrivalTime,
+            "Station List pass-through and terminal markers were not preserved");
+        Assert(parsed.Diagnostics.Count == 0,
+            "valid BVE Station List generated diagnostics");
+
+        BveStationListDocument duplicate = BveStationListParser.Parse(
+            "Routes/Stations/duplicate.txt",
+            "BveTs Station List 2.00:utf-8\n" +
+            "Central,Central\n" +
+            "Central,Duplicate\n");
+        Assert(duplicate.Stations.Count == 1 &&
+            duplicate.Diagnostics.Count == 1,
+            "duplicate Station List keys were not rejected");
+
+        var tree = new SelectiveInMemoryScenarioTree();
+        tree.Add("Routes/Stations/List.txt", stationListText);
+        BveRouteDocument route = BveRouteTextParser.Parse(
+            "Routes/route.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Station.Load(\"Stations/List.txt\")\n" +
+            "50; .Station['Central'].Put(1, -5, 10)\n" +
+            "75; .Station['Unscheduled'].Put(-1, -3, 4)\n");
+        BveStationListLoadResult loaded = BveStationListLoader.Load(route, tree);
+        Assert(loaded.References.Count == 1 &&
+            loaded.Lists.Count == 1 &&
+            loaded.StationCount == 4 &&
+            tree.ReadPaths.Count == 1 &&
+            tree.ReadPaths[0] == "Routes/Stations/List.txt" &&
+            tree.RecursiveEnumerationCount == 0,
+            "Station.Load did not resolve its relative list path without a recursive scan");
+
+        BveStationPlacementCatalog placements =
+            BveStationPlacementParser.ParseDocument(route);
+        Assert(placements.Placements.Count == 2 &&
+            placements.Placements[0].StationKey == "Central" &&
+            placements.Placements[0].DoorDirection == 1 &&
+            Math.Abs(placements.Placements[0].TrackPosition - 50.0) < 1e-9 &&
+            Math.Abs(placements.Placements[0].RearStopMarginM + 5.0) < 1e-9 &&
+            Math.Abs(placements.Placements[0].ForwardStopMarginM - 10.0) < 1e-9 &&
+            placements.Placements[1].StationKey == "Unscheduled" &&
+            placements.Placements[1].DoorDirection == -1,
+            "Station.Put did not preserve scheduled and untimed stop data");
+        Assert(BveStationPlacementParser.Validate(placements, loaded).Count == 0,
+            "valid Station.Put key was not linked to the loaded Station List");
+
+        BveRouteTimetable timetable = new BveRouteTimetable();
+        List<BveRouteTimetableStop> merged = timetable.MergeStationListStops(
+            loaded, placements, new List<string>());
         Assert(merged.Count == 2 &&
             timetable.Stops.Count == 2 &&
             timetable.Stops[0].StationName == "Central Station" &&
