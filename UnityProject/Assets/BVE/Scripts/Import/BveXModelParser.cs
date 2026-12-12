@@ -732,6 +732,36 @@ public static class BveXModelParser
         // does not skew lighting. For row-vector coordinates this is
         // equivalent to multiplying the normal by inverse(matrix)^T.
         double inverseDeterminant = 1.0 / determinant;
+        if (determinant < 0.0 && mesh.Faces != null)
+        {
+            // A mirrored frame reverses triangle winding. Reverse each face
+            // (keeping its first corner stable) and its parallel normal-index
+            // list so Unity back-face culling and the explicit normals agree.
+            for (int faceIndex = 0; faceIndex < mesh.Faces.Count; faceIndex++)
+            {
+                int[] face = mesh.Faces[faceIndex];
+                if (face == null || face.Length < 3) continue;
+                Array.Reverse(face, 1, face.Length - 1);
+                if (mesh.FaceNormals != null &&
+                    faceIndex < mesh.FaceNormals.Count)
+                {
+                    int[] normalFace = mesh.FaceNormals[faceIndex];
+                    if (normalFace != null && normalFace.Length == face.Length)
+                        Array.Reverse(normalFace, 1, normalFace.Length - 1);
+                }
+            }
+
+            // Keep the public triangulation cache synchronized with the faces.
+            mesh.Triangles.Clear();
+            for (int faceIndex = 0; faceIndex < mesh.Faces.Count; faceIndex++)
+            {
+                int[] face = mesh.Faces[faceIndex];
+                if (face == null || face.Length < 3) continue;
+                for (int corner = 1; corner + 1 < face.Length; corner++)
+                    mesh.Triangles.Add(new[] { face[0], face[corner], face[corner + 1] });
+            }
+        }
+
         double inv00 = (a11 * a22 - a12 * a21) * inverseDeterminant;
         double inv01 = (a02 * a21 - a01 * a22) * inverseDeterminant;
         double inv02 = (a01 * a12 - a02 * a11) * inverseDeterminant;
