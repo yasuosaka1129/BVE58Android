@@ -493,7 +493,9 @@ public static class BveXUnityTextureLoader
                 (redMask & greenMask) != 0 ||
                 (redMask & blueMask) != 0 ||
                 (greenMask & blueMask) != 0 ||
-                (alphaMask & (redMask | greenMask | blueMask)) != 0)
+                (alphaMask & (redMask | greenMask | blueMask)) != 0 ||
+                (bitsPerPixel == 16 &&
+                    ((redMask | greenMask | blueMask | alphaMask) & 0xffff0000u) != 0))
             {
                 diagnostic = "BMPのRGB/アルファビットマスクが不正、重複、または非連続です。";
                 return false;
