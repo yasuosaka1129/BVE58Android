@@ -547,7 +547,60 @@ public static class BveStructureModelLoader
                         continue;
                     }
 
-                    var instances = new List<GameObject>();
+                    // Keep the entire source .x model under one root. Frame
+                    // nodes preserve the source hierarchy while each mesh's
+                    // accumulated FrameTransformMatrix remains baked into its
+                    // vertices by the parser.
+                    GameObject modelRoot = new GameObject(
+                        "Structure " + pair.Key + " Model");
+                    modelRoot.transform.SetParent(root.transform, false);
+                    var frameObjects = new Dictionary<string, GameObject>(
+                        StringComparer.Ordinal);
+                    bool frameHierarchyValid = true;
+                    if (parsed.Frames != null)
+                    {
+                        for (int frameIndex = 0;
+                            frameIndex < parsed.Frames.Count; frameIndex++)
+                        {
+                            BveXFrame frame = parsed.Frames[frameIndex];
+                            if (frame == null || string.IsNullOrEmpty(frame.Name))
+                            {
+                                result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                                    ") に名前のないFrameがあります。");
+                                continue;
+                            }
+                            string framePath = string.IsNullOrEmpty(frame.ParentName)
+                                ? frame.Name : frame.ParentName + "/" + frame.Name;
+                            if (frameObjects.ContainsKey(framePath))
+                            {
+                                result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                                    ") のFrameパスが重複しています: " + framePath);
+                                frameHierarchyValid = false;
+                                break;
+                            }
+                            GameObject frameParent = modelRoot;
+                            if (!string.IsNullOrEmpty(frame.ParentName) &&
+                                !frameObjects.TryGetValue(
+                                    frame.ParentName, out frameParent))
+                            {
+                                result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                                    ") の親Frameが見つかりません: " + frame.ParentName);
+                                frameHierarchyValid = false;
+                                break;
+                            }
+                            var frameObject = new GameObject(frame.Name);
+                            frameObject.transform.SetParent(
+                                frameParent.transform, false);
+                            frameObjects.Add(framePath, frameObject);
+                        }
+                    }
+                    if (!frameHierarchyValid)
+                    {
+                        UnityEngine.Object.Destroy(modelRoot);
+                        continue;
+                    }
+
+                    bool createdAnyMesh = false;
                     for (int meshIndex = 0; meshIndex < parsed.Meshes.Count; meshIndex++)
                     {
                         if (onlyMeshIndex >= 0 && meshIndex != onlyMeshIndex)
@@ -725,18 +778,35 @@ public static class BveStructureModelLoader
                             }
                         }
 
-                        model.GameObject.transform.SetParent(root.transform, false);
-                        instances.Add(model.GameObject);
+                        GameObject meshParent = modelRoot;
+                        if (!string.IsNullOrEmpty(sourceMesh.FramePath) &&
+                            !frameObjects.TryGetValue(
+                                sourceMesh.FramePath, out meshParent))
+                        {
+                            result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                                ") Mesh " + meshIndex +
+                                " の所属Frameが見つかりません: " +
+                                sourceMesh.FramePath);
+                            UnityEngine.Object.Destroy(model.GameObject);
+                            continue;
+                        }
+                        model.GameObject.transform.SetParent(
+                            meshParent.transform, false);
+                        createdAnyMesh = true;
                     }
 
-                    if (instances.Count > 0)
+                    if (createdAnyMesh)
                     {
+                        var instances = new List<GameObject> { modelRoot };
                         result.Models[pair.Key] = instances;
                         importedModelTemplates[reference.ResolvedPath] = instances;
                     }
                     else
+                    {
+                        UnityEngine.Object.Destroy(modelRoot);
                         result.Diagnostics.Add("Structure.Load(" + pair.Key +
                             ") から表示可能な Mesh を生成できませんでした。");
+                    }
                 }
                 catch (Exception ex)
                 {
