@@ -2342,7 +2342,7 @@ internal static class Program
         // coordinates. The parent translates X by 10m and the child translates
         // Z by 5m, so the mesh must no longer be collapsed at the model origin.
         string framedFixture =
-            "xof 0303txt 0032\\n" +
+            "xof 0303txt 0032\n" +
             "Frame Parent { " +
             "FrameTransformMatrix { 1;0;0;0; 0;1;0;0; 0;0;1;0; 10;0;0;1;; } " +
             "Frame Child { " +
@@ -2363,7 +2363,7 @@ internal static class Program
         // Non-uniform scale must transform normals by the inverse transpose,
         // not by the point transform, or lit surfaces become visibly skewed.
         string scaledFrameFixture =
-            "xof 0303txt 0032\\n" +
+            "xof 0303txt 0032\n" +
             "Frame Scaled { " +
             "FrameTransformMatrix { 2;0;0;0; 0;3;0;0; 0;0;4;0; 0;0;0;1;; } " +
             "Mesh ScaledTriangle { 3; 1;0;0;, 0;1;0;, 0;0;1;; " +
@@ -2380,7 +2380,7 @@ internal static class Program
             "non-uniform FrameTransformMatrix did not apply inverse-transpose normal transformation");
 
         string malformedFrameFixture =
-            "xof 0303txt 0032\\nFrame Broken { " +
+            "xof 0303txt 0032\nFrame Broken { " +
             "FrameTransformMatrix { 1;0;0;0; 0;1;0;0; 0;0;1;0; 0;0;0;; } " +
             "Mesh Triangle { 3; 0;0;0;, 1;0;0;, 0;1;0;; 1; 3; 0,1,2;; } }";
         BveXModel malformedFrameModel = BveXModelParser.Parse(malformedFrameFixture);
