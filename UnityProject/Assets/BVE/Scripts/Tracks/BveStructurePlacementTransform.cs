@@ -612,6 +612,37 @@ public static class BveStructurePlacementSceneBuilder
         }
 
         GameObject root = new GameObject("BVE Placed Structure World (Incremental)");
+        var generatedMeshesForCleanup = new System.Collections.Generic.List<Mesh>();
+        bool ownershipTransferred = false;
+        try
+        {
+        // Source meshes belong to the loaded model result, not this placement
+        // coroutine. Detect them from both the ownership list and templates so
+        // cancellation only destroys PutBetween meshes created by this builder.
+        var sourceMeshSet = new System.Collections.Generic.HashSet<Mesh>();
+        if (source.Meshes != null)
+        {
+            for (int i = 0; i < source.Meshes.Count; i++)
+                if (source.Meshes[i] != null)
+                    sourceMeshSet.Add(source.Meshes[i]);
+        }
+        if (source.Models != null)
+        {
+            foreach (System.Collections.Generic.KeyValuePair<int,
+                System.Collections.Generic.List<GameObject>> pair in source.Models)
+            {
+                if (pair.Value == null) continue;
+                for (int i = 0; i < pair.Value.Count; i++)
+                {
+                    GameObject template = pair.Value[i];
+                    MeshFilter filter = template == null
+                        ? null : template.GetComponent<MeshFilter>();
+                    if (filter != null && filter.sharedMesh != null)
+                        sourceMeshSet.Add(filter.sharedMesh);
+                }
+            }
+        }
+
         // One controller owns every incremental batch. Creating a new
         // Update-driven LOD manager for each 32 placements scales component
         // count with route length (thousands on long repeater sections).
@@ -676,7 +707,11 @@ public static class BveStructurePlacementSceneBuilder
                     {
                         Mesh mesh = part.Meshes[meshIndex];
                         if (mesh != null && ownedMeshSet.Add(mesh))
+                        {
                             result.Meshes.Add(mesh);
+                            if (!sourceMeshSet.Contains(mesh))
+                                generatedMeshesForCleanup.Add(mesh);
+                        }
                     }
                 }
                 if (part.Templates != null)
@@ -717,8 +752,37 @@ public static class BveStructurePlacementSceneBuilder
         {
             UnityEngine.Object.Destroy(root);
             result.Root = null;
+            for (int i = 0; i < generatedMeshesForCleanup.Count; i++)
+            {
+                Mesh generated = generatedMeshesForCleanup[i];
+                if (generated != null)
+                {
+                    result.Meshes.Remove(generated);
+                    UnityEngine.Object.Destroy(generated);
+                }
+            }
+            generatedMeshesForCleanup.Clear();
         }
+
+        // From this point the caller owns the combined root, source resources,
+        // and any PutBetween meshes returned in the result.
+        ownershipTransferred = true;
         completed(result);
+        }
+        finally
+        {
+            // Disposing/stopping the coroutine before completion must not leave
+            // partial scenery roots or runtime-deformed meshes in the scene.
+            if (!ownershipTransferred)
+            {
+                if (root != null)
+                    UnityEngine.Object.Destroy(root);
+                for (int i = 0; i < generatedMeshesForCleanup.Count; i++)
+                    if (generatedMeshesForCleanup[i] != null)
+                        UnityEngine.Object.Destroy(generatedMeshesForCleanup[i]);
+                generatedMeshesForCleanup.Clear();
+            }
+        }
     }
 
     public static BveStructureModelLoadResult BuildFreeObj(
