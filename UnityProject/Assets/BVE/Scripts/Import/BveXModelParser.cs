@@ -398,6 +398,9 @@ public static class BveXModelParser
             return model;
         }
 
+        Dictionary<string, BveXMaterial> namedMaterials =
+            CollectNamedMaterials(tokens);
+
         // DirectX .x scenery commonly stores meshes below nested Frame
         // objects. FrameTransformMatrix is inherited through the hierarchy;
         // dropping it places otherwise valid platform/building meshes at the
@@ -428,7 +431,8 @@ public static class BveXModelParser
             {
                 int next;
                 string diagnostic;
-                if (!ParseFrame(tokens, i, identity, model, out next, out diagnostic))
+                if (!ParseFrame(tokens, i, identity, model, namedMaterials,
+                    out next, out diagnostic))
                 {
                     model.Diagnostics.Add(diagnostic);
                     return model;
@@ -442,7 +446,8 @@ public static class BveXModelParser
                 BveXMesh mesh;
                 int next;
                 string diagnostic;
-                if (!TryParseMesh(tokens, i, out mesh, out next, out diagnostic) ||
+                if (!TryParseMesh(tokens, i, namedMaterials,
+                    out mesh, out next, out diagnostic) ||
                     !TryApplyFrameTransform(mesh, identity, out diagnostic))
                 {
                     model.Diagnostics.Add(diagnostic);
@@ -471,6 +476,7 @@ public static class BveXModelParser
         int start,
         float[] parentTransform,
         BveXModel model,
+        Dictionary<string, BveXMaterial> namedMaterials,
         out int next,
         out string diagnostic)
     {
@@ -560,7 +566,7 @@ public static class BveXModelParser
             {
                 int childNext;
                 if (!ParseFrame(tokens, i, effectiveTransform,
-                    model, out childNext, out diagnostic))
+                    model, namedMaterials, out childNext, out diagnostic))
                     return false;
                 i = childNext;
             }
@@ -568,7 +574,8 @@ public static class BveXModelParser
             {
                 BveXMesh mesh;
                 int meshNext;
-                if (!TryParseMesh(tokens, i, out mesh, out meshNext, out diagnostic))
+                if (!TryParseMesh(tokens, i, namedMaterials,
+                    out mesh, out meshNext, out diagnostic))
                     return false;
                 if (!TryApplyFrameTransform(mesh, effectiveTransform, out diagnostic))
                     return false;
@@ -825,7 +832,9 @@ public static class BveXModelParser
         return !double.IsNaN(value) && !double.IsInfinity(value);
     }
 
-    private static bool TryParseMesh(List<Token> t, int start,
+    private static bool TryParseMesh(
+        List<Token> t, int start,
+        Dictionary<string, BveXMaterial> namedMaterials,
         out BveXMesh mesh, out int next, out string diagnostic)
     {
         mesh = new BveXMesh();
@@ -913,7 +922,8 @@ public static class BveXModelParser
             }
             else if (Is(t[p], "MeshMaterialList"))
             {
-                if (!ParseMaterialList(t, ref p, mesh, out diagnostic)) return false;
+                if (!ParseMaterialList(
+                    t, ref p, mesh, namedMaterials, out diagnostic)) return false;
             }
             else
             {
@@ -1121,8 +1131,10 @@ public static class BveXModelParser
         return true;
     }
 
-    private static bool ParseMaterialList(List<Token> t, ref int p,
-        BveXMesh mesh, out string diagnostic)
+    private static bool ParseMaterialList(
+        List<Token> t, ref int p, BveXMesh mesh,
+        Dictionary<string, BveXMaterial> namedMaterials,
+        out string diagnostic)
     {
         diagnostic = string.Empty;
         p++;
@@ -1153,13 +1165,52 @@ public static class BveXModelParser
         while (mesh.Materials.Count < materialCount)
         {
             SkipSeparators(t, ref p);
-            if (p >= t.Count || !Is(t[p], "Material"))
+            if (p >= t.Count)
             {
                 diagnostic = At(t, p, "材質定義が不足しています。");
                 return false;
             }
+
             BveXMaterial material;
-            if (!ParseMaterial(t, ref p, out material, out diagnostic)) return false;
+            if (Is(t[p], "Material"))
+            {
+                if (!ParseMaterial(t, ref p, out material, out diagnostic))
+                    return false;
+            }
+            else if (Consume(t, ref p, "{"))
+            {
+                if (p >= t.Count || Is(t[p], "}") ||
+                    Is(t[p], "{") || Is(t[p], ";") || Is(t[p], ","))
+                {
+                    diagnostic = At(t, p,
+                        "共有Material参照の名前がありません。");
+                    return false;
+                }
+
+                string materialName = t[p++].Value;
+                if (!Consume(t, ref p, "}"))
+                {
+                    diagnostic = At(t, p,
+                        "共有Material参照の閉じ括弧がありません。");
+                    return false;
+                }
+
+                BveXMaterial sharedMaterial;
+                if (namedMaterials == null ||
+                    !namedMaterials.TryGetValue(materialName, out sharedMaterial))
+                {
+                    diagnostic = At(t, p,
+                        "共有Material参照を解決できません: " + materialName);
+                    return false;
+                }
+                material = CloneMaterial(sharedMaterial);
+            }
+            else
+            {
+                diagnostic = At(t, p,
+                    "Material定義または共有Material参照が必要です。");
+                return false;
+            }
             mesh.Materials.Add(material);
         }
         if (!Consume(t, ref p, "}"))
@@ -1173,6 +1224,56 @@ public static class BveXModelParser
             return false;
         }
         return true;
+    }
+
+    private static Dictionary<string, BveXMaterial> CollectNamedMaterials(
+        List<Token> tokens)
+    {
+        var result = new Dictionary<string, BveXMaterial>(
+            StringComparer.OrdinalIgnoreCase);
+        if (tokens == null) return result;
+
+        // A shared Material may be declared at the root or inside a Frame,
+        // while MeshMaterialList can reference it from a later mesh. Scan the
+        // token stream once and retain only successful named declarations.
+        // Inline MeshMaterialList materials are harmlessly indexed as well.
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            if (!Is(tokens[i], "Material")) continue;
+            int cursor = i;
+            BveXMaterial material;
+            string ignoredDiagnostic;
+            if (!ParseMaterial(tokens, ref cursor,
+                out material, out ignoredDiagnostic) ||
+                material == null || string.IsNullOrWhiteSpace(material.Name))
+                continue;
+
+            if (!result.ContainsKey(material.Name))
+                result.Add(material.Name, material);
+        }
+        return result;
+    }
+
+    private static BveXMaterial CloneMaterial(BveXMaterial source)
+    {
+        if (source == null) return new BveXMaterial();
+        return new BveXMaterial
+        {
+            Name = source.Name,
+            Red = source.Red,
+            Green = source.Green,
+            Blue = source.Blue,
+            Alpha = source.Alpha,
+            Power = source.Power,
+            SpecularRed = source.SpecularRed,
+            SpecularGreen = source.SpecularGreen,
+            SpecularBlue = source.SpecularBlue,
+            EmissiveRed = source.EmissiveRed,
+            EmissiveGreen = source.EmissiveGreen,
+            EmissiveBlue = source.EmissiveBlue,
+            TextureFilename = source.TextureFilename,
+            TextureHasTransparency = source.TextureHasTransparency
+        };
     }
 
     private static bool ParseMaterial(List<Token> t, ref int p,
