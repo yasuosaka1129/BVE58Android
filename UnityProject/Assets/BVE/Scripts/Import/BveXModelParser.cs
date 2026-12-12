@@ -199,10 +199,32 @@ public static class BveXModelParser
                         diagnostic = "バイナリ .x の文字列長が不正です。";
                         return false;
                     }
-                    string value = System.Text.Encoding.UTF8.GetString(
-                        data, position, (int)length);
+                    byte[] stringBytes = new byte[(int)length];
+                    Buffer.BlockCopy(data, position, stringBytes, 0, (int)length);
                     position += (int)length;
-                    value = value.TrimEnd('\0');
+                    string value;
+                    try
+                    {
+                        // Binary .x strings are commonly UTF-8, but legacy
+                        // DirectX exporters may store Windows-31J names. Prefer
+                        // strict UTF-8 and fall back only for invalid sequences.
+                        value = new System.Text.UTF8Encoding(false, true)
+                            .GetString(stringBytes).TrimEnd('\0');
+                    }
+                    catch (System.Text.DecoderFallbackException)
+                    {
+                        try
+                        {
+                            value = BveTextEncodingDecoder.Decode(
+                                stringBytes, "windows-31j").TrimEnd('\0');
+                        }
+                        catch (Exception ex)
+                        {
+                            diagnostic = "バイナリ .x の文字列をUTF-8/Windows-31Jとして変換できません: " +
+                                ex.Message;
+                            return false;
+                        }
+                    }
                     if (value.IndexOf('"') >= 0 || value.IndexOf('\n') >= 0 ||
                         value.IndexOf('\r') >= 0)
                     {
