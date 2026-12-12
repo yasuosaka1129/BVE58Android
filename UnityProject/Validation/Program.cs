@@ -2837,6 +2837,68 @@ internal static class Program
             "fully opaque .x vertex colors incorrectly forced transparent rendering");
         parsed.Meshes[0].VertexColors[3].Alpha = 0.5f;
 
+        // Exercise the SRP branch with shader properties that differ from
+        // Built-in Standard. URP uses _Surface/_Blend and _BaseMap/_BaseColor,
+        // not Standard's _Mode/_MainTex/_Color controls.
+        float[] savedVertexAlpha = new float[parsed.Meshes[0].VertexColors.Count];
+        for (int colorIndex = 0;
+            colorIndex < parsed.Meshes[0].VertexColors.Count; colorIndex++)
+        {
+            savedVertexAlpha[colorIndex] =
+                parsed.Meshes[0].VertexColors[colorIndex].Alpha;
+            parsed.Meshes[0].VertexColors[colorIndex].Alpha = 1f;
+        }
+        BveXMaterial urpSourceMaterial = parsed.Meshes[0].Materials[0];
+        urpSourceMaterial.TextureHasTransparency = true;
+        UnityEngine.Texture2D urpTexture = new UnityEngine.Texture2D(
+            4, 4, UnityEngine.TextureFormat.RGBA32, false);
+        var urpTextureBindings =
+            new Dictionary<BveXMaterial, UnityEngine.Texture2D>
+            {
+                { urpSourceMaterial, urpTexture }
+            };
+        UnityEngine.Rendering.RenderPipelineAsset previousPipeline =
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+        try
+        {
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline =
+                new UnityEngine.Rendering.RenderPipelineAsset();
+            List<UnityEngine.Material> urpMaterials;
+            List<string> urpDiagnostics;
+            Assert(BveXUnityMaterialBuilder.TryBuild(
+                    parsed.Meshes[0], urpTextureBindings,
+                    out urpMaterials, out urpDiagnostics) &&
+                urpMaterials.Count == 1 &&
+                urpMaterials[0].HasProperty("_Surface") &&
+                !urpMaterials[0].HasProperty("_Mode") &&
+                Math.Abs(urpMaterials[0].GetFloat("_Surface") - 1f) < 1e-6 &&
+                Math.Abs(urpMaterials[0].GetFloat("_Blend")) < 1e-6 &&
+                Math.Abs(urpMaterials[0].GetFloat("_SrcBlend") - 5f) < 1e-6 &&
+                Math.Abs(urpMaterials[0].GetFloat("_DstBlend") - 10f) < 1e-6 &&
+                Math.Abs(urpMaterials[0].GetFloat("_ZWrite")) < 1e-6 &&
+                urpMaterials[0].renderQueue == 3000 &&
+                urpMaterials[0].IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT") &&
+                object.ReferenceEquals(urpMaterials[0].mainTexture, urpTexture) &&
+                object.ReferenceEquals(
+                    urpMaterials[0].GetTexture("_BaseMap"), urpTexture) &&
+                Math.Abs(urpMaterials[0].GetColor("_BaseColor").r -
+                    urpSourceMaterial.Red) < 1e-6,
+                "URP material did not configure its surface, alpha, base color and BaseMap properties");
+            for (int materialIndex = 0; materialIndex < urpMaterials.Count; materialIndex++)
+                UnityEngine.Object.Destroy(urpMaterials[materialIndex]);
+        }
+        finally
+        {
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline =
+                previousPipeline;
+            urpSourceMaterial.TextureHasTransparency = false;
+            for (int colorIndex = 0;
+                colorIndex < parsed.Meshes[0].VertexColors.Count; colorIndex++)
+                parsed.Meshes[0].VertexColors[colorIndex].Alpha =
+                    savedVertexAlpha[colorIndex];
+        }
+        UnityEngine.Object.Destroy(urpTexture);
+
         // Imported DirectX normals may not be unit length. Normalize them
         // before passing them to Unity's lighting pipeline.
         parsed.Meshes[0].Normals[0].Z = 2f;
