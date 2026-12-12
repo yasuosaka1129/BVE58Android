@@ -1009,12 +1009,21 @@ public static class BveXModelParser
                 BveXAnimationTrack track = set.Tracks[trackIndex];
                 BveXFrame match = null;
                 int matchCount = 0;
+                bool hasExplicitFramePath =
+                    !string.IsNullOrEmpty(track.FrameName) &&
+                    track.FrameName.IndexOf('/') >= 0;
                 for (int frameIndex = 0; frameIndex < model.Frames.Count; frameIndex++)
                 {
-                    if (string.Equals(model.Frames[frameIndex].Name,
-                        track.FrameName, StringComparison.OrdinalIgnoreCase))
+                    BveXFrame candidate = model.Frames[frameIndex];
+                    string candidatePath = FindFramePath(model.Frames, candidate);
+                    bool matches = hasExplicitFramePath
+                        ? string.Equals(candidatePath, track.FrameName,
+                            StringComparison.OrdinalIgnoreCase)
+                        : string.Equals(candidate.Name, track.FrameName,
+                            StringComparison.OrdinalIgnoreCase);
+                    if (matches)
                     {
-                        match = model.Frames[frameIndex];
+                        match = candidate;
                         matchCount++;
                     }
                 }
