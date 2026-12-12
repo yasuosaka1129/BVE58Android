@@ -427,6 +427,25 @@ public static class BveXModelParser
                 continue;
             }
 
+            if (Is(tokens[i], "Material"))
+            {
+                // Root-level shared material declarations are also part of
+                // the file grammar. Consume them as a complete block so a
+                // texture filename such as "Mesh" or "Frame" cannot be
+                // mistaken for a top-level geometry object.
+                int next = i;
+                BveXMaterial ignoredMaterial;
+                string diagnostic;
+                if (!ParseMaterial(tokens, ref next,
+                    out ignoredMaterial, out diagnostic))
+                {
+                    model.Diagnostics.Add(diagnostic);
+                    return model;
+                }
+                i = next;
+                continue;
+            }
+
             if (Is(tokens[i], "Frame"))
             {
                 int next;
