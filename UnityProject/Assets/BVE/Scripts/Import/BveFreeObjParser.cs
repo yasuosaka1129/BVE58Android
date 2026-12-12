@@ -62,7 +62,20 @@ public static class BveFreeObjParser
             if (string.Equals(name, "Structure.FreeObj",
                 StringComparison.OrdinalIgnoreCase))
             {
+                // A Structure.FreeObj declaration ends the active legacy
+                // FreeObj selection. The following generic Put must not be
+                // attributed to an earlier FreeObj index.
+                selectedIndex = null;
                 ParseDeclaration(command, document.SourcePath, result);
+                continue;
+            }
+            if (string.Equals(name, "Structure",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                // Both legacy systems use the same generic Put command.
+                // Clear the FreeObj selector when the route switches to
+                // Structure(index), otherwise one Put could be imported twice.
+                selectedIndex = null;
                 continue;
             }
             if (string.Equals(name, "Rail", StringComparison.OrdinalIgnoreCase))
