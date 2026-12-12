@@ -2599,7 +2599,7 @@ internal static class Program
             "uppercase .X model extension was not recognized");
         Assert(info.Kind == BveAssetKind.Model &&
             info.SupportLevel == BveAssetSupportLevel.RuntimePartial &&
-            info.Limitation.Contains("バイナリ形式") &&
+            info.Limitation.Contains("MSZIP") &&
             info.Limitation.Contains("アニメーション"),
             "text .x partial runtime support or limitations were not reported accurately");
 
