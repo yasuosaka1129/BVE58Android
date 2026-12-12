@@ -195,29 +195,31 @@ public static class BveStructurePlacementTransform
         {
             double low = 0.0;
             double high = Math.Min(chordLength, symmetricAvailable);
-            BveRouteVector3 start, end;
-            if (TrySampleCenterPosition(geometry, centerDistance - high, out start) &&
-                TrySampleCenterPosition(geometry, centerDistance + high, out end) &&
-                (end - start).Magnitude >= chordLength - 1e-5)
+            double measuredChord;
+            if (TryMeasureCenteredChord(
+                    geometry, centerDistance, high, out measuredChord) &&
+                measuredChord >= chordLength - 1e-5)
             {
-                for (int i = 0; i < 40; i++)
-                {
-                    double middle = (low + high) * 0.5;
-                    if (!TrySampleCenterPosition(geometry, centerDistance - middle, out start) ||
-                        !TrySampleCenterPosition(geometry, centerDistance + middle, out end))
-                        return false;
-                    double measuredChord = (end - start).Magnitude;
-                    if (measuredChord < chordLength) low = middle;
-                    else high = middle;
-                }
+                return TrySolveCenteredChord(
+                    geometry, centerDistance, chordLength,
+                    low, high, out tangent);
+            }
 
-                double halfArc = (low + high) * 0.5;
-                if (!TrySampleCenterPosition(geometry, centerDistance - halfArc, out start) ||
-                    !TrySampleCenterPosition(geometry, centerDistance + halfArc, out end))
-                    return false;
-                tangent = (end - start).Normalized;
-                if (IsFiniteVector(tangent) && tangent.Magnitude > 0.5)
-                    return true;
+            // On a very tight curve, the chord distance can reach its maximum
+            // before the requested span and then shrink again. Testing only at
+            // halfArc == span misses a valid symmetric chord (for example, a
+            // span equal to the diameter of a tight circular curve). Search
+            // for the local maximum before falling back to a one-sided chord.
+            double maximumHalfArc;
+            double maximumChord;
+            if (TryFindMaximumCenteredChord(
+                    geometry, centerDistance, symmetricAvailable,
+                    out maximumHalfArc, out maximumChord) &&
+                maximumChord >= chordLength - 1e-5)
+            {
+                return TrySolveCenteredChord(
+                    geometry, centerDistance, chordLength,
+                    0.0, maximumHalfArc, out tangent);
             }
         }
 
@@ -247,6 +249,129 @@ public static class BveStructurePlacementTransform
                 return true;
         }
         return false;
+    }
+
+    private static bool TryMeasureCenteredChord(
+        BveTrackRailGeometry geometry,
+        double centerDistance,
+        double halfArc,
+        out double chordDistance)
+    {
+        chordDistance = 0.0;
+        BveRouteVector3 start, end;
+        if (!IsFinite(halfArc) || halfArc < 0.0 ||
+            !TrySampleCenterPosition(
+                geometry, centerDistance - halfArc, out start) ||
+            !TrySampleCenterPosition(
+                geometry, centerDistance + halfArc, out end))
+            return false;
+        chordDistance = (end - start).Magnitude;
+        return IsFinite(chordDistance);
+    }
+
+    private static bool TrySolveCenteredChord(
+        BveTrackRailGeometry geometry,
+        double centerDistance,
+        double requestedChord,
+        double low,
+        double high,
+        out BveRouteVector3 tangent)
+    {
+        tangent = new BveRouteVector3();
+        if (!IsFinite(low) || !IsFinite(high) ||
+            low < 0.0 || high < low)
+            return false;
+
+        for (int i = 0; i < 40; i++)
+        {
+            double middle = (low + high) * 0.5;
+            double measuredChord;
+            if (!TryMeasureCenteredChord(
+                    geometry, centerDistance, middle, out measuredChord))
+                return false;
+            if (measuredChord < requestedChord)
+                low = middle;
+            else
+                high = middle;
+        }
+
+        double halfArc = (low + high) * 0.5;
+        BveRouteVector3 start, end;
+        if (!TrySampleCenterPosition(
+                geometry, centerDistance - halfArc, out start) ||
+            !TrySampleCenterPosition(
+                geometry, centerDistance + halfArc, out end))
+            return false;
+        tangent = (end - start).Normalized;
+        return IsFiniteVector(tangent) && tangent.Magnitude > 0.5;
+    }
+
+    private static bool TryFindMaximumCenteredChord(
+        BveTrackRailGeometry geometry,
+        double centerDistance,
+        double maximumHalfArc,
+        out double halfArcAtMaximum,
+        out double maximumChord)
+    {
+        halfArcAtMaximum = 0.0;
+        maximumChord = 0.0;
+        if (!IsFinite(maximumHalfArc) || maximumHalfArc <= 1e-6)
+            return false;
+
+        // Golden-section search is only used when the initial end-point
+        // measurement is below the requested span. This uncommon fallback
+        // finds the peak of the local chord-distance curve without a costly
+        // fixed-rate scan across every rail sample.
+        const double GoldenRatioConjugate = 0.3819660112501051;
+        double low = 0.0;
+        double high = maximumHalfArc;
+        double x1 = low + (high - low) * GoldenRatioConjugate;
+        double x2 = high - (high - low) * GoldenRatioConjugate;
+        double value1, value2;
+        if (!TryMeasureCenteredChord(
+                geometry, centerDistance, x1, out value1) ||
+            !TryMeasureCenteredChord(
+                geometry, centerDistance, x2, out value2))
+            return false;
+
+        for (int i = 0; i < 36; i++)
+        {
+            if (value1 < value2)
+            {
+                low = x1;
+                x1 = x2;
+                value1 = value2;
+                x2 = high - (high - low) * GoldenRatioConjugate;
+                if (!TryMeasureCenteredChord(
+                        geometry, centerDistance, x2, out value2))
+                    return false;
+            }
+            else
+            {
+                high = x2;
+                x2 = x1;
+                value2 = value1;
+                x1 = low + (high - low) * GoldenRatioConjugate;
+                if (!TryMeasureCenteredChord(
+                        geometry, centerDistance, x1, out value1))
+                    return false;
+            }
+        }
+
+        double candidates[] = { 0.0, maximumHalfArc, x1, x2, (low + high) * 0.5 };
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            double measured;
+            if (!TryMeasureCenteredChord(
+                    geometry, centerDistance, candidates[i], out measured))
+                return false;
+            if (measured > maximumChord)
+            {
+                maximumChord = measured;
+                halfArcAtMaximum = candidates[i];
+            }
+        }
+        return IsFinite(maximumChord) && IsFinite(halfArcAtMaximum);
     }
 
     private static bool TrySampleOneSidedChord(
