@@ -29,7 +29,7 @@ public sealed class BveDistanceLodController : MonoBehaviour
     // A sphere enclosing every point in a 128m cube. If the cell center is
     // farther than the LOD threshold plus this radius, no renderer pivot in
     // that cell can cross the threshold.
-    internal const float SpatialCellHalfDiagonalMeters = 110.85125f;
+    internal const float SpatialCellHalfDiagonalMeters = 110.852f;
     private const float StaleEntrySweepInterval = 5f;
 
     private sealed class Entry
@@ -93,6 +93,7 @@ public sealed class BveDistanceLodController : MonoBehaviour
         new List<SpatialCellKey>();
     private float elapsed;
     private float staleEntrySweepElapsed;
+    private bool entryListNeedsCompaction;
 
     public int RegisteredRendererCount { get { return registeredRenderers.Count; } }
 
@@ -134,13 +135,15 @@ public sealed class BveDistanceLodController : MonoBehaviour
 
         SpatialCellKey key;
         Vector3 position = target.position;
+        int cellX, cellY, cellZ;
         if (!TryGetSpatialCellCoordinates(
             position.x, position.y, position.z,
-            out key.X, out key.Y, out key.Z))
+            out cellX, out cellY, out cellZ))
         {
             registeredRenderers.Remove(renderer);
             return;
         }
+        key = new SpatialCellKey(cellX, cellY, cellZ);
 
         var entry = new Entry
         {
@@ -217,6 +220,7 @@ public sealed class BveDistanceLodController : MonoBehaviour
                 {
                     registeredRenderers.Remove(entry.Renderer);
                     cell.Entries.RemoveAt(i);
+                    entryListNeedsCompaction = true;
                     continue;
                 }
 
@@ -276,6 +280,7 @@ public sealed class BveDistanceLodController : MonoBehaviour
                 registeredRenderers.Remove(entry.Renderer);
                 cell.Entries.RemoveAt(i);
                 removedAny = true;
+                entryListNeedsCompaction = true;
             }
             if (cell.Entries.Count == 0)
                 emptyCellKeys.Add(pair.Key);
@@ -288,7 +293,7 @@ public sealed class BveDistanceLodController : MonoBehaviour
         // The global list exists only to restore authored renderer state when
         // this component is disabled. Compact it periodically, not once per
         // destroyed renderer, so route replacement does not become quadratic.
-        if (removedAny)
+        if (removedAny || entryListNeedsCompaction)
         {
             for (int i = entries.Count - 1; i >= 0; i--)
             {
@@ -296,6 +301,7 @@ public sealed class BveDistanceLodController : MonoBehaviour
                 if (entry.Target == null || entry.Renderer == null)
                     entries.RemoveAt(i);
             }
+            entryListNeedsCompaction = false;
         }
     }
 
