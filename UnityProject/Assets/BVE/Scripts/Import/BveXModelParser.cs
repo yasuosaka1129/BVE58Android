@@ -91,6 +91,7 @@ public sealed class BveXAnimationKey
 public sealed class BveXAnimationTrack
 {
     public string FrameName;
+    public string BoundFramePath;
     // DirectX key types: 0 rotation, 1 scale, 2 position, 3 matrix, 4 scale/rotation/position.
     public int KeyType;
     public List<BveXAnimationKey> Keys = new List<BveXAnimationKey>();
@@ -778,10 +779,47 @@ public static class BveXModelParser
             i++;
         }
 
+        // Resolve animation references only after all Frames have been read;
+        // AnimationSet blocks are permitted before or after the Frame tree.
+        for (int setIndex = 0; setIndex < model.AnimationSets.Count; setIndex++)
+        {
+            BveXAnimationSet set = model.AnimationSets[setIndex];
+            for (int trackIndex = 0; trackIndex < set.Tracks.Count; trackIndex++)
+            {
+                BveXAnimationTrack track = set.Tracks[trackIndex];
+                BveXFrame match = null;
+                int matchCount = 0;
+                for (int frameIndex = 0; frameIndex < model.Frames.Count; frameIndex++)
+                {
+                    if (string.Equals(model.Frames[frameIndex].Name,
+                        track.FrameName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        match = model.Frames[frameIndex];
+                        matchCount++;
+                    }
+                }
+                if (matchCount == 1)
+                    track.BoundFramePath = match.Name == null
+                        ? string.Empty : FindFramePath(model.Frames, match);
+                else
+                    model.Diagnostics.Add("AnimationSet '" + set.Name +
+                        "' のFrame参照 '" + track.FrameName +
+                        (matchCount == 0 ? "' が見つかりません。" : "' が複数あり一意に解決できません。"));
+            }
+        }
+
         if (model.Meshes.Count == 0)
             model.Diagnostics.Add("対応する Mesh ブロックが見つかりません。");
         model.IsValid = model.Meshes.Count > 0 && model.Diagnostics.Count == 0;
         return model;
+    }
+
+    private static string FindFramePath(List<BveXFrame> frames, BveXFrame target)
+    {
+        // ParentName stores the parent path, so the full path is stable even
+        // when a model contains nested frames with the same local name.
+        return string.IsNullOrEmpty(target.ParentName)
+            ? target.Name : target.ParentName + "/" + target.Name;
     }
 
     private static bool TryParseAnimationSet(
