@@ -358,7 +358,7 @@ public static class BveStructurePlacementTransform
             }
         }
 
-        double candidates[] = { 0.0, maximumHalfArc, x1, x2, (low + high) * 0.5 };
+        double[] candidates = { 0.0, maximumHalfArc, x1, x2, (low + high) * 0.5 };
         for (int i = 0; i < candidates.Length; i++)
         {
             double measured;
