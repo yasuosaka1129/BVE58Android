@@ -274,7 +274,10 @@ namespace UnityEngine
 
     public sealed class Shader : Object
     {
-        public static Shader Find(string name) { return new Shader(); }
+        public static Shader Find(string name)
+        {
+            return new Shader { name = name };
+        }
     }
 
     public sealed class Material : Object
