@@ -7086,8 +7086,12 @@ internal static class Program
             textureAssets.Models[0].Meshes[0], textureAssets.Textures,
             out texturedMaterials, out materialDiagnostics) &&
             texturedMaterials.Count == 1 &&
-            texturedMaterials[0].mainTexture != null,
-            "resolved vehicle texture was not assigned to the Unity material");
+            texturedMaterials[0].mainTexture != null &&
+            object.ReferenceEquals(
+                texturedMaterials[0].GetTexture("_BaseMap"),
+                textureAssets.Textures[
+                    textureAssets.Models[0].Meshes[0].Materials[0]]),
+            "resolved vehicle texture was not assigned to both mainTexture and URP _BaseMap");
         for (int materialIndex = 0; materialIndex < texturedMaterials.Count; materialIndex++)
             UnityEngine.Object.Destroy(texturedMaterials[materialIndex]);
         BveVehicleConsistModelAssetLoader.DestroyTextures(textureAssets.OwnedTextures);
