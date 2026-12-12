@@ -2365,6 +2365,28 @@ internal static class Program
             texture == null && !string.IsNullOrEmpty(diagnostic),
             "BMP RLE8 data without an end-of-bitmap marker was accepted");
 
+        byte[] rle4Bmp = CreateBmp4RleFixture(false);
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/indexed4-rle.bmp", rle4Bmp,
+            out texture, out hasTransparency, out diagnostic) &&
+            !hasTransparency,
+            "4-bit RLE-compressed BMP failed to decode: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels.Length == 8 &&
+            decodedPixels[0].r > 0.99f && decodedPixels[1].g > 0.99f &&
+            decodedPixels[2].r > 0.99f && decodedPixels[3].g > 0.99f &&
+            decodedPixels[4].g > 0.99f && decodedPixels[5].r > 0.99f &&
+            decodedPixels[6].g > 0.99f && decodedPixels[7].r > 0.99f,
+            "BMP RLE4 alternating runs, absolute mode, or bottom-up rows were decoded incorrectly");
+
+        byte[] truncatedRle4Bmp = CreateBmp4RleFixture(true);
+        Assert(!BveXUnityTextureLoader.TryLoad(
+            "Textures/truncated-rle4.bmp", truncatedRle4Bmp,
+            out texture, out hasTransparency, out diagnostic) &&
+            texture == null && !string.IsNullOrEmpty(diagnostic),
+            "BMP RLE4 data without an end-of-bitmap marker was accepted");
+
+
         byte[] rgb555Bmp = CreateBmp16Rgb555Fixture();
         Assert(BveXUnityTextureLoader.TryLoad(
             "Textures/rgb555.bmp", rgb555Bmp,
@@ -3367,6 +3389,33 @@ internal static class Program
         SetUInt32(bytes, 46, 2);
         bytes[54] = 0; bytes[55] = 0; bytes[56] = 255; bytes[57] = 0;
         bytes[58] = 0; bytes[59] = 255; bytes[60] = 0; bytes[61] = 0;
+        Array.Copy(pixelData, 0, bytes, 62, pixelData.Length);
+        return bytes;
+    }
+
+    private static byte[] CreateBmp4RleFixture(bool truncateEndMarker)
+    {
+        // Bottom row: four alternating red/green pixels in encoded mode.
+        // Top row: four green/red/green/red pixels in absolute mode.
+        byte[] pixelData = truncateEndMarker
+            ? new byte[] { 4, 0x12, 0, 0, 0, 4, 0x21, 0x21 }
+            : new byte[] { 4, 0x12, 0, 0, 0, 4, 0x21, 0x21, 0, 1 };
+        byte[] bytes = new byte[62 + pixelData.Length];
+        bytes[0] = (byte)'B';
+        bytes[1] = (byte)'M';
+        SetUInt32(bytes, 2, (uint)bytes.Length);
+        SetUInt32(bytes, 10, 62);
+        SetUInt32(bytes, 14, 40);
+        SetUInt32(bytes, 18, 4);
+        SetUInt32(bytes, 22, 2); // RLE4 requires bottom-up rows
+        bytes[26] = 1;
+        bytes[28] = 4;
+        SetUInt32(bytes, 30, 2); // BI_RLE4
+        SetUInt32(bytes, 34, (uint)pixelData.Length);
+        SetUInt32(bytes, 46, 2);
+        // Palette entry 0 is red; entry 1 is green.
+        bytes[56] = 255;
+        bytes[58] = 0; bytes[59] = 255;
         Array.Copy(pixelData, 0, bytes, 62, pixelData.Length);
         return bytes;
     }
