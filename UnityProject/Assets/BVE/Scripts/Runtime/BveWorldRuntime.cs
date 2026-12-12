@@ -1172,14 +1172,20 @@ public sealed class BveWorldRuntime : MonoBehaviour
     private HashSet<string> GetScenarioAssetPathIndex(
         IBveScenarioTree scenarioTree, List<string> diagnostics)
     {
+        // A non-null diagnostics list is the cache-initialized sentinel.
+        // Selective trees intentionally keep a null path index so every asset
+        // is looked up by exact reference instead of indexing the whole folder.
         if (!object.ReferenceEquals(indexedScenarioTree, scenarioTree) ||
-            scenarioAssetPathIndex == null)
+            scenarioAssetIndexDiagnostics == null)
         {
             indexedScenarioTree = scenarioTree;
             scenarioAssetIndexDiagnostics = new List<string>();
-            scenarioAssetPathIndex =
-                BveStructureModelLoader.BuildAssetPathIndex(
-                    scenarioTree, scenarioAssetIndexDiagnostics);
+            IBveScenarioSelectiveTree selectiveTree =
+                scenarioTree as IBveScenarioSelectiveTree;
+            scenarioAssetPathIndex = selectiveTree == null
+                ? BveStructureModelLoader.BuildAssetPathIndex(
+                    scenarioTree, scenarioAssetIndexDiagnostics)
+                : null;
         }
         if (diagnostics != null && scenarioAssetIndexDiagnostics != null)
             diagnostics.AddRange(scenarioAssetIndexDiagnostics);
@@ -1195,11 +1201,25 @@ public sealed class BveWorldRuntime : MonoBehaviour
         if (completed == null) completed = delegate { };
         if (progress == null) progress = delegate { };
         if (object.ReferenceEquals(indexedScenarioTree, scenarioTree) &&
-            scenarioAssetPathIndex != null)
+            scenarioAssetIndexDiagnostics != null)
         {
-            if (diagnostics != null && scenarioAssetIndexDiagnostics != null)
+            if (diagnostics != null)
                 diagnostics.AddRange(scenarioAssetIndexDiagnostics);
             completed(scenarioAssetPathIndex);
+            yield break;
+        }
+
+        IBveScenarioSelectiveTree selectiveTree =
+            scenarioTree as IBveScenarioSelectiveTree;
+        if (selectiveTree != null)
+        {
+            // Resolve assets lazily through the adapter's cached directory
+            // lookups. This avoids enumerating potentially tens of thousands
+            // of unrelated files during Structure/FreeObj/vehicle setup.
+            indexedScenarioTree = scenarioTree;
+            scenarioAssetPathIndex = null;
+            scenarioAssetIndexDiagnostics = new List<string>();
+            completed(null);
             yield break;
         }
 
