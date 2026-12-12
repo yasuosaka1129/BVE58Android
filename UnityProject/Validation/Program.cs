@@ -6235,7 +6235,10 @@ internal static class Program
                 });
         Assert(cancellableOperation.MoveNext(),
             "incremental PutBetween did not reach its first frame boundary");
-        cancellableOperation.Dispose();
+        IDisposable cancellableDisposable = cancellableOperation as IDisposable;
+        Assert(cancellableDisposable != null,
+            "incremental placement coroutine does not expose cancellation disposal");
+        cancellableDisposable.Dispose();
 
         UnityEngine.GameObject cancelledRoot = null;
         for (int i = createdGameObjectStart;
