@@ -547,6 +547,17 @@ public static class BveXUnityTextureLoader
         long bitsPerRow = (long)width * bitsPerPixel;
         long rowStride = ((bitsPerRow + 31L) / 32L) * 4L;
         long requiredBytes = rowStride * height;
+        uint declaredImageSize = ReadBmpUInt32(bytes, 34);
+        long pixelDataEnd = bytes.Length;
+        if ((useRle8 || useRle4) && declaredImageSize != 0)
+        {
+            pixelDataEnd = (long)pixelOffset + declaredImageSize;
+            if (pixelDataEnd > bytes.Length)
+            {
+                diagnostic = "BMPの圧縮ピクセルデータサイズがファイル末尾を超えています。";
+                return false;
+            }
+        }
         if (pixelOffset < minimumPixelOffset ||
             pixelOffset > (uint)bytes.Length ||
             (!(useRle8 || useRle4) && requiredBytes > bytes.Length - (long)pixelOffset))
@@ -557,13 +568,13 @@ public static class BveXUnityTextureLoader
 
         byte[] rleIndices = null;
         if (useRle8 && !TryDecodeBmpRle8(
-            bytes, (int)pixelOffset, width, height, palette.Length,
+            bytes, (int)pixelOffset, (int)pixelDataEnd, width, height, palette.Length,
             out rleIndices, out diagnostic))
         {
             return false;
         }
         if (useRle4 && !TryDecodeBmpRle4(
-            bytes, (int)pixelOffset, width, height, palette.Length,
+            bytes, (int)pixelOffset, (int)pixelDataEnd, width, height, palette.Length,
             out rleIndices, out diagnostic))
         {
             return false;
@@ -628,12 +639,12 @@ public static class BveXUnityTextureLoader
     }
 
     private static bool TryDecodeBmpRle8(
-        byte[] bytes, int offset, int width, int height, int paletteCount,
+        byte[] bytes, int offset, int dataEnd, int width, int height, int paletteCount,
         out byte[] indices, out string diagnostic)
     {
         indices = null;
         diagnostic = string.Empty;
-        if (bytes == null || offset < 0 || offset > bytes.Length ||
+        if (bytes == null || offset < 0 || dataEnd < offset || dataEnd > bytes.Length ||
             width <= 0 || height <= 0 || paletteCount <= 0 || paletteCount > 256)
         {
             diagnostic = "BMP RLE8 の入力範囲が不正です。";
@@ -645,9 +656,9 @@ public static class BveXUnityTextureLoader
         int x = 0;
         int y = 0;
         bool ended = false;
-        while (cursor < bytes.Length && !ended)
+        while (cursor < dataEnd && !ended)
         {
-            if (cursor + 2 > bytes.Length)
+            if (cursor + 2 > dataEnd)
             {
                 diagnostic = "BMP RLE8 のランヘッダーが途中で切れています。";
                 return false;
@@ -682,7 +693,7 @@ public static class BveXUnityTextureLoader
             }
             else if (value == 2) // Delta
             {
-                if (cursor + 2 > bytes.Length)
+                if (cursor + 2 > dataEnd)
                 {
                     diagnostic = "BMP RLE8 の delta 指定が途中で切れています。";
                     return false;
@@ -702,7 +713,7 @@ public static class BveXUnityTextureLoader
                 int literalCount = value;
                 int paddedCount = literalCount + (literalCount & 1);
                 if (y >= height || x > width - literalCount ||
-                    cursor + paddedCount > bytes.Length)
+                    cursor + paddedCount > dataEnd)
                 {
                     diagnostic = "BMP RLE8 の絶対ランが画像範囲外、または途中で切れています。";
                     return false;
@@ -731,12 +742,12 @@ public static class BveXUnityTextureLoader
     }
 
     private static bool TryDecodeBmpRle4(
-        byte[] bytes, int offset, int width, int height, int paletteCount,
+        byte[] bytes, int offset, int dataEnd, int width, int height, int paletteCount,
         out byte[] indices, out string diagnostic)
     {
         indices = null;
         diagnostic = string.Empty;
-        if (bytes == null || offset < 0 || offset > bytes.Length ||
+        if (bytes == null || offset < 0 || dataEnd < offset || dataEnd > bytes.Length ||
             width <= 0 || height <= 0 || paletteCount <= 0 || paletteCount > 16)
         {
             diagnostic = "BMP RLE4 の入力範囲が不正です。";
@@ -748,9 +759,9 @@ public static class BveXUnityTextureLoader
         int x = 0;
         int y = 0;
         bool ended = false;
-        while (cursor < bytes.Length && !ended)
+        while (cursor < dataEnd && !ended)
         {
-            if (cursor + 2 > bytes.Length)
+            if (cursor + 2 > dataEnd)
             {
                 diagnostic = "BMP RLE4 のランヘッダーが途中で切れています。";
                 return false;
@@ -796,7 +807,7 @@ public static class BveXUnityTextureLoader
             }
             else if (value == 2) // Delta
             {
-                if (cursor + 2 > bytes.Length)
+                if (cursor + 2 > dataEnd)
                 {
                     diagnostic = "BMP RLE4 の delta 指定が途中で切れています。";
                     return false;
@@ -817,7 +828,7 @@ public static class BveXUnityTextureLoader
                 int packedBytes = (literalCount + 1) / 2;
                 int paddedBytes = packedBytes + (packedBytes & 1);
                 if (y >= height || x > width - literalCount ||
-                    cursor + paddedBytes > bytes.Length)
+                    cursor + paddedBytes > dataEnd)
                 {
                     diagnostic = "BMP RLE4 の絶対ランが画像範囲外、または途中で切れています。";
                     return false;
