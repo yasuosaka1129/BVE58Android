@@ -36,6 +36,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public BveRouteSafetyEventDispatcher RouteSafetyEventDispatcher { get; private set; }
     public BveRouteSignalRuntime RouteSignalRuntime { get; private set; }
     public BveSignalSceneController SignalSceneController { get; private set; }
+    public BveBackgroundSceneController BackgroundSceneController { get; private set; }
     public BveStationStopRuntime StationStopRuntime { get; private set; }
     public BveRouteTimetableStop NextStationStop
     {
@@ -432,6 +433,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         AtsRuntime = new BveAtsRuntime();
         RouteSignalRuntime = null;
         SignalSceneController = null;
+        BackgroundSceneController = null;
         StationStopRuntime = null;
         lastAppliedSignalStateRevision = int.MinValue;
         AudioRuntime = vehicleObject.GetComponent<BVE.Unity.BveVehicleAudioRuntime>();
@@ -668,6 +670,14 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         }
     }
 
+    public void ConfigureBackgroundSceneController(
+        BveBackgroundSceneController backgroundController)
+    {
+        BackgroundSceneController = backgroundController;
+        if (BackgroundSceneController != null && CurrentPose != null)
+            BackgroundSceneController.ApplyTrackPosition(CurrentPose.TrackPosition);
+    }
+
     public void ConfigureStationStops(
         IList<BveRouteTimetableStop> stationStops)
     {
@@ -860,6 +870,8 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         HasMotionTelemetry = true;
         MotionState = nextState;
         CurrentPose = nextPose;
+        if (BackgroundSceneController != null)
+            BackgroundSceneController.ApplyTrackPosition(nextPose.TrackPosition);
         if (StationStopRuntime != null)
             StationStopRuntime.Update(
                 nextPose.TrackPosition, LastTravelDirection,
