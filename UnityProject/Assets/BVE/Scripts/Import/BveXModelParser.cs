@@ -81,11 +81,35 @@ public sealed class BveXFrame
 }
 
 [Serializable]
+public sealed class BveXAnimationKey
+{
+    public int Time;
+    public float[] Values = new float[0];
+}
+
+[Serializable]
+public sealed class BveXAnimationTrack
+{
+    public string FrameName;
+    // DirectX key types: 0 rotation, 1 scale, 2 position, 3 matrix, 4 scale/rotation/position.
+    public int KeyType;
+    public List<BveXAnimationKey> Keys = new List<BveXAnimationKey>();
+}
+
+[Serializable]
+public sealed class BveXAnimationSet
+{
+    public string Name;
+    public List<BveXAnimationTrack> Tracks = new List<BveXAnimationTrack>();
+}
+
+[Serializable]
 public sealed class BveXModel
 {
     public string Header;
     public List<BveXMesh> Meshes = new List<BveXMesh>();
     public List<BveXFrame> Frames = new List<BveXFrame>();
+    public List<BveXAnimationSet> AnimationSets = new List<BveXAnimationSet>();
     public List<string> Diagnostics = new List<string>();
     public bool IsValid;
 }
@@ -700,6 +724,22 @@ public static class BveXModelParser
                 continue;
             }
 
+            if (Is(tokens[i], "AnimationSet"))
+            {
+                BveXAnimationSet animationSet;
+                int next;
+                string diagnostic;
+                if (!TryParseAnimationSet(tokens, i, out animationSet,
+                    out next, out diagnostic))
+                {
+                    model.Diagnostics.Add(diagnostic);
+                    return model;
+                }
+                model.AnimationSets.Add(animationSet);
+                i = next;
+                continue;
+            }
+
             if (Is(tokens[i], "Frame"))
             {
                 int next;
@@ -742,6 +782,168 @@ public static class BveXModelParser
             model.Diagnostics.Add("対応する Mesh ブロックが見つかりません。");
         model.IsValid = model.Meshes.Count > 0 && model.Diagnostics.Count == 0;
         return model;
+    }
+
+    private static bool TryParseAnimationSet(
+        List<Token> tokens, int start, out BveXAnimationSet set,
+        out int next, out string diagnostic)
+    {
+        set = new BveXAnimationSet();
+        next = start + 1;
+        diagnostic = string.Empty;
+        int open;
+        if (!TryFindObjectBlock(tokens, start, out open))
+        {
+            diagnostic = At(tokens, start, "AnimationSet の開始括弧がありません。");
+            return false;
+        }
+        set.Name = open > start + 1 ? tokens[start + 1].Value : string.Empty;
+        next = SkipBlock(tokens, open);
+        if (next < 0)
+        {
+            diagnostic = At(tokens, open, "AnimationSet の括弧が閉じていません。");
+            return false;
+        }
+        int close = next - 1;
+        for (int i = open + 1; i < close;)
+        {
+            if (!Is(tokens[i], "Animation")) { i++; continue; }
+            int animationOpen;
+            if (!TryFindObjectBlock(tokens, i, out animationOpen))
+            {
+                diagnostic = At(tokens, i, "Animation の開始括弧がありません。");
+                return false;
+            }
+            int animationAfter = SkipBlock(tokens, animationOpen);
+            if (animationAfter < 0 || animationAfter > close)
+            {
+                diagnostic = At(tokens, animationOpen, "Animation の括弧が閉じていません。");
+                return false;
+            }
+            var track = new BveXAnimationTrack();
+            bool hasFrameReference = false;
+            for (int j = animationOpen + 1; j < animationAfter - 1;)
+            {
+                if (Is(tokens[j], "AnimationKey"))
+                {
+                    int keyOpen;
+                    if (!TryFindObjectBlock(tokens, j, out keyOpen))
+                    {
+                        diagnostic = At(tokens, j, "AnimationKey の開始括弧がありません。");
+                        return false;
+                    }
+                    int keyAfter = SkipBlock(tokens, keyOpen);
+                    if (keyAfter < 0 || keyAfter > animationAfter - 1 ||
+                        !TryParseAnimationKey(tokens, keyOpen, keyAfter - 1,
+                            track, out diagnostic))
+                    {
+                        if (string.IsNullOrEmpty(diagnostic))
+                            diagnostic = At(tokens, keyOpen, "AnimationKey の範囲が不正です。");
+                        return false;
+                    }
+                    j = keyAfter;
+                }
+                else if (Is(tokens[j], "{"))
+                {
+                    int referenceAfter = SkipBlock(tokens, j);
+                    if (referenceAfter < 0 || referenceAfter > animationAfter - 1 ||
+                        j + 1 >= referenceAfter - 1)
+                    {
+                        diagnostic = At(tokens, j, "Animation のFrame参照が不正です。");
+                        return false;
+                    }
+                    if (!hasFrameReference)
+                    {
+                        track.FrameName = tokens[j + 1].Value;
+                        hasFrameReference = true;
+                    }
+                    j = referenceAfter;
+                }
+                else
+                {
+                    int childOpen;
+                    if (TryFindObjectBlock(tokens, j, out childOpen))
+                    {
+                        int childAfter = SkipBlock(tokens, childOpen);
+                        if (childAfter < 0 || childAfter > animationAfter - 1)
+                        {
+                            diagnostic = At(tokens, childOpen, "Animation 内の子ブロックが不正です。");
+                            return false;
+                        }
+                        j = childAfter;
+                    }
+                    else j++;
+                }
+            }
+            if (!hasFrameReference || track.Keys.Count == 0)
+            {
+                diagnostic = At(tokens, i,
+                    "Animation にFrame参照または有効なAnimationKeyがありません。");
+                return false;
+            }
+            set.Tracks.Add(track);
+            i = animationAfter;
+        }
+        if (set.Tracks.Count == 0)
+        {
+            diagnostic = At(tokens, start, "AnimationSet に有効なAnimationがありません。");
+            return false;
+        }
+        return true;
+    }
+
+    private static bool TryParseAnimationKey(
+        List<Token> tokens, int open, int close,
+        BveXAnimationTrack track, out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        int p = open + 1;
+        int keyType;
+        int keyCount;
+        if (!ReadInteger(tokens, ref p, out keyType) || keyType < 0 || keyType > 4 ||
+            !ReadCount(tokens, ref p, 100000, out keyCount) || keyCount == 0)
+        {
+            diagnostic = At(tokens, open,
+                "AnimationKey の種類またはキー数が不正です。");
+            return false;
+        }
+        if (track.Keys.Count > 0 && track.KeyType != keyType)
+        {
+            diagnostic = At(tokens, open,
+                "同じAnimationに異なる種類のAnimationKeyが混在しています。");
+            return false;
+        }
+        track.KeyType = keyType;
+        int expectedValues = keyType == 0 ? 4 :
+            (keyType == 3 ? 16 : (keyType == 4 ? 3 : 3));
+        int previousTime = -1;
+        for (int keyIndex = 0; keyIndex < keyCount; keyIndex++)
+        {
+            int time;
+            int valueCount;
+            if (!ReadInteger(tokens, ref p, out time) || time < 0 ||
+                time <= previousTime ||
+                !ReadCount(tokens, ref p, 16, out valueCount) ||
+                valueCount != expectedValues || p + valueCount > close)
+            {
+                diagnostic = At(tokens, p,
+                    "AnimationKey の時刻または値の個数が不正です。");
+                return false;
+            }
+            var values = new float[valueCount];
+            for (int valueIndex = 0; valueIndex < valueCount; valueIndex++)
+            {
+                if (!ReadFloat(tokens, ref p, out values[valueIndex]))
+                {
+                    diagnostic = At(tokens, p,
+                        "AnimationKey に不正な数値があります。");
+                    return false;
+                }
+            }
+            track.Keys.Add(new BveXAnimationKey { Time = time, Values = values });
+            previousTime = time;
+        }
+        return true;
     }
 
     private static bool ParseFrame(
