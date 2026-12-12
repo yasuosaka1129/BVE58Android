@@ -196,15 +196,15 @@ public static class BveStructurePlacementTransform
             double low = 0.0;
             double high = Math.Min(chordLength, symmetricAvailable);
             BveRouteVector3 start, end;
-            if (TrySamplePosition(geometry, centerDistance - high, out start) &&
-                TrySamplePosition(geometry, centerDistance + high, out end) &&
+            if (TrySampleCenterPosition(geometry, centerDistance - high, out start) &&
+                TrySampleCenterPosition(geometry, centerDistance + high, out end) &&
                 (end - start).Magnitude >= chordLength - 1e-5)
             {
                 for (int i = 0; i < 40; i++)
                 {
                     double middle = (low + high) * 0.5;
-                    if (!TrySamplePosition(geometry, centerDistance - middle, out start) ||
-                        !TrySamplePosition(geometry, centerDistance + middle, out end))
+                    if (!TrySampleCenterPosition(geometry, centerDistance - middle, out start) ||
+                        !TrySampleCenterPosition(geometry, centerDistance + middle, out end))
                         return false;
                     double measuredChord = (end - start).Magnitude;
                     if (measuredChord < chordLength) low = middle;
@@ -212,8 +212,8 @@ public static class BveStructurePlacementTransform
                 }
 
                 double halfArc = (low + high) * 0.5;
-                if (!TrySamplePosition(geometry, centerDistance - halfArc, out start) ||
-                    !TrySamplePosition(geometry, centerDistance + halfArc, out end))
+                if (!TrySampleCenterPosition(geometry, centerDistance - halfArc, out start) ||
+                    !TrySampleCenterPosition(geometry, centerDistance + halfArc, out end))
                     return false;
                 tangent = (end - start).Normalized;
                 if (IsFiniteVector(tangent) && tangent.Magnitude > 0.5)
@@ -266,14 +266,14 @@ public static class BveStructurePlacementTransform
         double high = availableDistance;
         if (forward)
         {
-            if (!TrySamplePosition(geometry, centerDistance, out start) ||
-                !TrySamplePosition(geometry, centerDistance + high, out end))
+            if (!TrySampleCenterPosition(geometry, centerDistance, out start) ||
+                !TrySampleCenterPosition(geometry, centerDistance + high, out end))
                 return false;
         }
         else
         {
-            if (!TrySamplePosition(geometry, centerDistance - high, out start) ||
-                !TrySamplePosition(geometry, centerDistance, out end))
+            if (!TrySampleCenterPosition(geometry, centerDistance - high, out start) ||
+                !TrySampleCenterPosition(geometry, centerDistance, out end))
                 return false;
         }
 
@@ -287,14 +287,14 @@ public static class BveStructurePlacementTransform
             double middle = (low + high) * 0.5;
             if (forward)
             {
-                if (!TrySamplePosition(geometry, centerDistance, out start) ||
-                    !TrySamplePosition(geometry, centerDistance + middle, out end))
+                if (!TrySampleCenterPosition(geometry, centerDistance, out start) ||
+                    !TrySampleCenterPosition(geometry, centerDistance + middle, out end))
                     return false;
             }
             else
             {
-                if (!TrySamplePosition(geometry, centerDistance - middle, out start) ||
-                    !TrySamplePosition(geometry, centerDistance, out end))
+                if (!TrySampleCenterPosition(geometry, centerDistance - middle, out start) ||
+                    !TrySampleCenterPosition(geometry, centerDistance, out end))
                     return false;
             }
 
@@ -307,14 +307,14 @@ public static class BveStructurePlacementTransform
         double arcDistance = (low + high) * 0.5;
         if (forward)
         {
-            if (!TrySamplePosition(geometry, centerDistance, out start) ||
-                !TrySamplePosition(geometry, centerDistance + arcDistance, out end))
+            if (!TrySampleCenterPosition(geometry, centerDistance, out start) ||
+                !TrySampleCenterPosition(geometry, centerDistance + arcDistance, out end))
                 return false;
         }
         else
         {
-            if (!TrySamplePosition(geometry, centerDistance - arcDistance, out start) ||
-                !TrySamplePosition(geometry, centerDistance, out end))
+            if (!TrySampleCenterPosition(geometry, centerDistance - arcDistance, out start) ||
+                !TrySampleCenterPosition(geometry, centerDistance, out end))
                 return false;
         }
 
@@ -322,7 +322,13 @@ public static class BveStructurePlacementTransform
         return IsFiniteVector(tangent) && tangent.Magnitude > 0.5;
     }
 
-    private static bool TrySamplePosition(
+    /// <summary>
+    /// Samples only the world-space rail centreline position. PutBetween needs
+    /// this value for each source-vertex Z and does not need a full orientation
+    /// frame, so it can avoid the tangent/normal orthogonalization performed by
+    /// TryEvaluate.
+    /// </summary>
+    internal static bool TrySampleCenterPosition(
         BveTrackRailGeometry geometry,
         double distance,
         out BveRouteVector3 position)
@@ -436,6 +442,14 @@ public static class BveStructurePlacementTransform
 /// </summary>
 public static class BveStructurePlacementSceneBuilder
 {
+    private const int MaxCachedLongitudinalSamples = 8192;
+
+    private struct BetweenRailPositionPair
+    {
+        public BveRouteVector3 Rail1;
+        public BveRouteVector3 Rail2;
+    }
+
     /// <summary>
     /// Builds placed scenery in bounded batches. Each batch is a child root with
     /// its own shared LOD controller, so the Unity-heavy instantiation work is
@@ -938,10 +952,16 @@ public static class BveStructurePlacementSceneBuilder
 
         float minX = vertices[0].x;
         float maxX = vertices[0].x;
-        for (int i = 1; i < vertices.Length; i++)
+        for (int i = 0; i < vertices.Length; i++)
         {
-            minX = Math.Min(minX, vertices[i].x);
-            maxX = Math.Max(maxX, vertices[i].x);
+            Vector3 vertex = vertices[i];
+            if (!IsFinite(vertex.x) || !IsFinite(vertex.y) || !IsFinite(vertex.z))
+            {
+                diagnostic = "PutBetween 対象 Mesh に有限範囲外の頂点があります。";
+                return false;
+            }
+            minX = Math.Min(minX, vertex.x);
+            maxX = Math.Max(maxX, vertex.x);
         }
         if (maxX - minX < 1e-5f)
         {
@@ -950,27 +970,37 @@ public static class BveStructurePlacementSceneBuilder
         }
 
         Vector3[] transformed = new Vector3[vertices.Length];
-        // Reuse the lightweight placement descriptor for every vertex. Creating
-        // one object per vertex caused avoidable managed allocations for large
-        // PutBetween meshes (bridges, platforms and other long structures).
-        var samplePlacement = new BveStructurePlacement();
+        // PutBetween uses only the rail centreline position at each vertex Z.
+        // Cache repeated cross-section positions (common in platform/bridge
+        // meshes) and cap the cache so unusually dense unique-Z meshes cannot
+        // allocate an unbounded dictionary on Android.
+        var railPositionCache =
+            new System.Collections.Generic.Dictionary<float, BetweenRailPositionPair>();
         for (int i = 0; i < vertices.Length; i++)
         {
             Vector3 vertex = vertices[i];
-            samplePlacement.TrackPosition = placement.TrackPosition + vertex.z;
-            BveRouteVector3 p1, f1, up1;
-            BveRouteVector3 p2, f2, up2;
-            string sampleDiagnostic;
-            if (!BveStructurePlacementTransform.TryEvaluate(
-                    rail1, samplePlacement, out p1, out f1, out up1, out sampleDiagnostic) ||
-                !BveStructurePlacementTransform.TryEvaluate(
-                    rail2, samplePlacement, out p2, out f2, out up2, out sampleDiagnostic))
+            BetweenRailPositionPair railPair;
+            if (!railPositionCache.TryGetValue(vertex.z, out railPair))
             {
-                diagnostic = "PutBetween の頂点位置で軌道をサンプリングできません: " +
-                    sampleDiagnostic;
-                return false;
+                double sampleDistance = placement.TrackPosition + (double)vertex.z;
+                string sampleDiagnostic = string.Empty;
+                if (!BveStructurePlacementTransform.TrySampleCenterPosition(
+                        rail1, sampleDistance, out railPair.Rail1) ||
+                    !BveStructurePlacementTransform.TrySampleCenterPosition(
+                        rail2, sampleDistance, out railPair.Rail2))
+                {
+                    diagnostic = "PutBetween の頂点位置で軌道をサンプリングできません: " +
+                        sampleDiagnostic;
+                    return false;
+                }
+                if (railPositionCache.Count < MaxCachedLongitudinalSamples)
+                    railPositionCache.Add(vertex.z, railPair);
             }
 
+            BveRouteVector3 p1 = railPair.Rail1;
+            BveRouteVector3 p2 = railPair.Rail2;
+            BveRouteVector3 f1 = new BveRouteVector3(0.0, 0.0, 1.0);
+            BveRouteVector3 up1 = new BveRouteVector3(0.0, 1.0, 0.0);
             double u = (vertex.x - minX) / (maxX - minX);
             BveRouteVector3 separation = p2 - p1;
             // BVE PutBetween deforms the source mesh only in its local X/Y
@@ -1014,5 +1044,8 @@ public static class BveStructurePlacementSceneBuilder
         return true;
     }
 
-
+    private static bool IsFinite(float value)
+    {
+        return !float.IsNaN(value) && !float.IsInfinity(value);
+    }
 }
