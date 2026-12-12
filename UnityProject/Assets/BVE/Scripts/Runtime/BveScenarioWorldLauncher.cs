@@ -21,6 +21,7 @@ public sealed class BveScenarioWorldLoadResult
     public BveRouteSafetyEventCatalog RouteSafetyEvents;
     public BveSignalAspectLoadResult SignalAspects;
     public BveSignalPlacementCatalog SignalPlacements;
+    public BveBackgroundChangeCatalog BackgroundChanges;
     public BveStationListLoadResult StationLists;
     public BveStationPlacementCatalog StationPlacements;
     public List<BveRouteTimetableStop> StationStops =
@@ -194,6 +195,11 @@ public static class BveScenarioWorldLauncher
                 result.Diagnostics.AddRange(BveSignalPlacementValidator.Validate(
                     result.SignalPlacements, result.SignalAspects));
             }
+
+            result.BackgroundChanges =
+                BveBackgroundChangeParser.ParseDocument(result.Route.Document);
+            if (result.BackgroundChanges != null)
+                result.Diagnostics.AddRange(result.BackgroundChanges.Diagnostics);
 
             result.StationLists = BveStationListLoader.Load(
                 result.Route.Document, scenarioTree);
@@ -387,6 +393,22 @@ public static class BveScenarioWorldLauncher
                 "この路線には Structure.Load / Structure List の参照がありません。" +
                 "BVEの3Dレール・駅・沿線物件のモデル参照を確認できないため、" +
                 "代用の線路・建物メッシュは生成していません。");
+        }
+
+        progress("背景モデルを切り替え", 80f);
+        yield return null;
+        if (result.BackgroundChanges != null &&
+            result.BackgroundChanges.Changes != null &&
+            result.BackgroundChanges.Changes.Count > 0)
+        {
+            List<string> backgroundDiagnostics;
+            bool backgroundsLoaded = world.LoadBackgroundModels(
+                result.BackgroundChanges, out backgroundDiagnostics);
+            if (backgroundDiagnostics != null)
+                result.Diagnostics.AddRange(backgroundDiagnostics);
+            if (!backgroundsLoaded)
+                result.Diagnostics.Add(
+                    "Background.Change の背景モデルを表示できませんでした。路線表示は継続します。");
         }
 
         progress("信号機を配置", 82f);
