@@ -291,6 +291,8 @@ namespace UnityEngine
             new Dictionary<string, float>();
         private readonly Dictionary<string, Color> colors =
             new Dictionary<string, Color>();
+        private readonly Dictionary<string, Texture> textures =
+            new Dictionary<string, Texture>();
         private readonly HashSet<string> keywords = new HashSet<string>();
         public string name;
         public Color color;
@@ -305,7 +307,8 @@ namespace UnityEngine
                 propertyName == "_Mode" ||
                 propertyName == "_SrcBlend" ||
                 propertyName == "_DstBlend" ||
-                propertyName == "_ZWrite";
+                propertyName == "_ZWrite" ||
+                propertyName == "_BaseMap";
         }
         public void SetFloat(string propertyName, float value)
         {
@@ -325,7 +328,16 @@ namespace UnityEngine
             Color value;
             return colors.TryGetValue(propertyName, out value) ? value : new Color();
         }
-        public void SetTexture(string propertyName, Texture texture) { mainTexture = texture; }
+        public void SetTexture(string propertyName, Texture texture)
+        {
+            textures[propertyName] = texture;
+            if (propertyName == "_BaseMap") mainTexture = texture;
+        }
+        public Texture GetTexture(string propertyName)
+        {
+            Texture value;
+            return textures.TryGetValue(propertyName, out value) ? value : null;
+        }
         public void EnableKeyword(string keyword) { keywords.Add(keyword); }
         public bool IsKeywordEnabled(string keyword) { return keywords.Contains(keyword); }
     }
