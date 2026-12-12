@@ -3,8 +3,9 @@ using UnityEngine;
 
 /// <summary>
 /// Loads raster texture bytes referenced by DirectX .x materials.
-/// PNG/JPEG use Unity ImageConversion; uncompressed 24/32-bit BMP and
-/// DXT1/3/5 DDS files are decoded to RGBA32. Only the top DDS mip is uploaded.
+/// PNG/JPEG use Unity ImageConversion; BMP, TGA and DXT1/3/5 DDS pixels are
+/// decoded to RGBA32. TGA supports uncompressed/RLE colour and grayscale images.
+
 /// </summary>
 public static class BveXUnityTextureLoader
 {
@@ -50,12 +51,13 @@ public static class BveXUnityTextureLoader
         string extension = System.IO.Path.GetExtension(relativePath);
         bool isDds = string.Equals(extension, ".dds", StringComparison.OrdinalIgnoreCase);
         bool isBmp = string.Equals(extension, ".bmp", StringComparison.OrdinalIgnoreCase);
+        bool isTga = string.Equals(extension, ".tga", StringComparison.OrdinalIgnoreCase);
         bool isRaster = string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(extension, ".jpg", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(extension, ".jpeg", StringComparison.OrdinalIgnoreCase);
-        if (!isDds && !isBmp && !isRaster)
+        if (!isDds && !isBmp && !isTga && !isRaster)
         {
-            diagnostic = "対応する画像形式はPNG/JPEG/BMP(24/32bit無圧縮)/DDS(DXT1/3/5)です: " + relativePath;
+            diagnostic = "対応する画像形式はPNG/JPEG/BMP/TGA/DDS(DXT1/3/5)です: " + relativePath;
             return false;
         }
 
@@ -70,6 +72,20 @@ public static class BveXUnityTextureLoader
                     out rgbaPixels, out hasTransparency, out diagnostic))
                 {
                     diagnostic = "BMP画像を展開できません: " + relativePath + " (" + diagnostic + ")";
+                    return false;
+                }
+                candidate = new Texture2D(width, height, TextureFormat.RGBA32, true);
+                candidate.LoadRawTextureData(rgbaPixels);
+                candidate.Apply(true, true);
+            }
+            else if (isTga)
+            {
+                int width, height;
+                byte[] rgbaPixels;
+                if (!TryDecodeTga(bytes, out width, out height,
+                    out rgbaPixels, out hasTransparency, out diagnostic))
+                {
+                    diagnostic = "TGA画像を展開できません: " + relativePath + " (" + diagnostic + ")";
                     return false;
                 }
                 candidate = new Texture2D(width, height, TextureFormat.RGBA32, true);
@@ -133,6 +149,214 @@ public static class BveXUnityTextureLoader
                 relativePath + " (" + ex.Message + ")";
             return false;
         }
+    }
+
+    private static bool TryDecodeTga(
+        byte[] bytes,
+        out int width,
+        out int height,
+        out byte[] rgbaPixels,
+        out bool hasTransparency,
+        out string diagnostic)
+    {
+        width = 0;
+        height = 0;
+        rgbaPixels = null;
+        hasTransparency = false;
+        diagnostic = string.Empty;
+
+        if (bytes == null || bytes.Length < 18)
+        {
+            diagnostic = "TGAヘッダーが18バイト未満です。";
+            return false;
+        }
+
+        int idLength = bytes[0];
+        int colourMapType = bytes[1];
+        int imageType = bytes[2];
+        width = bytes[12] | (bytes[13] << 8);
+        height = bytes[14] | (bytes[15] << 8);
+        int pixelDepth = bytes[16];
+        byte descriptor = bytes[17];
+        bool trueColour = imageType == 2 || imageType == 10;
+        bool grayscale = imageType == 3 || imageType == 11;
+        bool runLengthEncoded = imageType == 10 || imageType == 11;
+
+        if (colourMapType != 0)
+        {
+            diagnostic = "カラーマップ付きTGAは未対応です。";
+            return false;
+        }
+        if (!trueColour && !grayscale)
+        {
+            diagnostic = "対応するTGA画像タイプは2/3/10/11です。";
+            return false;
+        }
+        if (width <= 0 || height <= 0 ||
+            (long)width * height > MaxDecodedPixels)
+        {
+            diagnostic = "TGAの画像寸法が不正、または展開サイズ上限を超えています。";
+            return false;
+        }
+        if ((descriptor & 0xc0) != 0)
+        {
+            diagnostic = "インターリーブされたTGA画像は未対応です。";
+            return false;
+        }
+
+        int bytesPerPixel;
+        if (trueColour && (pixelDepth == 24 || pixelDepth == 32))
+            bytesPerPixel = pixelDepth / 8;
+        else if (grayscale && pixelDepth == 8)
+            bytesPerPixel = 1;
+        else
+        {
+            diagnostic = "対応するTGA画素形式は24/32bitカラーまたは8bitグレースケールです。";
+            return false;
+        }
+
+        int alphaBits = descriptor & 0x0f;
+        bool hasAlphaChannel = trueColour && pixelDepth == 32 && alphaBits > 0;
+        if ((!trueColour || pixelDepth == 24) && alphaBits != 0)
+        {
+            diagnostic = "画素形式と一致しないTGAアルファビット数です。";
+            return false;
+        }
+
+        int dataOffset = 18 + idLength;
+        if (dataOffset < 18 || dataOffset > bytes.Length)
+        {
+            diagnostic = "TGAの画像ID領域がファイル範囲外です。";
+            return false;
+        }
+
+        int pixelCount = checked(width * height);
+        rgbaPixels = new byte[checked(pixelCount * 4)];
+        int decodedPixels = 0;
+        int position = dataOffset;
+
+        while (decodedPixels < pixelCount)
+        {
+            int packetCount = 1;
+            bool runPacket = false;
+            if (runLengthEncoded)
+            {
+                if (position >= bytes.Length)
+                {
+                    diagnostic = "TGAのRLEパケットヘッダーが途中で切れています。";
+                    rgbaPixels = null;
+                    return false;
+                }
+                byte packetHeader = bytes[position++];
+                packetCount = (packetHeader & 0x7f) + 1;
+                runPacket = (packetHeader & 0x80) != 0;
+                if (packetCount > pixelCount - decodedPixels)
+                {
+                    diagnostic = "TGAのRLEパケットが画像の画素数を超えています。";
+                    rgbaPixels = null;
+                    return false;
+                }
+            }
+            else
+            {
+                packetCount = pixelCount - decodedPixels;
+            }
+
+            if (runPacket)
+            {
+                byte red, green, blue, alpha;
+                if (!TryReadTgaPixel(bytes, ref position, bytesPerPixel,
+                    grayscale, hasAlphaChannel, out red, out green,
+                    out blue, out alpha))
+                {
+                    diagnostic = "TGAのRLE画素データが途中で切れています。";
+                    rgbaPixels = null;
+                    return false;
+                }
+                if (alpha < 255) hasTransparency = true;
+                for (int i = 0; i < packetCount; i++)
+                    WriteTgaPixel(rgbaPixels, decodedPixels++, width, height,
+                        descriptor, red, green, blue, alpha);
+            }
+            else
+            {
+                for (int i = 0; i < packetCount; i++)
+                {
+                    byte red, green, blue, alpha;
+                    if (!TryReadTgaPixel(bytes, ref position, bytesPerPixel,
+                        grayscale, hasAlphaChannel, out red, out green,
+                        out blue, out alpha))
+                    {
+                        diagnostic = "TGAの画素データが途中で切れています。";
+                        rgbaPixels = null;
+                        return false;
+                    }
+                    if (alpha < 255) hasTransparency = true;
+                    WriteTgaPixel(rgbaPixels, decodedPixels++, width, height,
+                        descriptor, red, green, blue, alpha);
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryReadTgaPixel(
+        byte[] bytes,
+        ref int position,
+        int bytesPerPixel,
+        bool grayscale,
+        bool hasAlphaChannel,
+        out byte red,
+        out byte green,
+        out byte blue,
+        out byte alpha)
+    {
+        red = green = blue = 0;
+        alpha = 255;
+        if (position < 0 || position > bytes.Length - bytesPerPixel)
+            return false;
+
+        if (grayscale)
+        {
+            red = green = blue = bytes[position++];
+            return true;
+        }
+
+        blue = bytes[position++];
+        green = bytes[position++];
+        red = bytes[position++];
+        if (bytesPerPixel == 4)
+        {
+            byte sourceAlpha = bytes[position++];
+            alpha = hasAlphaChannel ? sourceAlpha : (byte)255;
+        }
+        return true;
+    }
+
+    private static void WriteTgaPixel(
+        byte[] rgbaPixels,
+        int sourcePixelIndex,
+        int width,
+        int height,
+        byte descriptor,
+        byte red,
+        byte green,
+        byte blue,
+        byte alpha)
+    {
+        int sourceX = sourcePixelIndex % width;
+        int sourceY = sourcePixelIndex / width;
+        bool rightOrigin = (descriptor & 0x10) != 0;
+        bool topOrigin = (descriptor & 0x20) != 0;
+        int destinationX = rightOrigin ? width - 1 - sourceX : sourceX;
+        // Unity raw texture data is bottom-row first.
+        int destinationY = topOrigin ? height - 1 - sourceY : sourceY;
+        int destination = (destinationY * width + destinationX) * 4;
+        rgbaPixels[destination] = red;
+        rgbaPixels[destination + 1] = green;
+        rgbaPixels[destination + 2] = blue;
+        rgbaPixels[destination + 3] = alpha;
     }
 
     private static bool TryDecodeBmp(
@@ -373,7 +597,8 @@ public static class BveXUnityTextureLoader
     {
         string extension = System.IO.Path.GetExtension(relativePath ?? string.Empty);
         return string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(extension, ".dds", StringComparison.OrdinalIgnoreCase);
+            string.Equals(extension, ".dds", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(extension, ".tga", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool TryDecodeDxtBaseLevel(
