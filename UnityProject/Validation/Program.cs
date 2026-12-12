@@ -41,6 +41,7 @@ internal static class Program
             TestBveDayNightLightingRuntime();
             TestBveRouteTimetableParser();
             TestBveStationListParser();
+            TestBveStationStopRuntime();
             TestStationListParser();
             TestStationPlacementParser();
             TestWorldRuntimeRoutePipeline();
@@ -3685,6 +3686,83 @@ internal static class Program
         Assert(invalidPlacements.Placements.Count == 1 &&
             invalidPlacements.Diagnostics.Count == 1,
             "invalid Station.Put door direction was accepted");
+    }
+
+    private static void TestBveStationStopRuntime()
+    {
+        var passThrough = new BveRouteTimetableStop
+        {
+            StationKey = "Express",
+            StationName = "Express",
+            TrackPosition = 80.0,
+            IsPassThrough = true
+        };
+        var central = new BveRouteTimetableStop
+        {
+            StationKey = "Central",
+            StationName = "Central",
+            TrackPosition = 100.0,
+            RearStopMarginM = -5.0,
+            ForwardStopMarginM = 10.0,
+            HasStoppageTime = true,
+            StoppageTimeSeconds = 3.0
+        };
+        var terminal = new BveRouteTimetableStop
+        {
+            StationKey = "Terminal",
+            StationName = "Terminal",
+            TrackPosition = 200.0,
+            IsTerminal = true,
+            HasStoppageTime = true,
+            StoppageTimeSeconds = 1.0
+        };
+
+        var runtime = new BveStationStopRuntime();
+        runtime.Configure(new[] { passThrough, central, terminal });
+        runtime.Update(0.0, 1, 0.0, 0.1);
+        Assert(runtime.NextStop == central &&
+            Math.Abs(runtime.DistanceToNextStopMeters - 100.0) < 1e-9 &&
+            !runtime.IsWithinStopTolerance &&
+            !runtime.IsStoppedAtStop,
+            "station runtime did not select the next non-pass-through stop");
+
+        runtime.Update(97.0, 1, 0.0, 1.0);
+        Assert(runtime.NextStop == central &&
+            runtime.IsWithinStopTolerance &&
+            runtime.IsStoppedAtStop &&
+            Math.Abs(runtime.DwellElapsedSeconds - 1.0) < 1e-9 &&
+            Math.Abs(runtime.RemainingDwellSeconds - 2.0) < 1e-9 &&
+            !runtime.CanDepart,
+            "station stop tolerance or dwell timer did not start at a valid stop position");
+
+        runtime.Update(97.0, 1, 0.5, 1.0);
+        Assert(!runtime.IsStoppedAtStop &&
+            Math.Abs(runtime.DwellElapsedSeconds) < 1e-9 &&
+            Math.Abs(runtime.RemainingDwellSeconds - 3.0) < 1e-9,
+            "station dwell time advanced while the train was moving");
+
+        runtime.Update(97.0, 1, 0.0, 1.0);
+        runtime.Update(97.0, 1, 0.0, 1.0);
+        runtime.Update(97.0, 1, 0.0, 1.0);
+        Assert(runtime.IsStoppedAtStop && runtime.CanDepart &&
+            Math.Abs(runtime.RemainingDwellSeconds) < 1e-9,
+            "station runtime did not complete the configured stopping time");
+
+        runtime.Update(150.0, -1, 0.0, 0.1);
+        Assert(runtime.NextStop == central &&
+            Math.Abs(runtime.DistanceToNextStopMeters - 50.0) < 1e-9,
+            "station runtime did not select the next stop in reverse direction");
+
+        runtime.Update(200.0, -1, 0.0, 1.0);
+        Assert(runtime.NextStop == terminal &&
+            runtime.IsWithinStopTolerance &&
+            runtime.IsStoppedAtStop &&
+            !runtime.CanDepart,
+            "terminal station incorrectly allowed departure after its dwell time");
+
+        runtime.Update(205.0, -1, 0.0, 1.0);
+        Assert(!runtime.IsWithinStopTolerance,
+            "station runtime accepted a position outside Station.Put margins");
     }
 
     private static void TestWorldRuntimeRoutePipeline()
