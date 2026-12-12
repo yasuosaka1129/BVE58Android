@@ -1546,19 +1546,20 @@ public static class BveXModelParser
         material.EmissiveBlue = values[10];
 
         SkipSeparators(t, ref p);
-        if (p < t.Count && Is(t[p], "TextureFilename"))
+        if (p < t.Count &&
+            (Is(t[p], "TextureFilename") || Is(t[p], "TextureFileName")))
         {
             p++;
             if (p < t.Count && !Is(t[p], "{")) p++;
             if (!Consume(t, ref p, "{") || p >= t.Count)
             {
-                diagnostic = At(t, p, "TextureFilename の定義が不正です。");
+                diagnostic = At(t, p, "TextureFilename/TextureFileName の定義が不正です。");
                 return false;
             }
             material.TextureFilename = t[p++].Value;
             if (!Consume(t, ref p, "}"))
             {
-                diagnostic = At(t, p, "TextureFilename が閉じていません。");
+                diagnostic = At(t, p, "TextureFilename/TextureFileName が閉じていません。");
                 return false;
             }
         }
@@ -1580,6 +1581,11 @@ public static class BveXModelParser
             char c = text[i];
             if (c == '\n') { line++; i++; continue; }
             if (char.IsWhiteSpace(c) || c == ';' || c == ',') { i++; continue; }
+            if (c == '#')
+            {
+                while (i < text.Length && text[i] != '\n') i++;
+                continue;
+            }
             if (c == '/' && i + 1 < text.Length && text[i + 1] == '/')
             {
                 while (i < text.Length && text[i] != '\n') i++;
