@@ -2331,6 +2331,27 @@ internal static class Program
             texture == null && !string.IsNullOrEmpty(diagnostic),
             "8-bit indexed BMP with an out-of-range palette index was accepted");
 
+        byte[] rle8Bmp = CreateBmp8RleFixture(false);
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/indexed8-rle.bmp", rle8Bmp,
+            out texture, out hasTransparency, out diagnostic) &&
+            !hasTransparency,
+            "8-bit RLE-compressed BMP failed to decode: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels.Length == 8 &&
+            decodedPixels[0].g > 0.99f && decodedPixels[1].r > 0.99f &&
+            decodedPixels[2].g > 0.99f && decodedPixels[3].r > 0.99f &&
+            decodedPixels[4].r > 0.99f && decodedPixels[5].r > 0.99f &&
+            decodedPixels[6].g > 0.99f && decodedPixels[7].g > 0.99f,
+            "BMP RLE8 encoded runs, absolute runs, or bottom-up row order were decoded incorrectly");
+
+        byte[] truncatedRle8Bmp = CreateBmp8RleFixture(true);
+        Assert(!BveXUnityTextureLoader.TryLoad(
+            "Textures/truncated-rle8.bmp", truncatedRle8Bmp,
+            out texture, out hasTransparency, out diagnostic) &&
+            texture == null && !string.IsNullOrEmpty(diagnostic),
+            "BMP RLE8 data without an end-of-bitmap marker was accepted");
+
         byte[] rgb555Bmp = CreateBmp16Rgb555Fixture();
         Assert(BveXUnityTextureLoader.TryLoad(
             "Textures/rgb555.bmp", rgb555Bmp,
@@ -3282,6 +3303,32 @@ internal static class Program
         bytes[58] = 0; bytes[59] = 255; bytes[60] = 0; bytes[61] = 63;
         bytes[62] = 1; // top row is green
         bytes[66] = invalidIndex ? (byte)2 : (byte)0; // bottom row is red
+        return bytes;
+    }
+
+    private static byte[] CreateBmp8RleFixture(bool truncateEndMarker)
+    {
+        // Bottom row: red, red, green, green (encoded runs).
+        // Top row: green, red, green, red (absolute mode).
+        byte[] pixelData = truncateEndMarker
+            ? new byte[] { 2, 0, 2, 1, 0, 0, 0, 4, 1, 0, 1, 0, 0, 0 }
+            : new byte[] { 2, 0, 2, 1, 0, 0, 0, 4, 1, 0, 1, 0, 0, 0, 0, 1 };
+        byte[] bytes = new byte[62 + pixelData.Length];
+        bytes[0] = (byte)'B';
+        bytes[1] = (byte)'M';
+        SetUInt32(bytes, 2, (uint)bytes.Length);
+        SetUInt32(bytes, 10, 62);
+        SetUInt32(bytes, 14, 40);
+        SetUInt32(bytes, 18, 4);
+        SetUInt32(bytes, 22, 2); // RLE8 requires bottom-up rows
+        bytes[26] = 1;
+        bytes[28] = 8;
+        SetUInt32(bytes, 30, 1); // BI_RLE8
+        SetUInt32(bytes, 34, (uint)pixelData.Length);
+        SetUInt32(bytes, 46, 2);
+        bytes[54] = 0; bytes[55] = 0; bytes[56] = 255; bytes[57] = 0;
+        bytes[58] = 0; bytes[59] = 255; bytes[60] = 0; bytes[61] = 0;
+        Array.Copy(pixelData, 0, bytes, 62, pixelData.Length);
         return bytes;
     }
 
