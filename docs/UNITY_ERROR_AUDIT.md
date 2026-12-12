@@ -38,14 +38,14 @@ A source-validation project compiles every C# script against a small set of Unit
 ## Remaining Unity-side work
 
 - The sound-entry type is a data model only; a BVE vehicle sound-section importer still needs to populate it.
-- A limited interpreter now handles integer `Rail(index)`, `Curve(radius)` and `Gradient(per-mille)` commands. `Curve` cant is ignored with a diagnostic; `RailStart` remains diagnostic-only. These semantics have not yet been verified against a broad BVE5.8 route corpus. The sampler consumes the resulting `BveRailState` values, and no Unity mesh renderer is connected yet.
+- A limited interpreter handles integer `Rail(index)`, `Curve(radius)` and `Gradient(per-mille)` commands. `Curve` cant is ignored with a diagnostic; `RailStart` remains diagnostic-only. The resulting geometry is connected to procedural rail/sleeper/ballast/ground renderers and the `.x` Structure/FreeObj scene placement path. These semantics still need verification against a broad BVE5.8 route corpus.
 - A shared decoder now uses Android's Java charset implementation for Android builds and .NET encodings in Editor/other builds. Windows-31J aliases are mapped separately from Shift_JIS. Android device decoding and Editor code-page availability still need runtime verification.
-- Shared asset path resolution now checks the map directory first and then the Scenarios root, with case-insensitive lookup and traversal protection. This is the path-resolution foundation for Nagoya_Common; no asset importer consumes it yet.
-- DDS header inspection recognizes DXT1, DXT3, DXT5 and the DX10 marker. It does not decode texture pixels or create Unity textures.
-- A common asset-format registry classifies model, texture, image, audio, material, vehicle, route, configuration, animation and archive extensions. It reports current capability honestly: model/image/material/config formats are recognized only; DDS is metadata-only; WAV/OGG/MP3/AIFF have only the limited Horn/Motor/Run runtime path. The registry is classification and diagnostics groundwork, not a universal importer.
+- Shared asset path resolution checks the map directory first and then the Scenarios root, with case-insensitive lookup and traversal protection. The shared resolver is consumed by Structure/FreeObj, vehicle-model manifest and Panel2 texture import paths; package-specific Nagoya_Common layouts still require route-corpus testing.
+- DDS loading decodes DXT1/DXT3/DXT5 top-mip pixels into Unity Texture2D and retains transparent-pixel metadata. DX10 DDS, non-DXT compressed formats and full lower-mip reconstruction remain unsupported.
+- A common asset-format registry classifies model, texture, image, audio, material, vehicle, route, configuration, animation and archive extensions. Text/non-compressed-binary `.x` has partial mesh/material/UV/vertex-colour support; PNG/JPEG/BMP and DXT1/3/5 DDS have partial texture support; WAV/OGG/MP3/AIFF retain the limited Horn/Motor/Run runtime path. The registry is not a promise of full BVE5.8 file-family support.
 - Route parsing currently extracts a subset of syntax; it does not implement full BVE5.8 command semantics.
-- Nagoya_Common model (.x) parsing, materials, DDS decoding/texture upload, scenery rendering and sound asset integration are not complete.
-- Scenario SAF integration, vehicle configuration loading, signal/block behavior, and full train operation are not complete.
+- The current `.x` importer and scenery renderer cover a defined mesh/material/texture subset, not every Nagoya_Common model feature. Unsupported templates, compressed `.x`, full DirectX material semantics, animation/skinning and package-specific edge cases remain. Sound-section import still needs broader BVE timing/pitch/position command support.
+- Scenario SAF reading, scenario launch, vehicle performance/consist initialization, route signal/block updates and the core train/air-brake/ATS control loop are connected. The Android folder-picker/persisted permission UX, broad ATS plug-in parity, full route command coverage and real-device end-to-end operation remain incomplete.
 
 
 ## Text DirectX .x model parser
