@@ -48,6 +48,12 @@ public static class BveXUnityMeshBuilder
             result.Diagnostics.Add("UV数が頂点数と一致しません。");
             return result;
         }
+        if (source.VertexColors != null && source.VertexColors.Count > 0 &&
+            source.VertexColors.Count != source.Vertices.Count)
+        {
+            result.Diagnostics.Add("頂点カラー数が頂点数と一致しません。");
+            return result;
+        }
         if (source.FaceMaterialIndices != null &&
             source.FaceMaterialIndices.Count > 0 &&
             source.FaceMaterialIndices.Count != source.Faces.Count)
@@ -61,6 +67,9 @@ public static class BveXUnityMeshBuilder
         var vertices = new List<Vector3>();
         var uvs = new List<Vector2>();
         var normals = new List<Vector3>();
+        var colors = new List<Color>();
+        bool hasVertexColors = source.VertexColors != null &&
+            source.VertexColors.Count > 0;
         var trianglesByMaterial = new List<List<int>>();
         for (int i = 0; i < materialCount; i++)
             trianglesByMaterial.Add(new List<int>());
@@ -119,6 +128,26 @@ public static class BveXUnityMeshBuilder
                     return result;
                 }
                 vertices.Add(new Vector3(position.X, position.Y, position.Z));
+
+                if (hasVertexColors)
+                {
+                    BveXColor color = source.VertexColors[sourceIndex];
+                    if (color == null || !IsFinite(color.Red) ||
+                        !IsFinite(color.Green) || !IsFinite(color.Blue) ||
+                        !IsFinite(color.Alpha))
+                    {
+                        result.Diagnostics.Add("面 " + faceIndex +
+                            " に不正な頂点カラーがあります。");
+                        return result;
+                    }
+                    colors.Add(new Color(
+                        Mathf.Clamp01(color.Red), Mathf.Clamp01(color.Green),
+                        Mathf.Clamp01(color.Blue), Mathf.Clamp01(color.Alpha)));
+                }
+                else
+                {
+                    colors.Add(Color.white);
+                }
 
                 if (source.TextureCoordinates != null &&
                     source.TextureCoordinates.Count > 0)
@@ -204,6 +233,7 @@ public static class BveXUnityMeshBuilder
             mesh.indexFormat = IndexFormat.UInt32;
         mesh.SetVertices(vertices);
         mesh.SetUVs(0, uvs);
+        mesh.SetColors(colors);
         if (normals.Count == vertices.Count)
             mesh.SetNormals(normals);
         mesh.subMeshCount = materialCount;
