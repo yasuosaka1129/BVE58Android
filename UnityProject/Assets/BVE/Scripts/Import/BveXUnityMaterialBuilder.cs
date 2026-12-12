@@ -176,6 +176,9 @@ public static class BveXUnityMaterialBuilder
             material.SetFloat("_SrcBlend", 5f); // SrcAlpha
             material.SetFloat("_DstBlend", 10f); // OneMinusSrcAlpha
             material.SetFloat("_ZWrite", 0f);
+            // Keep Unity's replacement-shader/depth-texture classification in
+            // sync with the transparent queue and blend state.
+            material.SetOverrideTag("RenderType", "Transparent");
             material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             material.renderQueue = 3000;
             transparentConfigured = true;
@@ -189,6 +192,9 @@ public static class BveXUnityMaterialBuilder
             material.SetFloat("_SrcBlend", 5f);
             material.SetFloat("_DstBlend", 10f);
             material.SetFloat("_ZWrite", 0f);
+            // The built-in Standard and BVE vertex-colour shaders use this tag
+            // to classify transparent surfaces in replacement render passes.
+            material.SetOverrideTag("RenderType", "Transparent");
             material.EnableKeyword("_ALPHABLEND_ON");
             material.renderQueue = 3000;
             transparentConfigured = true;
