@@ -2169,6 +2169,27 @@ internal static class Program
             !hasTransparency && texture.mipmapsGenerated,
             "RLE TGA BGR pixels, dimensions or opaque metadata were decoded incorrectly");
 
+        byte[] repeatedRleTga = CreateTgaFixture(
+            10, 2, 1, 24, 0, new byte[] { 0x81, 0, 0, 255 });
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/repeated-rle.tga", repeatedRleTga,
+            out texture, out hasTransparency, out diagnostic),
+            "TGA RLE repeat packet failed to decode: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels.Length == 2 &&
+            decodedPixels[0].r > 0.99f && decodedPixels[1].r > 0.99f &&
+            decodedPixels[0].g < 0.01f && decodedPixels[1].g < 0.01f,
+            "TGA RLE repeat packet did not replicate its source pixel");
+
+        byte[] colourMappedTga = CreateTgaFixture(
+            1, 1, 1, 8, 0, new byte[] { 0 });
+        colourMappedTga[1] = 1;
+        Assert(!BveXUnityTextureLoader.TryLoad(
+            "Textures/colormap.tga", colourMappedTga,
+            out texture, out hasTransparency, out diagnostic) &&
+            texture == null && diagnostic.Contains("カラーマップ"),
+            "unsupported colour-mapped TGA was not rejected with a clear diagnostic");
+
         byte[] alphaTga = CreateTgaFixture(
             2, 1, 1, 32, 8, new byte[] { 0, 0, 255, 128 });
         Assert(BveXUnityTextureLoader.TryLoad(
