@@ -263,6 +263,7 @@ namespace UnityEngine
         public UnityEngine.Rendering.ShadowCastingMode shadowCastingMode;
         public bool receiveShadows;
         public bool enabled = true;
+        public Bounds bounds;
     }
 
     public sealed class MeshFilter : MonoBehaviour
@@ -427,6 +428,18 @@ namespace UnityEngine
         public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
         public static Vector3 operator *(Vector3 value, float scale) { return new Vector3(value.x * scale, value.y * scale, value.z * scale); }
         public static Vector3 operator +(Vector3 a, Vector3 b) { return new Vector3(a.x + b.x, a.y + b.y, a.z + b.z); }
+    }
+
+    public struct Bounds
+    {
+        public Vector3 center;
+        public Vector3 size;
+
+        public Bounds(Vector3 center, Vector3 size)
+        {
+            this.center = center;
+            this.size = size;
+        }
     }
 
     public struct Matrix4x4
