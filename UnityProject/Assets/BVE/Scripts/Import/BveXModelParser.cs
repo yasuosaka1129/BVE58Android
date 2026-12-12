@@ -92,7 +92,7 @@ public sealed class BveXAnimationTrack
 {
     public string FrameName;
     public string BoundFramePath;
-    // DirectX key types: 0 rotation, 1 scale, 2 position, 3 matrix, 4 scale/rotation/position.
+    // DirectX key types: 0 rotation, 1 scale, 2 position, 3 matrix.
     public int KeyType;
     public List<BveXAnimationKey> Keys = new List<BveXAnimationKey>();
 }
