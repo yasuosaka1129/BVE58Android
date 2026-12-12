@@ -191,9 +191,12 @@ public sealed class BveRouteTimetable
         for (int i = 0; i < Stops.Count; i++)
         {
             BveRouteTimetableStop candidate = Stops[i];
-            if (candidate == null ||
-                (!candidate.HasArrivalTime && !candidate.HasDepartureTime &&
-                 !candidate.HasStoppageTime))
+            // A Station(...) command or Station[key].Put entry is a
+            // route station even when its timetable times are intentionally
+            // omitted. Do not hide such stations from the next-station HUD.
+            // Pass-through stations are also useful timetable entries; the
+            // stop-control runtime independently excludes them from stopping.
+            if (candidate == null)
                 continue;
 
             if (travelDirection >= 0)
