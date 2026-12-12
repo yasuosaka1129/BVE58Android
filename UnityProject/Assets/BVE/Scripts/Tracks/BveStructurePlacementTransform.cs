@@ -658,6 +658,10 @@ public static class BveStructurePlacementSceneBuilder
             new System.Collections.Generic.Dictionary<GameObject, MeshRenderer>();
 
         GameObject root = null;
+        // PutBetween creates a new, deformed Mesh for each placement. Keep
+        // those meshes separate from source-owned template meshes until the
+        // whole scene build succeeds, then transfer ownership to the result.
+        var generatedBetweenMeshes = new System.Collections.Generic.List<Mesh>();
         try
         {
             root = new GameObject("BVE Placed Structure World");
@@ -797,6 +801,7 @@ public static class BveStructurePlacementSceneBuilder
                             continue;
                         }
                         worldSpaceMesh = true;
+                        generatedBetweenMeshes.Add(placementMesh);
                     }
 
                     GameObject instance = new GameObject(
@@ -846,18 +851,32 @@ public static class BveStructurePlacementSceneBuilder
                     result.CreatedMeshInstanceCount + " Mesh instances / " +
                     result.TotalPlacementCommandCount + " placement commands。");
 
-            result.Root = root;
             result.IsValid = result.Templates.Count > 0 || result.Models.Count > 0;
             if (!result.IsValid)
             {
                 UnityEngine.Object.Destroy(root);
+                for (int i = 0; i < generatedBetweenMeshes.Count; i++)
+                    if (generatedBetweenMeshes[i] != null)
+                        UnityEngine.Object.Destroy(generatedBetweenMeshes[i]);
+                generatedBetweenMeshes.Clear();
                 result.Root = null;
+                return result;
             }
+
+            // The caller now owns these runtime-generated meshes and will
+            // release them through BveStructureModelLoader.DestroyOwnedResources.
+            result.Meshes.AddRange(generatedBetweenMeshes);
+            generatedBetweenMeshes.Clear();
+            result.Root = root;
             return result;
         }
         catch (Exception ex)
         {
             if (root != null) UnityEngine.Object.Destroy(root);
+            for (int i = 0; i < generatedBetweenMeshes.Count; i++)
+                if (generatedBetweenMeshes[i] != null)
+                    UnityEngine.Object.Destroy(generatedBetweenMeshes[i]);
+            generatedBetweenMeshes.Clear();
             result.Diagnostics.Add("Structure.Put の3D配置中に例外が発生しました: " + ex.Message);
             return result;
         }
