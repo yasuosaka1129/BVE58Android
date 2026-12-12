@@ -183,7 +183,8 @@ namespace UnityEngine
         public Vector3 forward;
         public Quaternion rotation;
         public Quaternion localRotation;
-        public void SetParent(Transform parent, bool worldPositionStays) { }
+        public Transform parent;
+        public void SetParent(Transform parent, bool worldPositionStays) { this.parent = parent; }
         public void LookAt(Vector3 target) { }
     }
 
