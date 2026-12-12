@@ -119,7 +119,7 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
             return;
         scheduleElapsedSeconds = 0.0;
         activeScheduleStartHours = hasRouteDepartureTime
-            ? NormalizeHour(routeDepartureTimeHours)
+            ? WrapServiceDayHour(routeDepartureTimeHours)
             : ScheduleStartHours;
         TimeOfDayHours = activeScheduleStartHours;
         Apply();
@@ -184,6 +184,15 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
         if (float.IsNaN(hour) || float.IsInfinity(hour))
             return 12f;
         return Clamp(hour, 0f, 24f);
+    }
+
+    private static float WrapServiceDayHour(float hour)
+    {
+        if (float.IsNaN(hour) || float.IsInfinity(hour))
+            return 12f;
+        float wrapped = hour % 24f;
+        if (wrapped < 0f) wrapped += 24f;
+        return wrapped;
     }
 
     public static void Evaluate(
@@ -383,8 +392,12 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
 
     public static string FormatTime(float hour)
     {
-        int minutes = (int)Math.Round(NormalizeHour(hour) * 60f);
-        if (minutes >= 1440) minutes = 1439;
+        double normalizedHour = NormalizeHour(hour);
+        // 24:00 is midnight, not 23:59. Preserve the slider's 0..24 range
+        // while displaying the endpoint as 00:00 on the clock.
+        if (normalizedHour >= 24.0) normalizedHour = 0.0;
+        int minutes = (int)Math.Round(normalizedHour * 60.0);
+        if (minutes >= 1440) minutes = 0;
         return (minutes / 60).ToString("00") + ":" +
             (minutes % 60).ToString("00");
     }
