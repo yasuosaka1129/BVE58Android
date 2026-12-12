@@ -116,10 +116,6 @@ public sealed class BveXModel
 }
 
 /// <summary>
-/// Parses DirectX .x text, binary and MSZip-compressed text/binary mesh data.
-/// Mesh skinning and animation are not yet evaluated by the scenery renderer.
-/// </summary>
-/// <summary>
 /// Samples retained DirectX AnimationKey tracks. Quaternion tracks use
 /// shortest-path spherical interpolation; vector and matrix tracks use
 /// component interpolation. This is a CPU sampling stage, not yet a scene
