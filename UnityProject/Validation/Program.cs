@@ -2247,7 +2247,7 @@ internal static class Program
             "grayscale TGA values were not expanded into RGB channels");
 
         byte[] truncatedRleTga = CreateTgaFixture(
-            10, 2, 1, 24, 0, new byte[] { 0x81, 0, 0, 255 });
+            10, 2, 1, 24, 0, new byte[] { 0x01, 0, 0, 255 });
         Assert(!BveXUnityTextureLoader.TryLoad(
             "Textures/truncated.tga", truncatedRleTga,
             out texture, out hasTransparency, out diagnostic) &&
