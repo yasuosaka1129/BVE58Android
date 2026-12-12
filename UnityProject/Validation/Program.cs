@@ -3533,6 +3533,33 @@ internal static class Program
             Math.Abs(midnightTimetable.Stops[0].DwellSeconds - 300.0) < 0.01,
             "station dwell duration did not account for midnight rollover");
 
+        BveRouteDocument extendedHours = BveRouteTextParser.Parse(
+            "timetable-extended-hours.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Station(0).ArrivalTime(24:02:00).DepartureTime(24:04:00)\\n");
+        BveRouteTimetable extendedHoursTimetable =
+            BveRouteTimetableParser.Parse(extendedHours);
+        Assert(extendedHoursTimetable.Stops.Count == 1 &&
+            extendedHoursTimetable.Stops[0].HasArrivalTime &&
+            extendedHoursTimetable.Stops[0].HasDepartureTime &&
+            Math.Abs(extendedHoursTimetable.Stops[0].ArrivalTimeHours -
+                (24f + 2f / 60f)) < 1e-5 &&
+            Math.Abs(extendedHoursTimetable.Stops[0].DwellSeconds - 120.0) < 0.01 &&
+            Math.Abs(extendedHoursTimetable.FirstDepartureTimeHours -
+                (24f + 4f / 60f)) < 1e-5,
+            "route timetable parser did not retain explicit post-midnight hours");
+
+        BveRouteDocument decimalExtendedHours = BveRouteTextParser.Parse(
+            "timetable-decimal-extended-hours.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Station(0).ArrivalTime(25.5).DepartureTime(25.75)\\n");
+        BveRouteTimetable decimalExtendedHoursTimetable =
+            BveRouteTimetableParser.Parse(decimalExtendedHours);
+        Assert(decimalExtendedHoursTimetable.Stops.Count == 1 &&
+            Math.Abs(decimalExtendedHoursTimetable.Stops[0].ArrivalTimeHours - 25.5f) < 1e-5 &&
+            Math.Abs(decimalExtendedHoursTimetable.Stops[0].DwellSeconds - 900.0) < 0.01,
+            "legacy decimal-hour timetable values at or beyond 24 hours were rejected");
+
         BveRouteDocument invalid = BveRouteTextParser.Parse(
             "timetable-invalid.map",
             "BveTs Map 2.02:utf-8\n" +
@@ -3652,6 +3679,32 @@ internal static class Program
             invalid.Diagnostics.Count >= 2 &&
             invalid.ByKey["Umeda"].Name == "First",
             "duplicate station keys or invalid time fields were not diagnosed safely");
+
+        BveStationListDocument overnight = BveStationListParser.Parse(
+            "Stations/overnight.txt",
+            "BveTs Station List 2.00:UTF-8\\n" +
+            "NextDay,翌日,24:02:00,24:04:00,0,24:00:00,,,,,,,,\\n");
+        Assert(overnight.Stations.Count == 1 &&
+            overnight.Diagnostics.Count == 0 &&
+            overnight.ByKey["NextDay"].HasArrivalTime &&
+            overnight.ByKey["NextDay"].ArrivalTimeSecondsOfDay == 24 * 3600 + 2 * 60 &&
+            overnight.ByKey["NextDay"].DepartureTimeSecondsOfDay == 24 * 3600 + 4 * 60 &&
+            Math.Abs(overnight.ByKey["NextDay"].ArrivalTimeHours -
+                (24f + 2f / 60f)) < 1e-5 &&
+            Math.Abs(overnight.ByKey["NextDay"].DefaultTimeHours - 24f) < 1e-5,
+            "Station List did not preserve timetable times at or beyond 24:00");
+
+        var overnightStop = new BveRouteTimetableStop
+        {
+            HasPreciseArrivalTime = true,
+            HasPreciseDepartureTime = true,
+            ArrivalTimeSecondsOfDay =
+                overnight.ByKey["NextDay"].ArrivalTimeSecondsOfDay,
+            DepartureTimeSecondsOfDay =
+                overnight.ByKey["NextDay"].DepartureTimeSecondsOfDay
+        };
+        Assert(Math.Abs(overnightStop.DwellSeconds - 120.0) < 1e-9,
+            "Station List dwell calculation failed for absolute service-day times after midnight");
 
         var tree = new InMemoryScenarioTree();
         tree.Add("Routes/Stations/List.txt",
