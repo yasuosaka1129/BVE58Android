@@ -6220,6 +6220,44 @@ internal static class Program
         Assert(generatedMeshes.Count == 35 &&
             generatedMeshes.TrueForAll(x => x != null && x.IsDestroyed),
             "incremental PutBetween generated meshes were not all destroyed during teardown");
+
+        int createdGameObjectStart = UnityEngine.GameObject.CreatedInstances.Count;
+        int createdMeshStart = UnityEngine.Mesh.CreatedInstances.Count;
+        bool cancellationCallbackCalled = false;
+        System.Collections.IEnumerator cancellableOperation =
+            BveStructurePlacementSceneBuilder.BuildIncrementally(
+                source, betweenCatalog,
+                new List<BveTrackRailGeometry> { geometry, secondGeometry },
+                delegate { },
+                delegate(BveStructureModelLoadResult value)
+                {
+                    cancellationCallbackCalled = true;
+                });
+        Assert(cancellableOperation.MoveNext(),
+            "incremental PutBetween did not reach its first frame boundary");
+        cancellableOperation.Dispose();
+
+        UnityEngine.GameObject cancelledRoot = null;
+        for (int i = createdGameObjectStart;
+            i < UnityEngine.GameObject.CreatedInstances.Count; i++)
+        {
+            UnityEngine.GameObject candidate =
+                UnityEngine.GameObject.CreatedInstances[i];
+            if (candidate != null &&
+                candidate.name == "BVE Placed Structure World (Incremental)")
+                cancelledRoot = candidate;
+        }
+        var cancelledMeshes = new List<UnityEngine.Mesh>();
+        for (int i = createdMeshStart;
+            i < UnityEngine.Mesh.CreatedInstances.Count; i++)
+            cancelledMeshes.Add(UnityEngine.Mesh.CreatedInstances[i]);
+        Assert(!cancellationCallbackCalled &&
+            cancelledRoot != null && cancelledRoot.IsDestroyed &&
+            cancelledMeshes.Count == 32 &&
+            cancelledMeshes.TrueForAll(x => x != null && x.IsDestroyed) &&
+            !mesh.IsDestroyed,
+            "cancelling incremental placement left partial roots or PutBetween meshes alive, or destroyed a source mesh");
+
         UnityEngine.Object.Destroy(built.Root);
         BveStructureModelLoader.DestroyOwnedResources(built);
         UnityEngine.Object.Destroy(source.Root);
