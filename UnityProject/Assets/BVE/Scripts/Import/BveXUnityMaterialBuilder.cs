@@ -4,8 +4,9 @@ using UnityEngine;
 
 /// <summary>
 /// Converts the supported DirectX .x diffuse material values into Unity
-/// materials. Texture filenames are retained as metadata; the structure
-/// loader resolves and applies supported PNG/JPEG textures after this stage.
+/// materials. The structure/vehicle asset loaders resolve PNG/JPEG/BMP/DDS
+/// textures, preserve decoded alpha metadata, and enable blending when the
+/// diffuse material or referenced image contains transparency.
 /// </summary>
 public static class BveXUnityMaterialBuilder
 {
