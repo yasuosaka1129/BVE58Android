@@ -2331,6 +2331,19 @@ internal static class Program
             texture == null && !string.IsNullOrEmpty(diagnostic),
             "8-bit indexed BMP with an out-of-range palette index was accepted");
 
+        byte[] indexed4Bmp = CreateBmp4IndexedFixture();
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/indexed4.bmp", indexed4Bmp,
+            out texture, out hasTransparency, out diagnostic) &&
+            !hasTransparency,
+            "4-bit indexed BMP failed to decode: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels.Length == 3 &&
+            decodedPixels[0].r > 0.99f && decodedPixels[0].g < 0.01f &&
+            decodedPixels[1].g > 0.99f && decodedPixels[1].r < 0.01f &&
+            decodedPixels[2].b > 0.99f && decodedPixels[2].r < 0.01f,
+            "4-bit BMP high/low palette nibbles or odd-width row padding were decoded incorrectly");
+
         byte[] rle8Bmp = CreateBmp8RleFixture(false);
         Assert(BveXUnityTextureLoader.TryLoad(
             "Textures/indexed8-rle.bmp", rle8Bmp,
@@ -3303,6 +3316,32 @@ internal static class Program
         bytes[58] = 0; bytes[59] = 255; bytes[60] = 0; bytes[61] = 63;
         bytes[62] = 1; // top row is green
         bytes[66] = invalidIndex ? (byte)2 : (byte)0; // bottom row is red
+        return bytes;
+    }
+
+    private static byte[] CreateBmp4IndexedFixture()
+    {
+        // Three pixels use palette indices 1, 2, 3. The final low nibble
+        // and two row-padding bytes must not be treated as extra pixels.
+        byte[] bytes = new byte[66 + 4];
+        bytes[0] = (byte)'B';
+        bytes[1] = (byte)'M';
+        SetUInt32(bytes, 2, (uint)bytes.Length);
+        SetUInt32(bytes, 10, 66);
+        SetUInt32(bytes, 14, 40);
+        SetUInt32(bytes, 18, 3);
+        SetUInt32(bytes, 22, 1);
+        bytes[26] = 1;
+        bytes[28] = 4;
+        SetUInt32(bytes, 30, 0); // BI_RGB
+        SetUInt32(bytes, 34, 4);
+        SetUInt32(bytes, 46, 3);
+        // Palette entries: index 0 black, 1 red, 2 green, 3 blue.
+        bytes[58] = 0; bytes[59] = 0; bytes[60] = 255;
+        bytes[62] = 0; bytes[63] = 255; bytes[64] = 0;
+        bytes[66] = 255; bytes[67] = 0; bytes[68] = 0;
+        bytes[69] = 0x12;
+        bytes[70] = 0x30;
         return bytes;
     }
 
