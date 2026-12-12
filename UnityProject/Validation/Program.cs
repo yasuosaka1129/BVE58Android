@@ -2203,6 +2203,34 @@ internal static class Program
             Math.Abs(decodedPixels[0].a - 128f / 255f) < 0.01f,
             "32-bit TGA RGBA pixel was not decoded correctly");
 
+        byte[] alpha16Tga = CreateTgaFixture(
+            2, 2, 1, 16, 1,
+            new byte[]
+            {
+                0x00, 0xfc, // opaque red: 5-5-5 + set alpha bit
+                0x1f, 0x00  // transparent blue: alpha bit clear
+            });
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/alpha-16bit.tga", alpha16Tga,
+            out texture, out hasTransparency, out diagnostic) &&
+            hasTransparency,
+            "16-bit TGA 1-bit alpha channel was not detected: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels.Length == 2 &&
+            decodedPixels[0].r > 0.99f && decodedPixels[0].g < 0.01f &&
+            decodedPixels[0].a > 0.99f &&
+            decodedPixels[1].b > 0.99f && decodedPixels[1].r < 0.01f &&
+            decodedPixels[1].a < 0.01f,
+            "16-bit TGA 5-5-5-1 channels were not decoded correctly");
+
+        byte[] reserved16Tga = CreateTgaFixture(
+            2, 1, 1, 16, 0, new byte[] { 0x00, 0x7c });
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/reserved-16bit.tga", reserved16Tga,
+            out texture, out hasTransparency, out diagnostic) &&
+            !hasTransparency && texture.GetPixels()[0].a > 0.99f,
+            "16-bit TGA reserved high bit was incorrectly treated as alpha");
+
         byte[] reservedAlphaTga = CreateTgaFixture(
             2, 1, 1, 32, 0, new byte[] { 255, 0, 0, 0 });
         Assert(BveXUnityTextureLoader.TryLoad(
