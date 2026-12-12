@@ -6201,13 +6201,14 @@ internal static class Program
         betweenSource.StructureKeyToIndex["BetweenKey"] = 1;
 
         var betweenCatalog = new BveStructurePlacementCatalog();
+        betweenCatalog.TrackKeyToRailIndex["BetweenRail"] = 1;
         for (int i = 0; i < 35; i++)
         {
             betweenCatalog.Placements.Add(new BveStructurePlacement
             {
                 StructureIndex = 1,
                 RailIndex = 0,
-                RailKey2 = "1",
+                RailKey2 = "BetweenRail",
                 IsBetween = true,
                 BetweenFlag = i % 2,
                 TrackPosition = 10.0 + i
