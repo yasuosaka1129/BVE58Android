@@ -5455,6 +5455,20 @@ internal static class Program
             "Repeater placements were not aligned to absolute interval multiples " +
             "or did not accept an empty main-track key");
 
+        BveRouteDocument largeDistanceRepeaterRoute = BveRouteTextParser.Parse(
+            "Structures/repeater-large-distance.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "30000000010; .Repeater['Large'].Begin0('0', 3, 20, 10, 'FenceA', 'FenceB')\\n" +
+            "30000000020; .Repeater['Large'].End()\\n");
+        BveStructurePlacementCatalog largeDistanceRepeater =
+            BveStructurePlacementParser.ParseDocument(largeDistanceRepeaterRoute);
+        Assert(largeDistanceRepeater.Placements.Count == 2 &&
+            largeDistanceRepeater.Placements[0].TrackPosition == 30000000010.0 &&
+            largeDistanceRepeater.Placements[1].TrackPosition == 30000000020.0 &&
+            largeDistanceRepeater.Placements[0].StructureKey == "FenceB" &&
+            largeDistanceRepeater.Placements[1].StructureKey == "FenceA",
+            "Repeater key cycling overflowed when the absolute interval index exceeded Int32");
+
         BveRouteDocument missingRepeaterEndRoute = BveRouteTextParser.Parse(
             "Structures/repeater-missing-end.map",
             "BveTs Map 2.02:utf-8\n" +
