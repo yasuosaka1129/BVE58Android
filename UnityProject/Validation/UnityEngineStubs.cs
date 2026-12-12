@@ -342,12 +342,15 @@ namespace UnityEngine
         public static Texture2D whiteTexture { get { return new Texture2D(1, 1, TextureFormat.RGBA32, false); } }
         public int width;
         public int height;
+        public bool mipChain;
+        public bool mipmapsGenerated;
         private Color[] pixels;
         private byte[] rawPixels;
         public Texture2D(int width, int height, TextureFormat format, bool mipChain)
         {
             this.width = width;
             this.height = height;
+            this.mipChain = mipChain;
         }
         public Color[] GetPixels()
         {
@@ -377,7 +380,10 @@ namespace UnityEngine
             rawPixels = (byte[])data.Clone();
             pixels = null;
         }
-        public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
+        public void Apply(bool updateMipmaps, bool makeNoLongerReadable)
+        {
+            mipmapsGenerated = updateMipmaps && mipChain;
+        }
     }
 
     public static class ImageConversion
