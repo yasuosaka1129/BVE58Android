@@ -2104,8 +2104,9 @@ internal static class Program
             "PNG texture was not accepted by the texture loader");
         Assert(texture != null &&
             texture.wrapMode == UnityEngine.TextureWrapMode.Repeat &&
-            texture.filterMode == UnityEngine.FilterMode.Bilinear,
-            "loaded texture did not receive expected sampling settings");
+            texture.filterMode == UnityEngine.FilterMode.Trilinear &&
+            texture.mipChain && texture.mipmapsGenerated,
+            "loaded texture did not receive trilinear mipmapped sampling settings");
 
         Assert(BveXUnityTextureLoader.TryLoad(
             "Textures/platform.jpeg", new byte[] { 4, 5, 6 },
