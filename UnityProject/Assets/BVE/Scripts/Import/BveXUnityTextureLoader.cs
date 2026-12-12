@@ -4,7 +4,7 @@ using UnityEngine;
 /// <summary>
 /// Loads raster texture bytes referenced by DirectX .x materials.
 /// PNG/JPEG use Unity ImageConversion; BMP, TGA and DXT1/3/5 DDS pixels are
-/// decoded to RGBA32. TGA supports uncompressed/RLE colour and grayscale images.
+/// decoded to RGBA32. TGA supports 15/16/24/32-bit colour and 8-bit grayscale.
 
 /// </summary>
 public static class BveXUnityTextureLoader
@@ -205,22 +205,28 @@ public static class BveXUnityTextureLoader
         }
 
         int bytesPerPixel;
-        if (trueColour && (pixelDepth == 24 || pixelDepth == 32))
+        if (trueColour && (pixelDepth == 15 || pixelDepth == 16))
+            bytesPerPixel = 2;
+        else if (trueColour && (pixelDepth == 24 || pixelDepth == 32))
             bytesPerPixel = pixelDepth / 8;
         else if (grayscale && pixelDepth == 8)
             bytesPerPixel = 1;
         else
         {
-            diagnostic = "対応するTGA画素形式は24/32bitカラーまたは8bitグレースケールです。";
+            diagnostic = "対応するTGA画素形式は15/16/24/32bitカラーまたは8bitグレースケールです。";
             return false;
         }
 
         int alphaBits = descriptor & 0x0f;
-        bool hasAlphaChannel = trueColour && pixelDepth == 32 && alphaBits == 8;
-        if ((!trueColour || pixelDepth == 24) && alphaBits != 0 ||
+        bool hasAlphaChannel = trueColour &&
+            (pixelDepth == 16 && alphaBits == 1 ||
+             pixelDepth == 32 && alphaBits == 8);
+        if ((!trueColour || pixelDepth == 15 || pixelDepth == 24) &&
+                alphaBits != 0 ||
+            trueColour && pixelDepth == 16 && alphaBits != 0 && alphaBits != 1 ||
             trueColour && pixelDepth == 32 && alphaBits != 0 && alphaBits != 8)
         {
-            diagnostic = "対応するTGAアルファは32bitカラーの8bit属性チャンネルです。";
+            diagnostic = "TGAの画素形式とアルファ属性ビット数が一致しません。";
             return false;
         }
 
@@ -321,6 +327,19 @@ public static class BveXUnityTextureLoader
         if (grayscale)
         {
             red = green = blue = bytes[position++];
+            return true;
+        }
+
+        if (bytesPerPixel == 2)
+        {
+            ushort packed = (ushort)(bytes[position] |
+                (bytes[position + 1] << 8));
+            position += 2;
+            blue = (byte)((((packed & 0x001f) * 255) + 15) / 31);
+            green = (byte)(((((packed >> 5) & 0x001f) * 255) + 15) / 31);
+            red = (byte)(((((packed >> 10) & 0x001f) * 255) + 15) / 31);
+            alpha = hasAlphaChannel && (packed & 0x8000) == 0
+                ? (byte)0 : (byte)255;
             return true;
         }
 
