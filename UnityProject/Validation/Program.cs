@@ -3561,7 +3561,11 @@ internal static class Program
         {
             writer.Write(Encoding.ASCII.GetBytes(
                 doublePrecision ? "xof 0303bin 0064" : "xof 0303bin 0032"));
-            writer.Write((ushort)1); // NAME
+            writer.Write((ushort)1); // NAME: template type
+            byte[] meshType = Encoding.UTF8.GetBytes("Mesh");
+            writer.Write((uint)meshType.Length);
+            writer.Write(meshType);
+            writer.Write((ushort)1); // NAME: object instance name
             byte[] meshNameBytes = (nameEncoding ?? Encoding.UTF8).GetBytes(meshName);
             writer.Write((uint)meshNameBytes.Length);
             writer.Write(meshNameBytes);
