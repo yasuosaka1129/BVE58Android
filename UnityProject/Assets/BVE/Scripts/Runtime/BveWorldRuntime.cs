@@ -760,6 +760,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
     private List<string> scenarioAssetIndexDiagnostics;
     private GameObject signalModelsRoot;
     private BveSignalSceneController signalSceneController;
+    private BveBackgroundSceneController backgroundSceneController;
     private static BveWorldRuntime activeInstance;
     private bool hasRouteDepartureTime;
     private float routeDepartureTimeHours;
@@ -775,6 +776,11 @@ public sealed class BveWorldRuntime : MonoBehaviour
     public BveStructureModelLoadResult StructureModels { get; private set; }
 
     public BveStructureModelLoadResult FreeObjModels { get; private set; }
+
+    public BveBackgroundSceneController BackgroundSceneController
+    {
+        get { return backgroundSceneController; }
+    }
 
     public BveScenarioSelectionUI SelectionUI { get; private set; }
 
@@ -798,6 +804,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             playerTrain = null;
         }
         ReleasePlayerTrainResources();
+        ClearBackgroundModels();
         if (SelectionUI != null)
             SelectionUI.ShowSelectionAfterDriving();
     }
@@ -979,6 +986,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
         // the route's own Structure List / .x assets and Put / Repeater commands.
         // The procedural mesh is retained only for the startup preview.
         ClearSignalModels();
+        ClearBackgroundModels();
         if (!CommitRouteGeometryData(prepared.Geometries, diagnostics))
             return false;
         ApplyPreparedRouteMetadata(prepared);
@@ -1301,6 +1309,56 @@ public sealed class BveWorldRuntime : MonoBehaviour
     }
 
     /// <summary>
+    /// Instantiates each Background.Change structure from the hidden Structure
+    /// List templates and keeps it parented to the active camera.
+    /// </summary>
+    public bool LoadBackgroundModels(
+        BveBackgroundChangeCatalog catalog,
+        out List<string> diagnostics)
+    {
+        diagnostics = new List<string>();
+        ClearBackgroundModels();
+        if (catalog == null || catalog.Changes == null ||
+            catalog.Changes.Count == 0)
+            return true;
+        if (StructureModels == null || !StructureModels.IsValid)
+        {
+            diagnostics.Add(
+                "Background.Change の背景モデルを読み込むためのStructureモデルがありません。");
+            return false;
+        }
+
+        double initialTrackPosition = 0.0;
+        BveTrackRailGeometry drivingRail = null;
+        for (int i = 0; i < routeGeometries.Count; i++)
+        {
+            if (routeGeometries[i] != null && routeGeometries[i].RailIndex == 0)
+            {
+                drivingRail = routeGeometries[i];
+                break;
+            }
+        }
+        if (drivingRail == null && routeGeometries.Count > 0)
+            drivingRail = routeGeometries[0];
+        if (drivingRail != null && drivingRail.Samples != null &&
+            drivingRail.Samples.Count > 0)
+            initialTrackPosition = drivingRail.Samples[0].TrackPosition;
+
+        Camera camera = Camera.main;
+        Transform parent = camera == null ? transform : camera.transform;
+        backgroundSceneController = BveBackgroundSceneController.Build(
+            catalog, StructureModels, parent, initialTrackPosition, diagnostics);
+        return backgroundSceneController != null;
+    }
+
+    public void ClearBackgroundModels()
+    {
+        if (backgroundSceneController != null)
+            UnityEngine.Object.Destroy(backgroundSceneController.gameObject);
+        backgroundSceneController = null;
+    }
+
+    /// <summary>
     /// Places static Signal.Put heads using the already loaded Structure models.
     /// Signal aspect changes are not animated in this stage.
     /// </summary>
@@ -1610,6 +1668,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             controller.ConfigureRouteSignalRuntime(
                 loadResult.RouteSafetyEvents, loadResult.SignalAspects);
             controller.ConfigureStationStops(loadResult.StationStops);
+            controller.ConfigureBackgroundSceneController(backgroundSceneController);
             if (controller.NextStationStop != null)
                 loadResult.Diagnostics.Add("運転中の次停車駅を設定しました: " +
                     controller.NextStationStop.StationName + " (" +
