@@ -612,6 +612,12 @@ public static class BveStructurePlacementSceneBuilder
         }
 
         GameObject root = new GameObject("BVE Placed Structure World (Incremental)");
+        // One controller owns every incremental batch. Creating a new
+        // Update-driven LOD manager for each 32 placements scales component
+        // count with route length (thousands on long repeater sections).
+        BveDistanceLodController sharedLodManager =
+            root.AddComponent<BveDistanceLodController>();
+
         // Reuse the expensive source-template component and rail lookups across
         // batches. Rebuilding these dictionaries for every 32 placements made
         // large scenery routes repeatedly scan every imported model and rail.
@@ -654,7 +660,8 @@ public static class BveStructurePlacementSceneBuilder
                 sharedRailGeometryByIndex,
                 sharedTemplateFilters,
                 sharedTemplateRenderers,
-                batchIndex == 0);
+                batchIndex == 0,
+                sharedLodManager);
             if (part != null)
             {
                 if (part.Diagnostics != null) result.Diagnostics.AddRange(part.Diagnostics);
@@ -746,7 +753,7 @@ public static class BveStructurePlacementSceneBuilder
     {
         return BuildInternal(
             source, placements, railGeometries,
-            null, null, null, true);
+            null, null, null, true, null);
     }
 
     private static BveStructureModelLoadResult BuildInternal(
@@ -756,7 +763,8 @@ public static class BveStructurePlacementSceneBuilder
         System.Collections.Generic.Dictionary<int, BveTrackRailGeometry> sharedRailGeometryByIndex,
         System.Collections.Generic.Dictionary<GameObject, MeshFilter> sharedTemplateFilters,
         System.Collections.Generic.Dictionary<GameObject, MeshRenderer> sharedTemplateRenderers,
-        bool prepareTemplates)
+        bool prepareTemplates,
+        BveDistanceLodController sharedLodManager)
     {
         var result = new BveStructureModelLoadResult();
         if (source != null)
@@ -815,8 +823,11 @@ public static class BveStructurePlacementSceneBuilder
         try
         {
             root = new GameObject("BVE Placed Structure World");
-            BveDistanceLodController lodManager =
-                root.AddComponent<BveDistanceLodController>();
+            // The incremental builder supplies its scene-wide manager; the
+            // synchronous builder keeps a manager local to its single root.
+            BveDistanceLodController lodManager = sharedLodManager;
+            if (lodManager == null)
+                lodManager = root.AddComponent<BveDistanceLodController>();
 
             // Keep the original model meshes as hidden templates. Signal.Put
             // refers to Structure List keys directly and must still be able
