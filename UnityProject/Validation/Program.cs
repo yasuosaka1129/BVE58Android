@@ -3038,6 +3038,7 @@ internal static class Program
                 Math.Abs(urpMaterials[0].GetFloat("_DstBlend") - 10f) < 1e-6 &&
                 Math.Abs(urpMaterials[0].GetFloat("_ZWrite")) < 1e-6 &&
                 urpMaterials[0].renderQueue == 3000 &&
+                urpMaterials[0].GetTag("RenderType", false, "") == "Transparent" &&
                 urpMaterials[0].IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT") &&
                 Math.Abs(urpMaterials[0].GetFloat("_WorkflowMode")) < 1e-6 &&
                 urpMaterials[0].IsKeywordEnabled("_SPECULAR_SETUP") &&
@@ -3187,6 +3188,7 @@ internal static class Program
             Math.Abs(materials[0].GetFloat("_DstBlend") - 10f) < 1e-6 &&
             Math.Abs(materials[0].GetFloat("_ZWrite")) < 1e-6 &&
             materials[0].renderQueue == 3000 &&
+            materials[0].GetTag("RenderType", false, "") == "Transparent" &&
             materials[0].IsKeywordEnabled("_ALPHABLEND_ON"),
             "DirectX diffuse alpha did not configure Unity Standard transparency");
         parsed.Meshes[0].Materials[0].Alpha = 1f;
