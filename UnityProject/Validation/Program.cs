@@ -3563,6 +3563,36 @@ internal static class Program
             cellX == -1 && cellY == 0 && cellZ == 1,
             "spatial LOD cell coordinates did not floor negative and positive positions");
 
+        // PutBetween meshes are emitted with world-space vertex coordinates,
+        // so their GameObject pivot can remain at the origin. Spatial LOD must
+        // use the renderer bounds centre rather than that unrelated pivot.
+        var boundsTarget = new UnityEngine.Transform();
+        boundsTarget.position = new UnityEngine.Vector3(0f, 0f, 0f);
+        var boundsRenderer = new UnityEngine.MeshRenderer
+        {
+            bounds = new UnityEngine.Bounds(
+                new UnityEngine.Vector3(512f, 4f, -128f),
+                new UnityEngine.Vector3(20f, 8f, 12f))
+        };
+        UnityEngine.Vector3 lodPosition;
+        Assert(BveDistanceLodController.TryGetRendererLodPosition(
+                boundsTarget, boundsRenderer, out lodPosition) &&
+            lodPosition.x == 512f && lodPosition.y == 4f &&
+            lodPosition.z == -128f &&
+            BveDistanceLodController.TryGetSpatialCellCoordinates(
+                lodPosition.x, lodPosition.y, lodPosition.z,
+                out cellX, out cellY, out cellZ) &&
+            cellX == 4 && cellY == 0 && cellZ == -1,
+            "spatial LOD registered a world-space PutBetween mesh at its origin pivot");
+
+        boundsRenderer.bounds = new UnityEngine.Bounds(
+            new UnityEngine.Vector3(float.NaN, 0f, 0f),
+            new UnityEngine.Vector3(10f, 10f, 10f));
+        Assert(BveDistanceLodController.TryGetRendererLodPosition(
+                boundsTarget, boundsRenderer, out lodPosition) &&
+            lodPosition.x == 0f && lodPosition.y == 0f && lodPosition.z == 0f,
+            "spatial LOD did not fall back to the transform pivot for invalid renderer bounds");
+
         float cellRadius =
             BveDistanceLodController.SpatialCellHalfDiagonalMeters;
         Assert(BveDistanceLodController.ShouldProcessSpatialCell(
