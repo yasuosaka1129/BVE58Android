@@ -194,6 +194,118 @@ public sealed class BveXAnimationFramePose
 }
 
 /// <summary>Evaluates all channels in one DirectX AnimationSet at a shared time.</summary>
+/// <summary>
+/// Builds DirectX row-vector local matrices from sampled animation channels and
+/// converts them to Unity's column-vector matrix storage convention.
+/// </summary>
+public static class BveXAnimationTransformBuilder
+{
+    public static bool TryBuildDirectXMatrix(
+        BveXAnimationFramePose pose, out float[] matrix)
+    {
+        matrix = null;
+        if (pose == null) return false;
+        if (pose.Matrix != null)
+        {
+            if (!IsFiniteMatrix(pose.Matrix)) return false;
+            matrix = (float[])pose.Matrix.Clone();
+            return true;
+        }
+
+        float[] scale = Identity();
+        float[] rotation = Identity();
+        float[] translation = Identity();
+        if (pose.Scale != null)
+        {
+            if (pose.Scale.Length != 3 ||
+                !Finite(pose.Scale[0]) || !Finite(pose.Scale[1]) ||
+                !Finite(pose.Scale[2])) return false;
+            scale[0] = pose.Scale[0];
+            scale[5] = pose.Scale[1];
+            scale[10] = pose.Scale[2];
+        }
+        if (pose.Position != null)
+        {
+            if (pose.Position.Length != 3 ||
+                !Finite(pose.Position[0]) || !Finite(pose.Position[1]) ||
+                !Finite(pose.Position[2])) return false;
+            translation[12] = pose.Position[0];
+            translation[13] = pose.Position[1];
+            translation[14] = pose.Position[2];
+        }
+        if (pose.Rotation != null)
+        {
+            if (pose.Rotation.Length != 4) return false;
+            double x = pose.Rotation[0], y = pose.Rotation[1];
+            double z = pose.Rotation[2], w = pose.Rotation[3];
+            double length = Math.Sqrt(x*x + y*y + z*z + w*w);
+            if (!IsFinite(length) || length < 1e-12) return false;
+            x /= length; y /= length; z /= length; w /= length;
+            // Transposed quaternion matrix: DirectX row-vector convention.
+            rotation[0] = (float)(1 - 2*(y*y + z*z));
+            rotation[1] = (float)(2*(x*y + z*w));
+            rotation[2] = (float)(2*(x*z - y*w));
+            rotation[4] = (float)(2*(x*y - z*w));
+            rotation[5] = (float)(1 - 2*(x*x + z*z));
+            rotation[6] = (float)(2*(y*z + x*w));
+            rotation[8] = (float)(2*(x*z + y*w));
+            rotation[9] = (float)(2*(y*z - x*w));
+            rotation[10] = (float)(1 - 2*(x*x + y*y));
+        }
+        matrix = Multiply(Multiply(scale, rotation), translation);
+        return IsFiniteMatrix(matrix);
+    }
+
+    // Output is row-major storage for the transposed matrix expected by
+    // Unity's column-vector convention: M_Unity = transpose(M_DirectX).
+    public static bool TryConvertToUnityMatrix(
+        float[] directXRowMajor, out float[] unityRowMajor)
+    {
+        unityRowMajor = null;
+        if (!IsFiniteMatrix(directXRowMajor)) return false;
+        unityRowMajor = new float[16];
+        for (int row = 0; row < 4; row++)
+            for (int column = 0; column < 4; column++)
+                unityRowMajor[row * 4 + column] =
+                    directXRowMajor[column * 4 + row];
+        return true;
+    }
+
+    private static float[] Identity()
+    {
+        return new[] { 1f,0f,0f,0f, 0f,1f,0f,0f,
+            0f,0f,1f,0f, 0f,0f,0f,1f };
+    }
+
+    private static float[] Multiply(float[] a, float[] b)
+    {
+        var result = new float[16];
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; c < 4; c++)
+                for (int k = 0; k < 4; k++)
+                    result[r*4+c] += a[r*4+k] * b[k*4+c];
+        return result;
+    }
+
+    private static bool Finite(float value)
+    {
+        return !float.IsNaN(value) && !float.IsInfinity(value);
+    }
+
+    private static bool IsFiniteMatrix(float[] values)
+    {
+        if (values == null || values.Length != 16) return false;
+        for (int i = 0; i < values.Length; i++)
+            if (!Finite(values[i])) return false;
+        return true;
+    }
+
+    private static bool IsFinite(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+}
+
 public static class BveXAnimationPoseSampler
 {
     public static bool TrySample(BveXAnimationSet set, double time, out List<BveXAnimationFramePose> poses, out string diagnostic)
