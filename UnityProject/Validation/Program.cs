@@ -1921,6 +1921,57 @@ internal static class Program
             listCatalog.KeyToIndex.Count == 0 &&
             listCatalog.StructureLists.Count == 1,
             "Structure List loading mutated the source catalog or changed repeated-load state");
+
+        // Selective Android SAF lookup must resolve a Structure List and its
+        // declared .x model without enumerating unrelated Scenarios files.
+        var lazyTree = new SelectiveInMemoryScenarioTree();
+        lazyTree.Add("Objects/main.map", "map");
+        lazyTree.Add("Objects/list.txt",
+            "BveTs Structure List 2.00:utf-8\nplatform,tree.x\n");
+        lazyTree.Add("Objects/tree.x",
+            "xof 0303txt 0032\n" +
+            "Mesh Tree { 3; 0;0;0;, 1;0;0;, 0;1;0;; 1; 3; 0,1,2;; }");
+        var lazyCatalog = new BveStructureLoadCatalog();
+        lazyCatalog.StructureLists.Add(new BveStructureListReference
+        {
+            ListPath = "list.txt",
+            SourcePath = "Objects/main.map",
+            LineNumber = 1
+        });
+        BveStructureModelLoadResult lazyStructureLoad =
+            BveStructureModelLoader.Load(lazyCatalog, lazyTree, null);
+        Assert(lazyStructureLoad != null && lazyStructureLoad.IsValid &&
+            lazyStructureLoad.Models.Count > 0 &&
+            lazyTree.RecursiveEnumerationCount == 0 &&
+            lazyTree.ExistenceChecks >= 2,
+            "selective Structure List/model import did not use lazy path lookup: " +
+            string.Join(" | ", lazyStructureLoad == null
+                ? new string[0] : lazyStructureLoad.Diagnostics.ToArray()));
+        if (lazyStructureLoad != null && lazyStructureLoad.Root != null)
+            UnityEngine.Object.Destroy(lazyStructureLoad.Root);
+        if (lazyStructureLoad != null)
+            BveStructureModelLoader.DestroyOwnedResources(lazyStructureLoad);
+
+        var lazyReferenceTree = new SelectiveInMemoryScenarioTree();
+        lazyReferenceTree.Add("LocalRoute/Structures/Platform.x", "local");
+        lazyReferenceTree.Add("Shared/Signal.x", "shared");
+        BveAssetReferenceResult lazyLocal = BveAssetReferenceResolver.Resolve(
+            "LocalRoute/Map/main.map", "../Structures/Platform.x",
+            lazyReferenceTree);
+        BveAssetReferenceResult lazyRoot = BveAssetReferenceResolver.Resolve(
+            "LocalRoute/Map/main.map", "Shared/Signal.x",
+            lazyReferenceTree);
+        Assert(lazyLocal.Exists &&
+            lazyLocal.ResolvedPath == "LocalRoute/Structures/Platform.x" &&
+            lazyRoot.Exists && lazyRoot.ResolvedPath == "Shared/Signal.x" &&
+            lazyReferenceTree.RecursiveEnumerationCount == 0 &&
+            lazyReferenceTree.ExistenceChecks >= 3,
+            "lazy Scenarios resolver did not preserve map-relative-first/root-fallback behaviour");
+        BveAssetReferenceResult lazyEscape = BveAssetReferenceResolver.Resolve(
+            "LocalRoute/Map/main.map", "../../../outside/model.x",
+            lazyReferenceTree);
+        Assert(!lazyEscape.Exists && lazyReferenceTree.RecursiveEnumerationCount == 0,
+            "lazy Scenarios resolver accepted a reference escaping the selected tree");
     }
 
     private static void TestDdsTextureHeader()
@@ -6627,6 +6678,25 @@ internal static class Program
             "vehicle manifest did not reuse the supplied Scenarios asset index: " +
             diagnostic);
         indexedManifestVisual.Clear();
+
+        // The explicit consist manifest path and its model texture are resolved
+        // one-by-one through the selective tree, without building a full index.
+        var lazyVehicleTree = new SelectiveInMemoryScenarioTree();
+        lazyVehicleTree.Add("Vehicles/consist.txt",
+            "BveTs VehicleModels 1.0\n" +
+            "Car = car.x\nCar = car.x\nCar = car.x\n");
+        lazyVehicleTree.Add("Vehicles/car.x", texturedModelText);
+        lazyVehicleTree.Add("Vehicles/body.png", "test-image-bytes");
+        var lazyVehicleVisual = new BveVehicleConsistVisualRuntime();
+        Assert(lazyVehicleVisual.ConfigureFromScenarioManifest(
+            controller, lazyVehicleTree, "Vehicles/consist.txt", out diagnostic) &&
+            lazyVehicleVisual.ConfiguredCarCount == 3 &&
+            lazyVehicleVisual.RefreshPoses(out diagnostic) &&
+            lazyVehicleTree.RecursiveEnumerationCount == 0 &&
+            lazyVehicleTree.ExistenceChecks >= 3,
+            "vehicle consist model import enumerated the full Scenarios tree or failed lazy model/texture lookup: " +
+            diagnostic);
+        lazyVehicleVisual.Clear();
 
         var missingVehicleResult = new BveScenarioWorldLoadResult
         {
