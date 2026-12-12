@@ -15,7 +15,21 @@ public static class BveXUnityTextureLoader
     public static bool TryLoad(string relativePath, byte[] bytes,
         out Texture2D texture, out string diagnostic)
     {
+        bool ignoredTransparency;
+        return TryLoad(relativePath, bytes, out texture,
+            out ignoredTransparency, out diagnostic);
+    }
+
+    /// <summary>
+    /// Loads a texture and reports whether its decoded pixels include
+    /// transparency. This metadata is used to select a transparent material
+    /// render path; alpha bytes must not be silently left on an opaque shader.
+    /// </summary>
+    public static bool TryLoad(string relativePath, byte[] bytes,
+        out Texture2D texture, out bool hasTransparency, out string diagnostic)
+    {
         texture = null;
+        hasTransparency = false;
         diagnostic = string.Empty;
         if (string.IsNullOrWhiteSpace(relativePath))
         {
@@ -57,6 +71,8 @@ public static class BveXUnityTextureLoader
                     diagnostic = "BMP画像を展開できません: " + relativePath + " (" + diagnostic + ")";
                     return false;
                 }
+                // BI_RGB's reserved fourth byte is not an alpha channel.
+                hasTransparency = false;
                 candidate = new Texture2D(width, height, TextureFormat.RGBA32, false);
                 candidate.LoadRawTextureData(rgbaPixels);
                 candidate.Apply(false, true);
@@ -77,7 +93,8 @@ public static class BveXUnityTextureLoader
                 }
 
                 byte[] rgbaPixels;
-                if (!TryDecodeDxtBaseLevel(bytes, info, out rgbaPixels, out diagnostic))
+                if (!TryDecodeDxtBaseLevel(bytes, info, out rgbaPixels,
+                    out hasTransparency, out diagnostic))
                 {
                     diagnostic = "DDS画像を展開できません: " + relativePath + " (" + diagnostic + ")";
                     return false;
@@ -95,6 +112,9 @@ public static class BveXUnityTextureLoader
                     UnityEngine.Object.Destroy(candidate);
                     return false;
                 }
+                // PNG colour types 4/6 carry alpha directly; indexed PNG may
+                // carry it through a tRNS chunk. JPEG has no alpha channel.
+                hasTransparency = IsPngWithAlpha(bytes); 
             }
 
             candidate.name = System.IO.Path.GetFileName(relativePath);
@@ -196,11 +216,60 @@ public static class BveXUnityTextureLoader
             (bytes[offset + 3] << 24));
     }
 
+    private static bool IsPngWithAlpha(byte[] bytes)
+    {
+        if (bytes == null || bytes.Length < 26 ||
+            bytes[0] != 0x89 || bytes[1] != 0x50 ||
+            bytes[2] != 0x4e || bytes[3] != 0x47 ||
+            bytes[4] != 0x0d || bytes[5] != 0x0a ||
+            bytes[6] != 0x1a || bytes[7] != 0x0a)
+            return false;
+
+        // IHDR colour type 4 = grayscale+alpha, 6 = RGBA.
+        byte colourType = bytes[25];
+        if (colourType == 4 || colourType == 6) return true;
+
+        // Indexed-colour PNG stores optional transparency in a tRNS chunk.
+        int offset = 8;
+        while (offset <= bytes.Length - 12)
+        {
+            uint length = (uint)(bytes[offset] << 24) |
+                (uint)(bytes[offset + 1] << 16) |
+                (uint)(bytes[offset + 2] << 8) | bytes[offset + 3];
+            if (length > bytes.Length - offset - 12) return false;
+            bool isTransparency = bytes[offset + 4] == (byte)'t' &&
+                bytes[offset + 5] == (byte)'R' &&
+                bytes[offset + 6] == (byte)'N' &&
+                bytes[offset + 7] == (byte)'S';
+            if (isTransparency) return true;
+            bool end = bytes[offset + 4] == (byte)'I' &&
+                bytes[offset + 5] == (byte)'E' &&
+                bytes[offset + 6] == (byte)'N' &&
+                bytes[offset + 7] == (byte)'D';
+            offset += (int)length + 12;
+            if (end) break;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Conservative path-only hint for preloaded textures whose alpha metadata
+    /// was not retained by an older cache entry.
+    /// </summary>
+    public static bool MayContainTransparency(string relativePath)
+    {
+        string extension = System.IO.Path.GetExtension(relativePath ?? string.Empty);
+        return string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(extension, ".dds", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool TryDecodeDxtBaseLevel(
         byte[] bytes, BveDdsTextureInfo info,
-        out byte[] rgbaPixels, out string diagnostic)
+        out byte[] rgbaPixels, out bool hasTransparency,
+        out string diagnostic)
     {
         rgbaPixels = null;
+        hasTransparency = false;
         diagnostic = string.Empty;
         if (info == null || info.DataOffset < 128 ||
             info.Width <= 0 || info.Height <= 0 ||
@@ -259,6 +328,7 @@ public static class BveXUnityTextureLoader
                         int colorIndex = (int)((colorIndices >> (pixelIndex * 2)) & 3u);
                         Color color = colors[colorIndex];
                         byte alphaValue = hasAlpha ? alpha[pixelIndex] : ToByte(color.a);
+                        if (alphaValue < 255) hasTransparency = true;
                         // DDS rows are top-down; Unity texture pixels are bottom-up.
                         int destination = ((info.Height - 1 - y) * info.Width + x) * 4;
                         rgbaPixels[destination] = ToByte(color.r);
