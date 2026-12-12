@@ -284,9 +284,16 @@ public static class BveStationListParser
                 CultureInfo.InvariantCulture, out m) ||
             (parts.Length == 3 && !int.TryParse(parts[2], NumberStyles.Integer,
                 CultureInfo.InvariantCulture, out s)) ||
-            h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59)
+            h < 0 || m < 0 || m > 59 || s < 0 || s > 59)
             return false;
-        secondsOfDay = h * 3600 + m * 60 + s;
+
+        // Timetable times are elapsed hours from the service-day midnight.
+        // Hours may exceed 23 (for example, 24:02:00 is 00:02 on day two).
+        // Keep the legacy int field representable rather than allowing a
+        // multiplication overflow to wrap a valid timetable value.
+        long totalSeconds = (long)h * 3600L + (long)m * 60L + s;
+        if (totalSeconds > int.MaxValue) return false;
+        secondsOfDay = (int)totalSeconds;
         hours = secondsOfDay / 3600f;
         return !float.IsNaN(hours) && !float.IsInfinity(hours);
     }
