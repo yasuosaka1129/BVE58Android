@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.IO.Compression;
 
 /// <summary>Clean-room reader for the text DirectX .x mesh subset used by scenery.</summary>
 [Serializable]
@@ -62,9 +64,8 @@ public sealed class BveXModel
 }
 
 /// <summary>
-/// Parses text-mode DirectX .x Mesh, MeshNormals, MeshTextureCoords,
-/// MeshVertexColors and MeshMaterialList blocks. Binary/compressed .x, skinning, animation and
-/// unsupported template payloads are deliberately rejected or skipped with diagnostics.
+/// Parses DirectX .x text, binary and MSZip-compressed text/binary mesh data.
+/// Mesh skinning and animation are not yet evaluated by the scenery renderer.
 /// </summary>
 public static class BveXModelParser
 {
@@ -80,9 +81,9 @@ public static class BveXModelParser
     }
 
     /// <summary>
-    /// Parses uncompressed binary DirectX .x files (bin, 32-bit or 64-bit
-    /// floating-point payloads) as well as the existing text format.
-    /// Compressed tzip/bzip containers are rejected with an explicit diagnostic.
+    /// Parses text, uncompressed binary and MSZip-compressed DirectX .x files.
+    /// Compressed blocks are bounded to 32 KiB and retain the previous-block
+    /// 32 KiB history required by the MSZIP DEFLATE stream.
     /// </summary>
     public static BveXModel Parse(byte[] data)
     {
@@ -124,9 +125,17 @@ public static class BveXModelParser
         if (header.IndexOf("tzip", StringComparison.OrdinalIgnoreCase) >= 0 ||
             header.IndexOf("bzip", StringComparison.OrdinalIgnoreCase) >= 0)
         {
-            var compressed = new BveXModel();
-            compressed.Diagnostics.Add("圧縮 .x（tzip/bzip）は未対応です。非圧縮のbinまたはtxt形式が必要です。");
-            return compressed;
+            byte[] expanded;
+            string compressionDiagnostic;
+            if (!TryDecompressMsZip(data, header, out expanded,
+                out compressionDiagnostic))
+            {
+                var compressedError = new BveXModel();
+                compressedError.Header = header.Trim();
+                compressedError.Diagnostics.Add(compressionDiagnostic);
+                return compressedError;
+            }
+            return Parse(expanded);
         }
         if (header.IndexOf("bin", StringComparison.OrdinalIgnoreCase) < 0)
         {
@@ -157,6 +166,200 @@ public static class BveXModelParser
             return binaryError;
         }
         return Parse("xof 0303txt " + floatWidth + "\n" + decoded);
+    }
+
+    private const int MaximumCompressedXBytes = 256 * 1024 * 1024;
+    private const int MsZipBlockBytes = 32768;
+
+    private static bool TryDecompressMsZip(
+        byte[] data, string header, out byte[] expanded, out string diagnostic)
+    {
+        expanded = null;
+        diagnostic = string.Empty;
+        if (data.Length < 20)
+        {
+            diagnostic = "圧縮 .x のMSZIPサイズヘッダーがありません。";
+            return false;
+        }
+
+        int position = 16;
+        uint declaredSize = ReadUInt32(data, ref position);
+        if (declaredSize < 16 || declaredSize > MaximumCompressedXBytes)
+        {
+            diagnostic = "圧縮 .x の展開後サイズが許容範囲外です。";
+            return false;
+        }
+
+        int expectedBodyBytes = (int)declaredSize - 16;
+        using (var output = new MemoryStream(expectedBodyBytes))
+        {
+            byte[] history = new byte[0];
+            while (position < data.Length)
+            {
+                if (data.Length - position < 4)
+                {
+                    diagnostic = "MSZIPブロックヘッダーが途中で切れています。";
+                    return false;
+                }
+
+                int uncompressedSize = ReadUInt16(data, ref position);
+                int compressedSize = ReadUInt16(data, ref position);
+                if (uncompressedSize <= 0 || uncompressedSize > MsZipBlockBytes ||
+                    compressedSize < 3 || compressedSize > data.Length - position)
+                {
+                    diagnostic = "MSZIPブロックの圧縮サイズまたは展開サイズが不正です。";
+                    return false;
+                }
+                if (data[position] != (byte)'C' || data[position + 1] != (byte)'K')
+                {
+                    diagnostic = "MSZIPブロックのCKシグネチャがありません。";
+                    return false;
+                }
+
+                byte[] block;
+                string blockDiagnostic;
+                if (!TryInflateMsZipBlock(data, position + 2,
+                    compressedSize - 2, history, uncompressedSize,
+                    out block, out blockDiagnostic))
+                {
+                    diagnostic = "MSZIPブロックの展開に失敗しました: " + blockDiagnostic;
+                    return false;
+                }
+                position += compressedSize;
+
+                if (output.Length + block.Length > expectedBodyBytes)
+                {
+                    diagnostic = "MSZIPの展開データが宣言サイズを超えています。";
+                    return false;
+                }
+                output.Write(block, 0, block.Length);
+
+                int keep = Math.Min(MsZipBlockBytes, history.Length + block.Length);
+                byte[] nextHistory = new byte[keep];
+                if (keep > block.Length)
+                {
+                    int historyCount = keep - block.Length;
+                    Buffer.BlockCopy(history, history.Length - historyCount,
+                        nextHistory, 0, historyCount);
+                    Buffer.BlockCopy(block, 0, nextHistory, historyCount, block.Length);
+                }
+                else
+                {
+                    Buffer.BlockCopy(block, block.Length - keep, nextHistory, 0, keep);
+                }
+                history = nextHistory;
+            }
+
+            if (output.Length != expectedBodyBytes)
+            {
+                diagnostic = "MSZIPの展開サイズがヘッダーの宣言と一致しません。";
+                return false;
+            }
+
+            expanded = new byte[(int)declaredSize];
+            Buffer.BlockCopy(data, 0, expanded, 0, 16);
+            byte[] plainFormat = System.Text.Encoding.ASCII.GetBytes(
+                header.IndexOf("tzip", StringComparison.OrdinalIgnoreCase) >= 0
+                    ? "txt " : "bin ");
+            Buffer.BlockCopy(plainFormat, 0, expanded, 8, 4);
+            Buffer.BlockCopy(output.ToArray(), 0, expanded, 16, expectedBodyBytes);
+            return true;
+        }
+    }
+
+    private static bool TryInflateMsZipBlock(
+        byte[] data, int offset, int compressedLength,
+        byte[] history, int expectedLength,
+        out byte[] block, out string diagnostic)
+    {
+        block = null;
+        diagnostic = string.Empty;
+        try
+        {
+            using (var raw = new MemoryStream())
+            {
+                if (history != null && history.Length > 0)
+                {
+                    // MSZIP uses the preceding 32 KiB as the DEFLATE dictionary.
+                    // A non-final stored block seeds that history for runtimes
+                    // whose DeflateStream API does not expose preset dictionaries.
+                    raw.WriteByte(0x00);
+                    ushort length = (ushort)history.Length;
+                    ushort inverseLength = (ushort)~length;
+                    raw.WriteByte((byte)length);
+                    raw.WriteByte((byte)(length >> 8));
+                    raw.WriteByte((byte)inverseLength);
+                    raw.WriteByte((byte)(inverseLength >> 8));
+                    raw.Write(history, 0, history.Length);
+                }
+                raw.Write(data, offset, compressedLength);
+                raw.Position = 0;
+
+                using (var inflater = new DeflateStream(
+                    raw, CompressionMode.Decompress, true))
+                using (var decoded = new MemoryStream(history == null
+                    ? expectedLength : history.Length + expectedLength))
+                {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    int maximumOutput = (history == null ? 0 : history.Length) +
+                        expectedLength;
+                    while ((read = inflater.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        if (decoded.Length + read > maximumOutput)
+                        {
+                            diagnostic = "展開ブロックが宣言サイズを超えています。";
+                            return false;
+                        }
+                        decoded.Write(buffer, 0, read);
+                    }
+
+                    byte[] all = decoded.ToArray();
+                    int prefixLength = history == null ? 0 : history.Length;
+                    if (all.Length != prefixLength + expectedLength)
+                    {
+                        diagnostic = "展開ブロックのサイズが一致しません。";
+                        return false;
+                    }
+                    if (prefixLength > 0)
+                    {
+                        for (int i = 0; i < prefixLength; i++)
+                        {
+                            if (all[i] != history[i])
+                            {
+                                diagnostic = "MSZIP辞書の復元に失敗しました。";
+                                return false;
+                            }
+                        }
+                    }
+                    block = new byte[expectedLength];
+                    Buffer.BlockCopy(all, prefixLength, block, 0, expectedLength);
+                    return true;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            diagnostic = ex.Message;
+            return false;
+        }
+    }
+
+    private static int ReadUInt16(byte[] data, ref int position)
+    {
+        int value = data[position] | (data[position + 1] << 8);
+        position += 2;
+        return value;
+    }
+
+    private static uint ReadUInt32(byte[] data, ref int position)
+    {
+        uint value = (uint)(data[position] |
+            (data[position + 1] << 8) |
+            (data[position + 2] << 16) |
+            (data[position + 3] << 24));
+        position += 4;
+        return value;
     }
 
     private static bool TryDecodeBinaryTokens(
