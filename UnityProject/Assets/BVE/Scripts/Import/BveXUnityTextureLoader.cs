@@ -312,7 +312,7 @@ public static class BveXUnityTextureLoader
         while (((mask >> shift) & 1u) == 0u) shift++;
         uint maximum = mask >> shift;
         uint value = (packed & mask) >> shift;
-        return (byte)((value * 255u + maximum / 2u) / maximum);
+        return (byte)(((ulong)value * 255UL + maximum / 2u) / maximum);
     }
 
     private static ushort ReadBmpUInt16(byte[] bytes, int offset)
