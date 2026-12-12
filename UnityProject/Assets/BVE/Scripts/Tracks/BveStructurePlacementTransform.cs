@@ -655,19 +655,15 @@ public static class BveStructurePlacementSceneBuilder
         {
             int first = batchIndex * batchSize;
             int end = Math.Min(total, first + batchSize);
-            var batch = new BveStructurePlacementCatalog();
-            foreach (System.Collections.Generic.KeyValuePair<string, int> pair
-                in placements.TrackKeyToRailIndex)
-                batch.TrackKeyToRailIndex[pair.Key] = pair.Value;
-            batch.Diagnostics.AddRange(placements.Diagnostics);
-            for (int i = first; i < end; i++)
-                batch.Placements.Add(placements.Placements[i]);
-
+            // Process a range of the original catalog directly. Copying the
+            // full Track List dictionary and building a temporary placement
+            // catalog for every 32 commands adds cost without changing data.
             BveStructureModelLoadResult part = BuildInternal(
-                source, batch, railGeometries,
+                source, placements, railGeometries,
                 sharedRailGeometryByIndex,
                 sharedTemplateFilters,
                 sharedTemplateRenderers,
+                first, end,
                 batchIndex == 0,
                 sharedLodManager);
             if (part != null)
@@ -791,9 +787,11 @@ public static class BveStructurePlacementSceneBuilder
         BveStructurePlacementCatalog placements,
         System.Collections.Generic.IList<BveTrackRailGeometry> railGeometries)
     {
+        int placementCount = placements == null || placements.Placements == null
+            ? 0 : placements.Placements.Count;
         BveStructureModelLoadResult result = BuildInternal(
             source, placements, railGeometries,
-            null, null, null, true, null);
+            null, null, null, 0, placementCount, true, null);
         CopySourceResources(source, result);
         return result;
     }
@@ -821,6 +819,8 @@ public static class BveStructurePlacementSceneBuilder
         System.Collections.Generic.Dictionary<int, BveTrackRailGeometry> sharedRailGeometryByIndex,
         System.Collections.Generic.Dictionary<GameObject, MeshFilter> sharedTemplateFilters,
         System.Collections.Generic.Dictionary<GameObject, MeshRenderer> sharedTemplateRenderers,
+        int firstPlacementIndex,
+        int endPlacementIndex,
         bool prepareTemplates,
         BveDistanceLodController sharedLodManager)
     {
@@ -833,6 +833,13 @@ public static class BveStructurePlacementSceneBuilder
         if (placements == null || placements.Placements == null)
         {
             result.Diagnostics.Add("Structure.Put カタログがありません。");
+            return result;
+        }
+        if (firstPlacementIndex < 0 ||
+            endPlacementIndex < firstPlacementIndex ||
+            endPlacementIndex > placements.Placements.Count)
+        {
+            result.Diagnostics.Add("Structure.Put の処理範囲が不正です。");
             return result;
         }
         // Build a rail-index lookup once. A route can contain many placement
@@ -905,8 +912,9 @@ public static class BveStructurePlacementSceneBuilder
                 }
             }
 
-            result.TotalPlacementCommandCount = placements.Placements.Count;
-            for (int i = 0; i < placements.Placements.Count; i++)
+            result.TotalPlacementCommandCount =
+                endPlacementIndex - firstPlacementIndex;
+            for (int i = firstPlacementIndex; i < endPlacementIndex; i++)
             {
                 BveStructurePlacement placement = placements.Placements[i];
                 int resolvedStructureIndex = placement.StructureIndex;
