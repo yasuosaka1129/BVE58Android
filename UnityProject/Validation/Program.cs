@@ -3838,7 +3838,7 @@ internal static class Program
 
         BveStationListDocument parsed = BveStationListParser.Parse(
             "Routes/Stations/List.txt", stationListText);
-        Assert(parsed.Stations.Count == 3 &&
+        Assert(parsed.Stations.Count == 4 &&
             parsed.ByKey.ContainsKey("Central") &&
             parsed.ByKey["Central"].Name == "Central Station" &&
             parsed.ByKey["Central"].HasArrivalTime &&
