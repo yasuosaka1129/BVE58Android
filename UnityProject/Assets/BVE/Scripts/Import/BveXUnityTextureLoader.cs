@@ -404,6 +404,7 @@ public static class BveXUnityTextureLoader
         ushort bitsPerPixel = ReadBmpUInt16(bytes, 28);
         uint compression = ReadBmpUInt32(bytes, 30);
         bool useBitfields = compression == 3u || compression == 6u;
+        bool useIndexed1 = bitsPerPixel == 1 && compression == 0u;
         bool useRle8 = bitsPerPixel == 8 && compression == 1u;
         bool useRle4 = bitsPerPixel == 4 && compression == 2u;
         bool useIndexed4 = bitsPerPixel == 4 && (compression == 0u || useRle4);
@@ -413,12 +414,12 @@ public static class BveXUnityTextureLoader
         if (dibSize < 40 || 14L + dibSize > bytes.Length ||
             signedWidth <= 0 || signedHeight == 0 ||
             signedHeight == int.MinValue || planes != 1 ||
-            (bitsPerPixel != 4 && bitsPerPixel != 8 && bitsPerPixel != 16 && bitsPerPixel != 24 && bitsPerPixel != 32) ||
+            (bitsPerPixel != 1 && bitsPerPixel != 4 && bitsPerPixel != 8 && bitsPerPixel != 16 && bitsPerPixel != 24 && bitsPerPixel != 32) ||
             (compression != 0 && !useRle8 && !useRle4 && !(useBitfields &&
                 (bitsPerPixel == 16 || bitsPerPixel == 32))) ||
             ((useRle8 || useRle4) && signedHeight < 0))
         {
-            diagnostic = "対応するBMPは4bit/8bitパレット（4bitはRLE4、8bitはRLE8対応）、16bit RGB555/ビットフィールド、24/32bit無圧縮、または16/32bit BI_BITFIELDS/BI_ALPHABITFIELDS形式です。";
+            diagnostic = "対応するBMPは1bit/4bit/8bitパレット（4bitはRLE4、8bitはRLE8対応）、16bit RGB555/ビットフィールド、24/32bit無圧縮、または16/32bit BI_BITFIELDS/BI_ALPHABITFIELDS形式です。";
             return false;
         }
 
@@ -428,10 +429,10 @@ public static class BveXUnityTextureLoader
         uint alphaMask = 0;
         long minimumPixelOffset = 14L + dibSize;
         uint[] palette = null;
-        if (useIndexed8 || useIndexed4)
+        if (useIndexed1 || useIndexed8 || useIndexed4)
         {
             uint declaredColors = ReadBmpUInt32(bytes, 46);
-            uint defaultPaletteCount = useIndexed4 ? 16u : 256u;
+            uint defaultPaletteCount = useIndexed1 ? 2u : useIndexed4 ? 16u : 256u;
             uint maximumPaletteCount = defaultPaletteCount;
             uint paletteCount = declaredColors == 0 ? defaultPaletteCount : declaredColors;
             if (paletteCount == 0 || paletteCount > maximumPaletteCount)
@@ -590,16 +591,18 @@ public static class BveXUnityTextureLoader
             for (int x = 0; x < width; x++)
             {
                 int pixel = (useRle8 || useRle4) ? 0 : (int)(rowStart +
-                    (useIndexed4 ? x / 2L : (long)x * bytesPerPixel));
+                    (useIndexed1 ? x / 8L : useIndexed4 ? x / 2L : (long)x * bytesPerPixel));
                 int destination = (destinationY * width + x) * 4;
                 byte alpha = 255;
-                if (useIndexed8 || useIndexed4)
+                if (useIndexed1 || useIndexed8 || useIndexed4)
                 {
                     uint paletteIndex = (useRle8 || useRle4)
                         ? rleIndices[destinationY * width + x]
-                        : useIndexed4
-                            ? (uint)((x & 1) == 0 ? bytes[pixel] >> 4 : bytes[pixel] & 0x0f)
-                            : bytes[pixel];
+                        : useIndexed1
+                            ? (uint)((bytes[pixel] >> (7 - (x & 7))) & 1)
+                            : useIndexed4
+                                ? (uint)((x & 1) == 0 ? bytes[pixel] >> 4 : bytes[pixel] & 0x0f)
+                                : bytes[pixel];
                     if (paletteIndex >= (uint)palette.Length)
                     {
                         diagnostic = "BMPのピクセルが範囲外のパレット番号を参照しています。";
