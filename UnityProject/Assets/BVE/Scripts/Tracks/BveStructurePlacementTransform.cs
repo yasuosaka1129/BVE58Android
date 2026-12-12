@@ -323,10 +323,9 @@ public static class BveStructurePlacementTransform
     }
 
     /// <summary>
-    /// Samples only the world-space rail centreline position. PutBetween needs
-    /// this value for each source-vertex Z and does not need a full orientation
-    /// frame, so it can avoid the tangent/normal orthogonalization performed by
-    /// TryEvaluate.
+    /// Samples only the world-space rail centreline position. Chord endpoint
+    /// calculations need this value without the full orientation frame, so
+    /// they can avoid unnecessary tangent/normal orthogonalization.
     /// </summary>
     internal static bool TrySampleCenterPosition(
         BveTrackRailGeometry geometry,
@@ -990,7 +989,7 @@ public static class BveStructurePlacementSceneBuilder
             {
                 samplePlacement.TrackPosition =
                     placement.TrackPosition + (double)vertex.z;
-                BveRouteVector3 ignoredPosition, ignoredForward, ignoredUp;
+                BveRouteVector3 ignoredForward, ignoredUp;
                 string sampleDiagnostic;
                 if (!BveStructurePlacementTransform.TryEvaluate(
                         rail1, samplePlacement,
