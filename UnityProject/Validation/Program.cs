@@ -5261,6 +5261,22 @@ internal static class Program
         };
         Assert(controller.Initialize(vehicleObject, geometry, 100.0, config),
             "runtime controller initialization failed");
+        var nextStationStop = new BveRouteTimetableStop
+        {
+            StationKey = "Central",
+            StationName = "Central",
+            TrackPosition = 150.0,
+            RearStopMarginM = -5.0,
+            ForwardStopMarginM = 10.0,
+            HasStoppageTime = true,
+            StoppageTimeSeconds = 30.0
+        };
+        controller.ConfigureStationStops(new[] { nextStationStop });
+        Assert(controller.NextStationStop == nextStationStop &&
+            Math.Abs(controller.DistanceToNextStationStopMeters - 50.0) < 1e-9 &&
+            !controller.IsWithinStationStopTolerance &&
+            !controller.CanDepartStation,
+            "vehicle runtime did not expose its next Station.Put stop");
         Assert(controller.AudioRuntime != null,
             "runtime controller did not discover attached vehicle audio runtime");
 
@@ -5309,6 +5325,10 @@ internal static class Program
         controller.SetController(5, 0, 1);
         Assert(controller.Step(1.0, out diagnostic),
             "runtime controller simulation step failed: " + diagnostic);
+        Assert(controller.NextStationStop == nextStationStop &&
+            controller.DistanceToNextStationStopMeters < 50.0 &&
+            controller.DistanceToNextStationStopMeters > 0.0,
+            "vehicle runtime station distance did not follow the simulated train position");
         Assert(controller.MotionState.SpeedMps > 0.0 &&
             controller.CurrentPose.TrackPosition > 100.0 &&
             Math.Abs(vehicleObject.transform.position.z -
