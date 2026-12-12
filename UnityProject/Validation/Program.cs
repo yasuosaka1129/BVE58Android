@@ -28,6 +28,7 @@ internal static class Program
             TestStructureAssetPathIndexReuse();
             TestDdsTextureHeader();
             TestXUnityTextureLoader();
+            TestVertexColorShaderSelection();
             TestAssetFormatRegistry();
             TestTextXModelParser();
             TestXModelUnityMeshBuilder();
@@ -2120,6 +2121,32 @@ internal static class Program
             out texture, out diagnostic) &&
             texture == null && !string.IsNullOrEmpty(diagnostic),
             "empty image data was silently accepted");
+    }
+
+    private static void TestVertexColorShaderSelection()
+    {
+        UnityEngine.Rendering.RenderPipelineAsset previous =
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+        try
+        {
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline = null;
+            string diagnostic;
+            UnityEngine.Shader shader =
+                BveRuntimeMaterialUtility.FindCompatibleShader(out diagnostic);
+            Assert(shader != null && shader.name == "BVE/VertexColorStandard",
+                "Built-in renderer did not prefer the vertex-colour-aware scenery shader");
+
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline =
+                new UnityEngine.Rendering.RenderPipelineAsset();
+            shader = BveRuntimeMaterialUtility.FindCompatibleShader(out diagnostic);
+            Assert(shader != null &&
+                shader.name == "Universal Render Pipeline/Lit",
+                "SRP renderer did not retain its URP-compatible shader selection");
+        }
+        finally
+        {
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline = previous;
+        }
     }
 
     private static void TestAssetFormatRegistry()
