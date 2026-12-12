@@ -5703,7 +5703,7 @@ internal static class Program
             TrackPosition = 30.0,
             HasBveOrientation = true,
             Tilt = 0,
-            Span = 20.0
+            Span = 19.9
         };
         Assert(BveStructurePlacementTransform.TryEvaluate(
                 tightCurveGeometry, tightCurvePlacement,
