@@ -3011,7 +3011,7 @@ internal static class Program
     {
         var tree = new InMemoryScenarioTree();
         tree.Add("Scenery/route.map", "BveTs Map 2.02:utf-8\n");
-        tree.Add("Scenery/Platform.x",
+        string platformModelText =
             "xof 0303txt 0032\n" +
             "Mesh PlatformLeft { " +
             "3; 0;0;0;, 1;0;0;, 0;1;0;; 1; 3; 0,1,2;; " +
@@ -3023,6 +3023,7 @@ internal static class Program
             "MeshMaterialList { 1; 1; 0;; " +
             "Material PlatformMatRight { 1;1;1;1;; 8; 0;0;0;; 0;0;0;; " +
             "TextureFilename { \"platform.tga\"; } } } }");
+        tree.Add("Scenery/Platform.x", platformModelText);
         tree.AddBytes("Scenery/platform.tga", CreateTgaFixture(
             2, 1, 1, 32, 8, new byte[] { 0, 0, 255, 128 }));
 
@@ -3054,8 +3055,15 @@ internal static class Program
             object.ReferenceEquals(synchronousTexture, synchronous.Textures[0]) &&
             synchronousTexture.width == 1 && synchronousTexture.height == 1 &&
             Math.Abs(synchronousTexture.GetPixels()[0].r - 1f) < 0.01f &&
-            Math.Abs(synchronousTexture.GetPixels()[0].a - 128f / 255f) < 0.01f,
+            Math.Abs(synchronousTexture.GetPixels()[0].a - 128f / 255f) < 0.01f &&
+            synchronous.Models[7][0].GetComponent<UnityEngine.MeshRenderer>()
+                .sharedMaterials[0].renderQueue == 3000,
             "Structure.Load did not resolve and share the decoded TGA texture across mesh materials");
+        Assert(synchronous.Models[7][0].GetComponent<UnityEngine.MeshRenderer>()
+                .sharedMaterials[0] != null &&
+            synchronous.Models[7][0].GetComponent<UnityEngine.MeshRenderer>()
+                .sharedMaterials[0].renderQueue == 3000,
+            "synchronous TGA with measured alpha was not configured as transparent");
         Assert(leftMaterial.renderQueue == 3000 &&
             leftMaterial.GetTag("RenderType", false, "") == "Transparent" &&
             rightMaterial.renderQueue == 3000 &&
@@ -3105,11 +3113,64 @@ internal static class Program
             incrementalLeft.renderQueue == 3000 &&
             incrementalLeft.GetTag("RenderType", false, "") == "Transparent" &&
             incrementalRight.renderQueue == 3000 &&
-            incrementalRight.GetTag("RenderType", false, "") == "Transparent",
+            incrementalRight.GetTag("RenderType", false, "") == "Transparent" &&
+            incremental.Models[7][0].GetComponent<UnityEngine.MeshRenderer>()
+                .sharedMaterials[0] != null,
             "incremental Structure.Load did not bind shared TGA texture or retain its alpha transparency");
 
         UnityEngine.Object.Destroy(incremental.Root);
         BveStructureModelLoader.DestroyOwnedResources(incremental);
+
+        // An opaque 32-bit TGA still has an attribute byte, but its decoded
+        // alpha samples are fully opaque. Neither synchronous nor preloaded
+        // incremental imports should force these materials into transparent blending.
+        var opaqueTree = new InMemoryScenarioTree();
+        opaqueTree.Add("Scenery/route.map", "BveTs Map 2.02:utf-8\n");
+        opaqueTree.Add("Scenery/Platform.x", platformModelText);
+        opaqueTree.AddBytes("Scenery/platform.tga", CreateTgaFixture(
+            2, 1, 1, 32, 8, new byte[] { 0, 0, 255, 255 }));
+
+        BveStructureModelLoadResult opaqueSynchronous =
+            BveStructureModelLoader.Load(catalog, opaqueTree);
+        Assert(opaqueSynchronous.IsValid &&
+            opaqueSynchronous.Textures.Count == 1,
+            "opaque TGA failed synchronous Structure.Load");
+        for (int i = 0; i < opaqueSynchronous.Models[7].Count; i++)
+        {
+            UnityEngine.Material material = opaqueSynchronous.Models[7][i]
+                .GetComponent<UnityEngine.MeshRenderer>().sharedMaterials[0];
+            Assert(material.renderQueue != 3000 &&
+                material.GetTag("RenderType", false, "") != "Transparent" &&
+                !opaqueSynchronous.Models[7][i].GetComponent<UnityEngine.MeshRenderer>()
+                    .sharedMaterials[0].mainTexture.Equals(null),
+                "opaque TGA was incorrectly forced into transparent mode by its extension");
+        }
+        UnityEngine.Object.Destroy(opaqueSynchronous.Root);
+        BveStructureModelLoader.DestroyOwnedResources(opaqueSynchronous);
+
+        BveStructureModelLoadResult opaqueIncremental = null;
+        System.Collections.IEnumerator opaqueOperation =
+            BveStructureModelLoader.LoadIncrementally(
+                catalog, opaqueTree, null, delegate { },
+                delegate(BveStructureModelLoadResult value)
+                {
+                    opaqueIncremental = value;
+                });
+        while (opaqueOperation.MoveNext()) { }
+        Assert(opaqueIncremental != null && opaqueIncremental.IsValid &&
+            opaqueIncremental.Models[7].Count == 2 &&
+            opaqueIncremental.Textures.Count == 1,
+            "opaque TGA failed incremental Structure.Load");
+        for (int i = 0; i < opaqueIncremental.Models[7].Count; i++)
+        {
+            UnityEngine.Material material = opaqueIncremental.Models[7][i]
+                .GetComponent<UnityEngine.MeshRenderer>().sharedMaterials[0];
+            Assert(material.renderQueue != 3000 &&
+                material.GetTag("RenderType", false, "") != "Transparent",
+                "opaque TGA was incorrectly forced into transparent mode by incremental cache fallback");
+        }
+        UnityEngine.Object.Destroy(opaqueIncremental.Root);
+        BveStructureModelLoader.DestroyOwnedResources(opaqueIncremental);
     }
 
     private static byte[] CreateTgaFixture(
