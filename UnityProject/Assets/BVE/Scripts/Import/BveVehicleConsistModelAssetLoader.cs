@@ -18,8 +18,9 @@ public sealed class BveVehicleConsistModelAssetSet
 }
 
 /// <summary>
-/// Loads text/binary vehicle .x files and referenced PNG/JPEG textures from the selected
-/// Scenarios tree. All references are constrained to that tree.
+/// Loads text/binary vehicle .x files and referenced PNG/JPEG/BMP/DDS textures
+/// from the selected Scenarios tree. Alpha-channel metadata is retained for
+/// material construction. All references are constrained to that tree.
 /// </summary>
 public static class BveVehicleConsistModelAssetLoader
 {
