@@ -917,6 +917,10 @@ public static class BveStructureModelLoader
                 StringComparer.OrdinalIgnoreCase);
             var sharedTextures = new Dictionary<string, Texture2D>(
                 StringComparer.OrdinalIgnoreCase);
+            // Preserve decoded alpha metadata across the incremental texture
+            // preload and later per-mesh material construction stages.
+            var sharedTextureTransparency = new Dictionary<string, bool>(
+                StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<int, BveStructureLoadDeclaration> pair
                 in expanded.Declarations)
             {
@@ -1113,15 +1117,20 @@ public static class BveStructureModelLoader
                                     else
                                     {
                                         string textureDiagnostic;
+                                        bool decodedTransparency;
                                         if (BveXUnityTextureLoader.TryLoad(
                                             texturePath, textureBytes,
-                                            out texture, out textureDiagnostic))
+                                            out texture, out decodedTransparency,
+                                            out textureDiagnostic))
                                         {
                                             result.Textures.Add(texture);
+                                            sharedTextureTransparency[texturePath] =
+                                                decodedTransparency;
                                         }
                                         else
                                         {
                                             textureError = textureDiagnostic;
+                                            sharedTextureTransparency[texturePath] = false;
                                         }
                                     }
                                 }
@@ -1142,6 +1151,55 @@ public static class BveStructureModelLoader
                         // Each unique image is decoded and uploaded separately,
                         // keeping large texture uploads from monopolizing a frame.
                         yield return null;
+                    }
+
+                    // The incremental importer builds materials after the
+                    // preload phase. Transfer the actual decoded alpha flag to
+                    // each .x material before any mesh chunk is converted.
+                    // Without this step transparent PNG/DDS textures were
+                    // bound correctly but rendered through the opaque path.
+                    for (int sourceMeshIndex = 0;
+                        sourceMeshIndex < parsedForMeshImport.Meshes.Count;
+                        sourceMeshIndex++)
+                    {
+                        BveXMesh sourceMesh = parsedForMeshImport.Meshes[sourceMeshIndex];
+                        if (sourceMesh == null || sourceMesh.Materials == null) continue;
+                        for (int materialIndex = 0;
+                            materialIndex < sourceMesh.Materials.Count;
+                            materialIndex++)
+                        {
+                            BveXMaterial sourceMaterial = sourceMesh.Materials[materialIndex];
+                            if (sourceMaterial == null ||
+                                string.IsNullOrWhiteSpace(sourceMaterial.TextureFilename))
+                                continue;
+
+                            BveAssetReferenceResult textureReference =
+                                ResolveAssetReference(
+                                    resolvedModelPath,
+                                    sourceMaterial.TextureFilename,
+                                    availablePaths, scenarioTree,
+                                    resolveAssetsLazily);
+                            if (textureReference == null || !textureReference.Exists)
+                                continue;
+
+                            bool decodedTransparency;
+                            if (sharedTextureTransparency.TryGetValue(
+                                textureReference.ResolvedPath, out decodedTransparency))
+                            {
+                                sourceMaterial.TextureHasTransparency =
+                                    sourceMaterial.TextureHasTransparency ||
+                                    decodedTransparency;
+                            }
+                            else
+                            {
+                                // A texture may have been retained from an
+                                // earlier cache entry without alpha metadata.
+                                sourceMaterial.TextureHasTransparency =
+                                    sourceMaterial.TextureHasTransparency ||
+                                    BveXUnityTextureLoader.MayContainTransparency(
+                                        textureReference.ResolvedPath);
+                            }
+                        }
                     }
 
                     var faceRangesPerMesh = new List<List<int[]>>();
