@@ -238,16 +238,23 @@ public static class BveVehicleConsistModelAssetLoader
                         }
 
                         string textureDiagnostic;
+                        bool decodedTransparency;
                         if (!BveXUnityTextureLoader.TryLoad(
                             resolved.ResolvedPath, textureBytes,
-                            out texture, out textureDiagnostic))
+                            out texture, out decodedTransparency, out textureDiagnostic))
                         {
                             diagnostics.Add(textureDiagnostic);
                             continue;
                         }
+                        material.TextureHasTransparency =
+                            material.TextureHasTransparency || decodedTransparency;
                         textureCache.Add(resolved.ResolvedPath, texture);
                         result.OwnedTextures.Add(texture);
                     }
+                    material.TextureHasTransparency =
+                        material.TextureHasTransparency ||
+                        BveXUnityTextureLoader.MayContainTransparency(
+                            resolved.ResolvedPath);
                     result.Textures[material] = texture;
                 }
             }
