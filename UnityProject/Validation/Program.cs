@@ -2823,7 +2823,8 @@ internal static class Program
         string animationFixture =
             "xof 0303txt 0032\\n" +
             "Frame RootBone { FrameTransformMatrix { " +
-            "1;0;0;0; 0;1;0;0; 0;0;1;0; 0;0;0;1;; } } " +
+            "1;0;0;0; 0;1;0;0; 0;0;1;0; 0;0;0;1;; } " +
+            "Mesh Dummy { 3; 0;0;0;, 1;0;0;, 0;1;0;; 1; 3; 0,1,2;; } } " +
             "AnimationSet Walk { Animation { { RootBone } " +
             "AnimationKey { 0; 2; " +
             "0; 4; 1,0,0,0;; 10; 4; 0.7071068,0,0.7071068,0;;; } } }";
