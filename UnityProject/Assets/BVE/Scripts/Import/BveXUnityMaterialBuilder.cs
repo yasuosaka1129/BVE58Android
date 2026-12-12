@@ -81,45 +81,10 @@ public static class BveXUnityMaterialBuilder
             if (material.HasProperty("_BaseColor"))
                 material.SetColor("_BaseColor", diffuseColor);
 
-            if (alpha < 1f)
-            {
-                // DirectX .x diffuse alpha is per-material opacity. Configure
-                // the active shader's transparent path instead of relying on
-                // Standard-only _Mode properties (URP Lit uses _Surface).
-                bool transparentConfigured = false;
-                if (material.HasProperty("_Surface") &&
-                    material.HasProperty("_SrcBlend") &&
-                    material.HasProperty("_DstBlend") &&
-                    material.HasProperty("_ZWrite"))
-                {
-                    material.SetFloat("_Surface", 1f); // Transparent
-                    if (material.HasProperty("_Blend"))
-                        material.SetFloat("_Blend", 0f); // Alpha blend
-                    material.SetFloat("_SrcBlend", 5f); // SrcAlpha
-                    material.SetFloat("_DstBlend", 10f); // OneMinusSrcAlpha
-                    material.SetFloat("_ZWrite", 0f);
-                    material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                    material.renderQueue = 3000;
-                    transparentConfigured = true;
-                }
-                else if (material.HasProperty("_Mode") &&
-                    material.HasProperty("_SrcBlend") &&
-                    material.HasProperty("_DstBlend") &&
-                    material.HasProperty("_ZWrite"))
-                {
-                    material.SetFloat("_Mode", 3f); // Standard Transparent
-                    material.SetFloat("_SrcBlend", 5f);
-                    material.SetFloat("_DstBlend", 10f);
-                    material.SetFloat("_ZWrite", 0f);
-                    material.EnableKeyword("_ALPHABLEND_ON");
-                    material.renderQueue = 3000;
-                    transparentConfigured = true;
-                }
-
-                if (!transparentConfigured)
-                    diagnostics.Add("材質 " + i +
-                        " は透過アルファを持ちますが、選択シェーダーが透過設定に対応していません。");
-            }
+            bool textureHasTransparency = sourceMaterial != null &&
+                sourceMaterial.TextureHasTransparency;
+            if (alpha < 1f || textureHasTransparency)
+                ConfigureTransparentMaterial(material, i, diagnostics);
             Texture2D resolvedTexture;
             if (sourceMaterial != null && resolvedTextures != null &&
                 resolvedTextures.TryGetValue(sourceMaterial, out resolvedTexture) &&
@@ -163,6 +128,50 @@ public static class BveXUnityMaterialBuilder
         }
 
         return materials.Count == count;
+    }
+
+    /// <summary>
+    /// Enables alpha blending for a material when either the DirectX diffuse
+    /// alpha or its resolved texture contains transparent pixels.
+    /// </summary>
+    public static bool ConfigureTransparentMaterial(
+        Material material, int materialIndex, IList<string> diagnostics)
+    {
+        if (material == null) return false;
+        bool transparentConfigured = false;
+        if (material.HasProperty("_Surface") &&
+            material.HasProperty("_SrcBlend") &&
+            material.HasProperty("_DstBlend") &&
+            material.HasProperty("_ZWrite"))
+        {
+            material.SetFloat("_Surface", 1f); // Transparent
+            if (material.HasProperty("_Blend"))
+                material.SetFloat("_Blend", 0f); // Alpha blend
+            material.SetFloat("_SrcBlend", 5f); // SrcAlpha
+            material.SetFloat("_DstBlend", 10f); // OneMinusSrcAlpha
+            material.SetFloat("_ZWrite", 0f);
+            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            material.renderQueue = 3000;
+            transparentConfigured = true;
+        }
+        else if (material.HasProperty("_Mode") &&
+            material.HasProperty("_SrcBlend") &&
+            material.HasProperty("_DstBlend") &&
+            material.HasProperty("_ZWrite"))
+        {
+            material.SetFloat("_Mode", 3f); // Standard Transparent
+            material.SetFloat("_SrcBlend", 5f);
+            material.SetFloat("_DstBlend", 10f);
+            material.SetFloat("_ZWrite", 0f);
+            material.EnableKeyword("_ALPHABLEND_ON");
+            material.renderQueue = 3000;
+            transparentConfigured = true;
+        }
+
+        if (!transparentConfigured && diagnostics != null)
+            diagnostics.Add("材質 " + materialIndex +
+                " は透過アルファを持ちますが、選択シェーダーが透過設定に対応していません。");
+        return transparentConfigured;
     }
 
     private static void DisposeCreated(List<Material> materials)
