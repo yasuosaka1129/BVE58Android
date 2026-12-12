@@ -1609,6 +1609,11 @@ public sealed class BveWorldRuntime : MonoBehaviour
             controller.ConfigureRouteSafetyEvents(loadResult.RouteSafetyEvents);
             controller.ConfigureRouteSignalRuntime(
                 loadResult.RouteSafetyEvents, loadResult.SignalAspects);
+            controller.ConfigureStationStops(loadResult.StationStops);
+            if (controller.NextStationStop != null)
+                loadResult.Diagnostics.Add("運転中の次停車駅を設定しました: " +
+                    controller.NextStationStop.StationName + " (" +
+                    controller.DistanceToNextStationStopMeters.ToString("0.0") + "m)");
 
             if (loadResult.VehicleParameters != null)
             {
