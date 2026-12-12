@@ -3839,7 +3839,7 @@ internal static class Program
             controller.HasActiveBackground,
             "a missing Background.Change model blanked the last valid background");
         Assert(!controller.ApplyTrackPosition(double.NaN) &&
-            controller.ActiveStructureKey == "SkyDay",
+            controller.ActiveStructureKey == "SkyRain",
             "invalid route position changed the active background");
         Assert(diagnostics.Count == 2 &&
             diagnostics.Exists(delegate(string message)
