@@ -213,7 +213,7 @@ public static class BveStructurePlacementTransform
             double bracketLow;
             double bracketHigh;
             if (TryFindCenteredChordBracket(
-                    geometry, centerDistance, symmetricAvailable,
+                    geometry, centerDistance, high,
                     chordLength, out bracketLow, out bracketHigh))
             {
                 return TrySolveCenteredChord(
