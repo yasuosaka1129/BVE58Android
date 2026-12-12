@@ -2408,6 +2408,43 @@ internal static class Program
             mesh.FaceMaterialIndices[0] == 0,
             "material or texture filename was not parsed");
 
+        string sharedMaterialFixture =
+            "xof 0303txt 0032\n" +
+            "Material SharedRed { 1;0;0;1;; 8; 0;0;0;; 0;0;0;; " +
+            "TextureFilename { \"shared-red.png\"; } } " +
+            "Frame SharedMaterials { " +
+            "Material SharedBlue { 0;0;1;1;; 12; 0;0;0;; 0;0;0;; " +
+            "TextureFilename { \"shared-blue.dds\"; } } " +
+            "Mesh SharedMaterialMeshA { " +
+            "3; 0;0;0;, 1;0;0;, 0;1;0;; 1; 3; 0,1,2;; " +
+            "MeshMaterialList { 2; 1; 0;; { SharedRed } { SharedBlue } } } " +
+            "Mesh SharedMaterialMeshB { " +
+            "3; 0;0;1;, 1;0;1;, 0;1;1;; 1; 3; 0,1,2;; " +
+            "MeshMaterialList { 1; 1; 0;; { SharedRed } } } }";
+        BveXModel sharedMaterialModel =
+            BveXModelParser.Parse(sharedMaterialFixture);
+        Assert(sharedMaterialModel.IsValid &&
+            sharedMaterialModel.Meshes.Count == 2 &&
+            sharedMaterialModel.Meshes[0].Materials.Count == 2 &&
+            sharedMaterialModel.Meshes[0].Materials[0].Name == "SharedRed" &&
+            sharedMaterialModel.Meshes[0].Materials[0].TextureFilename == "shared-red.png" &&
+            Math.Abs(sharedMaterialModel.Meshes[0].Materials[0].Red - 1f) < 1e-6 &&
+            sharedMaterialModel.Meshes[0].Materials[1].Name == "SharedBlue" &&
+            sharedMaterialModel.Meshes[0].Materials[1].TextureFilename == "shared-blue.dds" &&
+            sharedMaterialModel.Meshes[1].Materials.Count == 1 &&
+            sharedMaterialModel.Meshes[1].Materials[0].TextureFilename == "shared-red.png" &&
+            !object.ReferenceEquals(
+                sharedMaterialModel.Meshes[0].Materials[0],
+                sharedMaterialModel.Meshes[1].Materials[0]),
+            "named DirectX Material declarations were not resolved and cloned into MeshMaterialList entries");
+        BveXUnityMeshResult sharedMaterialMesh =
+            BveXUnityMeshBuilder.Build(sharedMaterialModel.Meshes[0], "Shared Material Mesh");
+        Assert(sharedMaterialMesh.IsValid &&
+            sharedMaterialMesh.Mesh.subMeshCount == 2 &&
+            sharedMaterialMesh.Mesh.SubmeshTriangles[0].Count == 3 &&
+            sharedMaterialMesh.Mesh.SubmeshTriangles[1].Count == 0,
+            "shared Material references did not preserve source face-to-material submesh mapping");
+
         // Nested DirectX Frames must compose their local matrices into mesh
         // coordinates. The parent translates X by 10m and the child translates
         // Z by 5m, so the mesh must no longer be collapsed at the model origin.
