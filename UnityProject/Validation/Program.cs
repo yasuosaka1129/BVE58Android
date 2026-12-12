@@ -6145,6 +6145,11 @@ internal static class Program
             built.CreatedMeshInstanceCount == 35 &&
             built.Models.ContainsKey(1) && built.Models[1].Count == 35,
             "incremental placement did not preserve all created instances and counts");
+        BveDistanceLodController sharedLodManager =
+            built.Root.GetComponent<BveDistanceLodController>();
+        Assert(sharedLodManager != null &&
+            sharedLodManager.RegisteredRendererCount == 35,
+            "incremental placement did not share one scene-wide LOD manager across its batches");
         Assert(reportedDone == 35 && reportedTotal == 35,
             "incremental placement progress did not report the final completed count");
 
@@ -6187,6 +6192,8 @@ internal static class Program
             builtBetween.Models.ContainsKey(1) &&
             builtBetween.Models[1].Count == 35 &&
             builtBetween.Meshes.Count == 35 &&
+            builtBetween.Root.GetComponent<BveDistanceLodController>() != null &&
+            builtBetween.Root.GetComponent<BveDistanceLodController>().RegisteredRendererCount == 35 &&
             betweenYields == 2,
             "incremental PutBetween batches lost generated mesh ownership or instances: " +
             "instances=" + (builtBetween == null ? -1 : builtBetween.CreatedMeshInstanceCount) +
