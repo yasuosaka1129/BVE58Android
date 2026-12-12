@@ -2649,13 +2649,15 @@ internal static class Program
             UnityEngine.Object.Destroy(chunkedModelResult.Root);
         BveStructureModelLoader.DestroyOwnedResources(chunkedModelResult);
 
-        // Texture decoding/upload is also frame-batched: one unique image
-        // is loaded before the mesh import coroutine advances to Mesh creation.
+        // Texture decoding/upload is frame-batched. This fixture deliberately
+        // uses an RGBA PNG so the test verifies that alpha metadata survives
+        // preload and is applied when the later mesh/material chunk is built.
         var texturedTree = new InMemoryScenarioTree();
-        string texturedFixture = fixture.Replace("platform.dds", "platform.bmp");
+        string texturedFixture = fixture.Replace("platform.dds", "platform.png");
         texturedTree.AddBytes(
             "Scenery/TexturedPlatform.x", Encoding.UTF8.GetBytes(texturedFixture));
-        texturedTree.AddBytes("Scenery/platform.bmp", CreateBmpFixture());
+        texturedTree.AddBytes(
+            "Scenery/platform.png", CreatePngHeaderFixture(6, false));
         var texturedCatalog = new BveStructureLoadCatalog();
         texturedCatalog.Declarations[42] = new BveStructureLoadDeclaration
         {
@@ -2688,6 +2690,19 @@ internal static class Program
             ", yields=" + texturedYields + ", diagnostics=" +
             (texturedResult == null ? "no result" :
                 string.Join(" | ", texturedResult.Diagnostics.ToArray())));
+
+        UnityEngine.MeshRenderer texturedRenderer = texturedResult != null &&
+            texturedResult.Models.ContainsKey(42) &&
+            texturedResult.Models[42].Count > 0
+                ? texturedResult.Models[42][0].GetComponent<UnityEngine.MeshRenderer>()
+                : null;
+        Assert(texturedRenderer != null &&
+            texturedRenderer.sharedMaterials != null &&
+            texturedRenderer.sharedMaterials.Length == 1 &&
+            texturedRenderer.sharedMaterials[0].renderQueue == 3000 &&
+            texturedRenderer.sharedMaterials[0].IsKeywordEnabled("_ALPHABLEND_ON"),
+            "incremental .x import did not preserve decoded PNG alpha in the created material");
+
         if (texturedResult != null && texturedResult.Root != null)
             UnityEngine.Object.Destroy(texturedResult.Root);
         BveStructureModelLoader.DestroyOwnedResources(texturedResult);
