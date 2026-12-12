@@ -311,6 +311,7 @@ namespace UnityEngine
             {
                 return propertyName == "_BaseMap" ||
                     propertyName == "_BaseColor" ||
+                    propertyName == "_WorkflowMode" ||
                     propertyName == "_SpecColor" ||
                     propertyName == "_Smoothness" ||
                     propertyName == "_EmissionColor" ||
