@@ -130,10 +130,10 @@ public static class BveXAnimationSampler
         int components = track.KeyType == 0 ? 4 : (track.KeyType == 3 ? 16 : 3);
         BveXAnimationKey first = track.Keys[0];
         if (!IsValidKey(first, components)) return false;
-        if (time <= first.Time) { values = (float[])first.Values.Clone(); return true; }
+        if (time <= first.Time) return CopySample(first, track.KeyType, components, out values);
         BveXAnimationKey last = track.Keys[track.Keys.Count - 1];
         if (!IsValidKey(last, components)) return false;
-        if (time >= last.Time) { values = (float[])last.Values.Clone(); return true; }
+        if (time >= last.Time) return CopySample(last, track.KeyType, components, out values);
         for (int i = 0; i + 1 < track.Keys.Count; i++)
         {
             BveXAnimationKey a = track.Keys[i], b = track.Keys[i + 1];
@@ -145,7 +145,20 @@ public static class BveXAnimationSampler
             for (int c = 0; c < components; c++) { double value = a.Values[c] + ((double)b.Values[c] - a.Values[c]) * amount; if (double.IsNaN(value) || double.IsInfinity(value) || Math.Abs(value) > float.MaxValue) { values = null; return false; } values[c] = (float)value; }
             return true;
         }
-        values = (float[])last.Values.Clone(); return true;
+        return CopySample(last, track.KeyType, components, out values);
+    }
+    private static bool CopySample(BveXAnimationKey key, int keyType, int components, out float[] values)
+    {
+        values = null;
+        if (!IsValidKey(key, components)) return false;
+        if (keyType == 0)
+        {
+            values = new float[4];
+            if (!TrySlerpQuaternion(key.Values, key.Values, 0f, values)) { values = null; return false; }
+            return true;
+        }
+        values = (float[])key.Values.Clone();
+        return true;
     }
     private static bool IsValidKey(BveXAnimationKey key, int components)
     {
