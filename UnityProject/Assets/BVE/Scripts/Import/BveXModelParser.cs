@@ -194,8 +194,15 @@ public static class BveXModelParser
         using (var output = new MemoryStream(expectedBodyBytes))
         {
             byte[] history = new byte[0];
+            int blockCount = 0;
             while (position < data.Length)
             {
+                blockCount++;
+                if (blockCount > 1000000)
+                {
+                    diagnostic = "MSZIPブロック数が上限を超えています。";
+                    return false;
+                }
                 if (data.Length - position < 4)
                 {
                     diagnostic = "MSZIPブロックヘッダーが途中で切れています。";
