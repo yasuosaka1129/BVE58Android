@@ -70,11 +70,12 @@ public static class BveFreeObjParser
                 continue;
             }
             if (string.Equals(name, "Structure",
-                StringComparison.OrdinalIgnoreCase))
+                StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("Structure[", StringComparison.OrdinalIgnoreCase))
             {
-                // Both legacy systems use the same generic Put command.
-                // Clear the FreeObj selector when the route switches to
-                // Structure(index), otherwise one Put could be imported twice.
+                // Both legacy and BVE 5.8 keyed Structure commands own their
+                // placement statements. Clear the FreeObj selector so a later
+                // legacy Put cannot inherit a stale FreeObj index.
                 selectedIndex = null;
                 continue;
             }
