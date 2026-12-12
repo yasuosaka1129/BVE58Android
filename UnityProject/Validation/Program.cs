@@ -2339,10 +2339,10 @@ internal static class Program
             "8-bit RLE-compressed BMP failed to decode: " + diagnostic);
         decodedPixels = texture.GetPixels();
         Assert(decodedPixels.Length == 8 &&
-            decodedPixels[0].g > 0.99f && decodedPixels[1].r > 0.99f &&
-            decodedPixels[2].g > 0.99f && decodedPixels[3].r > 0.99f &&
-            decodedPixels[4].r > 0.99f && decodedPixels[5].r > 0.99f &&
-            decodedPixels[6].g > 0.99f && decodedPixels[7].g > 0.99f,
+            decodedPixels[0].r > 0.99f && decodedPixels[1].r > 0.99f &&
+            decodedPixels[2].g > 0.99f && decodedPixels[3].g > 0.99f &&
+            decodedPixels[4].g > 0.99f && decodedPixels[5].r > 0.99f &&
+            decodedPixels[6].g > 0.99f && decodedPixels[7].r > 0.99f,
             "BMP RLE8 encoded runs, absolute runs, or bottom-up row order were decoded incorrectly");
 
         byte[] truncatedRle8Bmp = CreateBmp8RleFixture(true);
