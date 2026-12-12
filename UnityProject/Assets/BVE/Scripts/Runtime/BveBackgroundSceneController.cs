@@ -56,7 +56,6 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
 
         try
         {
-            controller.changes.AddRange(catalog.Changes);
             int loadedModelCount = 0;
             for (int i = 0; i < catalog.Changes.Count; i++)
             {
@@ -144,6 +143,17 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
             {
                 UnityEngine.Object.Destroy(root);
                 return null;
+            }
+
+            // Retain only commands whose model was actually resolved. If a
+            // later command points to a missing model, keep the last valid
+            // background active rather than blanking the camera view.
+            for (int i = 0; i < catalog.Changes.Count; i++)
+            {
+                BveBackgroundChange change = catalog.Changes[i];
+                if (change != null &&
+                    controller.backgroundsByKey.ContainsKey(change.StructureKey))
+                    controller.changes.Add(change);
             }
 
             controller.ApplyTrackPosition(initialTrackPosition);
