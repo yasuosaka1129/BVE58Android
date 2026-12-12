@@ -2677,6 +2677,28 @@ internal static class Program
             mesh.FaceMaterialIndices[0] == 0,
             "material or texture filename was not parsed");
 
+        string hashCommentFixture =
+            "xof 0302txt 0032\n" +
+            "# exporter comment before geometry\n" +
+            "Mesh HashComment { 3; 0;0;0;, 1;0;0;, 0;1;0;; 1; 3; 0,1,2;; }";
+        BveXModel hashCommentModel = BveXModelParser.Parse(hashCommentFixture);
+        Assert(hashCommentModel.IsValid &&
+            hashCommentModel.Meshes[0].Name == "HashComment",
+            "DirectX hash-prefixed text comments were not skipped");
+
+        string alternateTextureNameFixture =
+            "xof 0303txt 0032\n" +
+            "Mesh AlternateTextureName { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,2;; MeshMaterialList { 1; 1; 0;; " +
+            "Material { 1;1;1;1;; 8; 0;0;0;; 0;0;0;; " +
+            "TextureFileName { \"alternate.png\"; } } } }";
+        BveXModel alternateTextureNameModel =
+            BveXModelParser.Parse(alternateTextureNameFixture);
+        Assert(alternateTextureNameModel.IsValid &&
+            alternateTextureNameModel.Meshes[0].Materials[0].TextureFilename ==
+                "alternate.png",
+            "alternate TextureFileName spelling was not parsed");
+
         string sharedMaterialFixture =
             "xof 0303txt 0032\n" +
             "Material SharedRed { 1;0;0;1;; 8; 0;0;0;; 0;0;0;; " +
