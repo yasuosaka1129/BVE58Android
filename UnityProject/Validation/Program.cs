@@ -2151,8 +2151,9 @@ internal static class Program
                 supportedDdsFormats[i] + " DDS texture failed to decode: " + diagnostic);
             Assert(texture != null && texture.width == 4 && texture.height == 4 &&
                 texture.wrapMode == UnityEngine.TextureWrapMode.Repeat &&
-                texture.filterMode == UnityEngine.FilterMode.Bilinear,
-                supportedDdsFormats[i] + " DDS texture was not initialized correctly");
+                texture.filterMode == UnityEngine.FilterMode.Trilinear &&
+                texture.mipChain && texture.mipmapsGenerated,
+                supportedDdsFormats[i] + " DDS texture did not generate trilinear mipmaps");
             decodedPixels = texture.GetPixels();
             Assert(decodedPixels.Length == 16 &&
                 decodedPixels[0].r > 0.99f &&
