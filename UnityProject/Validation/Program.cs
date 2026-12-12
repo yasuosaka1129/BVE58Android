@@ -2365,6 +2365,14 @@ internal static class Program
             texture == null && !string.IsNullOrEmpty(diagnostic),
             "BMP RLE8 data without an end-of-bitmap marker was accepted");
 
+        byte[] boundedRle8Bmp = CreateBmp8RleFixture(false);
+        SetUInt32(boundedRle8Bmp, 34, (uint)(boundedRle8Bmp.Length - 62 - 2));
+        Assert(!BveXUnityTextureLoader.TryLoad(
+            "Textures/bounded-rle8.bmp", boundedRle8Bmp,
+            out texture, out hasTransparency, out diagnostic) &&
+            texture == null && !string.IsNullOrEmpty(diagnostic),
+            "BMP RLE8 decoder read an end marker beyond biSizeImage");
+
         byte[] rle4Bmp = CreateBmp4RleFixture(false);
         Assert(BveXUnityTextureLoader.TryLoad(
             "Textures/indexed4-rle.bmp", rle4Bmp,
@@ -2385,6 +2393,14 @@ internal static class Program
             out texture, out hasTransparency, out diagnostic) &&
             texture == null && !string.IsNullOrEmpty(diagnostic),
             "BMP RLE4 data without an end-of-bitmap marker was accepted");
+
+        byte[] boundedRle4Bmp = CreateBmp4RleFixture(false);
+        SetUInt32(boundedRle4Bmp, 34, (uint)(boundedRle4Bmp.Length - 62 - 2));
+        Assert(!BveXUnityTextureLoader.TryLoad(
+            "Textures/bounded-rle4.bmp", boundedRle4Bmp,
+            out texture, out hasTransparency, out diagnostic) &&
+            texture == null && !string.IsNullOrEmpty(diagnostic),
+            "BMP RLE4 decoder read an end marker beyond biSizeImage");
 
 
         byte[] rgb555Bmp = CreateBmp16Rgb555Fixture();
