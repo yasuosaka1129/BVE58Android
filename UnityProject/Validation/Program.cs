@@ -2642,6 +2642,9 @@ internal static class Program
         singleMeshText.Append(repeatedFaceCount).Append("; ");
         for (int faceIndex = 0; faceIndex < repeatedFaceCount; faceIndex++)
             singleMeshText.Append("3; 0,1,2;; ");
+        singleMeshText.Append(
+            "MeshVertexColors { 3; " +
+            "0; 1;0;0;1;; 1; 0;1;0;1;; 2; 0;0;1;1;; } ");
         singleMeshText.Append("}\n//").Append(new string('x', 300000));
         var chunkedModelTree = new InMemoryScenarioTree();
         chunkedModelTree.Add("Scenery/ChunkedMesh.x", singleMeshText.ToString());
@@ -2678,6 +2681,35 @@ internal static class Program
             ", yields=" + chunkedModelYields + ", diagnostics=" +
             (chunkedModelResult == null ? "no result" :
                 string.Join(" | ", chunkedModelResult.Diagnostics.ToArray())));
+
+        bool chunkVertexColorsPreserved = chunkedModelResult != null &&
+            chunkedModelResult.Models.ContainsKey(32) &&
+            chunkedModelResult.Models[32].Count == 3;
+        if (chunkVertexColorsPreserved)
+        {
+            for (int chunkIndex = 0;
+                chunkIndex < chunkedModelResult.Models[32].Count;
+                chunkIndex++)
+            {
+                UnityEngine.MeshFilter chunkFilter =
+                    chunkedModelResult.Models[32][chunkIndex]
+                        .GetComponent<UnityEngine.MeshFilter>();
+                UnityEngine.Mesh chunkMesh = chunkFilter == null
+                    ? null : chunkFilter.sharedMesh;
+                chunkVertexColorsPreserved = chunkMesh != null &&
+                    chunkMesh.Colors != null && chunkMesh.Colors.Count >= 3 &&
+                    chunkMesh.Colors[0].r > 0.99f &&
+                    chunkMesh.Colors[0].g < 0.01f &&
+                    chunkMesh.Colors[1].g > 0.99f &&
+                    chunkMesh.Colors[1].r < 0.01f &&
+                    chunkMesh.Colors[2].b > 0.99f &&
+                    chunkMesh.Colors[2].r < 0.01f;
+                if (!chunkVertexColorsPreserved) break;
+            }
+        }
+        Assert(chunkVertexColorsPreserved,
+            "vertex RGBA colors were lost while splitting the oversized .x mesh");
+
         if (chunkedModelResult != null && chunkedModelResult.Root != null)
             UnityEngine.Object.Destroy(chunkedModelResult.Root);
         BveStructureModelLoader.DestroyOwnedResources(chunkedModelResult);
