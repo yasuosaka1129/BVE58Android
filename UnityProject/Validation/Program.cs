@@ -2726,6 +2726,28 @@ internal static class Program
         Assert(built.Mesh.Normals.Count == 4,
             "Unity mesh did not preserve per-corner normals");
 
+        // DirectX .x vertex RGBA alpha must activate blending even when the
+        // material diffuse alpha and referenced texture are fully opaque.
+        List<UnityEngine.Material> alphaMaterials;
+        List<string> alphaDiagnostics;
+        Assert(BveXUnityMaterialBuilder.TryBuild(
+            parsed.Meshes[0], out alphaMaterials, out alphaDiagnostics) &&
+            alphaMaterials.Count == 1 &&
+            alphaMaterials[0].renderQueue == 3000 &&
+            alphaMaterials[0].IsKeywordEnabled("_ALPHABLEND_ON"),
+            ".x vertex-color alpha was not propagated to transparent material state");
+        for (int colorIndex = 0;
+            colorIndex < parsed.Meshes[0].VertexColors.Count; colorIndex++)
+            parsed.Meshes[0].VertexColors[colorIndex].Alpha = 1f;
+        List<UnityEngine.Material> opaqueMaterials;
+        List<string> opaqueDiagnostics;
+        Assert(BveXUnityMaterialBuilder.TryBuild(
+            parsed.Meshes[0], out opaqueMaterials, out opaqueDiagnostics) &&
+            opaqueMaterials.Count == 1 &&
+            opaqueMaterials[0].renderQueue != 3000,
+            "fully opaque .x vertex colors incorrectly forced transparent rendering");
+        parsed.Meshes[0].VertexColors[3].Alpha = 0.5f;
+
         // Imported DirectX normals may not be unit length. Normalize them
         // before passing them to Unity's lighting pipeline.
         parsed.Meshes[0].Normals[0].Z = 2f;
