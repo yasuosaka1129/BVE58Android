@@ -5814,6 +5814,61 @@ internal static class Program
             "incremental placement did not preserve all created instances and counts");
         Assert(reportedDone == 35 && reportedTotal == 35,
             "incremental placement progress did not report the final completed count");
+
+        var secondRailStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, LateralOffset = 4.0 },
+            new BveRailState { TrackPosition = 100.0, LateralOffset = 4.0 }
+        };
+        BveTrackRailGeometry secondGeometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            1, secondRailStates, 10.0, out secondGeometry),
+            "second rail for incremental PutBetween placement was rejected");
+
+        var betweenCatalog = new BveStructurePlacementCatalog();
+        for (int i = 0; i < 35; i++)
+        {
+            betweenCatalog.Placements.Add(new BveStructurePlacement
+            {
+                StructureIndex = 1,
+                RailIndex = 0,
+                RailKey2 = "1",
+                IsBetween = true,
+                BetweenFlag = i % 2,
+                TrackPosition = 10.0 + i
+            });
+        }
+
+        BveStructureModelLoadResult builtBetween = null;
+        System.Collections.IEnumerator betweenOperation =
+            BveStructurePlacementSceneBuilder.BuildIncrementally(
+                source, betweenCatalog,
+                new List<BveTrackRailGeometry> { geometry, secondGeometry },
+                delegate { },
+                delegate(BveStructureModelLoadResult value) { builtBetween = value; });
+        int betweenYields = 0;
+        while (betweenOperation.MoveNext()) betweenYields++;
+        Assert(builtBetween != null && builtBetween.IsValid &&
+            builtBetween.CreatedMeshInstanceCount == 35 &&
+            builtBetween.TotalPlacementCommandCount == 35 &&
+            builtBetween.Models.ContainsKey(1) &&
+            builtBetween.Models[1].Count == 35 &&
+            builtBetween.Meshes.Count == 35 &&
+            betweenYields == 2,
+            "incremental PutBetween batches lost generated mesh ownership or instances: " +
+            "instances=" + (builtBetween == null ? -1 : builtBetween.CreatedMeshInstanceCount) +
+            ", meshes=" + (builtBetween == null ? -1 : builtBetween.Meshes.Count) +
+            ", yields=" + betweenYields);
+
+        var generatedMeshes = new List<UnityEngine.Mesh>(builtBetween.Meshes);
+        UnityEngine.Object.Destroy(builtBetween.Root);
+        BveStructureModelLoader.DestroyOwnedResources(builtBetween);
+        Assert(generatedMeshes.Count == 35 &&
+            generatedMeshes.TrueForAll(x => x != null && x.IsDestroyed),
+            "incremental PutBetween generated meshes were not all destroyed during teardown");
+        UnityEngine.Object.Destroy(built.Root);
+        BveStructureModelLoader.DestroyOwnedResources(built);
+        UnityEngine.Object.Destroy(source.Root);
     }
 
     private static void TestNoLoadCurrentAtZeroForce()
