@@ -345,13 +345,6 @@ public static class BveXModelParser
         }
     }
 
-    private static int ReadUInt16(byte[] data, ref int position)
-    {
-        int value = data[position] | (data[position + 1] << 8);
-        position += 2;
-        return value;
-    }
-
     private static uint ReadUInt32(byte[] data, ref int position)
     {
         uint value = (uint)(data[position] |
