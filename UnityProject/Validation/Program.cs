@@ -7148,14 +7148,39 @@ internal static class Program
             textureAssets.Models[0].Meshes[0], textureAssets.Textures,
             out texturedMaterials, out materialDiagnostics) &&
             texturedMaterials.Count == 1 &&
-            texturedMaterials[0].mainTexture != null &&
-            object.ReferenceEquals(
-                texturedMaterials[0].GetTexture("_BaseMap"),
-                textureAssets.Textures[
-                    textureAssets.Models[0].Meshes[0].Materials[0]]),
-            "resolved vehicle texture was not assigned to both mainTexture and URP _BaseMap");
+            texturedMaterials[0].mainTexture != null,
+            "resolved vehicle texture was not assigned through the Built-in shader's mainTexture");
         for (int materialIndex = 0; materialIndex < texturedMaterials.Count; materialIndex++)
             UnityEngine.Object.Destroy(texturedMaterials[materialIndex]);
+
+        UnityEngine.Rendering.RenderPipelineAsset previousTexturePipeline =
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+        try
+        {
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline =
+                new UnityEngine.Rendering.RenderPipelineAsset();
+            List<UnityEngine.Material> urpVehicleMaterials;
+            List<string> urpVehicleDiagnostics;
+            Assert(BveXUnityMaterialBuilder.TryBuild(
+                    textureAssets.Models[0].Meshes[0], textureAssets.Textures,
+                    out urpVehicleMaterials, out urpVehicleDiagnostics) &&
+                urpVehicleMaterials.Count == 1 &&
+                urpVehicleMaterials[0].mainTexture != null &&
+                object.ReferenceEquals(
+                    urpVehicleMaterials[0].GetTexture("_BaseMap"),
+                    textureAssets.Textures[
+                        textureAssets.Models[0].Meshes[0].Materials[0]]) &&
+                Math.Abs(urpVehicleMaterials[0].GetFloat("_Surface") - 1f) < 1e-6,
+                "resolved vehicle texture or alpha state was not assigned through the URP material path");
+            for (int materialIndex = 0;
+                materialIndex < urpVehicleMaterials.Count; materialIndex++)
+                UnityEngine.Object.Destroy(urpVehicleMaterials[materialIndex]);
+        }
+        finally
+        {
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline =
+                previousTexturePipeline;
+        }
         BveVehicleConsistModelAssetLoader.DestroyTextures(textureAssets.OwnedTextures);
         var texturedVisual = new BveVehicleConsistVisualRuntime();
         Assert(texturedVisual.ConfigureFromScenarioTree(controller, texturedTree,
