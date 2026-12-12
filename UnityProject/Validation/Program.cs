@@ -2842,6 +2842,43 @@ internal static class Program
                 0.7071068f) < 1e-6,
             "DirectX AnimationSet frame binding or quaternion keys were not retained");
 
+        List<BveXAnimationFramePose> sampledPoses;
+        string poseDiagnostic;
+        Assert(BveXAnimationPoseSampler.TrySample(animationModel.AnimationSets[0], 5.0,
+            out sampledPoses, out poseDiagnostic) && sampledPoses.Count == 1 &&
+            sampledPoses[0].FramePath == "RootBone" &&
+            sampledPoses[0].Rotation != null && sampledPoses[0].Scale == null &&
+            sampledPoses[0].Matrix == null,
+            "DirectX AnimationSet did not evaluate to one bound Frame pose: " + poseDiagnostic);
+
+        var combinedAnimation = new BveXAnimationSet { Name = "Combined" };
+        combinedAnimation.Tracks.Add(animationModel.AnimationSets[0].Tracks[0]);
+        combinedAnimation.Tracks.Add(new BveXAnimationTrack
+        {
+            FrameName = "RootBone", BoundFramePath = "RootBone", KeyType = 2,
+            Keys = new List<BveXAnimationKey>
+            {
+                new BveXAnimationKey { Time = 0, Values = new[] { 0f, 1f, 2f } }
+            }
+        });
+        Assert(BveXAnimationPoseSampler.TrySample(combinedAnimation, 0.0,
+            out sampledPoses, out poseDiagnostic) && sampledPoses.Count == 1 &&
+            sampledPoses[0].Rotation != null && sampledPoses[0].Position != null,
+            "DirectX animation channels for the same Frame were not grouped");
+
+        combinedAnimation.Tracks.Add(new BveXAnimationTrack
+        {
+            FrameName = "RootBone", BoundFramePath = "RootBone", KeyType = 2,
+            Keys = new List<BveXAnimationKey>
+            {
+                new BveXAnimationKey { Time = 0, Values = new[] { 5f, 5f, 5f } }
+            }
+        });
+        Assert(!BveXAnimationPoseSampler.TrySample(combinedAnimation, 0.0,
+            out sampledPoses, out poseDiagnostic) && sampledPoses.Count == 0 &&
+            !string.IsNullOrEmpty(poseDiagnostic),
+            "duplicate DirectX animation channels were not rejected atomically");
+
         float[] sampledRotation;
         Assert(BveXAnimationSampler.TrySample(animationModel.AnimationSets[0].Tracks[0], 5.0, out sampledRotation) &&
             Math.Abs(sampledRotation[0] - 0.9238795f) < 1e-5 &&
