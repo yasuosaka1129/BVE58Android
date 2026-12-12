@@ -1217,6 +1217,33 @@ public static class BveXModelParser
             diagnostic = At(t, p, "Mesh ブロックが閉じていません。");
             return false;
         }
+        if (mesh.HasSkinMeshHeader &&
+            mesh.SkinBoneCount != mesh.SkinWeights.Count)
+        {
+            diagnostic = At(t, p,
+                "XSkinMeshHeader のボーン数と SkinWeights ブロック数が一致しません。");
+            return false;
+        }
+        if (mesh.HasSkinMeshHeader)
+        {
+            var influencesPerVertex = new int[mesh.Vertices.Count];
+            for (int skinIndex = 0; skinIndex < mesh.SkinWeights.Count; skinIndex++)
+            {
+                BveXSkinWeights skin = mesh.SkinWeights[skinIndex];
+                for (int weightIndex = 0; weightIndex < skin.VertexIndices.Count; weightIndex++)
+                    influencesPerVertex[skin.VertexIndices[weightIndex]]++;
+            }
+            for (int vertexIndex = 0; vertexIndex < influencesPerVertex.Length; vertexIndex++)
+            {
+                if (influencesPerVertex[vertexIndex] > mesh.SkinMaxVertexWeights)
+                {
+                    diagnostic = At(t, p,
+                        "頂点 " + vertexIndex +
+                        " のボーン影響数がXSkinMeshHeaderの上限を超えています。");
+                    return false;
+                }
+            }
+        }
         if (mesh.Normals.Count > 0 && mesh.FaceNormals.Count != mesh.Faces.Count)
         {
             diagnostic = At(t, p, "MeshNormals の面数が Mesh と一致しません。");
