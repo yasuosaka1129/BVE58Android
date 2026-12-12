@@ -73,9 +73,9 @@ public static class BveXUnityTextureLoader
                 }
                 // BI_RGB's reserved fourth byte is not an alpha channel.
                 hasTransparency = false;
-                candidate = new Texture2D(width, height, TextureFormat.RGBA32, false);
+                candidate = new Texture2D(width, height, TextureFormat.RGBA32, true);
                 candidate.LoadRawTextureData(rgbaPixels);
-                candidate.Apply(false, true);
+                candidate.Apply(true, true);
             }
             else if (isDds)
             {
@@ -99,13 +99,13 @@ public static class BveXUnityTextureLoader
                     diagnostic = "DDS画像を展開できません: " + relativePath + " (" + diagnostic + ")";
                     return false;
                 }
-                candidate = new Texture2D(info.Width, info.Height, TextureFormat.RGBA32, false);
+                candidate = new Texture2D(info.Width, info.Height, TextureFormat.RGBA32, true);
                 candidate.LoadRawTextureData(rgbaPixels);
                 candidate.Apply(false, true);
             }
             else
             {
-                candidate = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                candidate = new Texture2D(2, 2, TextureFormat.RGBA32, true);
                 if (!ImageConversion.LoadImage(candidate, bytes, false))
                 {
                     diagnostic = "PNG/JPEG画像をデコードできません: " + relativePath;
@@ -114,12 +114,15 @@ public static class BveXUnityTextureLoader
                 }
                 // PNG colour types 4/6 carry alpha directly; indexed PNG may
                 // carry it through a tRNS chunk. JPEG has no alpha channel.
-                hasTransparency = IsPngWithAlpha(bytes); 
+                hasTransparency = IsPngWithAlpha(bytes);
+                // Build the mip chain after LoadImage resizes the texture.
+                // This substantially reduces distant-scene texture aliasing.
+                candidate.Apply(true, true);
             }
 
             candidate.name = System.IO.Path.GetFileName(relativePath);
             candidate.wrapMode = TextureWrapMode.Repeat;
-            candidate.filterMode = FilterMode.Bilinear;
+            candidate.filterMode = FilterMode.Trilinear;
             texture = candidate;
             return true;
         }
