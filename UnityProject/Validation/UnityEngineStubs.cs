@@ -28,7 +28,11 @@ namespace UnityEngine
     public class Object
     {
         public string name;
-        public static void Destroy(Object value) { }
+        public bool IsDestroyed { get; private set; }
+        public static void Destroy(Object value)
+        {
+            if (value != null) value.IsDestroyed = true;
+        }
         public static void DontDestroyOnLoad(Object target) { }
         public static T Instantiate<T>(T original) where T : Object { return original; }
     }
