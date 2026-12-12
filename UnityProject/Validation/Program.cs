@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 
 internal static class Program
@@ -2843,6 +2844,38 @@ internal static class Program
             Math.Abs(binary64.Meshes[0].Vertices[2].Y - 1.0f) < 1e-6,
             "uncompressed 64-bit binary .x mesh was not imported");
 
+        byte[] compressedBinary = CreateMsZipXFixture(
+            CreateBinaryXFixture(false), 32768);
+        BveXModel bzipModel = BveXModelParser.Parse(compressedBinary);
+        Assert(bzipModel.IsValid && bzipModel.Meshes.Count == 1 &&
+            bzipModel.Meshes[0].Vertices.Count == 3 &&
+            Math.Abs(bzipModel.Meshes[0].Vertices[1].X - 1f) < 1e-6,
+            "MSZIP-compressed binary bzip .x was not imported");
+
+        string compressedTextSource =
+            "xof 0303txt 0032\\n" + new string(' ', 40000) +
+            "Mesh CompressedText { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,2;; }";
+        BveXModel tzipModel = BveXModelParser.Parse(
+            CreateMsZipXFixture(Encoding.ASCII.GetBytes(compressedTextSource), 32768));
+        Assert(tzipModel.IsValid && tzipModel.Meshes.Count == 1 &&
+            tzipModel.Meshes[0].Name == "CompressedText",
+            "multi-block MSZIP-compressed text tzip .x was not imported");
+
+        byte[] badMsZipSignature = (byte[])compressedBinary.Clone();
+        badMsZipSignature[24] = 0;
+        BveXModel badMsZipModel = BveXModelParser.Parse(badMsZipSignature);
+        Assert(!badMsZipModel.IsValid && badMsZipModel.Diagnostics.Exists(
+            d => d.Contains("CKシグネチャ")),
+            "invalid MSZIP block signature was accepted");
+
+        byte[] wrongMsZipSize = (byte[])compressedBinary.Clone();
+        wrongMsZipSize[16] = (byte)(wrongMsZipSize[16] + 1);
+        BveXModel wrongMsZipModel = BveXModelParser.Parse(wrongMsZipSize);
+        Assert(!wrongMsZipModel.IsValid &&
+            wrongMsZipModel.Diagnostics.Count > 0,
+            "MSZIP declared output size mismatch was accepted");
+
         var binaryScenarioTree = new InMemoryScenarioTree();
         binaryScenarioTree.AddBytes(
             "Scenery/BinaryPlatform.x", CreateBinaryXFixture(false));
@@ -3551,6 +3584,50 @@ internal static class Program
         // BGRA in little-endian byte order: opaque green with requested alpha.
         SetUInt32(bytes, pixelOffset, ((uint)alpha << 24) | 0x0000ff00u);
         return bytes;
+    }
+
+    private static byte[] CreateMsZipXFixture(byte[] source, int blockSize)
+    {
+        if (source == null || source.Length < 16 || blockSize <= 0 || blockSize > 32768)
+            throw new ArgumentException("Invalid MSZIP fixture source.");
+
+        string originalFormat = Encoding.ASCII.GetString(source, 8, 4);
+        string compressedFormat = originalFormat == "txt " ? "tzip" :
+            originalFormat == "bin " ? "bzip" : null;
+        if (compressedFormat == null)
+            throw new ArgumentException("MSZIP fixture source must be txt or bin.");
+
+        using (var output = new MemoryStream())
+        using (var writer = new BinaryWriter(output))
+        {
+            writer.Write(Encoding.ASCII.GetBytes(
+                Encoding.ASCII.GetString(source, 0, 8) + compressedFormat +
+                Encoding.ASCII.GetString(source, 12, 4)));
+            writer.Write((uint)source.Length);
+
+            int position = 16;
+            while (position < source.Length)
+            {
+                int count = Math.Min(blockSize, source.Length - position);
+                byte[] compressed;
+                using (var compressedStream = new MemoryStream())
+                {
+                    using (var deflater = new DeflateStream(
+                        compressedStream, CompressionLevel.Optimal, true))
+                        deflater.Write(source, position, count);
+                    compressed = compressedStream.ToArray();
+                }
+
+                writer.Write((ushort)count);
+                writer.Write((ushort)(compressed.Length + 2));
+                writer.Write((byte)'C');
+                writer.Write((byte)'K');
+                writer.Write(compressed);
+                position += count;
+            }
+            writer.Flush();
+            return output.ToArray();
+        }
     }
 
     private static byte[] CreateBinaryXFixture(
