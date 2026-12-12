@@ -28,7 +28,8 @@ public sealed class BveStationStopRuntime
     {
         get
         {
-            return NextStop != null && !NextStop.IsTerminal &&
+            return NextStop != null && IsStoppedAtStop &&
+                !NextStop.IsTerminal &&
                 RemainingDwellSeconds <= DwellTimeToleranceSeconds;
         }
     }
