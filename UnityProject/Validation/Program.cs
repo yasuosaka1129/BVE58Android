@@ -2833,6 +2833,7 @@ internal static class Program
             animationModel.AnimationSets[0].Name == "Walk" &&
             animationModel.AnimationSets[0].Tracks.Count == 1 &&
             animationModel.AnimationSets[0].Tracks[0].FrameName == "RootBone" &&
+            animationModel.AnimationSets[0].Tracks[0].BoundFramePath == "RootBone" &&
             animationModel.AnimationSets[0].Tracks[0].KeyType == 0 &&
             animationModel.AnimationSets[0].Tracks[0].Keys.Count == 2 &&
             animationModel.AnimationSets[0].Tracks[0].Keys[1].Time == 10 &&
