@@ -5333,6 +5333,94 @@ internal static class Program
             Math.Abs(betweenFlag1.sharedMesh.vertices[1].x - 4.0f) < 1e-5 &&
             Math.Abs(betweenFlag1.sharedMesh.vertices[1].y) < 1e-5,
             "PutBetween flag=1 did not restrict deformation to the horizontal direction");
+
+        // BVE PutBetween's X/Y deformation is expressed in the reference
+        // track's local frame, not world X/Y. Include a banked frame and a
+        // longitudinal difference between the two tracks to catch both cases.
+        double bankSin = Math.Sin(Math.PI / 6.0);
+        double bankCos = Math.Cos(Math.PI / 6.0);
+        BveRouteVector3 tiltedUp = new BveRouteVector3(-bankSin, bankCos, 0.0);
+        BveRouteVector3 tiltedForward = new BveRouteVector3(0.0, 0.0, 1.0);
+        BveRouteVector3 tiltedRight =
+            BveRouteVector3.Cross(tiltedUp, tiltedForward).Normalized;
+        BveRouteVector3 tiltedTrackSeparation =
+            tiltedRight * 4.0 + tiltedUp * 2.0 + tiltedForward * 3.0;
+        var tiltedReference = new BveTrackRailGeometry { RailIndex = 10 };
+        var tiltedBetween = new BveTrackRailGeometry { RailIndex = 11 };
+        for (int sampleIndex = 0; sampleIndex < 2; sampleIndex++)
+        {
+            double distance = sampleIndex * 100.0;
+            BveRouteVector3 basePosition = new BveRouteVector3(0.0, 0.0, distance);
+            tiltedReference.Samples.Add(new BveRailSample
+            {
+                TrackPosition = distance,
+                Position = basePosition,
+                Tangent = tiltedForward,
+                Normal = tiltedUp,
+                Binormal = tiltedRight
+            });
+            tiltedBetween.Samples.Add(new BveRailSample
+            {
+                TrackPosition = distance,
+                Position = basePosition + tiltedTrackSeparation,
+                Tangent = tiltedForward,
+                Normal = tiltedUp,
+                Binormal = tiltedRight
+            });
+        }
+
+        var tiltedSource = new BveStructureModelLoadResult { IsValid = true };
+        var tiltedTemplate = new UnityEngine.GameObject("tilted-template");
+        UnityEngine.Mesh tiltedMesh = new UnityEngine.Mesh();
+        tiltedMesh.vertices = new[]
+        {
+            new UnityEngine.Vector3(-1.0f, 0.0f, 0.0f),
+            new UnityEngine.Vector3( 1.0f, 0.0f, 0.0f),
+            new UnityEngine.Vector3(-1.0f, 1.0f, 0.0f),
+            new UnityEngine.Vector3( 1.0f, 1.0f, 0.0f)
+        };
+        tiltedTemplate.AddComponent<UnityEngine.MeshFilter>().sharedMesh = tiltedMesh;
+        tiltedTemplate.AddComponent<UnityEngine.MeshRenderer>().sharedMaterials =
+            new[] { sourceMaterial };
+        tiltedSource.Models[10] = new List<UnityEngine.GameObject> { tiltedTemplate };
+        var tiltedPlacements = new BveStructurePlacementCatalog();
+        tiltedPlacements.TrackKeyToRailIndex["BankedA"] = 10;
+        tiltedPlacements.TrackKeyToRailIndex["BankedB"] = 11;
+        tiltedPlacements.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 10, IsBetween = true, RailKey = "BankedA",
+            RailKey2 = "BankedB", BetweenFlag = 0, TrackPosition = 50.0
+        });
+        tiltedPlacements.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 10, IsBetween = true, RailKey = "BankedA",
+            RailKey2 = "BankedB", BetweenFlag = 1, TrackPosition = 50.0
+        });
+        BveStructureModelLoadResult tiltedPlaced =
+            BveStructurePlacementSceneBuilder.Build(
+                tiltedSource, tiltedPlacements,
+                new List<BveTrackRailGeometry> { tiltedReference, tiltedBetween });
+        Assert(tiltedPlaced.CreatedMeshInstanceCount == 2 &&
+            tiltedPlaced.Models.ContainsKey(10) && tiltedPlaced.Models[10].Count == 2,
+            "PutBetween failed to create meshes for a banked track frame");
+        UnityEngine.Mesh tiltedFlag0 =
+            tiltedPlaced.Models[10][0].GetComponent<UnityEngine.MeshFilter>().sharedMesh;
+        UnityEngine.Mesh tiltedFlag1 =
+            tiltedPlaced.Models[10][1].GetComponent<UnityEngine.MeshFilter>().sharedMesh;
+        UnityEngine.Vector3 expectedFlag0 = new UnityEngine.Vector3(
+            (float)(tiltedRight.X * 4.0 + tiltedUp.X * 2.0),
+            (float)(tiltedRight.Y * 4.0 + tiltedUp.Y * 2.0), 0.0f);
+        UnityEngine.Vector3 expectedFlag1 = new UnityEngine.Vector3(
+            (float)(tiltedRight.X * 4.0),
+            (float)(tiltedRight.Y * 4.0), 0.0f);
+        Assert(Math.Abs(tiltedFlag0.vertices[1].x - expectedFlag0.x) < 1e-5 &&
+            Math.Abs(tiltedFlag0.vertices[1].y - expectedFlag0.y) < 1e-5 &&
+            Math.Abs(tiltedFlag0.vertices[1].z - expectedFlag0.z) < 1e-5,
+            "PutBetween flag=0 did not deform only in the track-local X/Y plane");
+        Assert(Math.Abs(tiltedFlag1.vertices[1].x - expectedFlag1.x) < 1e-5 &&
+            Math.Abs(tiltedFlag1.vertices[1].y - expectedFlag1.y) < 1e-5 &&
+            Math.Abs(tiltedFlag1.vertices[1].z - expectedFlag1.z) < 1e-5,
+            "PutBetween flag=1 did not deform only along the banked track-local X axis");
         Assert(betweenFlag0.sharedMesh.colors.Length == sourceMesh.colors.Length &&
             Math.Abs(betweenFlag0.sharedMesh.colors[1].g - 1f) < 1e-6 &&
             Math.Abs(betweenFlag0.sharedMesh.colors[1].a - 0.75f) < 1e-6 &&
