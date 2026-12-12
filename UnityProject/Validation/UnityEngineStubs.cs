@@ -294,21 +294,41 @@ namespace UnityEngine
         private readonly Dictionary<string, Texture> textures =
             new Dictionary<string, Texture>();
         private readonly HashSet<string> keywords = new HashSet<string>();
+        private readonly string shaderName;
         public string name;
         public Color color;
         public Texture mainTexture;
         public int renderQueue = -1;
-        public Material(Shader shader) { }
+        public Material(Shader shader)
+        {
+            shaderName = shader == null ? string.Empty : shader.name ?? string.Empty;
+        }
         public bool HasProperty(string propertyName)
         {
-            return propertyName == "_Glossiness" ||
+            bool urp = shaderName.StartsWith(
+                "Universal Render Pipeline/", StringComparison.Ordinal);
+            if (urp)
+            {
+                return propertyName == "_BaseMap" ||
+                    propertyName == "_BaseColor" ||
+                    propertyName == "_SpecColor" ||
+                    propertyName == "_Smoothness" ||
+                    propertyName == "_EmissionColor" ||
+                    propertyName == "_Surface" ||
+                    propertyName == "_Blend" ||
+                    propertyName == "_SrcBlend" ||
+                    propertyName == "_DstBlend" ||
+                    propertyName == "_ZWrite";
+            }
+            return propertyName == "_MainTex" ||
+                propertyName == "_Color" ||
+                propertyName == "_Glossiness" ||
                 propertyName == "_SpecColor" ||
                 propertyName == "_EmissionColor" ||
                 propertyName == "_Mode" ||
                 propertyName == "_SrcBlend" ||
                 propertyName == "_DstBlend" ||
-                propertyName == "_ZWrite" ||
-                propertyName == "_BaseMap";
+                propertyName == "_ZWrite";
         }
         public void SetFloat(string propertyName, float value)
         {
