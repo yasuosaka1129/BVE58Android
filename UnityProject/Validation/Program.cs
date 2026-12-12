@@ -3925,6 +3925,7 @@ internal static class Program
             "BveTs Map 2.02:utf-8\n" +
             "0; .Structure.Load(7, \"Structures/Platform.x\")\n" +
             "0; .Structure.Load(\"../Shared/List.txt\")\n" +
+            "0; .Background.Change('Rail')\n" +
             "0; .Station.Load(\"Stations/List.txt\")\n" +
             "0; .Station['Osaka'].Put(1, -5, 5)\n" +
             "0; .Structure(7).Put(0, 0, 0)\n" +
@@ -4083,7 +4084,7 @@ internal static class Program
             opened.VehicleMotionConfig.PowerNotchCount == 6 &&
             opened.VehicleMotionConfig.BrakeNotchCount == 7,
             "scenario launch did not prepare motion config from vehicle parameters");
-        Assert(opened.Route != null && opened.Route.Document.Commands.Count == 16,
+        Assert(opened.Route != null && opened.Route.Document.Commands.Count == 17,
             "route commands did not reach the world launch result");
         Assert(opened.StationLists != null &&
             opened.StationLists.StationCount == 1 &&
@@ -4096,6 +4097,14 @@ internal static class Program
             opened.StationStops[0].DoorDirection == 1 &&
             Math.Abs(opened.StationStops[0].DwellSeconds - 60.0) < 1e-6,
             "scenario launch did not load Station.List and bind Station.Put into its timetable");
+        Assert(opened.BackgroundChanges != null &&
+            opened.BackgroundChanges.Changes.Count == 1 &&
+            opened.BackgroundChanges.Changes[0].StructureKey == "Rail" &&
+            world.BackgroundSceneController != null &&
+            world.BackgroundSceneController.LoadedBackgroundCount == 1 &&
+            world.BackgroundSceneController.ActiveStructureKey == "Rail" &&
+            world.BackgroundSceneController.HasActiveBackground,
+            "scenario launch did not load and activate the Structure List background model");
         Assert(world.StructureModels != null && world.StructureModels.IsValid &&
             world.StructureModels.Root != null &&
             world.StructureModels.Models.ContainsKey(7) &&
