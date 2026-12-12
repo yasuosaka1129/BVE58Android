@@ -3017,12 +3017,12 @@ internal static class Program
             "3; 0;0;0;, 1;0;0;, 0;1;0;; 1; 3; 0,1,2;; " +
             "MeshMaterialList { 1; 1; 0;; " +
             "Material PlatformMatLeft { 1;1;1;1;; 8; 0;0;0;; 0;0;0;; " +
-            "TextureFilename { \\"platform.tga\\"; } } } } " +
+            "TextureFilename { \"platform.tga\"; } } } } " +
             "Mesh PlatformRight { " +
             "3; 1;0;0;, 2;0;0;, 1;1;0;; 1; 3; 0,1,2;; " +
             "MeshMaterialList { 1; 1; 0;; " +
             "Material PlatformMatRight { 1;1;1;1;; 8; 0;0;0;; 0;0;0;; " +
-            "TextureFilename { \\"platform.tga\\"; } } } }");
+            "TextureFilename { \"platform.tga\"; } } } }");
         tree.AddBytes("Scenery/platform.tga", CreateTgaFixture(
             2, 1, 1, 32, 8, new byte[] { 0, 0, 255, 128 }));
 
