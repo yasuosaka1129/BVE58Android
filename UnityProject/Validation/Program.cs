@@ -3629,6 +3629,15 @@ internal static class Program
         Assert(Math.Abs(runtime.TimeOfDayHours - 9.0f) < 1e-5,
             "schedule clock did not advance from the route departure time");
 
+        runtime.BeginDrivingSession(true, 24f + 5f / 60f);
+        Assert(Math.Abs(runtime.TimeOfDayHours - 5f / 60f) < 1e-5 &&
+            BveDayNightLightingRuntime.FormatTime(runtime.TimeOfDayHours) == "00:05",
+            "a 24:05 timetable departure was not displayed as 00:05 on the following day");
+        runtime.AdvanceScheduleClock(60.0);
+        Assert(Math.Abs(runtime.TimeOfDayHours - 6f / 60f) < 1e-5 &&
+            BveDayNightLightingRuntime.FormatTime(24f) == "00:00",
+            "the schedule clock or midnight display did not wrap correctly");
+
         runtime.SetScheduleStartTime(17.5f);
         runtime.AdvanceScheduleClock(1800.0);
         runtime.BeginDrivingSession();
