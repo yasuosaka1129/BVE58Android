@@ -2360,6 +2360,22 @@ internal static class Program
             "nested DirectX FrameTransformMatrix values were not composed for mesh vertices: " +
             string.Join(" | ", framedModel.Diagnostics.ToArray()));
 
+        string rotatedParentFixture =
+            "xof 0303txt 0032\n" +
+            "Frame RotatedParent { " +
+            "FrameTransformMatrix { 0;0;-1;0; 0;1;0;0; 1;0;0;0; 0;0;0;1;; } " +
+            "Frame TranslatedChild { " +
+            "FrameTransformMatrix { 1;0;0;0; 0;1;0;0; 0;0;1;0; 0;0;5;1;; } " +
+            "Mesh RotatedChildMesh { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,2;; } } }";
+        BveXModel rotatedParentModel = BveXModelParser.Parse(rotatedParentFixture);
+        Assert(rotatedParentModel.IsValid &&
+            Math.Abs(rotatedParentModel.Meshes[0].Vertices[0].X - 5f) < 1e-6 &&
+            Math.Abs(rotatedParentModel.Meshes[0].Vertices[0].Z) < 1e-6 &&
+            Math.Abs(rotatedParentModel.Meshes[0].Vertices[1].X - 5f) < 1e-6 &&
+            Math.Abs(rotatedParentModel.Meshes[0].Vertices[1].Z + 1f) < 1e-6,
+            "nested DirectX FrameTransformMatrix rotation/translation order was incorrect");
+
         // Non-uniform scale must transform normals by the inverse transpose,
         // not by the point transform, or lit surfaces become visibly skewed.
         string scaledFrameFixture =
