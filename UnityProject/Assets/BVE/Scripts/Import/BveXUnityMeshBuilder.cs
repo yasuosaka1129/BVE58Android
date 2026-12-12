@@ -41,6 +41,13 @@ public static class BveXUnityMeshBuilder
             result.Diagnostics.Add("法線面数がMeshの面数と一致しません。");
             return result;
         }
+        if (source.FaceNormals != null && source.FaceNormals.Count > 0 &&
+            (source.Normals == null || source.Normals.Count == 0))
+        {
+            result.Diagnostics.Add(
+                "面ごとの法線インデックスがありますが、法線データ本体がありません。");
+            return result;
+        }
         if (source.TextureCoordinates != null &&
             source.TextureCoordinates.Count > 0 &&
             source.TextureCoordinates.Count != source.Vertices.Count)
