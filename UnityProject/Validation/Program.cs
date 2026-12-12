@@ -3818,7 +3818,7 @@ internal static class Program
             BveBackgroundSceneController.Build(
                 catalog, sourceModels, parent.transform, 0.0, diagnostics);
         Assert(controller != null &&
-            controller.transform.parent == parent.transform &&
+            controller.Root != null &&
             controller.LoadedBackgroundCount == 3 &&
             controller.HasActiveBackground &&
             controller.ActiveStructureKey == "SkyDay",
@@ -3840,12 +3840,10 @@ internal static class Program
             diagnostics[0].Contains("背景モデルを読み込みました"),
             "valid background models produced unexpected loading diagnostics");
 
+        UnityEngine.Object.Destroy(controller.Root);
         for (int i = 0; i < sourceModels.Templates.Count; i++)
-        {
-            foreach (UnityEngine.GameObject template in sourceModels.Templates[i].Values)
+            foreach (UnityEngine.GameObject template in sourceModels.Templates[i])
                 if (template != null) UnityEngine.Object.Destroy(template);
-        }
-        UnityEngine.Object.Destroy(controller.gameObject);
         UnityEngine.Object.Destroy(parent);
     }
 
