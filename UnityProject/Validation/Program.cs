@@ -2915,6 +2915,22 @@ internal static class Program
 
         List<UnityEngine.Material> materials;
         List<string> materialDiagnostics;
+
+        // URP Lit reads its diffuse texture from _BaseMap. Assigning only
+        // Material.mainTexture can leave this slot unset on some shader paths.
+        UnityEngine.Texture2D resolvedTexture =
+            new UnityEngine.Texture2D(4, 4,
+                UnityEngine.TextureFormat.RGBA32, false);
+        UnityEngine.Material urpMaterial = new UnityEngine.Material(
+            UnityEngine.Shader.Find("Universal Render Pipeline/Lit"));
+        Assert(BveXUnityMaterialBuilder.ApplyResolvedTexture(
+                urpMaterial, resolvedTexture) &&
+            object.ReferenceEquals(urpMaterial.mainTexture, resolvedTexture) &&
+            object.ReferenceEquals(urpMaterial.GetTexture("_BaseMap"), resolvedTexture) &&
+            !BveXUnityMaterialBuilder.ApplyResolvedTexture(null, resolvedTexture) &&
+            !BveXUnityMaterialBuilder.ApplyResolvedTexture(urpMaterial, null),
+            ".x texture binding did not populate URP _BaseMap and mainTexture safely");
+
         Assert(BveXUnityMaterialBuilder.TryBuild(
             parsed.Meshes[0], out materials, out materialDiagnostics),
             "valid .x diffuse material was not converted");
