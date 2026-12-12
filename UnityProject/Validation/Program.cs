@@ -2141,6 +2141,31 @@ internal static class Program
             decodedPixels[1].g > 0.99f && decodedPixels[1].r < 0.01f,
             "BMP BGR pixels or row orientation were decoded incorrectly");
 
+        // V3 headers may embed an alpha mask, while the legacy 40-byte
+        // BITMAPINFOHEADER form carries the four masks after the DIB header.
+        byte[] embeddedAlphaBmp = CreateBmpAlphaBitfieldsFixture(true, 128);
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/embedded-alpha.bmp", embeddedAlphaBmp,
+            out texture, out hasTransparency, out diagnostic) &&
+            hasTransparency,
+            "32-bit BMP with embedded alpha bitfield was not detected: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels.Length == 1 &&
+            decodedPixels[0].g > 0.99f &&
+            Math.Abs(decodedPixels[0].a - 128f / 255f) < 0.01f,
+            "32-bit BMP embedded RGBA masks were not decoded correctly");
+
+        byte[] externalAlphaBmp = CreateBmpAlphaBitfieldsFixture(false, 255);
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/external-alpha.bmp", externalAlphaBmp,
+            out texture, out hasTransparency, out diagnostic) &&
+            !hasTransparency,
+            "opaque 32-bit BMP BI_ALPHABITFIELDS was incorrectly marked transparent: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels.Length == 1 &&
+            decodedPixels[0].g > 0.99f && decodedPixels[0].a > 0.99f,
+            "32-bit BMP external RGBA masks were not decoded correctly");
+
         string[] supportedDdsFormats = { "DXT1", "DXT3", "DXT5" };
         for (int i = 0; i < supportedDdsFormats.Length; i++)
         {
@@ -2745,6 +2770,35 @@ internal static class Program
             writer.Flush();
             return stream.ToArray();
         }
+    }
+
+    private static byte[] CreateBmpAlphaBitfieldsFixture(
+        bool embeddedMasks, byte alpha)
+    {
+        const int fileHeaderSize = 14;
+        int dibSize = embeddedMasks ? 56 : 40;
+        int maskBytes = embeddedMasks ? 0 : 16;
+        int pixelOffset = fileHeaderSize + dibSize + maskBytes;
+        byte[] bytes = new byte[pixelOffset + 4];
+        bytes[0] = (byte)'B';
+        bytes[1] = (byte)'M';
+        SetUInt32(bytes, 2, (uint)bytes.Length);
+        SetUInt32(bytes, 10, (uint)pixelOffset);
+        SetUInt32(bytes, 14, (uint)dibSize);
+        SetUInt32(bytes, 18, 1);
+        SetUInt32(bytes, 22, 1);
+        bytes[26] = 1; // planes
+        bytes[28] = 32; // bits per pixel
+        SetUInt32(bytes, 30, embeddedMasks ? 3u : 6u);
+        SetUInt32(bytes, 34, 4); // image size
+        int masks = 54;
+        SetUInt32(bytes, masks, 0x00ff0000u);
+        SetUInt32(bytes, masks + 4, 0x0000ff00u);
+        SetUInt32(bytes, masks + 8, 0x000000ffu);
+        SetUInt32(bytes, masks + 12, 0xff000000u);
+        // BGRA in little-endian byte order: opaque green with requested alpha.
+        SetUInt32(bytes, pixelOffset, ((uint)alpha << 24) | 0x0000ff00u);
+        return bytes;
     }
 
     private static byte[] CreateBinaryXFixture(bool doublePrecision)
