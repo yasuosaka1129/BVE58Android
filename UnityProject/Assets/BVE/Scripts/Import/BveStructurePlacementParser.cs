@@ -500,7 +500,10 @@ public static class BveStructurePlacementParser
 
             // Structure selection is based on the absolute interval number:
             // (distance / interval) mod N + 1.
-            int keyIndex = (int)(intervalIndex % state.StructureKeys.Count);
+            double keyRemainder = intervalIndex % state.StructureKeys.Count;
+            if (keyRemainder < 0.0)
+                keyRemainder += state.StructureKeys.Count;
+            int keyIndex = (int)keyRemainder;
             result.Placements.Add(new BveStructurePlacement
             {
                 StructureKey = state.StructureKeys[keyIndex],
