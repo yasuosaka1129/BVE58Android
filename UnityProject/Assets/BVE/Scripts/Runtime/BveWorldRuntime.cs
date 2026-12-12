@@ -1353,8 +1353,9 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
     public void ClearBackgroundModels()
     {
-        if (backgroundSceneController != null)
-            UnityEngine.Object.Destroy(backgroundSceneController.gameObject);
+        if (backgroundSceneController != null &&
+            backgroundSceneController.Root != null)
+            UnityEngine.Object.Destroy(backgroundSceneController.Root);
         backgroundSceneController = null;
     }
 
