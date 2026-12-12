@@ -746,6 +746,8 @@ public static class BveRouteTrackStateInterpreter
                 StringComparison.OrdinalIgnoreCase) ||
             string.Equals(commandName, "Signal.Load",
                 StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(commandName, "Background.Change",
+                StringComparison.OrdinalIgnoreCase) ||
             string.Equals(commandName, "Station.Load",
                 StringComparison.OrdinalIgnoreCase) ||
             string.Equals(commandName, "Beacon.Put",
