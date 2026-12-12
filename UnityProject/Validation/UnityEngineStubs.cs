@@ -192,9 +192,15 @@ namespace UnityEngine
         private readonly Dictionary<Type, object> components =
             new Dictionary<Type, object>();
         public Transform transform { get; } = new Transform();
+        public static readonly List<GameObject> CreatedInstances =
+            new List<GameObject>();
         public string tag;
         public bool activeSelf { get; private set; } = true;
-        public GameObject(string name) { }
+        public GameObject(string name)
+        {
+            this.name = name;
+            CreatedInstances.Add(this);
+        }
         public void SetActive(bool active) { activeSelf = active; }
         public T AddComponent<T>() where T : new()
         {
@@ -512,6 +518,8 @@ namespace UnityEngine
 
     public sealed class Mesh : Object
     {
+        public static readonly List<Mesh> CreatedInstances = new List<Mesh>();
+        public Mesh() { CreatedInstances.Add(this); }
         public string name;
         public int subMeshCount;
         public UnityEngine.Rendering.IndexFormat indexFormat;
