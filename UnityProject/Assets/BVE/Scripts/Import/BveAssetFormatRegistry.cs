@@ -88,21 +88,21 @@ public static class BveAssetFormatRegistry
             StringComparer.OrdinalIgnoreCase);
 
         Add(result, BveAssetKind.Model, BveAssetSupportLevel.RuntimePartial,
-            "DirectX 3Dモデル（テキスト/非圧縮バイナリ）", "テキスト形式とバイナリ形式（非圧縮bin 32/64bit）の .x について、対応済みMesh・法線・UV・頂点カラー・基本材質を解析しUnity Mesh生成と一部テクスチャ適用ができます。圧縮tzip/bzip、未対応テンプレート、全材質機能、アニメーション、BVE5.8との描画完全一致は未対応です。",
+            "DirectX 3Dモデル（テキスト/非圧縮バイナリ）", "テキスト形式とバイナリ形式（非圧縮bin 32/64bit）の .x について、対応済みMesh・法線・UV・頂点カラー・基本材質を解析しUnity Mesh生成と一部テクスチャ適用ができます。Built-in描画では頂点カラー対応シェーダーを使用します。圧縮tzip/bzip、未対応テンプレート、全材質機能、アニメーション、BVE5.8との描画完全一致は未対応です。",
             ".x");
         Add(result, BveAssetKind.Model, BveAssetSupportLevel.RecognizedOnly,
             "その他の3Dモデル", "この形式のモデルパーサーと描画処理は未実装です。",
             ".obj", ".fbx", ".3ds", ".dae", ".gltf", ".glb", ".stl", ".b3d");
 
         Add(result, BveAssetKind.Texture, BveAssetSupportLevel.RuntimePartial,
-            "DDSテクスチャ", "DXT1/DXT3/DXT5の先頭ミップをCPU展開し、テキスト .x の材質テクスチャとして適用できます。DX10 DDS、非DXT圧縮、下位ミップの完全再現は未対応です。",
+            "DDSテクスチャ", "DXT1/DXT3/DXT5の先頭ミップをCPU展開し、テキスト .x の材質テクスチャとして適用できます。DXTの透明画素は材質のアルファブレンド設定に引き継ぎます。DX10 DDS、非DXT圧縮、下位ミップの完全再現は未対応です。",
             ".dds");
         Add(result, BveAssetKind.Texture, BveAssetSupportLevel.RecognizedOnly,
             "その他のテクスチャ", "拡張子の認識のみです。TGA/KTX/KTX2の画素デコードとUnity Texture生成は未実装です。",
             ".tga", ".ktx", ".ktx2");
 
         Add(result, BveAssetKind.Image, BveAssetSupportLevel.RuntimePartial,
-            "PNG/JPEG/BMP画像", "PNG/JPEGはUnityデコード、BMPは24/32bit無圧縮の画素デコードにより .x の材質テクスチャとして読み込めます。汎用画像表示や全BVE画像用途には未対応です。",
+            "PNG/JPEG/BMP画像", "PNG/JPEGはUnityデコード、BMPは24/32bit無圧縮の画素デコードにより .x の材質テクスチャとして読み込めます。PNGのアルファチャンネルを材質の透過設定に引き継ぎます。汎用画像表示や全BVE画像用途には未対応です。",
             ".png", ".jpg", ".jpeg", ".bmp");
         Add(result, BveAssetKind.Image, BveAssetSupportLevel.RecognizedOnly,
             "その他の画像", "拡張子の認識のみです。BMP/GIF/TIFF/WebPのデコードは未実装です。",
