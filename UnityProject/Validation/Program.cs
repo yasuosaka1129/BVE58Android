@@ -2311,6 +2311,20 @@ internal static class Program
             decodedPixels[1].g > 0.99f && decodedPixels[1].r < 0.01f,
             "BMP BGR pixels or row orientation were decoded incorrectly");
 
+        byte[] rgb555Bmp = CreateBmp16Rgb555Fixture();
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/rgb555.bmp", rgb555Bmp,
+            out texture, out hasTransparency, out diagnostic) &&
+            !hasTransparency,
+            "16-bit BI_RGB RGB555 BMP failed to decode: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels.Length == 1 &&
+            decodedPixels[0].r > 0.99f &&
+            decodedPixels[0].g > 0.99f &&
+            decodedPixels[0].b < 0.01f &&
+            decodedPixels[0].a > 0.99f,
+            "16-bit RGB555 channels or reserved high bit were decoded incorrectly");
+
         // V3 headers may embed an alpha mask, while the legacy 40-byte
         // BITMAPINFOHEADER form carries the four masks after the DIB header.
         byte[] embeddedAlphaBmp = CreateBmpAlphaBitfieldsFixture(true, 128);
@@ -3219,6 +3233,26 @@ internal static class Program
             writer.Flush();
             return stream.ToArray();
         }
+    }
+
+    private static byte[] CreateBmp16Rgb555Fixture()
+    {
+        byte[] bytes = new byte[58];
+        bytes[0] = (byte)'B';
+        bytes[1] = (byte)'M';
+        SetUInt32(bytes, 2, (uint)bytes.Length);
+        SetUInt32(bytes, 10, 54);
+        SetUInt32(bytes, 14, 40);
+        SetUInt32(bytes, 18, 1);
+        SetUInt32(bytes, 22, 1);
+        bytes[26] = 1; // planes
+        bytes[28] = 16; // RGB555
+        SetUInt32(bytes, 30, 0); // BI_RGB
+        SetUInt32(bytes, 34, 4); // padded row size
+        // Red=31, green=31, blue=0, reserved high bit=1.
+        bytes[54] = 0xe0;
+        bytes[55] = 0xff;
+        return bytes;
     }
 
     private static byte[] CreateBmpAlphaBitfieldsFixture(
