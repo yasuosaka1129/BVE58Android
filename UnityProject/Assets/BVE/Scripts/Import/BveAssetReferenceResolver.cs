@@ -20,6 +20,99 @@ public sealed class BveAssetReferenceResult
 
 public static class BveAssetReferenceResolver
 {
+    /// <summary>
+    /// Resolves an asset through the selected tree without enumerating every
+    /// file beneath Scenarios. The Android SAF adapter caches each directory
+    /// it actually checks, so this path is efficient for large route packs.
+    /// </summary>
+    public static BveAssetReferenceResult Resolve(
+        string sourceMapPath,
+        string assetReference,
+        IBveScenarioSelectiveTree scenarioTree)
+    {
+        var result = new BveAssetReferenceResult
+        {
+            SourceMapPath = sourceMapPath ?? string.Empty,
+            OriginalReference = assetReference ?? string.Empty
+        };
+
+        string normalizedMap;
+        if (!BveScenarioReferenceResolver.TryNormalizeTreePath(
+            sourceMapPath, out normalizedMap))
+        {
+            result.Diagnostic = "参照元Mapファイルの相対パスが不正です。";
+            return result;
+        }
+        string normalizedReference;
+        if (!BveScenarioReferenceResolver.TryNormalizeReference(
+            assetReference, out normalizedReference))
+        {
+            result.Diagnostic = "絶対パスまたはScenariosフォルダー外を指す素材参照は使用できません: " +
+                assetReference;
+            return result;
+        }
+        if (scenarioTree == null)
+        {
+            result.Diagnostic = "Scenarios フォルダーが接続されていません。";
+            return result;
+        }
+
+        string mapDirectory = GetDirectory(normalizedMap);
+        string localCandidate = mapDirectory.Length == 0
+            ? normalizedReference
+            : mapDirectory + "/" + normalizedReference;
+        string safeLocal;
+        if (BveScenarioReferenceResolver.TryNormalizeTreePath(
+                localCandidate, out safeLocal))
+        {
+            try
+            {
+                if (scenarioTree.FileExists(safeLocal))
+                {
+                    result.ResolvedPath = safeLocal;
+                    result.Exists = true;
+                    result.FormatInfo = BveAssetFormatRegistry.GetOrUnknown(safeLocal);
+                    return result;
+                }
+            }
+            catch (Exception ex)
+            {
+                result.Diagnostic = "素材参照を確認できません: " +
+                    safeLocal + " (" + ex.Message + ")";
+                return result;
+            }
+        }
+
+        string safeRoot;
+        if (BveScenarioReferenceResolver.TryNormalizeTreePath(
+                normalizedReference, out safeRoot))
+        {
+            try
+            {
+                if (scenarioTree.FileExists(safeRoot))
+                {
+                    result.ResolvedPath = safeRoot;
+                    result.Exists = true;
+                    result.FormatInfo = BveAssetFormatRegistry.GetOrUnknown(safeRoot);
+                    return result;
+                }
+            }
+            catch (Exception ex)
+            {
+                result.Diagnostic = "素材参照を確認できません: " +
+                    safeRoot + " (" + ex.Message + ")";
+                return result;
+            }
+        }
+
+        result.ResolvedPath = safeLocal.Length > 0 ? safeLocal : safeRoot;
+        result.FormatInfo = BveAssetFormatRegistry.GetOrUnknown(
+            result.ResolvedPath.Length > 0 ? result.ResolvedPath : assetReference);
+        result.Diagnostic = "素材ファイルが見つかりません: " +
+            (result.ResolvedPath.Length > 0 ? result.ResolvedPath : assetReference);
+        return result;
+    }
+
     public static BveAssetReferenceResult Resolve(
         string sourceMapPath,
         string assetReference,
