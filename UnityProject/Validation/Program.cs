@@ -5545,6 +5545,12 @@ internal static class Program
             placed.Models[3][2].GetComponent<UnityEngine.MeshFilter>();
         UnityEngine.MeshFilter betweenFlag1 =
             placed.Models[3][3].GetComponent<UnityEngine.MeshFilter>();
+        UnityEngine.Mesh betweenOwnedMesh0 = betweenFlag0.sharedMesh;
+        UnityEngine.Mesh betweenOwnedMesh1 = betweenFlag1.sharedMesh;
+        Assert(placed.Meshes.Count == 2 &&
+            object.ReferenceEquals(placed.Meshes[0], betweenOwnedMesh0) &&
+            object.ReferenceEquals(placed.Meshes[1], betweenOwnedMesh1),
+            "PutBetween runtime meshes were not registered with the scene's owned-resource list");
         Assert(betweenFlag0.sharedMesh != null &&
             !object.ReferenceEquals(betweenFlag0.sharedMesh, sourceMesh) &&
             Math.Abs(betweenFlag0.sharedMesh.vertices[1].x - 4.0f) < 1e-5 &&
@@ -5726,6 +5732,24 @@ internal static class Program
             Math.Abs(terminalRepeaterWorld.Models[3][1].transform.position.z - 90.0f) < 1e-5 &&
             Math.Abs(terminalRepeaterWorld.Models[3][2].transform.position.z - 100.0f) < 1e-5,
             "Repeater scenery at the route terminus was not placed at its exact interval distances");
+
+        // Runtime-generated PutBetween meshes must follow the same explicit
+        // ownership/teardown path as imported meshes and textures.
+        UnityEngine.Object.Destroy(placed.Root);
+        BveStructureModelLoader.DestroyOwnedResources(placed);
+        Assert(betweenOwnedMesh0.IsDestroyed && betweenOwnedMesh1.IsDestroyed &&
+            placed.Meshes.Count == 0,
+            "DestroyOwnedResources did not release generated PutBetween meshes");
+        UnityEngine.Object.Destroy(tiltedPlaced.Root);
+        BveStructureModelLoader.DestroyOwnedResources(tiltedPlaced);
+        UnityEngine.Object.Destroy(repeaterWorld.Root);
+        BveStructureModelLoader.DestroyOwnedResources(repeaterWorld);
+        UnityEngine.Object.Destroy(boundaryRepeaterWorld.Root);
+        BveStructureModelLoader.DestroyOwnedResources(boundaryRepeaterWorld);
+        UnityEngine.Object.Destroy(terminalRepeaterWorld.Root);
+        BveStructureModelLoader.DestroyOwnedResources(terminalRepeaterWorld);
+        UnityEngine.Object.Destroy(source.Root);
+        UnityEngine.Object.Destroy(tiltedSource.Root);
     }
 
     private static void TestIncrementalStructurePlacementBuilder()
