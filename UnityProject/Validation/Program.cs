@@ -2150,6 +2150,89 @@ internal static class Program
             out texture, out diagnostic),
             "JPEG texture was not accepted by the texture loader");
 
+        byte[] tgaRawPixels = new byte[]
+        {
+            0, 0, 255,   // bottom-left red (BGR)
+            0, 255, 0    // bottom-right green
+        };
+        byte[] rleTga = CreateTgaFixture(
+            10, 2, 1, 24, 0, new byte[] { 1, 0, 0, 255, 0, 255, 0 });
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/platform.TGA", rleTga,
+            out texture, out hasTransparency, out diagnostic),
+            "24-bit RLE TGA texture failed to decode: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(texture.width == 2 && texture.height == 1 &&
+            decodedPixels.Length == 2 &&
+            decodedPixels[0].r > 0.99f && decodedPixels[0].g < 0.01f &&
+            decodedPixels[1].g > 0.99f && decodedPixels[1].r < 0.01f &&
+            !hasTransparency && texture.mipmapsGenerated,
+            "RLE TGA BGR pixels, dimensions or opaque metadata were decoded incorrectly");
+
+        byte[] alphaTga = CreateTgaFixture(
+            2, 1, 1, 32, 8, new byte[] { 0, 0, 255, 128 });
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/alpha.tga", alphaTga,
+            out texture, out hasTransparency, out diagnostic) &&
+            hasTransparency,
+            "32-bit TGA alpha channel was not detected: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels.Length == 1 &&
+            decodedPixels[0].r > 0.99f &&
+            Math.Abs(decodedPixels[0].a - 128f / 255f) < 0.01f,
+            "32-bit TGA RGBA pixel was not decoded correctly");
+
+        byte[] reservedAlphaTga = CreateTgaFixture(
+            2, 1, 1, 32, 0, new byte[] { 255, 0, 0, 0 });
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/reserved-alpha.tga", reservedAlphaTga,
+            out texture, out hasTransparency, out diagnostic) &&
+            !hasTransparency && texture.GetPixels()[0].a > 0.99f,
+            "32-bit TGA reserved attribute byte was incorrectly treated as alpha");
+
+        byte[] topRightTga = CreateTgaFixture(
+            2, 2, 2, 24, 0x30,
+            new byte[]
+            {
+                255, 255, 255,  // top-right white
+                255, 0, 0,      // top-left blue
+                0, 255, 0,      // bottom-right green
+                0, 0, 255       // bottom-left red
+            });
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/origin.tga", topRightTga,
+            out texture, out hasTransparency, out diagnostic),
+            "top/right-origin TGA texture failed to decode: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels.Length == 4 &&
+            decodedPixels[0].r > 0.99f && decodedPixels[0].b < 0.01f &&
+            decodedPixels[1].g > 0.99f && decodedPixels[1].r < 0.01f &&
+            decodedPixels[2].b > 0.99f && decodedPixels[2].r < 0.01f &&
+            decodedPixels[3].r > 0.99f && decodedPixels[3].g > 0.99f &&
+            decodedPixels[3].b > 0.99f,
+            "TGA top/right origin flags were not normalized to Unity's bottom-left pixel layout");
+
+        byte[] grayscaleTga = CreateTgaFixture(
+            3, 1, 1, 8, 0, new byte[] { 128 });
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/gray.tga", grayscaleTga,
+            out texture, out hasTransparency, out diagnostic) &&
+            !hasTransparency,
+            "8-bit grayscale TGA texture failed to decode: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(Math.Abs(decodedPixels[0].r - 128f / 255f) < 0.01f &&
+            Math.Abs(decodedPixels[0].g - 128f / 255f) < 0.01f &&
+            Math.Abs(decodedPixels[0].b - 128f / 255f) < 0.01f,
+            "grayscale TGA values were not expanded into RGB channels");
+
+        byte[] truncatedRleTga = CreateTgaFixture(
+            10, 2, 1, 24, 0, new byte[] { 0x81, 0, 0, 255 });
+        Assert(!BveXUnityTextureLoader.TryLoad(
+            "Textures/truncated.tga", truncatedRleTga,
+            out texture, out hasTransparency, out diagnostic) &&
+            texture == null && !string.IsNullOrEmpty(diagnostic),
+            "truncated TGA RLE data was accepted");
+
         byte[] alphaPng = CreatePngHeaderFixture(6, false);
         Assert(BveXUnityTextureLoader.TryLoad(
             "Textures/rgba.png", alphaPng,
@@ -2286,6 +2369,7 @@ internal static class Program
 
         Assert(BveXUnityTextureLoader.MayContainTransparency("Textures/alpha.png") &&
             BveXUnityTextureLoader.MayContainTransparency("Textures/legacy.dds") &&
+            BveXUnityTextureLoader.MayContainTransparency("Textures/alpha.tga") &&
             !BveXUnityTextureLoader.MayContainTransparency("Textures/photo.jpg"),
             "preloaded texture alpha capability hint did not distinguish supported alpha formats");
 
@@ -2339,6 +2423,12 @@ internal static class Program
             info.Limitation.Contains("バイナリ形式") &&
             info.Limitation.Contains("アニメーション"),
             "text .x partial runtime support or limitations were not reported accurately");
+
+        Assert(BveAssetFormatRegistry.TryGet("Textures/Platform.TGA", out info) &&
+            info.Kind == BveAssetKind.Texture &&
+            info.SupportLevel == BveAssetSupportLevel.RuntimePartial &&
+            info.Limitation.Contains("RLE"),
+            "TGA texture runtime support was not reported accurately");
 
         Assert(BveAssetFormatRegistry.TryGet("Textures/Platform.DDS", out info),
             "DDS texture extension was not recognized");
@@ -2866,6 +2956,27 @@ internal static class Program
         Assert(!model.IsValid, "empty text .x document was accepted");
     }
 
+
+    private static byte[] CreateTgaFixture(
+        byte imageType,
+        ushort width,
+        ushort height,
+        byte pixelDepth,
+        byte descriptor,
+        byte[] imageData)
+    {
+        imageData = imageData ?? new byte[0];
+        byte[] bytes = new byte[18 + imageData.Length];
+        bytes[2] = imageType;
+        bytes[12] = (byte)(width & 0xff);
+        bytes[13] = (byte)(width >> 8);
+        bytes[14] = (byte)(height & 0xff);
+        bytes[15] = (byte)(height >> 8);
+        bytes[16] = pixelDepth;
+        bytes[17] = descriptor;
+        Buffer.BlockCopy(imageData, 0, bytes, 18, imageData.Length);
+        return bytes;
+    }
 
     private static byte[] CreateBmpFixture()
     {
