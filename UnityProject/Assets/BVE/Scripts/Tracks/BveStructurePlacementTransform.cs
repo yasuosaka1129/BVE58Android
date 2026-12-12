@@ -933,7 +933,25 @@ public static class BveStructurePlacementSceneBuilder
 
             double u = (vertex.x - minX) / (maxX - minX);
             BveRouteVector3 separation = p2 - p1;
-            if (placement.BetweenFlag == 1) separation.Y = 0.0;
+            // BVE PutBetween deforms the source mesh only in its local X/Y
+            // plane. The two rail samples may differ in world Y and Z when
+            // the route is banked, graded, or the alignments have different
+            // curvature, so world-axis clipping is not equivalent.
+            BveRouteVector3 lateralAxis =
+                BveRouteVector3.Cross(up1, f1).Normalized;
+            BveRouteVector3 verticalAxis = up1.Normalized;
+            double lateralSeparation =
+                separation.X * lateralAxis.X +
+                separation.Y * lateralAxis.Y +
+                separation.Z * lateralAxis.Z;
+            double verticalSeparation =
+                separation.X * verticalAxis.X +
+                separation.Y * verticalAxis.Y +
+                separation.Z * verticalAxis.Z;
+            if (placement.BetweenFlag == 1)
+                verticalSeparation = 0.0;
+            separation = lateralAxis * lateralSeparation +
+                verticalAxis * verticalSeparation;
             BveRouteVector3 world = p1 + separation * u + up1 * vertex.y;
             transformed[i] = new Vector3(
                 (float)world.X, (float)world.Y, (float)world.Z);
