@@ -576,6 +576,14 @@ public static class BveStructureModelLoader
                                 continue;
                             }
 
+                            // Cache entries from an earlier import may not carry
+                            // decoded alpha metadata. PNG/DDS are conservatively
+                            // treated as alpha-capable until a fresh decode proves otherwise.
+                            sourceMaterial.TextureHasTransparency =
+                                sourceMaterial.TextureHasTransparency ||
+                                BveXUnityTextureLoader.MayContainTransparency(
+                                    textureReference.ResolvedPath);
+
                             if (texturesPreloaded)
                             {
                                 Texture2D preloadedTexture;
@@ -583,6 +591,10 @@ public static class BveStructureModelLoader
                                     textureReference.ResolvedPath, out preloadedTexture) &&
                                     preloadedTexture != null)
                                     model.Materials[materialIndex].mainTexture = preloadedTexture;
+                                if (sourceMaterial.TextureHasTransparency)
+                                    BveXUnityMaterialBuilder.ConfigureTransparentMaterial(
+                                        model.Materials[materialIndex], materialIndex,
+                                        result.Diagnostics);
                                 continue;
                             }
 
@@ -616,19 +628,28 @@ public static class BveStructureModelLoader
                                         continue;
                                     }
                                     string textureDiagnostic;
+                                    bool decodedTransparency;
                                     if (!BveXUnityTextureLoader.TryLoad(
                                         textureReference.ResolvedPath,
                                         textureBytes,
                                         out texture,
+                                        out decodedTransparency,
                                         out textureDiagnostic))
                                     {
                                         result.Diagnostics.Add(textureDiagnostic);
                                         continue;
                                     }
+                                    sourceMaterial.TextureHasTransparency =
+                                        sourceMaterial.TextureHasTransparency ||
+                                        decodedTransparency;
                                     loadedTextures.Add(textureReference.ResolvedPath, texture);
                                     result.Textures.Add(texture);
                                 }
                                 model.Materials[materialIndex].mainTexture = texture;
+                                if (sourceMaterial.TextureHasTransparency)
+                                    BveXUnityMaterialBuilder.ConfigureTransparentMaterial(
+                                        model.Materials[materialIndex], materialIndex,
+                                        result.Diagnostics);
                             }
                             catch (Exception textureException)
                             {
