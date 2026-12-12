@@ -649,7 +649,7 @@ public static class BveXModelParser
                 return false;
             }
         }
-        if (p >= after - 1 || !Is(tokens[p], "}"))
+        if (p != after - 1 || !Is(tokens[p], "}"))
         {
             diagnostic = At(tokens, p,
                 "FrameTransformMatrix の数値は16個である必要があります。");
