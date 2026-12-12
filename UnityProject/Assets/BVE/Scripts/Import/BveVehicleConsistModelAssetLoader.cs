@@ -68,6 +68,13 @@ public static class BveVehicleConsistModelAssetLoader
         out List<string> diagnostics)
     {
         diagnostics = new List<string>();
+        // Selective SAF access can validate each declared model and its
+        // referenced textures directly. Do not walk all Scenarios folders.
+        if (scenarioTree is IBveScenarioSelectiveTree)
+            return TryLoad(
+                scenarioTree, scenarioRelativeModelPaths, null,
+                out assets, out diagnostics);
+
         HashSet<string> available = BuildAssetPathIndex(scenarioTree, diagnostics);
         if (diagnostics.Count > 0 && available.Count == 0)
         {
@@ -106,19 +113,26 @@ public static class BveVehicleConsistModelAssetLoader
             return false;
         }
 
-        if (indexedPaths == null)
+        IBveScenarioSelectiveTree selectiveTree =
+            scenarioTree as IBveScenarioSelectiveTree;
+        bool resolveAssetsLazily = indexedPaths == null && selectiveTree != null;
+        if (indexedPaths == null && !resolveAssetsLazily)
         {
             diagnostics.Add("共有 Scenarios 素材インデックスがありません。");
             return false;
         }
 
-        // Reuse the case-insensitive index supplied by the scenario session.
-        // Copy only when the caller's set uses a case-sensitive comparer.
-        HashSet<string> available = indexedPaths as HashSet<string>;
-        if (available == null ||
-            !available.Comparer.Equals(StringComparer.OrdinalIgnoreCase))
-            available = new HashSet<string>(
-                indexedPaths, StringComparer.OrdinalIgnoreCase);
+        // Reuse a shared index when available. The Android selective-tree
+        // path deliberately leaves it null and resolves only referenced files.
+        HashSet<string> available = null;
+        if (!resolveAssetsLazily)
+        {
+            available = indexedPaths as HashSet<string>;
+            if (available == null ||
+                !available.Comparer.Equals(StringComparer.OrdinalIgnoreCase))
+                available = new HashSet<string>(
+                    indexedPaths, StringComparer.OrdinalIgnoreCase);
+        }
 
         var result = new BveVehicleConsistModelAssetSet();
         var textureCache = new Dictionary<string, Texture2D>(
@@ -130,9 +144,25 @@ public static class BveVehicleConsistModelAssetLoader
         for (int carIndex = 0; carIndex < scenarioRelativeModelPaths.Length; carIndex++)
         {
             string modelPath;
-            if (!BveScenarioReferenceResolver.TryNormalizeTreePath(
-                scenarioRelativeModelPaths[carIndex], out modelPath) ||
-                !available.Contains(modelPath))
+            bool validModelPath = BveScenarioReferenceResolver.TryNormalizeTreePath(
+                scenarioRelativeModelPaths[carIndex], out modelPath);
+            bool modelExists = false;
+            if (validModelPath)
+            {
+                if (resolveAssetsLazily)
+                {
+                    try { modelExists = selectiveTree.FileExists(modelPath); }
+                    catch (Exception ex)
+                    {
+                        diagnostics.Add((carIndex + 1) +
+                            "両目のモデル参照を確認できません: " +
+                            modelPath + " (" + ex.Message + ")");
+                    }
+                }
+                else
+                    modelExists = available.Contains(modelPath);
+            }
+            if (!validModelPath || !modelExists)
             {
                 diagnostics.Add((carIndex + 1) +
                     "両目のモデルパスが不正、またはScenarios内にありません: " +
@@ -193,8 +223,11 @@ public static class BveVehicleConsistModelAssetLoader
                         string.IsNullOrWhiteSpace(material.TextureFilename))
                         continue;
 
-                    BveAssetReferenceResult resolved = BveAssetReferenceResolver.Resolve(
-                        modelPath, material.TextureFilename, available);
+                    BveAssetReferenceResult resolved = resolveAssetsLazily
+                        ? BveAssetReferenceResolver.Resolve(
+                            modelPath, material.TextureFilename, selectiveTree)
+                        : BveAssetReferenceResolver.Resolve(
+                            modelPath, material.TextureFilename, available);
                     if (!resolved.Exists)
                     {
                         diagnostics.Add("車両" + (carIndex + 1) + "両目の材質 '" +
