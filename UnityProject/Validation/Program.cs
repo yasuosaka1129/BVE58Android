@@ -2859,6 +2859,12 @@ internal static class Program
             };
         UnityEngine.Rendering.RenderPipelineAsset previousPipeline =
             UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+        float savedUrpSpecularRed = urpSourceMaterial.SpecularRed;
+        float savedUrpSpecularGreen = urpSourceMaterial.SpecularGreen;
+        float savedUrpSpecularBlue = urpSourceMaterial.SpecularBlue;
+        urpSourceMaterial.SpecularRed = 0.2f;
+        urpSourceMaterial.SpecularGreen = 0.3f;
+        urpSourceMaterial.SpecularBlue = 0.4f;
         try
         {
             UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline =
@@ -2878,6 +2884,14 @@ internal static class Program
                 Math.Abs(urpMaterials[0].GetFloat("_ZWrite")) < 1e-6 &&
                 urpMaterials[0].renderQueue == 3000 &&
                 urpMaterials[0].IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT") &&
+                Math.Abs(urpMaterials[0].GetFloat("_WorkflowMode")) < 1e-6 &&
+                urpMaterials[0].IsKeywordEnabled("_SPECULAR_SETUP") &&
+                Math.Abs(urpMaterials[0].GetColor("_SpecColor").r - 0.2f) < 1e-6 &&
+                Math.Abs(urpMaterials[0].GetColor("_SpecColor").g - 0.3f) < 1e-6 &&
+                Math.Abs(urpMaterials[0].GetColor("_SpecColor").b - 0.4f) < 1e-6 &&
+                Math.Abs(urpMaterials[0].GetFloat("_Smoothness") -
+                    BveXUnityMaterialBuilder.ConvertSpecularPowerToSmoothness(
+                        urpSourceMaterial.Power)) < 1e-6 &&
                 object.ReferenceEquals(urpMaterials[0].mainTexture, urpTexture) &&
                 object.ReferenceEquals(
                     urpMaterials[0].GetTexture("_BaseMap"), urpTexture) &&
@@ -2891,6 +2905,9 @@ internal static class Program
         {
             UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline =
                 previousPipeline;
+            urpSourceMaterial.SpecularRed = savedUrpSpecularRed;
+            urpSourceMaterial.SpecularGreen = savedUrpSpecularGreen;
+            urpSourceMaterial.SpecularBlue = savedUrpSpecularBlue;
             urpSourceMaterial.TextureHasTransparency = false;
             for (int colorIndex = 0;
                 colorIndex < parsed.Meshes[0].VertexColors.Count; colorIndex++)
