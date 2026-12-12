@@ -16,6 +16,12 @@ public sealed class BveXVector2
 }
 
 [Serializable]
+public sealed class BveXColor
+{
+    public float Red, Green, Blue, Alpha;
+}
+
+[Serializable]
 public sealed class BveXMaterial
 {
     public string Name;
@@ -36,6 +42,8 @@ public sealed class BveXMesh
     public List<BveXVector3> Normals = new List<BveXVector3>();
     public List<int[]> FaceNormals = new List<int[]>();
     public List<BveXVector2> TextureCoordinates = new List<BveXVector2>();
+    // DirectX MeshVertexColors are indexed by source vertex, not face corner.
+    public List<BveXColor> VertexColors = new List<BveXColor>();
     public List<int> FaceMaterialIndices = new List<int>();
     public List<BveXMaterial> Materials = new List<BveXMaterial>();
 }
@@ -50,8 +58,8 @@ public sealed class BveXModel
 }
 
 /// <summary>
-/// Parses text-mode DirectX .x Mesh, MeshNormals, MeshTextureCoords and
-/// MeshMaterialList blocks. Binary/compressed .x, skinning, animation and
+/// Parses text-mode DirectX .x Mesh, MeshNormals, MeshTextureCoords,
+/// MeshVertexColors and MeshMaterialList blocks. Binary/compressed .x, skinning, animation and
 /// unsupported template payloads are deliberately rejected or skipped with diagnostics.
 /// </summary>
 public static class BveXModelParser
@@ -511,6 +519,10 @@ public static class BveXModelParser
             {
                 if (!ParseTextureCoordinates(t, ref p, mesh, out diagnostic)) return false;
             }
+            else if (Is(t[p], "MeshVertexColors"))
+            {
+                if (!ParseVertexColors(t, ref p, mesh, out diagnostic)) return false;
+            }
             else if (Is(t[p], "MeshMaterialList"))
             {
                 if (!ParseMaterialList(t, ref p, mesh, out diagnostic)) return false;
@@ -558,6 +570,12 @@ public static class BveXModelParser
             mesh.TextureCoordinates.Count != mesh.Vertices.Count)
         {
             diagnostic = At(t, p, "MeshTextureCoords の数が頂点数と一致しません。");
+            return false;
+        }
+        if (mesh.VertexColors.Count > 0 &&
+            mesh.VertexColors.Count != mesh.Vertices.Count)
+        {
+            diagnostic = At(t, p, "MeshVertexColors の有効色数が頂点数と一致しません。");
             return false;
         }
         next = p;
@@ -659,6 +677,59 @@ public static class BveXModelParser
             diagnostic = At(t, p, "MeshTextureCoords が閉じていません。");
             return false;
         }
+        return true;
+    }
+
+    private static bool ParseVertexColors(List<Token> t, ref int p,
+        BveXMesh mesh, out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        p++;
+        if (p < t.Count && !Is(t[p], "{")) p++;
+        if (!Consume(t, ref p, "{"))
+        {
+            diagnostic = At(t, p, "MeshVertexColors の開始括弧がありません。");
+            return false;
+        }
+        int count;
+        if (!ReadCount(t, ref p, MaxVertices, out count) ||
+            count > mesh.Vertices.Count)
+        {
+            diagnostic = At(t, p, "頂点カラー数が不正です。");
+            return false;
+        }
+
+        var colors = new BveXColor[mesh.Vertices.Count];
+        for (int i = 0; i < colors.Length; i++)
+            colors[i] = new BveXColor { Red = 1f, Green = 1f, Blue = 1f, Alpha = 1f };
+        var assigned = new bool[mesh.Vertices.Count];
+        for (int i = 0; i < count; i++)
+        {
+            int vertexIndex;
+            float red, green, blue, alpha;
+            if (!ReadInteger(t, ref p, out vertexIndex) ||
+                vertexIndex < 0 || vertexIndex >= mesh.Vertices.Count ||
+                assigned[vertexIndex] ||
+                !ReadFloat(t, ref p, out red) ||
+                !ReadFloat(t, ref p, out green) ||
+                !ReadFloat(t, ref p, out blue) ||
+                !ReadFloat(t, ref p, out alpha))
+            {
+                diagnostic = At(t, p, "MeshVertexColors の頂点番号またはRGBA値が不正です。");
+                return false;
+            }
+            colors[vertexIndex] = new BveXColor
+            {
+                Red = red, Green = green, Blue = blue, Alpha = alpha
+            };
+            assigned[vertexIndex] = true;
+        }
+        if (!Consume(t, ref p, "}"))
+        {
+            diagnostic = At(t, p, "MeshVertexColors が閉じていません。");
+            return false;
+        }
+        mesh.VertexColors.AddRange(colors);
         return true;
     }
 
