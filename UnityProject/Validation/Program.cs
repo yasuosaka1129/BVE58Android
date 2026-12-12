@@ -3398,8 +3398,8 @@ internal static class Program
         // Bottom row: four alternating red/green pixels in encoded mode.
         // Top row: four green/red/green/red pixels in absolute mode.
         byte[] pixelData = truncateEndMarker
-            ? new byte[] { 4, 0x12, 0, 0, 0, 4, 0x21, 0x21 }
-            : new byte[] { 4, 0x12, 0, 0, 0, 4, 0x21, 0x21, 0, 1 };
+            ? new byte[] { 4, 0x01, 0, 0, 0, 4, 0x10, 0x10 }
+            : new byte[] { 4, 0x01, 0, 0, 0, 4, 0x10, 0x10, 0, 1 };
         byte[] bytes = new byte[62 + pixelData.Length];
         bytes[0] = (byte)'B';
         bytes[1] = (byte)'M';
