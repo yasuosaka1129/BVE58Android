@@ -183,6 +183,50 @@ public static class BveXAnimationSampler
         output[0]=(float)(x/length); output[1]=(float)(y/length); output[2]=(float)(z/length); output[3]=(float)(w/length); return true;
     }
 }
+[Serializable]
+public sealed class BveXAnimationFramePose
+{
+    public string FramePath;
+    public float[] Rotation;
+    public float[] Scale;
+    public float[] Position;
+    public float[] Matrix;
+}
+
+/// <summary>Evaluates all channels in one DirectX AnimationSet at a shared time.</summary>
+public static class BveXAnimationPoseSampler
+{
+    public static bool TrySample(BveXAnimationSet set, double time, out List<BveXAnimationFramePose> poses, out string diagnostic)
+    {
+        poses = new List<BveXAnimationFramePose>();
+        diagnostic = string.Empty;
+        if (set == null || set.Tracks == null || set.Tracks.Count == 0 || double.IsNaN(time) || double.IsInfinity(time))
+        { diagnostic = "AnimationSet またはサンプル時刻が不正です。"; return false; }
+        var byFrame = new Dictionary<string, BveXAnimationFramePose>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < set.Tracks.Count; i++)
+        {
+            BveXAnimationTrack track = set.Tracks[i];
+            if (track == null || string.IsNullOrEmpty(track.BoundFramePath))
+            { diagnostic = "AnimationSet のFrame参照が解決されていません。"; poses.Clear(); return false; }
+            BveXAnimationFramePose pose;
+            if (!byFrame.TryGetValue(track.BoundFramePath, out pose))
+            { pose = new BveXAnimationFramePose { FramePath = track.BoundFramePath }; byFrame.Add(track.BoundFramePath, pose); }
+            float[] values;
+            if (!BveXAnimationSampler.TrySample(track, time, out values))
+            { diagnostic = "Frame '" + track.BoundFramePath + "' のAnimationKeyを評価できません。"; poses.Clear(); return false; }
+            switch (track.KeyType)
+            {
+                case 0: if (pose.Rotation != null || pose.Matrix != null) { diagnostic = "Frame '" + track.BoundFramePath + "' の回転キーが重複または行列キーと競合しています。"; poses.Clear(); return false; } pose.Rotation = values; break;
+                case 1: if (pose.Scale != null || pose.Matrix != null) { diagnostic = "Frame '" + track.BoundFramePath + "' の拡大縮小キーが重複または行列キーと競合しています。"; poses.Clear(); return false; } pose.Scale = values; break;
+                case 2: if (pose.Position != null || pose.Matrix != null) { diagnostic = "Frame '" + track.BoundFramePath + "' の位置キーが重複または行列キーと競合しています。"; poses.Clear(); return false; } pose.Position = values; break;
+                case 3: if (pose.Matrix != null || pose.Rotation != null || pose.Scale != null || pose.Position != null) { diagnostic = "Frame '" + track.BoundFramePath + "' の行列キーが他の変換キーと競合しています。"; poses.Clear(); return false; } pose.Matrix = values; break;
+                default: diagnostic = "未対応のAnimationKey種別です。"; poses.Clear(); return false;
+            }
+        }
+        foreach (KeyValuePair<string, BveXAnimationFramePose> pair in byFrame) poses.Add(pair.Value);
+        return true;
+    }
+}
 public static class BveXModelParser
 {
     private const int MaxTokens = 2000000;
