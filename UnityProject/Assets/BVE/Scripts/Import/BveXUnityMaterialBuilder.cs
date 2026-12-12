@@ -5,8 +5,8 @@ using UnityEngine;
 /// <summary>
 /// Converts the supported DirectX .x diffuse material values into Unity
 /// materials. The structure/vehicle asset loaders resolve PNG/JPEG/BMP/DDS
-/// textures, preserve decoded alpha metadata, and enable blending when the
-/// diffuse material or referenced image contains transparency.
+/// textures and preserve decoded alpha metadata. Transparency is enabled for
+/// diffuse alpha, texture alpha, and per-vertex RGBA alpha used by .x meshes.
 /// </summary>
 public static class BveXUnityMaterialBuilder
 {
@@ -84,7 +84,10 @@ public static class BveXUnityMaterialBuilder
 
             bool textureHasTransparency = sourceMaterial != null &&
                 sourceMaterial.TextureHasTransparency;
-            if (alpha < 1f || textureHasTransparency)
+            bool vertexColorHasTransparency =
+                HasTransparentVertexColor(source, i);
+            if (alpha < 1f || textureHasTransparency ||
+                vertexColorHasTransparency)
                 ConfigureTransparentMaterial(material, i, diagnostics);
             Texture2D resolvedTexture;
             if (sourceMaterial != null && resolvedTextures != null &&
@@ -173,6 +176,42 @@ public static class BveXUnityMaterialBuilder
             diagnostics.Add("材質 " + materialIndex +
                 " は透過アルファを持ちますが、選択シェーダーが透過設定に対応していません。");
         return transparentConfigured;
+    }
+
+    /// <summary>
+    /// Detects alpha on vertices actually referenced by faces assigned to this
+    /// material. This avoids making unrelated opaque submeshes transparent
+    /// when a model contains multiple material groups.
+    /// </summary>
+    private static bool HasTransparentVertexColor(
+        BveXMesh source, int materialIndex)
+    {
+        if (source == null || source.VertexColors == null ||
+            source.VertexColors.Count == 0 || source.Faces == null)
+            return false;
+
+        for (int faceIndex = 0; faceIndex < source.Faces.Count; faceIndex++)
+        {
+            int faceMaterial = source.FaceMaterialIndices != null &&
+                faceIndex < source.FaceMaterialIndices.Count
+                    ? source.FaceMaterialIndices[faceIndex] : 0;
+            if (faceMaterial != materialIndex) continue;
+
+            int[] face = source.Faces[faceIndex];
+            if (face == null) continue;
+            for (int corner = 0; corner < face.Length; corner++)
+            {
+                int vertexIndex = face[corner];
+                if (vertexIndex < 0 ||
+                    vertexIndex >= source.VertexColors.Count)
+                    continue;
+                BveXColor vertexColor = source.VertexColors[vertexIndex];
+                if (vertexColor != null && IsFinite(vertexColor.Alpha) &&
+                    vertexColor.Alpha < 0.9999f)
+                    return true;
+            }
+        }
+        return false;
     }
 
     private static void DisposeCreated(List<Material> materials)
