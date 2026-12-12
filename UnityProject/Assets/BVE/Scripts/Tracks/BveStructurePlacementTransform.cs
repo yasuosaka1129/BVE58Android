@@ -448,6 +448,8 @@ public static class BveStructurePlacementSceneBuilder
     {
         public BveRouteVector3 Rail1;
         public BveRouteVector3 Rail2;
+        public BveRouteVector3 Forward1;
+        public BveRouteVector3 Up1;
     }
 
     /// <summary>
@@ -976,20 +978,35 @@ public static class BveStructurePlacementSceneBuilder
         // allocate an unbounded dictionary on Android.
         var railPositionCache =
             new System.Collections.Generic.Dictionary<float, BetweenRailPositionPair>();
+        // One reusable descriptor avoids a per-vertex allocation. Each cached
+        // Z still evaluates both full rail frames, preserving cant/gradient
+        // orientation exactly as the original PutBetween implementation did.
+        var samplePlacement = new BveStructurePlacement();
         for (int i = 0; i < vertices.Length; i++)
         {
             Vector3 vertex = vertices[i];
             BetweenRailPositionPair railPair;
             if (!railPositionCache.TryGetValue(vertex.z, out railPair))
             {
-                double sampleDistance = placement.TrackPosition + (double)vertex.z;
-                string sampleDiagnostic = string.Empty;
-                if (!BveStructurePlacementTransform.TrySampleCenterPosition(
-                        rail1, sampleDistance, out railPair.Rail1) ||
-                    !BveStructurePlacementTransform.TrySampleCenterPosition(
-                        rail2, sampleDistance, out railPair.Rail2))
+                samplePlacement.TrackPosition =
+                    placement.TrackPosition + (double)vertex.z;
+                BveRouteVector3 ignoredPosition, ignoredForward, ignoredUp;
+                string sampleDiagnostic;
+                if (!BveStructurePlacementTransform.TryEvaluate(
+                        rail1, samplePlacement,
+                        out railPair.Rail1, out railPair.Forward1,
+                        out railPair.Up1, out sampleDiagnostic))
                 {
-                    diagnostic = "PutBetween の頂点位置で軌道をサンプリングできません: " +
+                    diagnostic = "PutBetween の頂点位置で1本目の軌道姿勢を取得できません: " +
+                        sampleDiagnostic;
+                    return false;
+                }
+                if (!BveStructurePlacementTransform.TryEvaluate(
+                        rail2, samplePlacement,
+                        out railPair.Rail2, out ignoredForward,
+                        out ignoredUp, out sampleDiagnostic))
+                {
+                    diagnostic = "PutBetween の頂点位置で2本目の軌道姿勢を取得できません: " +
                         sampleDiagnostic;
                     return false;
                 }
@@ -999,8 +1016,8 @@ public static class BveStructurePlacementSceneBuilder
 
             BveRouteVector3 p1 = railPair.Rail1;
             BveRouteVector3 p2 = railPair.Rail2;
-            BveRouteVector3 f1 = new BveRouteVector3(0.0, 0.0, 1.0);
-            BveRouteVector3 up1 = new BveRouteVector3(0.0, 1.0, 0.0);
+            BveRouteVector3 f1 = railPair.Forward1;
+            BveRouteVector3 up1 = railPair.Up1;
             double u = (vertex.x - minX) / (maxX - minX);
             BveRouteVector3 separation = p2 - p1;
             // BVE PutBetween deforms the source mesh only in its local X/Y
