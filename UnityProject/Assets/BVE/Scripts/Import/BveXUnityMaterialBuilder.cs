@@ -94,9 +94,7 @@ public static class BveXUnityMaterialBuilder
                 resolvedTextures.TryGetValue(sourceMaterial, out resolvedTexture) &&
                 resolvedTexture != null)
             {
-                material.mainTexture = resolvedTexture;
-                if (material.HasProperty("_BaseMap"))
-                    material.SetTexture("_BaseMap", resolvedTexture);
+                ApplyResolvedTexture(material, resolvedTexture);
             }
             if (sourceMaterial != null)
             {
@@ -132,6 +130,20 @@ public static class BveXUnityMaterialBuilder
         }
 
         return materials.Count == count;
+    }
+
+    /// <summary>
+    /// Binds a decoded texture through both Unity's mainTexture abstraction
+    /// and URP's explicit _BaseMap slot. Assigning only mainTexture is not
+    /// sufficient for every custom/render-pipeline shader used by BVE assets.
+    /// </summary>
+    public static bool ApplyResolvedTexture(Material material, Texture2D texture)
+    {
+        if (material == null || texture == null) return false;
+        material.mainTexture = texture;
+        if (material.HasProperty("_BaseMap"))
+            material.SetTexture("_BaseMap", texture);
+        return true;
     }
 
     /// <summary>
