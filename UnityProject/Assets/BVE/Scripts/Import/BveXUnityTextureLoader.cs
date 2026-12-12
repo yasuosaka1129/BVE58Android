@@ -198,9 +198,10 @@ public static class BveXUnityTextureLoader
                 return false;
             }
 
-            if (maskOffset + 12 > bytes.Length)
+            long requiredMaskBytes = dibSize == 40 && compression == 6u ? 16L : 12L;
+            if (maskOffset + requiredMaskBytes > bytes.Length)
             {
-                diagnostic = "BMPのRGBビットマスクが途中で切れています。";
+                diagnostic = "BMPのRGB/アルファビットマスクが途中で切れています。";
                 return false;
             }
             redMask = ReadBmpUInt32(bytes, (int)maskOffset);
