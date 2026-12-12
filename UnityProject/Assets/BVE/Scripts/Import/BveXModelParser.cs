@@ -39,6 +39,16 @@ public sealed class BveXMaterial
 }
 
 [Serializable]
+public sealed class BveXSkinWeights
+{
+    public string BoneName;
+    public List<int> VertexIndices = new List<int>();
+    public List<float> Weights = new List<float>();
+    // DirectX row-major offset matrix, retained for the skinning stage.
+    public float[] Matrix = new float[16];
+}
+
+[Serializable]
 public sealed class BveXMesh
 {
     public string Name;
@@ -52,6 +62,7 @@ public sealed class BveXMesh
     public List<BveXColor> VertexColors = new List<BveXColor>();
     public List<int> FaceMaterialIndices = new List<int>();
     public List<BveXMaterial> Materials = new List<BveXMaterial>();
+    public List<BveXSkinWeights> SkinWeights = new List<BveXSkinWeights>();
 }
 
 [Serializable]
@@ -1171,6 +1182,10 @@ public static class BveXModelParser
                 if (!ParseMaterialList(
                     t, ref p, mesh, namedMaterials, out diagnostic)) return false;
             }
+            else if (Is(t[p], "SkinWeights"))
+            {
+                if (!ParseSkinWeights(t, ref p, mesh, out diagnostic)) return false;
+            }
             else
             {
                 // Skip a balanced template/object block without interpreting it.
@@ -1223,6 +1238,78 @@ public static class BveXModelParser
             return false;
         }
         next = p;
+        return true;
+    }
+
+    private static bool ParseSkinWeights(
+        List<Token> t, ref int p, BveXMesh mesh, out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        int start = p++;
+        if (p < t.Count && !Is(t[p], "{")) p++;
+        if (!Consume(t, ref p, "{"))
+        {
+            diagnostic = At(t, start, "SkinWeights の開始括弧がありません。");
+            return false;
+        }
+
+        if (p >= t.Count || t[p].Value.Length < 2 ||
+            t[p].Value[0] != '"')
+        {
+            diagnostic = At(t, p, "SkinWeights のボーン名がありません。");
+            return false;
+        }
+        var skin = new BveXSkinWeights
+        {
+            BoneName = t[p++].Value.Trim('"')
+        };
+        int count;
+        if (string.IsNullOrEmpty(skin.BoneName) ||
+            !ReadCount(t, ref p, MaxVertices, out count) ||
+            count > mesh.Vertices.Count)
+        {
+            diagnostic = At(t, p, "SkinWeights の頂点数またはボーン名が不正です。");
+            return false;
+        }
+
+        var seen = new HashSet<int>();
+        for (int i = 0; i < count; i++)
+        {
+            int index;
+            if (!ReadInteger(t, ref p, out index) ||
+                index < 0 || index >= mesh.Vertices.Count || !seen.Add(index))
+            {
+                diagnostic = At(t, p, "SkinWeights の頂点インデックスが不正または重複しています。");
+                return false;
+            }
+            skin.VertexIndices.Add(index);
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            float weight;
+            if (!ReadFloat(t, ref p, out weight) || weight < 0f || weight > 1f)
+            {
+                diagnostic = At(t, p, "SkinWeights のウェイト値が0から1の範囲外です。");
+                return false;
+            }
+            skin.Weights.Add(weight);
+        }
+
+        for (int i = 0; i < 16; i++)
+        {
+            if (!ReadFloat(t, ref p, out skin.Matrix[i]))
+            {
+                diagnostic = At(t, p, "SkinWeights のオフセット行列が不正です。");
+                return false;
+            }
+        }
+        if (!Consume(t, ref p, "}"))
+        {
+            diagnostic = At(t, p, "SkinWeights が閉じていません。");
+            return false;
+        }
+        mesh.SkinWeights.Add(skin);
         return true;
     }
 
