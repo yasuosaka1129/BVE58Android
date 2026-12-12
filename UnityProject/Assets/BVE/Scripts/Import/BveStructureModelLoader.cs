@@ -321,8 +321,6 @@ public static class BveStructureModelLoader
         // Android; non-selective adapters retain the shared-index fallback.
         bool resolveAssetsLazily =
             indexedPaths == null && scenarioTree is IBveScenarioSelectiveTree;
-        bool resolveAssetsLazily =
-            indexedPaths == null && scenarioTree is IBveScenarioSelectiveTree;
         HashSet<string> availablePaths;
         HashSet<string> indexedHashSet = indexedPaths as HashSet<string>;
         if (indexedHashSet != null &&
@@ -796,6 +794,8 @@ public static class BveStructureModelLoader
             yield break;
         }
 
+        bool resolveAssetsLazily =
+            indexedPaths == null && scenarioTree is IBveScenarioSelectiveTree;
         HashSet<string> availablePaths;
         HashSet<string> indexedHashSet = indexedPaths as HashSet<string>;
         if (indexedHashSet != null &&
