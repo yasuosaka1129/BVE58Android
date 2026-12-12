@@ -4135,6 +4135,81 @@ internal static class Program
         Assert(modelObject.Diagnostics.Count == 0,
             "Unity model factory retained an obsolete texture limitation diagnostic");
 
+        // Multi-mesh .x files must become one model root with their Frame
+        // ancestry retained. Parser-baked geometry is parented under identity
+        // Frame nodes so its accumulated transform is not applied twice.
+        BveXMesh frameMeshA = new BveXMesh
+        {
+            Name = "FrameMeshA",
+            FramePath = "FrameA",
+            Vertices = parsed.Meshes[0].Vertices,
+            Faces = parsed.Meshes[0].Faces,
+            Normals = parsed.Meshes[0].Normals,
+            FaceNormals = parsed.Meshes[0].FaceNormals,
+            TextureCoordinates = parsed.Meshes[0].TextureCoordinates,
+            VertexColors = parsed.Meshes[0].VertexColors,
+            Materials = parsed.Meshes[0].Materials,
+            FaceMaterialIndices = parsed.Meshes[0].FaceMaterialIndices
+        };
+        BveXMesh frameMeshB = new BveXMesh
+        {
+            Name = "FrameMeshB",
+            FramePath = "FrameA/FrameB",
+            Vertices = parsed.Meshes[0].Vertices,
+            Faces = parsed.Meshes[0].Faces,
+            Normals = parsed.Meshes[0].Normals,
+            FaceNormals = parsed.Meshes[0].FaceNormals,
+            TextureCoordinates = parsed.Meshes[0].TextureCoordinates,
+            VertexColors = parsed.Meshes[0].VertexColors,
+            Materials = parsed.Meshes[0].Materials,
+            FaceMaterialIndices = parsed.Meshes[0].FaceMaterialIndices
+        };
+        var framedModel = new BveXModel { IsValid = true };
+        framedModel.Frames.Add(new BveXFrame
+        {
+            Name = "FrameA",
+            ParentName = string.Empty
+        });
+        framedModel.Frames.Add(new BveXFrame
+        {
+            Name = "FrameB",
+            ParentName = "FrameA"
+        });
+        framedModel.Meshes.Add(frameMeshA);
+        framedModel.Meshes.Add(frameMeshB);
+        int createdBeforeFramedModel = UnityEngine.GameObject.CreatedInstances.Count;
+        BveXUnityModelResult framedObject = BveXUnityModelFactory.Create(
+            framedModel, "Framed Multi Mesh");
+        Assert(framedObject.IsValid && framedObject.GameObject != null &&
+            framedObject.Meshes.Count == 2 &&
+            framedObject.Mesh == framedObject.Meshes[0],
+            "multi-mesh .x model was not assembled under one root");
+        UnityEngine.GameObject frameAObject = null;
+        UnityEngine.GameObject frameBObject = null;
+        UnityEngine.GameObject meshAObject = null;
+        UnityEngine.GameObject meshBObject = null;
+        for (int i = createdBeforeFramedModel;
+            i < UnityEngine.GameObject.CreatedInstances.Count; i++)
+        {
+            UnityEngine.GameObject created =
+                UnityEngine.GameObject.CreatedInstances[i];
+            if (created.name == "FrameA") frameAObject = created;
+            else if (created.name == "FrameB") frameBObject = created;
+            else if (created.name == "FrameMeshA") meshAObject = created;
+            else if (created.name == "FrameMeshB") meshBObject = created;
+        }
+        Assert(frameAObject != null && frameBObject != null &&
+            meshAObject != null && meshBObject != null &&
+            object.ReferenceEquals(frameAObject.transform.parent,
+                framedObject.GameObject.transform) &&
+            object.ReferenceEquals(frameBObject.transform.parent,
+                frameAObject.transform) &&
+            object.ReferenceEquals(meshAObject.transform.parent,
+                frameAObject.transform) &&
+            object.ReferenceEquals(meshBObject.transform.parent,
+                frameBObject.transform),
+            "multi-mesh .x Frame ancestry or mesh attachment was not preserved");
+
         // A concave L-shaped face must be triangulated without the
         // overlapping/outside triangles produced by a simple fan split.
         var concave = new BveXMesh();
