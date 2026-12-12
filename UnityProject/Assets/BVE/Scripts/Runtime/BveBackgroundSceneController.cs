@@ -16,6 +16,7 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
     private readonly Dictionary<string, GameObject> backgroundsByKey =
         new Dictionary<string, GameObject>(StringComparer.OrdinalIgnoreCase);
 
+    public GameObject Root { get; private set; }
     public string ActiveStructureKey { get; private set; }
     public bool HasActiveBackground
     {
@@ -49,6 +50,7 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
         GameObject root = new GameObject("BVE Background Scene");
         BveBackgroundSceneController controller =
             root.AddComponent<BveBackgroundSceneController>();
+        controller.Root = root;
         if (parent != null)
             root.transform.SetParent(parent, false);
 
@@ -193,7 +195,7 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
 
     public void AttachTo(Transform parent)
     {
-        if (parent != null && transform.parent != parent)
+        if (parent != null)
             transform.SetParent(parent, false);
     }
 
