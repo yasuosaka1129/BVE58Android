@@ -2004,10 +2004,11 @@ internal static class Program
     {
         UnityEngine.Texture2D texture;
         UnityEngine.Color[] decodedPixels;
+        bool hasTransparency;
         string diagnostic;
         Assert(BveXUnityTextureLoader.TryLoad(
             "Textures/platform.PNG", new byte[] { 1, 2, 3 },
-            out texture, out diagnostic),
+            out texture, out hasTransparency, out diagnostic),
             "PNG texture was not accepted by the texture loader");
         Assert(texture != null &&
             texture.wrapMode == UnityEngine.TextureWrapMode.Repeat &&
@@ -2061,31 +2062,35 @@ internal static class Program
         for (int i = 132; i < 136; i++) transparentDxt1[i] = 0xff;
         Assert(BveXUnityTextureLoader.TryLoad(
             "Textures/transparent-dxt1.dds", transparentDxt1,
-            out texture, out diagnostic), "transparent DXT1 fixture failed: " + diagnostic);
+            out texture, out hasTransparency, out diagnostic),
+            "transparent DXT1 fixture failed: " + diagnostic);
         decodedPixels = texture.GetPixels();
-        Assert(decodedPixels[12].a < 0.001f,
-            "DXT1 transparent palette entry was not preserved");
+        Assert(decodedPixels[12].a < 0.001f && hasTransparency,
+            "DXT1 transparent palette entry or texture alpha metadata was not preserved");
 
         // DXT3 stores two explicit 4-bit alpha values per byte.
         byte[] explicitAlphaDxt3 = CreateDdsFixture("DXT3");
         explicitAlphaDxt3[128] = 0x80;
         Assert(BveXUnityTextureLoader.TryLoad(
             "Textures/explicit-alpha-dxt3.dds", explicitAlphaDxt3,
-            out texture, out diagnostic), "DXT3 alpha fixture failed: " + diagnostic);
+            out texture, out hasTransparency, out diagnostic),
+            "DXT3 alpha fixture failed: " + diagnostic);
         decodedPixels = texture.GetPixels();
-        Assert(decodedPixels[12].a < 0.001f &&
+        Assert(decodedPixels[12].a < 0.001f && hasTransparency &&
             Math.Abs(decodedPixels[13].a - (8f * 17f / 255f)) < 0.001f,
-            "DXT3 explicit alpha nibbles were decoded incorrectly");
+            "DXT3 explicit alpha nibbles or transparency metadata were decoded incorrectly");
 
         // DXT5 index 2 selects the interpolated 6-step alpha value.
         byte[] interpolatedAlphaDxt5 = CreateDdsFixture("DXT5");
         interpolatedAlphaDxt5[130] = 0x02;
         Assert(BveXUnityTextureLoader.TryLoad(
             "Textures/interpolated-alpha-dxt5.dds", interpolatedAlphaDxt5,
-            out texture, out diagnostic), "DXT5 alpha fixture failed: " + diagnostic);
+            out texture, out hasTransparency, out diagnostic),
+            "DXT5 alpha fixture failed: " + diagnostic);
         decodedPixels = texture.GetPixels();
-        Assert(Math.Abs(decodedPixels[12].a - (218f / 255f)) < 0.001f,
-            "DXT5 interpolated alpha value was decoded incorrectly");
+        Assert(hasTransparency &&
+            Math.Abs(decodedPixels[12].a - (218f / 255f)) < 0.001f,
+            "DXT5 interpolated alpha value or transparency metadata was decoded incorrectly");
 
         // When alpha0 <= alpha1, DXT5's final two entries are 0 and 255.
         byte[] dxt5SixAlpha = CreateDdsFixture("DXT5");
@@ -2098,6 +2103,11 @@ internal static class Program
         decodedPixels = texture.GetPixels();
         Assert(decodedPixels[12].a < 0.001f,
             "DXT5 six-alpha mode's index 6 was not decoded as transparent");
+
+        Assert(BveXUnityTextureLoader.MayContainTransparency("Textures/alpha.png") &&
+            BveXUnityTextureLoader.MayContainTransparency("Textures/legacy.dds") &&
+            !BveXUnityTextureLoader.MayContainTransparency("Textures/photo.jpg"),
+            "preloaded texture alpha capability hint did not distinguish supported alpha formats");
 
         Assert(!BveXUnityTextureLoader.TryLoad(
             "Textures/platform.dds", new byte[] { 1, 2, 3 },
@@ -2676,6 +2686,18 @@ internal static class Program
             materials[0].IsKeywordEnabled("_ALPHABLEND_ON"),
             "DirectX diffuse alpha did not configure Unity Standard transparency");
         parsed.Meshes[0].Materials[0].Alpha = 1f;
+
+        // An opaque diffuse material can still reference a PNG/DDS with
+        // transparent texels. The material must use alpha blending too.
+        parsed.Meshes[0].Materials[0].TextureHasTransparency = true;
+        Assert(BveXUnityMaterialBuilder.TryBuild(
+            parsed.Meshes[0], out materials, out materialDiagnostics) &&
+            Math.Abs(materials[0].color.a - 1f) < 1e-6 &&
+            Math.Abs(materials[0].GetFloat("_Mode") - 3f) < 1e-6 &&
+            materials[0].renderQueue == 3000 &&
+            materials[0].IsKeywordEnabled("_ALPHABLEND_ON"),
+            "texture transparency did not configure alpha blending for an otherwise opaque .x material");
+        parsed.Meshes[0].Materials[0].TextureHasTransparency = false;
 
         Assert(Math.Abs(materials[0].GetFloat("_Glossiness") -
             BveXUnityMaterialBuilder.ConvertSpecularPowerToSmoothness(16f)) < 1e-6 &&
