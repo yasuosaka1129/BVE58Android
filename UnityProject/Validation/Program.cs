@@ -2166,6 +2166,14 @@ internal static class Program
             decodedPixels[0].g > 0.99f && decodedPixels[0].a > 0.99f,
             "32-bit BMP external RGBA masks were not decoded correctly");
 
+        byte[] truncatedAlphaMasks = CreateBmpAlphaBitfieldsFixture(false, 128);
+        Array.Resize(ref truncatedAlphaMasks, 69);
+        Assert(!BveXUnityTextureLoader.TryLoad(
+            "Textures/truncated-alpha-masks.bmp", truncatedAlphaMasks,
+            out texture, out hasTransparency, out diagnostic) &&
+            texture == null && !string.IsNullOrEmpty(diagnostic),
+            "truncated external BMP alpha mask was accepted");
+
         string[] supportedDdsFormats = { "DXT1", "DXT3", "DXT5" };
         for (int i = 0; i < supportedDdsFormats.Length; i++)
         {
