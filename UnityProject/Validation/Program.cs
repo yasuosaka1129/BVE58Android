@@ -2866,6 +2866,38 @@ internal static class Program
             sampledPoses[0].Rotation != null && sampledPoses[0].Position != null,
             "DirectX animation channels for the same Frame were not grouped");
 
+        float[] directXPoseMatrix;
+        float[] unityPoseMatrix;
+        var transformPose = new BveXAnimationFramePose
+        {
+            FramePath = "RootBone",
+            Rotation = new[] { 0f, 0f, 0.70710678f, 0.70710678f },
+            Scale = new[] { 2f, 3f, 4f },
+            Position = new[] { 4f, 5f, 6f }
+        };
+        Assert(BveXAnimationTransformBuilder.TryBuildDirectXMatrix(
+            transformPose, out directXPoseMatrix) &&
+            Math.Abs(directXPoseMatrix[0]) < 1e-5 &&
+            Math.Abs(directXPoseMatrix[1] - 2f) < 1e-5 &&
+            Math.Abs(directXPoseMatrix[4] + 3f) < 1e-5 &&
+            Math.Abs(directXPoseMatrix[5]) < 1e-5 &&
+            directXPoseMatrix[12] == 4f &&
+            directXPoseMatrix[13] == 5f &&
+            directXPoseMatrix[14] == 6f,
+            "DirectX row-vector S*R*T matrix composition was incorrect");
+        Assert(BveXAnimationTransformBuilder.TryConvertToUnityMatrix(
+            directXPoseMatrix, out unityPoseMatrix) &&
+            Math.Abs(unityPoseMatrix[1] + 3f) < 1e-5 &&
+            Math.Abs(unityPoseMatrix[4] - 2f) < 1e-5 &&
+            unityPoseMatrix[3] == 4f &&
+            unityPoseMatrix[7] == 5f &&
+            unityPoseMatrix[11] == 6f,
+            "DirectX animation matrix was not transposed for Unity column-vector convention");
+        transformPose.Rotation = new[] { 0f, 0f, 0f, 0f };
+        Assert(!BveXAnimationTransformBuilder.TryBuildDirectXMatrix(
+            transformPose, out directXPoseMatrix) && directXPoseMatrix == null,
+            "zero-length quaternion was accepted by animation transform builder");
+
         combinedAnimation.Tracks.Add(new BveXAnimationTrack
         {
             FrameName = "RootBone", BoundFramePath = "RootBone", KeyType = 2,
