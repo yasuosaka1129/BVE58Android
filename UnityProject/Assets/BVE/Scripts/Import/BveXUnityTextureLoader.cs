@@ -66,13 +66,12 @@ public static class BveXUnityTextureLoader
             {
                 int width, height;
                 byte[] rgbaPixels;
-                if (!TryDecodeBmp(bytes, out width, out height, out rgbaPixels, out diagnostic))
+                if (!TryDecodeBmp(bytes, out width, out height,
+                    out rgbaPixels, out hasTransparency, out diagnostic))
                 {
                     diagnostic = "BMP画像を展開できません: " + relativePath + " (" + diagnostic + ")";
                     return false;
                 }
-                // BI_RGB's reserved fourth byte is not an alpha channel.
-                hasTransparency = false;
                 candidate = new Texture2D(width, height, TextureFormat.RGBA32, true);
                 candidate.LoadRawTextureData(rgbaPixels);
                 candidate.Apply(true, true);
@@ -138,11 +137,13 @@ public static class BveXUnityTextureLoader
 
     private static bool TryDecodeBmp(
         byte[] bytes, out int width, out int height,
-        out byte[] rgbaPixels, out string diagnostic)
+        out byte[] rgbaPixels, out bool hasTransparency,
+        out string diagnostic)
     {
         width = 0;
         height = 0;
         rgbaPixels = null;
+        hasTransparency = false;
         diagnostic = string.Empty;
         if (bytes == null || bytes.Length < 54 ||
             bytes[0] != (byte)'B' || bytes[1] != (byte)'M')
@@ -158,14 +159,89 @@ public static class BveXUnityTextureLoader
         ushort planes = ReadBmpUInt16(bytes, 26);
         ushort bitsPerPixel = ReadBmpUInt16(bytes, 28);
         uint compression = ReadBmpUInt32(bytes, 30);
+        bool useBitfields = compression == 3u || compression == 6u;
         if (dibSize < 40 || 14L + dibSize > bytes.Length ||
             signedWidth <= 0 || signedHeight == 0 ||
             signedHeight == int.MinValue || planes != 1 ||
             (bitsPerPixel != 24 && bitsPerPixel != 32) ||
-            compression != 0)
+            (compression != 0 && !(useBitfields && bitsPerPixel == 32)))
         {
-            diagnostic = "対応するBMPは24/32bit・無圧縮・BITMAPINFOHEADER形式です。";
+            diagnostic = "対応するBMPは24/32bit無圧縮、または32bit BI_BITFIELDS/BI_ALPHABITFIELDS形式です。";
             return false;
+        }
+
+        uint redMask = 0;
+        uint greenMask = 0;
+        uint blueMask = 0;
+        uint alphaMask = 0;
+        long minimumPixelOffset = 14L + dibSize;
+        if (useBitfields)
+        {
+            long maskOffset;
+            if (dibSize == 40)
+            {
+                // BITMAPINFOHEADER stores masks immediately after its header.
+                maskOffset = 54;
+                int maskCount = compression == 6u ? 4 : 3;
+                minimumPixelOffset = Math.Max(minimumPixelOffset,
+                    maskOffset + maskCount * 4L);
+            }
+            else if (dibSize >= 52)
+            {
+                // V2/V3/V4/V5 headers embed RGB masks at the end of
+                // BITMAPINFOHEADER; V3 and later may also contain alpha.
+                maskOffset = 54;
+            }
+            else
+            {
+                diagnostic = "BMPのビットマスクを持つDIBヘッダーサイズが未対応です。";
+                return false;
+            }
+
+            if (maskOffset + 12 > bytes.Length)
+            {
+                diagnostic = "BMPのRGBビットマスクが途中で切れています。";
+                return false;
+            }
+            redMask = ReadBmpUInt32(bytes, (int)maskOffset);
+            greenMask = ReadBmpUInt32(bytes, (int)maskOffset + 4);
+            blueMask = ReadBmpUInt32(bytes, (int)maskOffset + 8);
+
+            if (dibSize >= 56)
+            {
+                alphaMask = ReadBmpUInt32(bytes, (int)maskOffset + 12);
+            }
+            else if (dibSize == 40 && compression == 6u)
+            {
+                alphaMask = ReadBmpUInt32(bytes, (int)maskOffset + 12);
+            }
+            else if (dibSize >= 52 && compression == 6u)
+            {
+                // Some encoders append the fourth mask when using a
+                // 52-byte header that has no embedded alpha-mask field.
+                long externalAlphaOffset = 14L + dibSize;
+                if (externalAlphaOffset + 4 > bytes.Length)
+                {
+                    diagnostic = "BMPのアルファビットマスクが途中で切れています。";
+                    return false;
+                }
+                alphaMask = ReadBmpUInt32(bytes, (int)externalAlphaOffset);
+                minimumPixelOffset = Math.Max(minimumPixelOffset,
+                    externalAlphaOffset + 4);
+            }
+
+            if (!IsValidBmpChannelMask(redMask) ||
+                !IsValidBmpChannelMask(greenMask) ||
+                !IsValidBmpChannelMask(blueMask) ||
+                (alphaMask != 0 && !IsValidBmpChannelMask(alphaMask)) ||
+                (redMask & greenMask) != 0 ||
+                (redMask & blueMask) != 0 ||
+                (greenMask & blueMask) != 0 ||
+                (alphaMask & (redMask | greenMask | blueMask)) != 0)
+            {
+                diagnostic = "BMPのRGB/アルファビットマスクが不正、重複、または非連続です。";
+                return false;
+            }
         }
 
         width = signedWidth;
@@ -178,7 +254,8 @@ public static class BveXUnityTextureLoader
         long bitsPerRow = (long)width * bitsPerPixel;
         long rowStride = ((bitsPerRow + 31L) / 32L) * 4L;
         long requiredBytes = rowStride * height;
-        if (pixelOffset < 14u + dibSize || pixelOffset > (uint)bytes.Length ||
+        if (pixelOffset < minimumPixelOffset ||
+            pixelOffset > (uint)bytes.Length ||
             requiredBytes > bytes.Length - (long)pixelOffset)
         {
             diagnostic = "BMPのピクセルデータが途中で切れています。";
@@ -196,14 +273,46 @@ public static class BveXUnityTextureLoader
             {
                 int pixel = (int)(rowStart + (long)x * bytesPerPixel);
                 int destination = (destinationY * width + x) * 4;
-                rgbaPixels[destination] = bytes[pixel + 2];
-                rgbaPixels[destination + 1] = bytes[pixel + 1];
-                rgbaPixels[destination + 2] = bytes[pixel];
-                // BI_RGB's fourth byte is reserved in common 32-bit BMPs.
-                rgbaPixels[destination + 3] = 255;
+                byte alpha = 255;
+                if (useBitfields)
+                {
+                    uint packed = ReadBmpUInt32(bytes, pixel);
+                    rgbaPixels[destination] = ExtractBmpChannel(packed, redMask);
+                    rgbaPixels[destination + 1] = ExtractBmpChannel(packed, greenMask);
+                    rgbaPixels[destination + 2] = ExtractBmpChannel(packed, blueMask);
+                    if (alphaMask != 0)
+                        alpha = ExtractBmpChannel(packed, alphaMask);
+                }
+                else
+                {
+                    rgbaPixels[destination] = bytes[pixel + 2];
+                    rgbaPixels[destination + 1] = bytes[pixel + 1];
+                    rgbaPixels[destination + 2] = bytes[pixel];
+                    // BI_RGB's fourth byte is reserved in common 32-bit BMPs.
+                }
+                rgbaPixels[destination + 3] = alpha;
+                if (alpha < 255) hasTransparency = true;
             }
         }
         return true;
+    }
+
+    private static bool IsValidBmpChannelMask(uint mask)
+    {
+        if (mask == 0) return false;
+        while ((mask & 1u) == 0u) mask >>= 1;
+        // A contiguous run of set bits has the form 2^n - 1.
+        return (mask & unchecked(mask + 1u)) == 0u;
+    }
+
+    private static byte ExtractBmpChannel(uint packed, uint mask)
+    {
+        if (mask == 0) return 255;
+        int shift = 0;
+        while (((mask >> shift) & 1u) == 0u) shift++;
+        uint maximum = mask >> shift;
+        uint value = (packed & mask) >> shift;
+        return (byte)((value * 255u + maximum / 2u) / maximum);
     }
 
     private static ushort ReadBmpUInt16(byte[] bytes, int offset)
