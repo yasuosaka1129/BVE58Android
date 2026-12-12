@@ -116,6 +116,24 @@ public static class BveStructureModelLoader
         completed(paths, diagnostics);
     }
 
+    private static BveAssetReferenceResult ResolveAssetReference(
+        string sourcePath,
+        string assetPath,
+        ISet<string> availablePaths,
+        IBveScenarioTree scenarioTree,
+        bool resolveAssetsLazily)
+    {
+        if (resolveAssetsLazily)
+        {
+            IBveScenarioSelectiveTree selectiveTree =
+                scenarioTree as IBveScenarioSelectiveTree;
+            return BveAssetReferenceResolver.Resolve(
+                sourcePath, assetPath, selectiveTree);
+        }
+        return BveAssetReferenceResolver.Resolve(
+            sourcePath, assetPath, availablePaths);
+    }
+
     public static HashSet<string> BuildAssetPathIndex(
         IBveScenarioTree scenarioTree, IList<string> diagnostics)
     {
@@ -298,6 +316,13 @@ public static class BveStructureModelLoader
             catalog.KeyToIndex[pair.Key] = pair.Value;
         catalog.Diagnostics.AddRange(sourceCatalog.Diagnostics);
 
+        // A selective SAF tree can resolve only the assets actually
+        // referenced by this route. Avoid a full recursive Scenarios scan on
+        // Android; non-selective adapters retain the shared-index fallback.
+        bool resolveAssetsLazily =
+            indexedPaths == null && scenarioTree is IBveScenarioSelectiveTree;
+        bool resolveAssetsLazily =
+            indexedPaths == null && scenarioTree is IBveScenarioSelectiveTree;
         HashSet<string> availablePaths;
         HashSet<string> indexedHashSet = indexedPaths as HashSet<string>;
         if (indexedHashSet != null &&
@@ -315,11 +340,16 @@ public static class BveStructureModelLoader
             availablePaths = new HashSet<string>(
                 indexedPaths, StringComparer.OrdinalIgnoreCase);
         }
+        else if (resolveAssetsLazily)
+        {
+            availablePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
         else
         {
             availablePaths = BuildAssetPathIndex(scenarioTree, result.Diagnostics);
         }
-        if (availablePaths.Count == 0 && result.Diagnostics.Count > 0 &&
+        if (availablePaths.Count == 0 && !resolveAssetsLazily &&
+            result.Diagnostics.Count > 0 &&
             result.Diagnostics[result.Diagnostics.Count - 1].StartsWith(
                 "Scenarios の素材一覧を取得できません", StringComparison.Ordinal))
             return result;
@@ -348,8 +378,9 @@ public static class BveStructureModelLoader
             {
                 BveStructureListReference listReference = catalog.StructureLists[listIndex];
                 if (listReference == null) continue;
-                BveAssetReferenceResult listAsset = BveAssetReferenceResolver.Resolve(
-                    listReference.SourcePath, listReference.ListPath, availablePaths);
+                BveAssetReferenceResult listAsset = ResolveAssetReference(
+                    listReference.SourcePath, listReference.ListPath,
+                    availablePaths, scenarioTree, resolveAssetsLazily);
                 if (listAsset == null || !listAsset.Exists)
                 {
                     result.Diagnostics.Add("Structure List を見つけられません: " +
@@ -431,8 +462,9 @@ public static class BveStructureModelLoader
                     continue;
                 }
 
-                BveAssetReferenceResult reference = BveAssetReferenceResolver.Resolve(
-                    declaration.SourcePath, declaration.ModelPath, availablePaths);
+                BveAssetReferenceResult reference = ResolveAssetReference(
+                    declaration.SourcePath, declaration.ModelPath,
+                    availablePaths, scenarioTree, resolveAssetsLazily);
                 if (reference == null || !reference.Exists)
                 {
                     result.Diagnostics.Add("Structure.Load(" + pair.Key +
@@ -563,10 +595,11 @@ public static class BveStructureModelLoader
                                 continue;
 
                             BveAssetReferenceResult textureReference =
-                                BveAssetReferenceResolver.Resolve(
+                                ResolveAssetReference(
                                     reference.ResolvedPath,
                                     sourceMaterial.TextureFilename,
-                                    availablePaths);
+                                    availablePaths, scenarioTree,
+                                    resolveAssetsLazily);
                             if (textureReference == null || !textureReference.Exists)
                             {
                                 if (!texturesPreloaded)
@@ -771,6 +804,8 @@ public static class BveStructureModelLoader
         else if (indexedPaths != null)
             availablePaths = new HashSet<string>(
                 indexedPaths, StringComparer.OrdinalIgnoreCase);
+        else if (resolveAssetsLazily)
+            availablePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         else
             availablePaths = BuildAssetPathIndex(scenarioTree, result.Diagnostics);
 
@@ -799,8 +834,9 @@ public static class BveStructureModelLoader
             {
                 BveStructureListReference listReference = sourceCatalog.StructureLists[listIndex];
                 if (listReference == null) continue;
-                BveAssetReferenceResult listAsset = BveAssetReferenceResolver.Resolve(
-                    listReference.SourcePath, listReference.ListPath, availablePaths);
+                BveAssetReferenceResult listAsset = ResolveAssetReference(
+                    listReference.SourcePath, listReference.ListPath,
+                    availablePaths, scenarioTree, resolveAssetsLazily);
                 if (listAsset == null || !listAsset.Exists)
                 {
                     result.Diagnostics.Add("Structure List を見つけられません: " +
@@ -894,8 +930,9 @@ public static class BveStructureModelLoader
                 if (item != null)
                 {
                     BveAssetReferenceResult modelReference =
-                        BveAssetReferenceResolver.Resolve(
-                            item.SourcePath, item.ModelPath, availablePaths);
+                        ResolveAssetReference(
+                            item.SourcePath, item.ModelPath,
+                            availablePaths, scenarioTree, resolveAssetsLazily);
                     if (modelReference != null && modelReference.Exists)
                     {
                         resolvedModelPath = modelReference.ResolvedPath;
@@ -1020,10 +1057,11 @@ public static class BveStructureModelLoader
                                 continue;
 
                             BveAssetReferenceResult textureReference =
-                                BveAssetReferenceResolver.Resolve(
+                                ResolveAssetReference(
                                     resolvedModelPath,
                                     sourceMaterial.TextureFilename,
-                                    availablePaths);
+                                    availablePaths, scenarioTree,
+                                    resolveAssetsLazily);
                             if (textureReference == null || !textureReference.Exists)
                             {
                                 string missingKey = resolvedModelPath + "\\n" +
