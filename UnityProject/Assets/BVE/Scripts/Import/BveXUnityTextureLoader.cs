@@ -404,13 +404,16 @@ public static class BveXUnityTextureLoader
         ushort bitsPerPixel = ReadBmpUInt16(bytes, 28);
         uint compression = ReadBmpUInt32(bytes, 30);
         bool useBitfields = compression == 3u || compression == 6u;
+        bool useRgb555 = bitsPerPixel == 16 && compression == 0u;
+        bool useMasks = useBitfields || useRgb555;
         if (dibSize < 40 || 14L + dibSize > bytes.Length ||
             signedWidth <= 0 || signedHeight == 0 ||
             signedHeight == int.MinValue || planes != 1 ||
-            (bitsPerPixel != 24 && bitsPerPixel != 32) ||
-            (compression != 0 && !(useBitfields && bitsPerPixel == 32)))
+            (bitsPerPixel != 16 && bitsPerPixel != 24 && bitsPerPixel != 32) ||
+            (compression != 0 && !(useBitfields &&
+                (bitsPerPixel == 16 || bitsPerPixel == 32))))
         {
-            diagnostic = "対応するBMPは24/32bit無圧縮、または32bit BI_BITFIELDS/BI_ALPHABITFIELDS形式です。";
+            diagnostic = "対応するBMPは16bit RGB555/ビットフィールド、24/32bit無圧縮、または16/32bit BI_BITFIELDS/BI_ALPHABITFIELDS形式です。";
             return false;
         }
 
@@ -419,6 +422,14 @@ public static class BveXUnityTextureLoader
         uint blueMask = 0;
         uint alphaMask = 0;
         long minimumPixelOffset = 14L + dibSize;
+        if (useRgb555)
+        {
+            // BI_RGB 16-bit pixels are conventionally 5-5-5 with the high
+            // bit unused. Treat that bit as reserved, never as alpha.
+            redMask = 0x7c00u;
+            greenMask = 0x03e0u;
+            blueMask = 0x001fu;
+        }
         if (useBitfields)
         {
             long maskOffset;
@@ -519,9 +530,11 @@ public static class BveXUnityTextureLoader
                 int pixel = (int)(rowStart + (long)x * bytesPerPixel);
                 int destination = (destinationY * width + x) * 4;
                 byte alpha = 255;
-                if (useBitfields)
+                if (useMasks)
                 {
-                    uint packed = ReadBmpUInt32(bytes, pixel);
+                    uint packed = bitsPerPixel == 16
+                        ? ReadBmpUInt16(bytes, pixel)
+                        : ReadBmpUInt32(bytes, pixel);
                     rgbaPixels[destination] = ExtractBmpChannel(packed, redMask);
                     rgbaPixels[destination + 1] = ExtractBmpChannel(packed, greenMask);
                     rgbaPixels[destination + 2] = ExtractBmpChannel(packed, blueMask);
