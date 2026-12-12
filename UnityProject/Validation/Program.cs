@@ -2820,6 +2820,26 @@ internal static class Program
             mirroredFrameModel.Meshes[0].Triangles[0][2] == 1,
             "negative determinant FrameTransformMatrix did not reverse mesh and normal winding");
 
+        string animationFixture =
+            "xof 0303txt 0032\\n" +
+            "Frame RootBone { FrameTransformMatrix { " +
+            "1;0;0;0; 0;1;0;0; 0;0;1;0; 0;0;0;1;; } } " +
+            "AnimationSet Walk { Animation { { RootBone } " +
+            "AnimationKey { 0; 2; " +
+            "0; 4; 1,0,0,0;; 10; 4; 0.7071068,0,0.7071068,0;;; } } }";
+        BveXModel animationModel = BveXModelParser.Parse(animationFixture);
+        Assert(animationModel.IsValid && animationModel.Frames.Count == 1 &&
+            animationModel.AnimationSets.Count == 1 &&
+            animationModel.AnimationSets[0].Name == "Walk" &&
+            animationModel.AnimationSets[0].Tracks.Count == 1 &&
+            animationModel.AnimationSets[0].Tracks[0].FrameName == "RootBone" &&
+            animationModel.AnimationSets[0].Tracks[0].KeyType == 0 &&
+            animationModel.AnimationSets[0].Tracks[0].Keys.Count == 2 &&
+            animationModel.AnimationSets[0].Tracks[0].Keys[1].Time == 10 &&
+            Math.Abs(animationModel.AnimationSets[0].Tracks[0].Keys[1].Values[0] -
+                0.7071068f) < 1e-6,
+            "DirectX AnimationSet frame binding or quaternion keys were not retained");
+
         string malformedFrameFixture =
             "xof 0303txt 0032\nFrame Broken { " +
             "FrameTransformMatrix { 1;0;0;0; 0;1;0;0; 0;0;1;0; 0;0;0;; } " +
