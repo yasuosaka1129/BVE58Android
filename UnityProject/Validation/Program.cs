@@ -2001,6 +2001,32 @@ internal static class Program
         return bytes;
     }
 
+    private static byte[] CreatePngHeaderFixture(byte colourType, bool includeTransparencyChunk)
+    {
+        byte[] bytes = new byte[includeTransparencyChunk ? 46 : 33];
+        byte[] signature = { 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a };
+        Buffer.BlockCopy(signature, 0, bytes, 0, signature.Length);
+        bytes[11] = 13; // IHDR data length
+        bytes[12] = (byte)'I';
+        bytes[13] = (byte)'H';
+        bytes[14] = (byte)'D';
+        bytes[15] = (byte)'R';
+        bytes[19] = 1; // Width = 1
+        bytes[23] = 1; // Height = 1
+        bytes[24] = 8; // Bit depth
+        bytes[25] = colourType;
+        if (includeTransparencyChunk)
+        {
+            bytes[36] = 1; // tRNS data length
+            bytes[37] = (byte)'t';
+            bytes[38] = (byte)'R';
+            bytes[39] = (byte)'N';
+            bytes[40] = (byte)'S';
+            bytes[41] = 0;
+        }
+        return bytes;
+    }
+
     private static void TestXUnityTextureLoader()
     {
         UnityEngine.Texture2D texture;
@@ -2020,6 +2046,22 @@ internal static class Program
             "Textures/platform.jpeg", new byte[] { 4, 5, 6 },
             out texture, out diagnostic),
             "JPEG texture was not accepted by the texture loader");
+
+        byte[] alphaPng = CreatePngHeaderFixture(6, false);
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/rgba.png", alphaPng,
+            out texture, out hasTransparency, out diagnostic) && hasTransparency,
+            "PNG RGBA alpha channel was not detected");
+        byte[] indexedTransparentPng = CreatePngHeaderFixture(3, true);
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/indexed-trns.png", indexedTransparentPng,
+            out texture, out hasTransparency, out diagnostic) && hasTransparency,
+            "PNG indexed-colour tRNS transparency was not detected");
+        byte[] opaquePng = CreatePngHeaderFixture(2, false);
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/rgb.png", opaquePng,
+            out texture, out hasTransparency, out diagnostic) && !hasTransparency,
+            "opaque RGB PNG was incorrectly marked as transparent");
 
         byte[] bmpFixture = CreateBmpFixture();
         Assert(BveXUnityTextureLoader.TryLoad(
