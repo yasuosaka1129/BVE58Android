@@ -5671,6 +5671,48 @@ internal static class Program
             diagnostic.Contains("span"),
             "BVE Structure span larger than the available route geometry was not rejected");
 
+        // A tight circular curve can have a valid symmetric chord even
+        // when the chord distance at halfArc == span has already decreased.
+        // The placement must search the interior chord maximum rather than
+        // falling back to a one-sided direction or rejecting the structure.
+        var tightCurveGeometry = new BveTrackRailGeometry { RailIndex = 9 };
+        const double tightCurveRadius = 10.0;
+        for (int sampleIndex = 0; sampleIndex <= 60; sampleIndex++)
+        {
+            double distance = sampleIndex;
+            double angle = (distance - 30.0) / tightCurveRadius;
+            tightCurveGeometry.Samples.Add(new BveRailSample
+            {
+                TrackPosition = distance,
+                Position = new BveRouteVector3(
+                    tightCurveRadius * (1.0 - Math.Cos(angle)),
+                    0.0,
+                    tightCurveRadius * Math.Sin(angle)),
+                Tangent = new BveRouteVector3(
+                    Math.Sin(angle), 0.0, Math.Cos(angle)),
+                Normal = new BveRouteVector3(0.0, 1.0, 0.0),
+                Binormal = new BveRouteVector3(
+                    Math.Cos(angle), 0.0, -Math.Sin(angle)),
+                Gauge = 1.435,
+                Gradient = 0.0,
+                CantAngle = 0.0
+            });
+        }
+        var tightCurvePlacement = new BveStructurePlacement
+        {
+            TrackPosition = 30.0,
+            HasBveOrientation = true,
+            Tilt = 0,
+            Span = 20.0
+        };
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+                tightCurveGeometry, tightCurvePlacement,
+                out position, out forward, out up, out diagnostic) &&
+            Math.Abs(forward.X) < 1e-4 &&
+            Math.Abs(forward.Z - 1.0) < 1e-4,
+            "Structure.Put rejected a valid centered chord at the tight-curve diameter: " +
+            diagnostic);
+
         placement.TrackPosition = 120.0;
         Assert(!BveStructurePlacementTransform.TryEvaluate(
             geometry, placement, out position, out forward, out up, out diagnostic) &&
