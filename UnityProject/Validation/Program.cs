@@ -3471,6 +3471,9 @@ internal static class Program
                 cellRadius + 191f),
             "spatial LOD cell active shell did not include its full cube radius");
 
+        Assert(BveDistanceLodController.SpatialCellSearchRadiusInCells == 3,
+            "spatial LOD neighbourhood search radius changed without a matching coverage test");
+
         var manager = new BveDistanceLodController();
         var target = new UnityEngine.Transform();
         var renderer = new UnityEngine.MeshRenderer
