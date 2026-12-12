@@ -889,6 +889,7 @@ public static class BveStructurePlacementSceneBuilder
             return false;
         }
         Vector3[] vertices = sourceMesh.vertices;
+        Color[] sourceColors = sourceMesh.colors;
         if (vertices == null || vertices.Length == 0)
         {
             diagnostic = "PutBetween 対象 Mesh に頂点がありません。";
@@ -942,6 +943,11 @@ public static class BveStructurePlacementSceneBuilder
         deformedMesh.name = sourceMesh.name + " (PutBetween)";
         deformedMesh.vertices = transformed;
         deformedMesh.uv = sourceMesh.uv;
+        // PutBetween changes only vertex positions. Keep the source colour
+        // data attached to the same vertex indices so platform/bridge decals,
+        // painted markings and alpha gradients survive the deformation.
+        if (sourceColors != null && sourceColors.Length == vertices.Length)
+            deformedMesh.colors = sourceColors;
         deformedMesh.subMeshCount = sourceMesh.subMeshCount;
         for (int subMesh = 0; subMesh < sourceMesh.subMeshCount; subMesh++)
             deformedMesh.SetTriangles(sourceMesh.GetTriangles(subMesh), subMesh, false);
