@@ -3683,7 +3683,7 @@ internal static class Program
         BveStationListDocument overnight = BveStationListParser.Parse(
             "Stations/overnight.txt",
             "BveTs Station List 2.00:UTF-8\n" +
-            "NextDay,翌日,24:02:00,24:04:00,0,24:00:00,,,,,,,,\n");
+            "NextDay,翌日,24:02:00,24:04:00,0,24:00:00,,,,,,,\n");
         Assert(overnight.Stations.Count == 1 &&
             overnight.Diagnostics.Count == 0 &&
             overnight.ByKey["NextDay"].HasArrivalTime &&
