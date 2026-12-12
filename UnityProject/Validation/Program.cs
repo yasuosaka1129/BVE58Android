@@ -5080,6 +5080,13 @@ internal static class Program
             new UnityEngine.Vector3(-1.0f, 1.0f, 0.0f),
             new UnityEngine.Vector3( 1.0f, 1.0f, 0.0f)
         };
+        sourceMesh.colors = new[]
+        {
+            new UnityEngine.Color(1f, 0f, 0f, 1f),
+            new UnityEngine.Color(0f, 1f, 0f, 0.75f),
+            new UnityEngine.Color(0f, 0f, 1f, 1f),
+            new UnityEngine.Color(1f, 1f, 1f, 0.5f)
+        };
         template.AddComponent<UnityEngine.MeshFilter>().sharedMesh = sourceMesh;
         UnityEngine.Material sourceMaterial =
             new UnityEngine.Material(UnityEngine.Shader.Find("Standard"));
@@ -5170,6 +5177,11 @@ internal static class Program
             Math.Abs(betweenFlag1.sharedMesh.vertices[1].x - 4.0f) < 1e-5 &&
             Math.Abs(betweenFlag1.sharedMesh.vertices[1].y) < 1e-5,
             "PutBetween flag=1 did not restrict deformation to the horizontal direction");
+        Assert(betweenFlag0.sharedMesh.colors.Length == sourceMesh.colors.Length &&
+            Math.Abs(betweenFlag0.sharedMesh.colors[1].g - 1f) < 1e-6 &&
+            Math.Abs(betweenFlag0.sharedMesh.colors[1].a - 0.75f) < 1e-6 &&
+            Math.Abs(betweenFlag0.sharedMesh.colors[3].a - 0.5f) < 1e-6,
+            "PutBetween mesh deformation lost source per-vertex RGBA colors");
         // Exercise the complete route-command -> Repeater expansion ->
         // structure-key resolution -> rail pose -> Unity mesh placement path.
         source.StructureKeyToIndex["RepeaterA"] = 3;
