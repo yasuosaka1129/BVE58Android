@@ -1089,11 +1089,25 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 return false;
             }
         }
-        else if (key == "kmph" || key == "mph")
+        else if (key == "kmph" || key == "mph" ||
+            key == "ms" || key == "acc")
         {
-            if (!TryGetPanelMotionSubjectValue(
-                key, controller.MotionState.SpeedMps, out baseValue))
+            if (controller == null || controller.MotionState == null)
+            {
+                RecordUnavailablePanelSubject(key);
                 return false;
+            }
+            // At the start of a run no physics step has completed yet. The
+            // train is stationary, so the initial acceleration is zero.
+            double acceleration = controller.HasMotionTelemetry
+                ? controller.LongitudinalAccelerationMps2 : 0.0;
+            if (!TryGetPanelMotionSubjectValue(
+                key, controller.MotionState.SpeedMps,
+                acceleration, true, out baseValue))
+            {
+                RecordUnavailablePanelSubject(key);
+                return false;
+            }
         }
         else if (key == "hour" || key == "min" || key == "sec")
         {
@@ -1133,6 +1147,14 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     internal static bool TryGetPanelMotionSubjectValue(
         string subject, double speedMps, out double value)
     {
+        return TryGetPanelMotionSubjectValue(
+            subject, speedMps, 0.0, false, out value);
+    }
+
+    internal static bool TryGetPanelMotionSubjectValue(
+        string subject, double speedMps, double accelerationMps2,
+        bool hasAccelerationTelemetry, out double value)
+    {
         value = 0.0;
         if (double.IsNaN(speedMps) || double.IsInfinity(speedMps))
             return false;
@@ -1140,6 +1162,15 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         string key = (subject ?? string.Empty).Trim().ToLowerInvariant();
         if (key == "kmph") value = Math.Abs(speedMps) * 3.6;
         else if (key == "mph") value = MetersPerSecondToMilesPerHour(speedMps);
+        else if (key == "ms") value = Math.Abs(speedMps);
+        else if (key == "acc")
+        {
+            if (!hasAccelerationTelemetry ||
+                double.IsNaN(accelerationMps2) ||
+                double.IsInfinity(accelerationMps2))
+                return false;
+            value = accelerationMps2;
+        }
         else return false;
         return !double.IsNaN(value) && !double.IsInfinity(value);
     }
@@ -1238,8 +1269,17 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (digit < 0 || digit > 9 || double.IsNaN(baseValue) ||
             double.IsInfinity(baseValue))
             return 0.0;
+
+        double absoluteValue = Math.Abs(baseValue);
         double divisor = Math.Pow(10.0, digit);
-        return Math.Floor(Math.Abs(baseValue) / divisor) % 10.0;
+        double exclusiveUpperLimit = divisor * 10.0;
+        // BVE's d0..d9 suffix returns the special frame value 10 when the
+        // requested digit does not exist in the displayed integer value.
+        // This lets DigitalNumber assets show a blank/overflow frame rather
+        // than wrapping a three-digit speed into a misleading one-digit value.
+        if (absoluteValue >= exclusiveUpperLimit)
+            return 10.0;
+        return Math.Floor(absoluteValue / divisor) % 10.0;
     }
 
     internal static string BuildPanelTextureKey(string path, string transparentColor)
