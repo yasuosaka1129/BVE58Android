@@ -36,6 +36,31 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public BveRouteSafetyEventDispatcher RouteSafetyEventDispatcher { get; private set; }
     public BveRouteSignalRuntime RouteSignalRuntime { get; private set; }
     public BveSignalSceneController SignalSceneController { get; private set; }
+    public BveStationStopRuntime StationStopRuntime { get; private set; }
+    public BveRouteTimetableStop NextStationStop
+    {
+        get { return StationStopRuntime == null ? null : StationStopRuntime.NextStop; }
+    }
+    public double DistanceToNextStationStopMeters
+    {
+        get { return StationStopRuntime == null ? 0.0 : StationStopRuntime.DistanceToNextStopMeters; }
+    }
+    public bool IsWithinStationStopTolerance
+    {
+        get { return StationStopRuntime != null && StationStopRuntime.IsWithinStopTolerance; }
+    }
+    public bool IsStoppedAtStation
+    {
+        get { return StationStopRuntime != null && StationStopRuntime.IsStoppedAtStop; }
+    }
+    public double RemainingStationDwellSeconds
+    {
+        get { return StationStopRuntime == null ? 0.0 : StationStopRuntime.RemainingDwellSeconds; }
+    }
+    public bool CanDepartStation
+    {
+        get { return StationStopRuntime != null && StationStopRuntime.CanDepart; }
+    }
     private int lastAppliedSignalStateRevision = int.MinValue;
     public BveVehicleStepControlState PowerStepState { get; private set; }
     public BveVehicleStepControlState BrakeStepState { get; private set; }
@@ -407,6 +432,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         AtsRuntime = new BveAtsRuntime();
         RouteSignalRuntime = null;
         SignalSceneController = null;
+        StationStopRuntime = null;
         lastAppliedSignalStateRevision = int.MinValue;
         AudioRuntime = vehicleObject.GetComponent<BVE.Unity.BveVehicleAudioRuntime>();
         AirBrakeConfiguration = null;
@@ -642,6 +668,22 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         }
     }
 
+    public void ConfigureStationStops(
+        IList<BveRouteTimetableStop> stationStops)
+    {
+        if (stationStops == null || stationStops.Count == 0)
+        {
+            StationStopRuntime = null;
+            return;
+        }
+        var runtime = new BveStationStopRuntime();
+        runtime.Configure(stationStops);
+        StationStopRuntime = runtime;
+        if (CurrentPose != null && MotionState != null)
+            StationStopRuntime.Update(CurrentPose.TrackPosition,
+                LastTravelDirection, MotionState.SpeedMps, 0.0);
+    }
+
     public bool SetAtsSpeedPattern(double targetSpeedKph, double distanceMeters)
     {
         if (AtsRuntime == null) AtsRuntime = new BveAtsRuntime();
@@ -818,6 +860,10 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         HasMotionTelemetry = true;
         MotionState = nextState;
         CurrentPose = nextPose;
+        if (StationStopRuntime != null)
+            StationStopRuntime.Update(
+                nextPose.TrackPosition, LastTravelDirection,
+                nextState.SpeedMps, deltaTimeSeconds);
         double lateralAcceleration = EstimateLateralAcceleration(
             nextPose.TrackPosition, nextState.SpeedMps, LastTravelDirection);
         for (int i = 0; i < passengerRuntimes.Count; i++)
