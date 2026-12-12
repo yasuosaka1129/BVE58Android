@@ -2545,6 +2545,9 @@ internal static class Program
             "MeshNormals { 4; 0;0;1;, 0;0;1;, 0;0;1;, 0;0;1;; " +
             "1; 4; 0,1,2,3;; } " +
             "MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; } " +
+            "MeshVertexColors { 4; " +
+            "0; 1;0;0;1;; 1; 0;1;0;1;; " +
+            "2; 0;0;1;1;; 3; 1;1;1;0.5;; } " +
             "MeshMaterialList { 1; 1; 0;; " +
             "Material PlatformMat { 1;1;1;1;; 16; 0;0;0;; 0;0;0;; " +
             "TextureFilename { \"platform.dds\"; } } } }";
@@ -2560,6 +2563,13 @@ internal static class Program
             built.Mesh.Vertices.Count == 4 &&
             built.Mesh.Uvs.Count == 4,
             "Unity mesh lost vertex or UV data");
+        Assert(built.Mesh.Colors.Count == 4 &&
+            built.Mesh.Colors[0].r > 0.99f &&
+            built.Mesh.Colors[0].g < 0.01f &&
+            built.Mesh.Colors[1].g > 0.99f &&
+            built.Mesh.Colors[2].b > 0.99f &&
+            Math.Abs(built.Mesh.Colors[3].a - 0.5f) < 1e-6,
+            "Unity mesh did not preserve indexed .x vertex RGBA colors");
         Assert(Math.Abs(built.Mesh.Uvs[0].x - 0f) < 1e-6 &&
             Math.Abs(built.Mesh.Uvs[0].y - 0f) < 1e-6 &&
             Math.Abs(built.Mesh.Uvs[1].x - 1f) < 1e-6 &&
