@@ -139,3 +139,13 @@ A source-validation project compiles every C# script against a small set of Unit
 - Added a regression fixture with a 30-degree bank, a vertical/lateral rail separation, and a 3m longitudinal offset. It verifies both flag modes against local-axis expected coordinates.
 - Source validation passed on commit `e355e62c27b744cb656287fc7cd0ce2222c8d767` (GitHub Actions run `48921772851`): Unity C# source compilation/smoke tests, Android-conditional/JNI-stub compilation, and SAF packaging validation.
 - **Still unverified:** rendered result in Unity 6000.0.32f1 and on Android hardware, and full route-corpus compatibility of all BVE Structure/Repeater commands.
+
+ 
+## 2026-12-12 scenery LOD spatial-cell update
+
+- Reworked `BveDistanceLodController` to bucket static scenery renderers into 128m spatial cells. Each cell receives one initial visibility pass; subsequent ticks process only cells currently inside the active LOD shell and a bounded 7×7×7 neighbourhood around the camera. Distant route cells are no longer enumerated on every LOD tick.
+- Kept the existing per-renderer distance checks, Near/Middle/Far levels, shadow changes, and hysteresis thresholds. A conservative half-cell-diagonal margin is included in the cell activation/re-entry test so a renderer close to a boundary is not hidden early.
+- Added periodic cleanup for destroyed renderers/cells and restoration of the authored enabled/shadow state when the LOD manager is disabled.
+- Added tests for negative-coordinate cell flooring, the conservative activation/re-entry radius, initial/final cell processing, and the bounded neighbourhood radius.
+- Unity C# compilation/smoke tests, Android-conditional source/JNI-stub compilation and SAF packaging validation passed on commit `e9ad143ee6aaf5923f9ca3d92f84bbe2dc5062ac` (GitHub Actions run `48926733884`).
+- **Performance verification remains outstanding:** no Unity Editor profiling or Android-device frame-time/GC benchmark has been run. The optimisation assumes placed route scenery is static after registration; moving renderers would need to be re-bucketed. This change does not replace source model LOD with lower-detail meshes; it applies visibility and shadow LOD.
