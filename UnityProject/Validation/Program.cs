@@ -3535,8 +3535,8 @@ internal static class Program
 
         BveRouteDocument extendedHours = BveRouteTextParser.Parse(
             "timetable-extended-hours.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Station(0).ArrivalTime(24:02:00).DepartureTime(24:04:00)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Station(0).ArrivalTime(24:02:00).DepartureTime(24:04:00)\n");
         BveRouteTimetable extendedHoursTimetable =
             BveRouteTimetableParser.Parse(extendedHours);
         Assert(extendedHoursTimetable.Stops.Count == 1 &&
@@ -3551,8 +3551,8 @@ internal static class Program
 
         BveRouteDocument decimalExtendedHours = BveRouteTextParser.Parse(
             "timetable-decimal-extended-hours.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Station(0).ArrivalTime(25.5).DepartureTime(25.75)\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Station(0).ArrivalTime(25.5).DepartureTime(25.75)\n");
         BveRouteTimetable decimalExtendedHoursTimetable =
             BveRouteTimetableParser.Parse(decimalExtendedHours);
         Assert(decimalExtendedHoursTimetable.Stops.Count == 1 &&
@@ -3682,8 +3682,8 @@ internal static class Program
 
         BveStationListDocument overnight = BveStationListParser.Parse(
             "Stations/overnight.txt",
-            "BveTs Station List 2.00:UTF-8\\n" +
-            "NextDay,翌日,24:02:00,24:04:00,0,24:00:00,,,,,,,,\\n");
+            "BveTs Station List 2.00:UTF-8\n" +
+            "NextDay,翌日,24:02:00,24:04:00,0,24:00:00,,,,,,,,\n");
         Assert(overnight.Stations.Count == 1 &&
             overnight.Diagnostics.Count == 0 &&
             overnight.ByKey["NextDay"].HasArrivalTime &&
