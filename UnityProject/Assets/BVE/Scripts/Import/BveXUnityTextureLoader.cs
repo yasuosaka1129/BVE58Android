@@ -439,7 +439,7 @@ public static class BveXUnityTextureLoader
                 diagnostic = "BMPの8bitカラーパレットが不足、またはピクセル位置より後ろにあります。";
                 return false;
             }
-            palette = new uint[paletteCount];
+            palette = new uint[(int)paletteCount];
             for (int paletteIndex = 0; paletteIndex < palette.Length; paletteIndex++)
             {
                 int entry = (int)minimumPixelOffset + paletteIndex * 4;
@@ -564,7 +564,7 @@ public static class BveXUnityTextureLoader
                 if (useIndexed8)
                 {
                     uint paletteIndex = bytes[pixel];
-                    if (paletteIndex >= palette.Length)
+                    if (paletteIndex >= (uint)palette.Length)
                     {
                         diagnostic = "BMPのピクセルが範囲外のパレット番号を参照しています。";
                         rgbaPixels = null;
