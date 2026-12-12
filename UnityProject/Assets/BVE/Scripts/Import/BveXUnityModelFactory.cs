@@ -1,19 +1,25 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
 public sealed class BveXUnityModelResult
 {
     public GameObject GameObject;
+    // Mesh remains the first mesh for backwards compatibility with callers
+    // that import a single-mesh asset.
     public Mesh Mesh;
+    public List<Mesh> Meshes = new List<Mesh>();
     public List<Material> Materials = new List<Material>();
     public List<string> Diagnostics = new List<string>();
     public bool IsValid;
 }
 
 /// <summary>
-/// Creates a renderable Unity GameObject from one parsed text-.x Mesh.
-/// Route-relative placement and texture loading are intentionally handled by
-/// later stages; this factory only connects validated mesh and diffuse material data.
+/// Creates renderable Unity objects from parsed DirectX .x meshes.
+/// The parser currently bakes each Frame's accumulated transform into its
+/// mesh vertices. Frame GameObjects created here therefore preserve the
+/// source hierarchy as identity grouping nodes; applying Frame transforms
+/// again would incorrectly double-transform the geometry.
 /// </summary>
 public static class BveXUnityModelFactory
 {
@@ -34,7 +40,7 @@ public static class BveXUnityModelFactory
         if (!meshResult.IsValid || meshResult.Mesh == null)
             return result;
 
-        List<Material> materials;
+        List<Material> materials = null;
         List<string> materialDiagnostics;
         if (!BveXUnityMaterialBuilder.TryBuild(
             source, resolvedTextures, out materials, out materialDiagnostics))
@@ -57,11 +63,12 @@ public static class BveXUnityModelFactory
 
             result.GameObject = instance;
             result.Mesh = meshResult.Mesh;
+            result.Meshes.Add(meshResult.Mesh);
             result.Materials.AddRange(materials);
             result.IsValid = true;
             return result;
         }
-        catch (System.Exception ex)
+        catch (Exception ex)
         {
             if (instance != null) UnityEngine.Object.Destroy(instance);
             UnityEngine.Object.Destroy(meshResult.Mesh);
@@ -71,5 +78,137 @@ public static class BveXUnityModelFactory
             result.Diagnostics.Add("Unityモデルオブジェクトを生成できません: " + ex.Message);
             return result;
         }
+    }
+
+    /// <summary>
+    /// Builds every Mesh in a parsed .x model under its original Frame path.
+    /// Geometry is already in model space because BveXModelParser applies the
+    /// accumulated FrameTransformMatrix during parsing.
+    /// </summary>
+    public static BveXUnityModelResult Create(
+        BveXModel source,
+        string objectName,
+        IDictionary<BveXMaterial, Texture2D> resolvedTextures)
+    {
+        var result = new BveXUnityModelResult();
+        if (source == null || !source.IsValid || source.Meshes == null ||
+            source.Meshes.Count == 0)
+        {
+            result.Diagnostics.Add("有効な .x モデルまたはMeshがありません。");
+            return result;
+        }
+
+        GameObject root = null;
+        var frameObjects = new Dictionary<string, GameObject>(
+            StringComparer.Ordinal);
+        try
+        {
+            root = new GameObject(string.IsNullOrEmpty(objectName)
+                ? "BVE .x Model" : objectName);
+
+            // Parser order is parent-before-child. Frame nodes intentionally
+            // remain identity transforms: mesh vertices already include the
+            // full source Frame transform.
+            if (source.Frames != null)
+            {
+                for (int i = 0; i < source.Frames.Count; i++)
+                {
+                    BveXFrame frame = source.Frames[i];
+                    if (frame == null || string.IsNullOrEmpty(frame.Name))
+                    {
+                        result.Diagnostics.Add("名前のないFrameをスキップしました。");
+                        continue;
+                    }
+                    string framePath = string.IsNullOrEmpty(frame.ParentName)
+                        ? frame.Name : frame.ParentName + "/" + frame.Name;
+                    if (frameObjects.ContainsKey(framePath))
+                    {
+                        result.Diagnostics.Add("Frameパスが重複しています: " + framePath);
+                        UnityEngine.Object.Destroy(root);
+                        return result;
+                    }
+
+                    GameObject frameObject = new GameObject(frame.Name);
+                    GameObject parentObject = root;
+                    if (!string.IsNullOrEmpty(frame.ParentName))
+                    {
+                        if (!frameObjects.TryGetValue(
+                            frame.ParentName, out parentObject))
+                        {
+                            result.Diagnostics.Add("親Frameが見つかりません: " +
+                                frame.ParentName);
+                            UnityEngine.Object.Destroy(frameObject);
+                            UnityEngine.Object.Destroy(root);
+                            return result;
+                        }
+                    }
+                    frameObject.transform.SetParent(
+                        parentObject.transform, false);
+                    frameObjects.Add(framePath, frameObject);
+                }
+            }
+
+            for (int i = 0; i < source.Meshes.Count; i++)
+            {
+                BveXMesh sourceMesh = source.Meshes[i];
+                if (sourceMesh == null)
+                {
+                    result.Diagnostics.Add("Mesh " + i + " がnullです。");
+                    UnityEngine.Object.Destroy(root);
+                    return result;
+                }
+
+                BveXUnityModelResult meshObject = Create(
+                    sourceMesh,
+                    string.IsNullOrEmpty(sourceMesh.Name)
+                        ? "Mesh " + i : sourceMesh.Name,
+                    resolvedTextures);
+                result.Diagnostics.AddRange(meshObject.Diagnostics);
+                if (!meshObject.IsValid || meshObject.GameObject == null)
+                {
+                    UnityEngine.Object.Destroy(root);
+                    return result;
+                }
+
+                GameObject parent = root;
+                if (!string.IsNullOrEmpty(sourceMesh.FramePath) &&
+                    !frameObjects.TryGetValue(sourceMesh.FramePath, out parent))
+                {
+                    result.Diagnostics.Add("Meshの所属Frameが見つかりません: " +
+                        sourceMesh.FramePath);
+                    UnityEngine.Object.Destroy(meshObject.GameObject);
+                    UnityEngine.Object.Destroy(root);
+                    return result;
+                }
+
+                meshObject.GameObject.transform.SetParent(
+                    parent.transform, false);
+                result.Meshes.AddRange(meshObject.Meshes);
+                result.Materials.AddRange(meshObject.Materials);
+            }
+
+            result.GameObject = root;
+            result.Mesh = result.Meshes.Count > 0 ? result.Meshes[0] : null;
+            result.IsValid = result.Meshes.Count == source.Meshes.Count;
+            if (!result.IsValid)
+            {
+                result.Diagnostics.Add("全MeshをUnityモデルに接続できませんでした。");
+                UnityEngine.Object.Destroy(root);
+            }
+            return result;
+        }
+        catch (Exception ex)
+        {
+            if (root != null) UnityEngine.Object.Destroy(root);
+            result.Diagnostics.Add("複数Meshモデルを生成できません: " + ex.Message);
+            return result;
+        }
+    }
+
+    public static BveXUnityModelResult Create(
+        BveXModel source,
+        string objectName)
+    {
+        return Create(source, objectName, null);
     }
 }
