@@ -3678,7 +3678,7 @@ internal static class Program
         BveRouteDocument invalidRoute = BveRouteTextParser.Parse(
             "Routes/invalid.map",
             "BveTs Map 2.02:utf-8\n" +
-            "0; .Station['Missing'].Put(0, -1, 1)\n" +
+            "0; .Station['Missing'].Put(1, -1, 1)\n" +
             "10; .Station['BadDoor'].Put(0, -1, 1)\n");
         BveStationPlacementCatalog invalidPlacements =
             BveStationPlacementParser.ParseDocument(invalidRoute);
