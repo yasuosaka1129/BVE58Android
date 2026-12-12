@@ -5,9 +5,9 @@ using UnityEngine.Rendering;
 
 /// <summary>
 /// Centralized distance-based visibility and shadow LOD for placed scenery.
-/// One manager services all registered renderers, avoiding one Update callback
-/// per scenery object. Near objects retain original settings, middle-distance
-/// objects stop casting/receiving shadows, and far objects are culled.
+/// A spatial grid limits per-renderer distance checks to cells near the
+/// camera, so long routes do not scan every scenery renderer every update.
+/// Individual renderer distances and the original LOD hysteresis are retained.
 /// </summary>
 public sealed class BveDistanceLodController : MonoBehaviour
 {
@@ -25,6 +25,12 @@ public sealed class BveDistanceLodController : MonoBehaviour
     private const float FarEnterDistance = 190f;
     private const float FarExitDistance = 170f;
     private const float UpdateInterval = 0.2f;
+    private const float SpatialCellSize = 128f;
+    // A sphere enclosing every point in a 128m cube. If the cell center is
+    // farther than the LOD threshold plus this radius, no renderer pivot in
+    // that cell can cross the threshold.
+    internal const float SpatialCellHalfDiagonalMeters = 110.85125f;
+    private const float StaleEntrySweepInterval = 5f;
 
     private sealed class Entry
     {
@@ -36,20 +42,63 @@ public sealed class BveDistanceLodController : MonoBehaviour
         public LodLevel CurrentLevel;
     }
 
+    private struct SpatialCellKey : IEquatable<SpatialCellKey>
+    {
+        public readonly int X;
+        public readonly int Y;
+        public readonly int Z;
+
+        public SpatialCellKey(int x, int y, int z)
+        {
+            X = x;
+            Y = y;
+            Z = z;
+        }
+
+        public bool Equals(SpatialCellKey other)
+        {
+            return X == other.X && Y == other.Y && Z == other.Z;
+        }
+
+        public override bool Equals(object obj)
+        {
+            return obj is SpatialCellKey && Equals((SpatialCellKey)obj);
+        }
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int hash = X * 73856093;
+                hash ^= Y * 19349663;
+                hash ^= Z * 83492791;
+                return hash;
+            }
+        }
+    }
+
+    private sealed class SpatialCell
+    {
+        public readonly List<Entry> Entries = new List<Entry>();
+        public bool IsActive;
+        public bool NeedsInitialUpdate = true;
+    }
+
     private readonly List<Entry> entries = new List<Entry>();
-    // Register is called once for every placed mesh renderer. A linear scan
-    // here made building a large scenery route quadratic in renderer count.
-    // Keep membership separately so normal registrations are near O(1).
     private readonly HashSet<Renderer> registeredRenderers =
         new HashSet<Renderer>();
+    private readonly Dictionary<SpatialCellKey, SpatialCell> cells =
+        new Dictionary<SpatialCellKey, SpatialCell>();
+    private readonly List<SpatialCellKey> emptyCellKeys =
+        new List<SpatialCellKey>();
     private float elapsed;
+    private float staleEntrySweepElapsed;
 
-    public int RegisteredRendererCount { get { return entries.Count; } }
+    public int RegisteredRendererCount { get { return registeredRenderers.Count; } }
 
     /// <summary>
     /// Restore every renderer's authored state when this manager is disabled.
-    /// This prevents a temporarily disabled or removed LOD component from
-    /// leaving scenery hidden or permanently stripped of its shadows.
+    /// Mark cells for an initial pass if the manager is later re-enabled.
     /// </summary>
     public void RestoreAll()
     {
@@ -62,7 +111,14 @@ public sealed class BveDistanceLodController : MonoBehaviour
             entry.Renderer.receiveShadows = entry.OriginalReceiveShadows;
             entry.CurrentLevel = LodLevel.Near;
         }
+
+        foreach (KeyValuePair<SpatialCellKey, SpatialCell> pair in cells)
+        {
+            pair.Value.IsActive = false;
+            pair.Value.NeedsInitialUpdate = true;
+        }
         elapsed = 0f;
+        staleEntrySweepElapsed = 0f;
     }
 
     private void OnDisable()
@@ -73,10 +129,20 @@ public sealed class BveDistanceLodController : MonoBehaviour
     /// <summary>Register one placed scenery renderer with this shared manager.</summary>
     public void Register(Transform target, Renderer renderer)
     {
-        if (target == null || renderer == null) return;
-        if (!registeredRenderers.Add(renderer)) return;
+        if (target == null || renderer == null || !registeredRenderers.Add(renderer))
+            return;
 
-        entries.Add(new Entry
+        SpatialCellKey key;
+        Vector3 position = target.position;
+        if (!TryGetSpatialCellCoordinates(
+            position.x, position.y, position.z,
+            out key.X, out key.Y, out key.Z))
+        {
+            registeredRenderers.Remove(renderer);
+            return;
+        }
+
+        var entry = new Entry
         {
             Target = target,
             Renderer = renderer,
@@ -84,44 +150,206 @@ public sealed class BveDistanceLodController : MonoBehaviour
             OriginalShadowMode = renderer.shadowCastingMode,
             OriginalReceiveShadows = renderer.receiveShadows,
             CurrentLevel = LodLevel.Near
-        });
+        };
+        entries.Add(entry);
+
+        SpatialCell cell;
+        if (!cells.TryGetValue(key, out cell))
+        {
+            cell = new SpatialCell();
+            cells.Add(key, cell);
+        }
+        cell.Entries.Add(entry);
+        // A new registration may arrive in a cell that has already been
+        // culled or is currently active. Re-evaluate that cell on the next pass.
+        cell.NeedsInitialUpdate = true;
     }
 
     private void Update()
     {
-        elapsed += Time.unscaledDeltaTime;
+        float deltaTime = Time.unscaledDeltaTime;
+        if (!float.IsNaN(deltaTime) && !float.IsInfinity(deltaTime) && deltaTime > 0f)
+        {
+            elapsed += deltaTime;
+            staleEntrySweepElapsed += deltaTime;
+        }
+
+        if (staleEntrySweepElapsed >= StaleEntrySweepInterval)
+        {
+            SweepDestroyedEntries();
+            staleEntrySweepElapsed = 0f;
+        }
+
         if (elapsed < UpdateInterval) return;
         elapsed = 0f;
 
         Camera camera = Camera.main;
         if (camera == null) return;
         Vector3 cameraPosition = camera.transform.position;
+        emptyCellKeys.Clear();
 
-        for (int i = entries.Count - 1; i >= 0; i--)
+        foreach (KeyValuePair<SpatialCellKey, SpatialCell> pair in cells)
         {
-            Entry entry = entries[i];
-            if (entry.Target == null || entry.Renderer == null)
+            SpatialCell cell = pair.Value;
+            if (cell == null || cell.Entries.Count == 0)
             {
-                // Remove the managed reference too; otherwise destroyed
-                // renderers would remain rooted by the membership set.
-                registeredRenderers.Remove(entry.Renderer);
-                entries.RemoveAt(i);
+                emptyCellKeys.Add(pair.Key);
                 continue;
             }
 
-            Vector3 objectPosition = entry.Target.position;
-            float dx = objectPosition.x - cameraPosition.x;
-            float dy = objectPosition.y - cameraPosition.y;
-            float dz = objectPosition.z - cameraPosition.z;
+            Vector3 center = GetSpatialCellCenter(pair.Key);
+            float dx = center.x - cameraPosition.x;
+            float dy = center.y - cameraPosition.y;
+            float dz = center.z - cameraPosition.z;
             float distanceSquared = dx * dx + dy * dy + dz * dz;
-            if (float.IsNaN(distanceSquared) || float.IsInfinity(distanceSquared))
+            float centerDistance = float.IsNaN(distanceSquared) ||
+                float.IsInfinity(distanceSquared) || distanceSquared < 0f
+                ? float.NaN : (float)Math.Sqrt(distanceSquared);
+
+            if (!ShouldProcessSpatialCell(
+                centerDistance, cell.IsActive, cell.NeedsInitialUpdate))
                 continue;
 
-            LodLevel next = EvaluateWithHysteresis(entry.CurrentLevel, distanceSquared);
-            if (next == entry.CurrentLevel) continue;
-            entry.CurrentLevel = next;
-            ApplyLevel(entry, next);
+            for (int i = cell.Entries.Count - 1; i >= 0; i--)
+            {
+                Entry entry = cell.Entries[i];
+                if (entry.Target == null || entry.Renderer == null)
+                {
+                    registeredRenderers.Remove(entry.Renderer);
+                    cell.Entries.RemoveAt(i);
+                    continue;
+                }
+
+                Vector3 objectPosition = entry.Target.position;
+                float objectDx = objectPosition.x - cameraPosition.x;
+                float objectDy = objectPosition.y - cameraPosition.y;
+                float objectDz = objectPosition.z - cameraPosition.z;
+                float objectDistanceSquared =
+                    objectDx * objectDx +
+                    objectDy * objectDy +
+                    objectDz * objectDz;
+                if (float.IsNaN(objectDistanceSquared) ||
+                    float.IsInfinity(objectDistanceSquared))
+                    continue;
+
+                LodLevel next = EvaluateWithHysteresis(
+                    entry.CurrentLevel, objectDistanceSquared);
+                if (next == entry.CurrentLevel) continue;
+                entry.CurrentLevel = next;
+                ApplyLevel(entry, next);
+            }
+
+            cell.NeedsInitialUpdate = false;
+            // Active cells are processed continuously. Once the entire cell is
+            // beyond the far-enter shell it is processed one final time, then
+            // skipped until it comes back inside the wider re-entry shell.
+            if (!float.IsNaN(centerDistance) && !float.IsInfinity(centerDistance))
+                cell.IsActive = IsSpatialCellActiveAtDistance(centerDistance);
+
+            if (cell.Entries.Count == 0)
+                emptyCellKeys.Add(pair.Key);
         }
+
+        for (int i = 0; i < emptyCellKeys.Count; i++)
+            cells.Remove(emptyCellKeys[i]);
+        emptyCellKeys.Clear();
+    }
+
+    private void SweepDestroyedEntries()
+    {
+        bool removedAny = false;
+        emptyCellKeys.Clear();
+        foreach (KeyValuePair<SpatialCellKey, SpatialCell> pair in cells)
+        {
+            SpatialCell cell = pair.Value;
+            if (cell == null)
+            {
+                emptyCellKeys.Add(pair.Key);
+                continue;
+            }
+
+            for (int i = cell.Entries.Count - 1; i >= 0; i--)
+            {
+                Entry entry = cell.Entries[i];
+                if (entry.Target != null && entry.Renderer != null)
+                    continue;
+                registeredRenderers.Remove(entry.Renderer);
+                cell.Entries.RemoveAt(i);
+                removedAny = true;
+            }
+            if (cell.Entries.Count == 0)
+                emptyCellKeys.Add(pair.Key);
+        }
+
+        for (int i = 0; i < emptyCellKeys.Count; i++)
+            cells.Remove(emptyCellKeys[i]);
+        emptyCellKeys.Clear();
+
+        // The global list exists only to restore authored renderer state when
+        // this component is disabled. Compact it periodically, not once per
+        // destroyed renderer, so route replacement does not become quadratic.
+        if (removedAny)
+        {
+            for (int i = entries.Count - 1; i >= 0; i--)
+            {
+                Entry entry = entries[i];
+                if (entry.Target == null || entry.Renderer == null)
+                    entries.RemoveAt(i);
+            }
+        }
+    }
+
+    internal static bool TryGetSpatialCellCoordinates(
+        float x, float y, float z,
+        out int cellX, out int cellY, out int cellZ)
+    {
+        cellX = cellY = cellZ = 0;
+        if (float.IsNaN(x) || float.IsInfinity(x) ||
+            float.IsNaN(y) || float.IsInfinity(y) ||
+            float.IsNaN(z) || float.IsInfinity(z))
+            return false;
+
+        double fx = Math.Floor(x / SpatialCellSize);
+        double fy = Math.Floor(y / SpatialCellSize);
+        double fz = Math.Floor(z / SpatialCellSize);
+        if (fx < int.MinValue || fx > int.MaxValue ||
+            fy < int.MinValue || fy > int.MaxValue ||
+            fz < int.MinValue || fz > int.MaxValue)
+            return false;
+
+        cellX = (int)fx;
+        cellY = (int)fy;
+        cellZ = (int)fz;
+        return true;
+    }
+
+    internal static bool ShouldProcessSpatialCell(
+        float centerDistance, bool currentlyActive, bool needsInitialUpdate)
+    {
+        if (needsInitialUpdate || currentlyActive) return true;
+        if (float.IsNaN(centerDistance) || float.IsInfinity(centerDistance) ||
+            centerDistance < 0f)
+            return false;
+
+        // A previously culled cell is revisited only when one of its renderer
+        // pivots could have crossed the existing FarExitDistance threshold.
+        return centerDistance <= FarExitDistance + SpatialCellHalfDiagonalMeters;
+    }
+
+    internal static bool IsSpatialCellActiveAtDistance(float centerDistance)
+    {
+        return !float.IsNaN(centerDistance) &&
+            !float.IsInfinity(centerDistance) &&
+            centerDistance >= 0f &&
+            centerDistance <= FarEnterDistance + SpatialCellHalfDiagonalMeters;
+    }
+
+    private static Vector3 GetSpatialCellCenter(SpatialCellKey key)
+    {
+        return new Vector3(
+            (key.X + 0.5f) * SpatialCellSize,
+            (key.Y + 0.5f) * SpatialCellSize,
+            (key.Z + 0.5f) * SpatialCellSize);
     }
 
     public static LodLevel EvaluateLevel(float distance)
