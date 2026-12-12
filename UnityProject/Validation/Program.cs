@@ -2379,6 +2379,26 @@ internal static class Program
                 (1.0 / Math.Sqrt(3.25))) < 1e-5,
             "non-uniform FrameTransformMatrix did not apply inverse-transpose normal transformation");
 
+        string mirroredFrameFixture =
+            "xof 0303txt 0032\n" +
+            "Frame Mirrored { " +
+            "FrameTransformMatrix { -1;0;0;0; 0;1;0;0; 0;0;1;0; 0;0;0;1;; } " +
+            "Mesh MirroredTriangle { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,2;; " +
+            "MeshNormals { 3; 0;0;1;, 0;0;1;, 0;0;1;; " +
+            "1; 3; 0,1,2;; } } }";
+        BveXModel mirroredFrameModel = BveXModelParser.Parse(mirroredFrameFixture);
+        Assert(mirroredFrameModel.IsValid &&
+            mirroredFrameModel.Meshes[0].Faces[0][0] == 0 &&
+            mirroredFrameModel.Meshes[0].Faces[0][1] == 2 &&
+            mirroredFrameModel.Meshes[0].Faces[0][2] == 1 &&
+            mirroredFrameModel.Meshes[0].FaceNormals[0][1] == 2 &&
+            mirroredFrameModel.Meshes[0].FaceNormals[0][2] == 1 &&
+            mirroredFrameModel.Meshes[0].Triangles.Count == 1 &&
+            mirroredFrameModel.Meshes[0].Triangles[0][1] == 2 &&
+            mirroredFrameModel.Meshes[0].Triangles[0][2] == 1,
+            "negative determinant FrameTransformMatrix did not reverse mesh and normal winding");
+
         string malformedFrameFixture =
             "xof 0303txt 0032\nFrame Broken { " +
             "FrameTransformMatrix { 1;0;0;0; 0;1;0;0; 0;0;1;0; 0;0;0;; } " +
