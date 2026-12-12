@@ -387,15 +387,16 @@ internal static class Program
             "hour", double.NaN, out ignoredClock),
             "unsupported or invalid Panel2 clock subject was accepted");
         Assert(BveDrivingInputRuntime.ExtractPanelSubjectDigit(5.0, 0) == 5.0 &&
-            BveDrivingInputRuntime.ExtractPanelSubjectDigit(5.0, 1) == 0.0 &&
-            BveDrivingInputRuntime.ExtractPanelSubjectDigit(372.0, 2) == 3.0 &&
+            BveDrivingInputRuntime.ExtractPanelSubjectDigit(5.0, 1) == 10.0 &&
+            BveDrivingInputRuntime.ExtractPanelSubjectDigit(5.0, 2) == 10.0 &&
             BveDrivingInputRuntime.ExtractPanelSubjectDigit(0.0, 0) == 0.0 &&
-            BveDrivingInputRuntime.ExtractPanelSubjectDigit(10.0, 0) == 10.0 &&
+            BveDrivingInputRuntime.ExtractPanelSubjectDigit(10.0, 0) == 0.0 &&
+            BveDrivingInputRuntime.ExtractPanelSubjectDigit(10.0, 1) == 1.0 &&
             BveDrivingInputRuntime.ExtractPanelSubjectDigit(99.0, 1) == 9.0 &&
-            BveDrivingInputRuntime.ExtractPanelSubjectDigit(100.0, 1) == 10.0 &&
-            BveDrivingInputRuntime.ExtractPanelSubjectDigit(999.0, 2) == 9.0 &&
-            BveDrivingInputRuntime.ExtractPanelSubjectDigit(1000.0, 2) == 10.0,
-            "Panel2 decimal digit extraction or BVE overflow frame 10 failed");
+            BveDrivingInputRuntime.ExtractPanelSubjectDigit(99.0, 2) == 10.0 &&
+            BveDrivingInputRuntime.ExtractPanelSubjectDigit(100.0, 1) == 0.0 &&
+            BveDrivingInputRuntime.ExtractPanelSubjectDigit(372.0, 2) == 3.0,
+            "Panel2 decimal digit extraction or leading-digit frame 10 failed");
         Assert(Math.Abs(BveDrivingInputRuntime.QuantizeDigitalGaugeValue(17.0, 5.0) - 15.0) < 1e-9 &&
             Math.Abs(BveDrivingInputRuntime.QuantizeDigitalGaugeValue(17.0, -5.0) - 20.0) < 1e-9 &&
             Math.Abs(BveDrivingInputRuntime.QuantizeDigitalGaugeValue(17.0, 0.0) - 17.0) < 1e-9,
