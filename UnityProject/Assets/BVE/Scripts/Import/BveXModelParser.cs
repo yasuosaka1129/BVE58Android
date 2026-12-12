@@ -1321,15 +1321,14 @@ public static class BveXModelParser
             return false;
         }
 
-        if (p >= t.Count || t[p].Value.Length < 2 ||
-            t[p].Value[0] != '"')
+        if (p >= t.Count || string.IsNullOrEmpty(t[p].Value))
         {
             diagnostic = At(t, p, "SkinWeights のボーン名がありません。");
             return false;
         }
         var skin = new BveXSkinWeights
         {
-            BoneName = t[p++].Value.Trim('"')
+            BoneName = t[p++].Value
         };
         int count;
         if (string.IsNullOrEmpty(skin.BoneName) ||
