@@ -31,6 +31,7 @@ internal static class Program
             TestVertexColorShaderSelection();
             TestAssetFormatRegistry();
             TestTextXModelParser();
+            TestStructureLoadTgaTextureIntegration();
             TestXModelUnityMeshBuilder();
             TestTrackRibbonMeshBuilder();
         TestTrackSleeperMeshBuilder();
@@ -3005,6 +3006,111 @@ internal static class Program
         Assert(!model.IsValid, "empty text .x document was accepted");
     }
 
+
+    private static void TestStructureLoadTgaTextureIntegration()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Scenery/route.map", "BveTs Map 2.02:utf-8\n");
+        tree.Add("Scenery/Platform.x",
+            "xof 0303txt 0032\n" +
+            "Mesh PlatformLeft { " +
+            "3; 0;0;0;, 1;0;0;, 0;1;0;; 1; 3; 0,1,2;; " +
+            "MeshMaterialList { 1; 1; 0;; " +
+            "Material PlatformMatLeft { 1;1;1;1;; 8; 0;0;0;; 0;0;0;; " +
+            "TextureFilename { \\"platform.tga\\"; } } } } " +
+            "Mesh PlatformRight { " +
+            "3; 1;0;0;, 2;0;0;, 1;1;0;; 1; 3; 0,1,2;; " +
+            "MeshMaterialList { 1; 1; 0;; " +
+            "Material PlatformMatRight { 1;1;1;1;; 8; 0;0;0;; 0;0;0;; " +
+            "TextureFilename { \\"platform.tga\\"; } } } }");
+        tree.AddBytes("Scenery/platform.tga", CreateTgaFixture(
+            2, 1, 1, 32, 8, new byte[] { 0, 0, 255, 128 }));
+
+        var catalog = new BveStructureLoadCatalog();
+        catalog.Declarations[7] = new BveStructureLoadDeclaration
+        {
+            Index = 7,
+            ModelPath = "Platform.x",
+            SourcePath = "Scenery/route.map"
+        };
+
+        BveStructureModelLoadResult synchronous =
+            BveStructureModelLoader.Load(catalog, tree);
+        Assert(synchronous.IsValid &&
+            synchronous.Models.ContainsKey(7) &&
+            synchronous.Models[7].Count == 2 &&
+            synchronous.Textures.Count == 1,
+            "synchronous Structure.Load did not import multiple meshes with one shared TGA texture: " +
+            string.Join(" | ", synchronous.Diagnostics.ToArray()));
+
+        UnityEngine.Material leftMaterial =
+            synchronous.Models[7][0].GetComponent<UnityEngine.MeshRenderer>().sharedMaterials[0];
+        UnityEngine.Material rightMaterial =
+            synchronous.Models[7][1].GetComponent<UnityEngine.MeshRenderer>().sharedMaterials[0];
+        UnityEngine.Texture2D synchronousTexture =
+            leftMaterial.mainTexture as UnityEngine.Texture2D;
+        Assert(synchronousTexture != null &&
+            object.ReferenceEquals(synchronousTexture, rightMaterial.mainTexture) &&
+            object.ReferenceEquals(synchronousTexture, synchronous.Textures[0]) &&
+            synchronousTexture.width == 1 && synchronousTexture.height == 1 &&
+            Math.Abs(synchronousTexture.GetPixels()[0].r - 1f) < 0.01f &&
+            Math.Abs(synchronousTexture.GetPixels()[0].a - 128f / 255f) < 0.01f,
+            "Structure.Load did not resolve and share the decoded TGA texture across mesh materials");
+        Assert(leftMaterial.renderQueue == 3000 &&
+            leftMaterial.GetTag("RenderType", false, "") == "Transparent" &&
+            rightMaterial.renderQueue == 3000 &&
+            rightMaterial.GetTag("RenderType", false, "") == "Transparent",
+            "synchronous TGA alpha metadata was not applied to both mesh materials");
+
+        UnityEngine.Object.Destroy(synchronous.Root);
+        BveStructureModelLoader.DestroyOwnedResources(synchronous);
+
+        BveStructureModelLoadResult incremental = null;
+        int progress = 0;
+        int total = 0;
+        System.Collections.IEnumerator operation =
+            BveStructureModelLoader.LoadIncrementally(
+                catalog, tree, null,
+                delegate(int done, int maximum)
+                {
+                    progress = done;
+                    total = maximum;
+                },
+                delegate(BveStructureModelLoadResult result)
+                {
+                    incremental = result;
+                });
+        int yields = 0;
+        while (operation.MoveNext()) yields++;
+
+        Assert(incremental != null && incremental.IsValid &&
+            incremental.Models.ContainsKey(7) &&
+            incremental.Models[7].Count == 2 &&
+            incremental.Textures.Count == 1 &&
+            yields >= 3 && progress == total && total == 1000,
+            "incremental Structure.Load did not import both meshes and preload one shared TGA texture: " +
+            (incremental == null ? "no result" :
+                string.Join(" | ", incremental.Diagnostics.ToArray())));
+
+        UnityEngine.Material incrementalLeft =
+            incremental.Models[7][0].GetComponent<UnityEngine.MeshRenderer>().sharedMaterials[0];
+        UnityEngine.Material incrementalRight =
+            incremental.Models[7][1].GetComponent<UnityEngine.MeshRenderer>().sharedMaterials[0];
+        UnityEngine.Texture2D incrementalTexture =
+            incrementalLeft.mainTexture as UnityEngine.Texture2D;
+        Assert(incrementalTexture != null &&
+            object.ReferenceEquals(incrementalTexture, incrementalRight.mainTexture) &&
+            object.ReferenceEquals(incrementalTexture, incremental.Textures[0]) &&
+            Math.Abs(incrementalTexture.GetPixels()[0].a - 128f / 255f) < 0.01f &&
+            incrementalLeft.renderQueue == 3000 &&
+            incrementalLeft.GetTag("RenderType", false, "") == "Transparent" &&
+            incrementalRight.renderQueue == 3000 &&
+            incrementalRight.GetTag("RenderType", false, "") == "Transparent",
+            "incremental Structure.Load did not bind shared TGA texture or retain its alpha transparency");
+
+        UnityEngine.Object.Destroy(incremental.Root);
+        BveStructureModelLoader.DestroyOwnedResources(incremental);
+    }
 
     private static byte[] CreateTgaFixture(
         byte imageType,
