@@ -458,6 +458,11 @@ namespace UnityEngine
             get { return Uvs.ToArray(); }
             set { Uvs = value == null ? new List<Vector2>() : new List<Vector2>(value); }
         }
+        public Color[] colors
+        {
+            get { return Colors.ToArray(); }
+            set { Colors = value == null ? new List<Color>() : new List<Color>(value); }
+        }
         public void SetVertices(List<Vector3> values) { Vertices = new List<Vector3>(values); }
         public void SetUVs(int channel, List<Vector2> values) { Uvs = new List<Vector2>(values); }
         public void SetNormals(List<Vector3> values) { Normals = new List<Vector3>(values); }
