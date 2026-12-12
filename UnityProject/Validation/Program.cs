@@ -2831,6 +2831,13 @@ internal static class Program
             Math.Abs(binary32.Meshes[0].Vertices[1].X - 1f) < 1e-6,
             "uncompressed 32-bit binary .x mesh was not imported");
 
+        BveXModel binaryShiftJisName = BveXModelParser.Parse(
+            CreateBinaryXFixture(false, "Mesh_日本", Encoding.GetEncoding(932)));
+        Assert(binaryShiftJisName.IsValid &&
+            binaryShiftJisName.Meshes.Count == 1 &&
+            binaryShiftJisName.Meshes[0].Name == "Mesh_日本",
+            "legacy Windows-31J name in binary .x was not decoded");
+
         BveXModel binary64 = BveXModelParser.Parse(CreateBinaryXFixture(true));
         Assert(binary64.IsValid && binary64.Meshes.Count == 1 &&
             Math.Abs(binary64.Meshes[0].Vertices[2].Y - 1.0f) < 1e-6,
@@ -3546,7 +3553,8 @@ internal static class Program
         return bytes;
     }
 
-    private static byte[] CreateBinaryXFixture(bool doublePrecision)
+    private static byte[] CreateBinaryXFixture(
+        bool doublePrecision, string meshName = "Mesh", Encoding nameEncoding = null)
     {
         using (var stream = new MemoryStream())
         using (var writer = new BinaryWriter(stream))
@@ -3554,9 +3562,9 @@ internal static class Program
             writer.Write(Encoding.ASCII.GetBytes(
                 doublePrecision ? "xof 0303bin 0064" : "xof 0303bin 0032"));
             writer.Write((ushort)1); // NAME
-            byte[] meshName = Encoding.UTF8.GetBytes("Mesh");
-            writer.Write((uint)meshName.Length);
-            writer.Write(meshName);
+            byte[] meshNameBytes = (nameEncoding ?? Encoding.UTF8).GetBytes(meshName);
+            writer.Write((uint)meshNameBytes.Length);
+            writer.Write(meshNameBytes);
             writer.Write((ushort)10); // {
             writer.Write((ushort)3); // INTEGER vertex count
             writer.Write((uint)3);
