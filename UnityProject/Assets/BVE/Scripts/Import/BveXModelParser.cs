@@ -938,7 +938,7 @@ public static class BveXModelParser
         int p = open + 1;
         int keyType;
         int keyCount;
-        if (!ReadInteger(tokens, ref p, out keyType) || keyType < 0 || keyType > 4 ||
+        if (!ReadInteger(tokens, ref p, out keyType) || keyType < 0 || keyType > 3 ||
             !ReadCount(tokens, ref p, 100000, out keyCount) || keyCount == 0)
         {
             diagnostic = At(tokens, open,
@@ -953,7 +953,7 @@ public static class BveXModelParser
         }
         track.KeyType = keyType;
         int expectedValues = keyType == 0 ? 4 :
-            (keyType == 3 ? 16 : (keyType == 4 ? 3 : 3));
+            (keyType == 3 ? 16 : 3);
         int previousTime = -1;
         for (int keyIndex = 0; keyIndex < keyCount; keyIndex++)
         {
