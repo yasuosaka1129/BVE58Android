@@ -2856,7 +2856,14 @@ internal static class Program
             hierarchicalAnimationModel.AnimationSets.Count == 1 &&
             hierarchicalAnimationModel.AnimationSets[0].Tracks[0].BoundFramePath ==
                 "Parent/Child",
-            "explicit hierarchical Animation Frame path was not resolved");
+            "explicit hierarchical Animation Frame path was not resolved: " +
+            string.Join(" | ", hierarchicalAnimationModel.Diagnostics.ToArray()) +
+            " ; frameCount=" + hierarchicalAnimationModel.Frames.Count +
+            " ; track=" + (hierarchicalAnimationModel.AnimationSets.Count > 0 &&
+                hierarchicalAnimationModel.AnimationSets[0].Tracks.Count > 0
+                ? hierarchicalAnimationModel.AnimationSets[0].Tracks[0].FrameName +
+                    " => " + hierarchicalAnimationModel.AnimationSets[0].Tracks[0].BoundFramePath
+                : "<missing>"));
 
         List<BveXAnimationFramePose> sampledPoses;
         string poseDiagnostic;
