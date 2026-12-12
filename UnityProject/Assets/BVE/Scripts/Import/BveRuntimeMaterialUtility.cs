@@ -9,6 +9,8 @@ public static class BveRuntimeMaterialUtility
 {
     private static readonly string[] BuiltInShaderCandidates =
     {
+        // Built-in Standard variant consumes DirectX .x MeshVertexColors.
+        "BVE/VertexColorStandard",
         "Standard",
         "Diffuse",
         "Unlit/Color",
