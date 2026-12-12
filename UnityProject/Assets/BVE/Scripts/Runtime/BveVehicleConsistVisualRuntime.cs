@@ -146,6 +146,16 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
         string[] scenarioRelativeModelPaths,
         out string diagnostic)
     {
+        if (scenarioTree is IBveScenarioSelectiveTree)
+        {
+            // The asset loader resolves each consist model and texture on
+            // demand through SAF's per-directory cache; never enumerate the
+            // full Scenarios tree for an explicitly declared train consist.
+            return ConfigureFromScenarioTree(
+                vehicleController, scenarioTree, scenarioRelativeModelPaths,
+                (System.Collections.Generic.ISet<string>)null, out diagnostic);
+        }
+
         System.Collections.Generic.List<string> indexDiagnostics;
         System.Collections.Generic.HashSet<string> index =
             BveVehicleConsistModelAssetLoader.BuildAssetPathIndex(
