@@ -621,7 +621,8 @@ public static class BveStructureModelLoader
                                 if (loadedTextures.TryGetValue(
                                     textureReference.ResolvedPath, out preloadedTexture) &&
                                     preloadedTexture != null)
-                                    model.Materials[materialIndex].mainTexture = preloadedTexture;
+                                    BveXUnityMaterialBuilder.ApplyResolvedTexture(
+                                        model.Materials[materialIndex], preloadedTexture);
                                 if (sourceMaterial.TextureHasTransparency)
                                     BveXUnityMaterialBuilder.ConfigureTransparentMaterial(
                                         model.Materials[materialIndex], materialIndex,
@@ -676,7 +677,8 @@ public static class BveStructureModelLoader
                                     loadedTextures.Add(textureReference.ResolvedPath, texture);
                                     result.Textures.Add(texture);
                                 }
-                                model.Materials[materialIndex].mainTexture = texture;
+                                BveXUnityMaterialBuilder.ApplyResolvedTexture(
+                                    model.Materials[materialIndex], texture);
                                 if (sourceMaterial.TextureHasTransparency)
                                     BveXUnityMaterialBuilder.ConfigureTransparentMaterial(
                                         model.Materials[materialIndex], materialIndex,
