@@ -2771,8 +2771,15 @@ internal static class Program
             Math.Abs(rotatedParentModel.Meshes[0].Vertices[0].X - 5f) < 1e-6 &&
             Math.Abs(rotatedParentModel.Meshes[0].Vertices[0].Z) < 1e-6 &&
             Math.Abs(rotatedParentModel.Meshes[0].Vertices[1].X - 5f) < 1e-6 &&
-            Math.Abs(rotatedParentModel.Meshes[0].Vertices[1].Z + 1f) < 1e-6,
-            "nested DirectX FrameTransformMatrix rotation/translation order was incorrect");
+            Math.Abs(rotatedParentModel.Meshes[0].Vertices[1].Z + 1f) < 1e-6 &&
+            rotatedParentModel.Frames.Count == 2 &&
+            rotatedParentModel.Frames[0].Name == "RotatedParent" &&
+            rotatedParentModel.Frames[1].Name == "TranslatedChild" &&
+            rotatedParentModel.Frames[1].ParentName == "RotatedParent" &&
+            rotatedParentModel.Meshes[0].FramePath ==
+                "RotatedParent/TranslatedChild" &&
+            Math.Abs(rotatedParentModel.Frames[1].WorldTransform[12] - 5f) < 1e-6,
+            "nested Frame transforms were not retained as a named hierarchy alongside transformed vertices");
 
         // Non-uniform scale must transform normals by the inverse transpose,
         // not by the point transform, or lit surfaces become visibly skewed.
