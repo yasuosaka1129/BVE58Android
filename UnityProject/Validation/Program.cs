@@ -558,15 +558,34 @@ internal static class Program
             "30; .Structure(4)\n" +
             "31; .Put(6, 7, 8)\n" +
             "40; .FreeObj(2).Put(9, 10, 11)\n" +
+            "41; .Put(10, 11, 12)\n" +
             "50; .Structure.FreeObj(3, \"objects/other.x\")\n" +
-            "51; .Put(12, 13, 14)\n");
+            "51; .Put(12, 13, 14)\n" +
+            "60; .Structure(8)\n" +
+            "61; .Structure['named'].Put('Right', 1, 2, 3, 10, 20, 30, 3, 25)\n" +
+            "62; .Put(15, 16, 17)\n" +
+            "70; .FreeObj(2)\n" +
+            "71; .Structure['other'].Put('Right', 1, 2, 3, 10, 20, 30, 3, 25)\n" +
+            "72; .Put(18, 19, 20)\n");
         BveFreeObjCatalog mixedCatalog =
             BveFreeObjParser.ParseDocument(mixedDocument);
         Assert(mixedCatalog.Declarations.Count == 2 &&
-            mixedCatalog.Placements.Count == 2 &&
+            mixedCatalog.Placements.Count == 3 &&
             mixedCatalog.Placements[0].TrackPosition == 25.0 &&
-            mixedCatalog.Placements[1].TrackPosition == 40.0,
-            "FreeObj selection leaked across Structure.Put or Structure.FreeObj commands");
+            mixedCatalog.Placements[1].TrackPosition == 40.0 &&
+            mixedCatalog.Placements[2].TrackPosition == 41.0,
+            "FreeObj selection leaked across Structure.Put or keyed Structure commands");
+
+        BveStructurePlacementCatalog mixedStructureCatalog =
+            BveStructurePlacementParser.ParseDocument(mixedDocument);
+        Assert(mixedStructureCatalog.Placements.Count == 3 &&
+            mixedStructureCatalog.Placements[0].StructureIndex == 4 &&
+            mixedStructureCatalog.Placements[0].TrackPosition == 31.0 &&
+            mixedStructureCatalog.Placements[1].StructureKey == "named" &&
+            mixedStructureCatalog.Placements[1].TrackPosition == 61.0 &&
+            mixedStructureCatalog.Placements[2].StructureKey == "other" &&
+            mixedStructureCatalog.Placements[2].TrackPosition == 71.0,
+            "legacy Structure selector leaked across FreeObj or keyed Structure placements");
 
         BveRouteDocument invalid = BveRouteTextParser.Parse(
             "freeobj-invalid.map",
