@@ -2856,6 +2856,15 @@ internal static class Program
             "zero-length DirectX vertex normal was silently accepted");
         parsed.Meshes[0].Normals[0].Z = 1f;
 
+        List<BveXVector3> savedNormals = parsed.Meshes[0].Normals;
+        parsed.Meshes[0].Normals = null;
+        BveXUnityMeshResult missingNormalData =
+            BveXUnityMeshBuilder.Build(parsed.Meshes[0], "Missing Normal Data");
+        Assert(!missingNormalData.IsValid &&
+            missingNormalData.Diagnostics.Exists(d => d.Contains("法線データ本体")),
+            "mesh conversion did not diagnose missing MeshNormals data");
+        parsed.Meshes[0].Normals = savedNormals;
+
         Assert(built.Mesh.subMeshCount == 1 &&
             built.Mesh.SubmeshTriangles[0].Count == 6,
             "quad was not emitted as two triangles in its material submesh");
