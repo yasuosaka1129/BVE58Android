@@ -3483,8 +3483,11 @@ internal static class Program
             receiveShadows = true
         };
         manager.Register(target, renderer);
-        Assert(manager.RegisteredRendererCount == 1,
-            "distance LOD manager did not register a renderer");
+        Assert(manager.RegisteredRendererCount == 1 &&
+            manager.SpatialCellCount == 1 &&
+            manager.PendingInitialSpatialCellCount == 1 &&
+            manager.ActiveSpatialCellCount == 0,
+            "distance LOD renderer was not queued into one initial spatial cell");
         renderer.enabled = false;
         renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         renderer.receiveShadows = false;
@@ -3492,8 +3495,10 @@ internal static class Program
         Assert(renderer.enabled &&
             renderer.shadowCastingMode ==
                 UnityEngine.Rendering.ShadowCastingMode.TwoSided &&
-            renderer.receiveShadows,
-            "distance LOD cleanup did not restore the renderer's original state");
+            renderer.receiveShadows &&
+            manager.PendingInitialSpatialCellCount == 1 &&
+            manager.ActiveSpatialCellCount == 0,
+            "distance LOD cleanup did not restore renderer state and reset cell activation");
     }
 
     private static void TestBveShadowRuntime()
