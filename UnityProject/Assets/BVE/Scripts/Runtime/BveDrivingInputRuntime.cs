@@ -1272,12 +1272,11 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
         double absoluteValue = Math.Abs(baseValue);
         double divisor = Math.Pow(10.0, digit);
-        double exclusiveUpperLimit = divisor * 10.0;
-        // BVE's d0..d9 suffix returns the special frame value 10 when the
-        // requested digit does not exist in the displayed integer value.
-        // This lets DigitalNumber assets show a blank/overflow frame rather
-        // than wrapping a three-digit speed into a misleading one-digit value.
-        if (absoluteValue >= exclusiveUpperLimit)
+        // BVE Panel2 uses frame 10 when a requested leading digit is not
+        // present yet (e.g. kmphd1 below 10 km/h, or kmphd2 below 100 km/h).
+        // Existing higher digits remain normal decimal digits; they do not
+        // overflow to frame 10.
+        if (digit > 0 && absoluteValue < divisor)
             return 10.0;
         return Math.Floor(absoluteValue / divisor) % 10.0;
     }
