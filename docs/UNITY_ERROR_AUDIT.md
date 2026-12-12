@@ -130,3 +130,12 @@ A source-validation project compiles every C# script against a small set of Unit
 - Panel2 runtime added `ms` (absolute speed in m/s) and `acc` (signed longitudinal acceleration) subject mapping as optional compatibility extensions; the acceleration subject reports zero before the first successful physics step. Digit suffix handling now returns frame 10 for absent leading digits (for example, `kmphd1` below 10 km/h) and ordinary decimal digits for present positions.
 - Unity C# compile/smoke tests, Android-conditional source/JNI-stub compile and SAF packaging checks passed on commit `5611927537e71e538e0114e8299fa14f78e21771` (GitHub Actions run `48913874787`). Android APK packaging workflow was running separately when this audit entry was written.
 - **Remaining verification:** build/open in Unity 6000.0.32f1, device-side SAF provider behavior with real Scenarios trees, actual scene rendering/transparent sorting, station/track/model positions on the Osaka Monorail and Hankyu data, and complete BVE5.8 command/ATS plug-in parity.
+
+ 
+## 2026-12-12 BVE PutBetween local-axis deformation fix
+
+- Corrected `Structure[key].PutBetween` mesh deformation to project the separation between the two sampled rails onto the reference rail's local lateral and up axes. It no longer clips world Y or accidentally applies longitudinal separation as a deformation component.
+- `flag=0` now interpolates the rail separation in local X and Y; `flag=1` drops only the local-Y component and retains local X. Mesh vertices still sample both rails at `placement.TrackPosition + vertex.z`, preserving the longitudinal route alignment and model origin.
+- Added a regression fixture with a 30-degree bank, a vertical/lateral rail separation, and a 3m longitudinal offset. It verifies both flag modes against local-axis expected coordinates.
+- Source validation passed on commit `e355e62c27b744cb656287fc7cd0ce2222c8d767` (GitHub Actions run `48921772851`): Unity C# source compilation/smoke tests, Android-conditional/JNI-stub compilation, and SAF packaging validation.
+- **Still unverified:** rendered result in Unity 6000.0.32f1 and on Android hardware, and full route-corpus compatibility of all BVE Structure/Repeater commands.
