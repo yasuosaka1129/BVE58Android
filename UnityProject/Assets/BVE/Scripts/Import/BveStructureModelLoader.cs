@@ -1349,6 +1349,7 @@ public static class BveStructureModelLoader
             Vertices = source.Vertices,
             Normals = source.Normals,
             TextureCoordinates = source.TextureCoordinates,
+            VertexColors = source.VertexColors,
             Materials = source.Materials
         };
         for (int faceIndex = firstFace; faceIndex < endFace; faceIndex++)
