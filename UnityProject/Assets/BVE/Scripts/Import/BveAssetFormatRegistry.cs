@@ -97,9 +97,12 @@ public static class BveAssetFormatRegistry
         Add(result, BveAssetKind.Texture, BveAssetSupportLevel.RuntimePartial,
             "DDSテクスチャ", "DXT1/DXT3/DXT5の先頭ミップをCPU展開し、テキスト .x の材質テクスチャとして適用できます。DXTの透明画素は材質のアルファブレンド設定に引き継ぎます。DX10 DDS、非DXT圧縮、下位ミップの完全再現は未対応です。",
             ".dds");
+        Add(result, BveAssetKind.Texture, BveAssetSupportLevel.RuntimePartial,
+            "TGAテクスチャ", "24/32bitカラーと8bitグレースケールの無圧縮/RLE形式をRGBA32へ展開できます。カラーマップ付き、16bitカラー、インターリーブ形式は未対応です。",
+            ".tga");
         Add(result, BveAssetKind.Texture, BveAssetSupportLevel.RecognizedOnly,
-            "その他のテクスチャ", "拡張子の認識のみです。TGA/KTX/KTX2の画素デコードとUnity Texture生成は未実装です。",
-            ".tga", ".ktx", ".ktx2");
+            "その他のテクスチャ", "拡張子の認識のみです。KTX/KTX2の画素デコードとUnity Texture生成は未実装です。",
+            ".ktx", ".ktx2");
 
         Add(result, BveAssetKind.Image, BveAssetSupportLevel.RuntimePartial,
             "PNG/JPEG/BMP画像", "PNG/JPEGはUnityデコード、BMPは24/32bit BI_RGBと32bit BI_BITFIELDS/BI_ALPHABITFIELDSの画素デコードにより .x の材質テクスチャとして読み込めます。PNGのアルファチャンネルとBMPの明示的なアルファマスクを材質の透過設定に引き継ぎます。汎用画像表示や全BVE画像用途には未対応です。",
