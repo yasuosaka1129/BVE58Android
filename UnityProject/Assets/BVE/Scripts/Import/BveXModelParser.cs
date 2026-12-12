@@ -63,6 +63,10 @@ public sealed class BveXMesh
     public List<int> FaceMaterialIndices = new List<int>();
     public List<BveXMaterial> Materials = new List<BveXMaterial>();
     public List<BveXSkinWeights> SkinWeights = new List<BveXSkinWeights>();
+    public int SkinMaxVertexWeights;
+    public int SkinMaxFaceWeights;
+    public int SkinBoneCount;
+    public bool HasSkinMeshHeader;
 }
 
 [Serializable]
@@ -1186,6 +1190,10 @@ public static class BveXModelParser
             {
                 if (!ParseSkinWeights(t, ref p, mesh, out diagnostic)) return false;
             }
+            else if (Is(t[p], "XSkinMeshHeader"))
+            {
+                if (!ParseXSkinMeshHeader(t, ref p, mesh, out diagnostic)) return false;
+            }
             else
             {
                 // Skip a balanced template/object block without interpreting it.
@@ -1238,6 +1246,39 @@ public static class BveXModelParser
             return false;
         }
         next = p;
+        return true;
+    }
+
+    private static bool ParseXSkinMeshHeader(
+        List<Token> t, ref int p, BveXMesh mesh, out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        int start = p++;
+        if (p < t.Count && !Is(t[p], "{")) p++;
+        if (!Consume(t, ref p, "{"))
+        {
+            diagnostic = At(t, start, "XSkinMeshHeader の開始括弧がありません。");
+            return false;
+        }
+        if (mesh.HasSkinMeshHeader)
+        {
+            diagnostic = At(t, start, "XSkinMeshHeader が重複しています。");
+            return false;
+        }
+
+        int maxVertexWeights, maxFaceWeights, boneCount;
+        if (!ReadCount(t, ref p, 64, out maxVertexWeights) ||
+            !ReadCount(t, ref p, 64, out maxFaceWeights) ||
+            !ReadCount(t, ref p, MaxVertices, out boneCount) ||
+            !Consume(t, ref p, "}"))
+        {
+            diagnostic = At(t, p, "XSkinMeshHeader の3つの整数値が不正です。");
+            return false;
+        }
+        mesh.SkinMaxVertexWeights = maxVertexWeights;
+        mesh.SkinMaxFaceWeights = maxFaceWeights;
+        mesh.SkinBoneCount = boneCount;
+        mesh.HasSkinMeshHeader = true;
         return true;
     }
 
