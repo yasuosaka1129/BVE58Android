@@ -106,6 +106,47 @@ public sealed class BveDistanceLodController : MonoBehaviour
     internal int PendingInitialSpatialCellCount { get { return pendingInitialCellKeys.Count; } }
 
     /// <summary>
+    /// Uses the renderer's world-space bounds centre for spatial LOD. This is
+    /// important for PutBetween meshes: their vertices are already expressed
+    /// in world coordinates while their instance transform remains at origin.
+    /// Falling back to the transform pivot keeps renderers without valid bounds
+    /// compatible with the previous behavior.
+    /// </summary>
+    internal static bool TryGetRendererLodPosition(
+        Transform target, Renderer renderer, out Vector3 position)
+    {
+        position = new Vector3();
+        if (renderer != null)
+        {
+            Bounds bounds = renderer.bounds;
+            Vector3 center = bounds.center;
+            Vector3 size = bounds.size;
+            bool hasSize = Math.Abs(size.x) > 1e-6f ||
+                Math.Abs(size.y) > 1e-6f ||
+                Math.Abs(size.z) > 1e-6f;
+            if (hasSize && IsFiniteVector(center) && IsFiniteVector(size))
+            {
+                position = center;
+                return true;
+            }
+        }
+
+        if (target == null) return false;
+        position = target.position;
+        return IsFiniteVector(position);
+    }
+
+    private static bool IsFiniteVector(Vector3 value)
+    {
+        return IsFinite(value.x) && IsFinite(value.y) && IsFinite(value.z);
+    }
+
+    private static bool IsFinite(float value)
+    {
+        return !float.IsNaN(value) && !float.IsInfinity(value);
+    }
+
+    /// <summary>
     /// Restore authored renderer state when this manager is disabled. A later
     /// enable starts a fresh one-time initial pass before local cell queries.
     /// </summary>
@@ -144,11 +185,12 @@ public sealed class BveDistanceLodController : MonoBehaviour
         if (target == null || renderer == null || !registeredRenderers.Add(renderer))
             return;
 
-        Vector3 position = target.position;
+        Vector3 position;
         int cellX, cellY, cellZ;
-        if (!TryGetSpatialCellCoordinates(
-            position.x, position.y, position.z,
-            out cellX, out cellY, out cellZ))
+        if (!TryGetRendererLodPosition(target, renderer, out position) ||
+            !TryGetSpatialCellCoordinates(
+                position.x, position.y, position.z,
+                out cellX, out cellY, out cellZ))
         {
             registeredRenderers.Remove(renderer);
             return;
@@ -316,7 +358,10 @@ public sealed class BveDistanceLodController : MonoBehaviour
                 continue;
             }
 
-            Vector3 objectPosition = entry.Target.position;
+            Vector3 objectPosition;
+            if (!TryGetRendererLodPosition(
+                entry.Target, entry.Renderer, out objectPosition))
+                continue;
             float objectDx = objectPosition.x - cameraPosition.x;
             float objectDy = objectPosition.y - cameraPosition.y;
             float objectDz = objectPosition.z - cameraPosition.z;
