@@ -398,11 +398,14 @@ public static class BveXModelParser
             return model;
         }
 
-        for (int i = 0; i < tokens.Count; i++)
+        // DirectX .x scenery commonly stores meshes below nested Frame
+        // objects. FrameTransformMatrix is inherited through the hierarchy;
+        // dropping it places otherwise valid platform/building meshes at the
+        // model origin. Parse only actual frame children and top-level meshes,
+        // skipping template declarations and unrelated animation payloads.
+        float[] identity = CreateIdentityMatrix();
+        for (int i = 0; i < tokens.Count;)
         {
-            // Template declarations describe schemas, not instances. Skip their
-            // complete balanced body so a template named Mesh is not mistaken
-            // for a scenery mesh object.
             if (Is(tokens[i], "template"))
             {
                 int templateOpen = FindNext(tokens, i + 1, "{");
@@ -417,26 +420,390 @@ public static class BveXModelParser
                     model.Diagnostics.Add(At(tokens, templateOpen, "template 宣言が閉じていません。"));
                     return model;
                 }
-                i = afterTemplate - 1;
+                i = afterTemplate;
                 continue;
             }
-            if (!Is(tokens[i], "Mesh")) continue;
-            BveXMesh mesh;
-            int next;
-            string diagnostic;
-            if (!TryParseMesh(tokens, i, out mesh, out next, out diagnostic))
+
+            if (Is(tokens[i], "Frame"))
             {
-                model.Diagnostics.Add(diagnostic);
-                return model;
+                int next;
+                string diagnostic;
+                if (!ParseFrame(tokens, i, identity, model, out next, out diagnostic))
+                {
+                    model.Diagnostics.Add(diagnostic);
+                    return model;
+                }
+                i = next;
+                continue;
             }
-            model.Meshes.Add(mesh);
-            i = next - 1;
+
+            if (Is(tokens[i], "Mesh"))
+            {
+                BveXMesh mesh;
+                int next;
+                string diagnostic;
+                if (!TryParseMesh(tokens, i, out mesh, out next, out diagnostic) ||
+                    !TryApplyFrameTransform(mesh, identity, out diagnostic))
+                {
+                    model.Diagnostics.Add(diagnostic);
+                    return model;
+                }
+                model.Meshes.Add(mesh);
+                i = next;
+                continue;
+            }
+
+            int ignoredOpen;
+            if (TryFindObjectBlock(tokens, i, out ignoredOpen))
+            {
+                int afterIgnored = SkipBlock(tokens, ignoredOpen);
+                if (afterIgnored < 0)
+                {
+                    model.Diagnostics.Add(At(tokens, ignoredOpen,
+                        "未対応の .x オブジェクトの括弧が閉じていません。"));
+                    return model;
+                }
+                i = afterIgnored;
+            }
+            else
+            {
+                i++;
+            }
         }
 
         if (model.Meshes.Count == 0)
             model.Diagnostics.Add("対応する Mesh ブロックが見つかりません。");
         model.IsValid = model.Meshes.Count > 0 && model.Diagnostics.Count == 0;
         return model;
+    }
+
+    private static bool ParseFrame(
+        List<Token> tokens,
+        int start,
+        float[] parentTransform,
+        BveXModel model,
+        out int next,
+        out string diagnostic)
+    {
+        next = start + 1;
+        diagnostic = string.Empty;
+        int frameOpen;
+        if (!TryFindObjectBlock(tokens, start, out frameOpen))
+        {
+            diagnostic = At(tokens, start, "Frame の開始括弧がありません。");
+            return false;
+        }
+
+        int afterFrame = SkipBlock(tokens, frameOpen);
+        if (afterFrame < 0)
+        {
+            diagnostic = At(tokens, frameOpen, "Frame の括弧が閉じていません。");
+            return false;
+        }
+        int frameClose = afterFrame - 1;
+
+        // Find a transform that belongs directly to this Frame. Child Frame
+        // blocks are skipped here so their matrices are not accidentally
+        // applied to their parent or sibling meshes.
+        float[] localTransform = CreateIdentityMatrix();
+        bool hasLocalTransform = false;
+        for (int i = frameOpen + 1; i < frameClose;)
+        {
+            if (Is(tokens[i], "FrameTransformMatrix"))
+            {
+                if (hasLocalTransform)
+                {
+                    diagnostic = At(tokens, i,
+                        "Frame に FrameTransformMatrix が複数あります。");
+                    return false;
+                }
+                int matrixOpen;
+                int matrixAfter;
+                float[] matrix;
+                if (!TryParseFrameTransformMatrix(
+                    tokens, i, out matrixOpen, out matrixAfter,
+                    out matrix, out diagnostic))
+                    return false;
+                localTransform = matrix;
+                hasLocalTransform = true;
+                i = matrixAfter;
+                continue;
+            }
+
+            int childOpen;
+            if (TryFindObjectBlock(tokens, i, out childOpen))
+            {
+                int childAfter = SkipBlock(tokens, childOpen);
+                if (childAfter < 0 || childAfter > frameClose)
+                {
+                    diagnostic = At(tokens, childOpen,
+                        "Frame 内オブジェクトの括弧が閉じていません。");
+                    return false;
+                }
+                i = childAfter;
+            }
+            else
+            {
+                i++;
+            }
+        }
+
+        float[] effectiveTransform = MultiplyMatrices(
+            localTransform, parentTransform);
+
+        // Process direct Frame and Mesh children in source order. Unknown
+        // object blocks (for example animation data) are kept out of the
+        // static scenery mesh list.
+        for (int i = frameOpen + 1; i < frameClose;)
+        {
+            if (Is(tokens[i], "FrameTransformMatrix"))
+            {
+                int matrixOpen;
+                int matrixAfter;
+                float[] ignoredMatrix;
+                if (!TryParseFrameTransformMatrix(
+                    tokens, i, out matrixOpen, out matrixAfter,
+                    out ignoredMatrix, out diagnostic))
+                    return false;
+                i = matrixAfter;
+            }
+            else if (Is(tokens[i], "Frame"))
+            {
+                int childNext;
+                if (!ParseFrame(tokens, i, effectiveTransform,
+                    model, out childNext, out diagnostic))
+                    return false;
+                i = childNext;
+            }
+            else if (Is(tokens[i], "Mesh"))
+            {
+                BveXMesh mesh;
+                int meshNext;
+                if (!TryParseMesh(tokens, i, out mesh, out meshNext, out diagnostic))
+                    return false;
+                if (!TryApplyFrameTransform(mesh, effectiveTransform, out diagnostic))
+                    return false;
+                model.Meshes.Add(mesh);
+                i = meshNext;
+            }
+            else
+            {
+                int ignoredOpen;
+                if (TryFindObjectBlock(tokens, i, out ignoredOpen))
+                {
+                    int ignoredAfter = SkipBlock(tokens, ignoredOpen);
+                    if (ignoredAfter < 0 || ignoredAfter > frameClose)
+                    {
+                        diagnostic = At(tokens, ignoredOpen,
+                            "Frame 内の未対応オブジェクトを読み飛ばせません。");
+                        return false;
+                    }
+                    i = ignoredAfter;
+                }
+                else
+                {
+                    i++;
+                }
+            }
+        }
+
+        next = afterFrame;
+        return true;
+    }
+
+    private static bool TryParseFrameTransformMatrix(
+        List<Token> tokens,
+        int start,
+        out int open,
+        out int next,
+        out float[] matrix,
+        out string diagnostic)
+    {
+        open = -1;
+        next = start + 1;
+        matrix = null;
+        diagnostic = string.Empty;
+        if (!TryFindObjectBlock(tokens, start, out open))
+        {
+            diagnostic = At(tokens, start,
+                "FrameTransformMatrix の開始括弧がありません。");
+            return false;
+        }
+
+        int after = SkipBlock(tokens, open);
+        if (after < 0)
+        {
+            diagnostic = At(tokens, open,
+                "FrameTransformMatrix の括弧が閉じていません。");
+            return false;
+        }
+
+        int p = open + 1;
+        var values = new float[16];
+        for (int i = 0; i < values.Length; i++)
+        {
+            if (!ReadFloat(tokens, ref p, out values[i]))
+            {
+                diagnostic = At(tokens, p,
+                    "FrameTransformMatrix は有限な数値を16個必要とします。");
+                return false;
+            }
+        }
+        if (p >= after - 1 || !Is(tokens[p], "}"))
+        {
+            diagnostic = At(tokens, p,
+                "FrameTransformMatrix の数値は16個である必要があります。");
+            return false;
+        }
+        if (Math.Abs(values[3]) > 1e-6f ||
+            Math.Abs(values[7]) > 1e-6f ||
+            Math.Abs(values[11]) > 1e-6f ||
+            Math.Abs(values[15] - 1f) > 1e-6f)
+        {
+            diagnostic = At(tokens, start,
+                "透視変換を含む FrameTransformMatrix は未対応です。");
+            return false;
+        }
+
+        matrix = values;
+        next = after;
+        return true;
+    }
+
+    private static bool TryFindObjectBlock(
+        List<Token> tokens, int start, out int open)
+    {
+        open = -1;
+        if (tokens == null || start < 0 || start >= tokens.Count)
+            return false;
+        int candidate = start + 1;
+        if (candidate < tokens.Count && !Is(tokens[candidate], "{"))
+            candidate++;
+        if (candidate >= tokens.Count || !Is(tokens[candidate], "{"))
+            return false;
+        open = candidate;
+        return true;
+    }
+
+    private static float[] CreateIdentityMatrix()
+    {
+        return new float[]
+        {
+            1f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            0f, 0f, 0f, 1f
+        };
+    }
+
+    // DirectX .x matrices use row-major storage and row-vector transforms.
+    // A child-local point is transformed by its own matrix, then by its
+    // parent matrix, hence child * parent for the accumulated world matrix.
+    private static float[] MultiplyMatrices(float[] left, float[] right)
+    {
+        var result = new float[16];
+        for (int row = 0; row < 4; row++)
+        {
+            for (int column = 0; column < 4; column++)
+            {
+                double value = 0.0;
+                for (int k = 0; k < 4; k++)
+                    value += (double)left[row * 4 + k] *
+                        right[k * 4 + column];
+                result[row * 4 + column] = (float)value;
+            }
+        }
+        return result;
+    }
+
+    private static bool TryApplyFrameTransform(
+        BveXMesh mesh, float[] matrix, out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (mesh == null || matrix == null || matrix.Length != 16)
+        {
+            diagnostic = "FrameTransformMatrix の変換対象または行列がありません。";
+            return false;
+        }
+
+        double a00 = matrix[0], a01 = matrix[1], a02 = matrix[2];
+        double a10 = matrix[4], a11 = matrix[5], a12 = matrix[6];
+        double a20 = matrix[8], a21 = matrix[9], a22 = matrix[10];
+        double determinant =
+            a00 * (a11 * a22 - a12 * a21) -
+            a01 * (a10 * a22 - a12 * a20) +
+            a02 * (a10 * a21 - a11 * a20);
+        if (!IsFinite(determinant) || Math.Abs(determinant) < 1e-12)
+        {
+            diagnostic = "FrameTransformMatrix の回転・拡大縮小行列が特異です。";
+            return false;
+        }
+
+        // Normals use the inverse-transpose matrix so non-uniform frame scale
+        // does not skew lighting. For row-vector coordinates this is
+        // equivalent to multiplying the normal by inverse(matrix)^T.
+        double inverseDeterminant = 1.0 / determinant;
+        double inv00 = (a11 * a22 - a12 * a21) * inverseDeterminant;
+        double inv01 = (a02 * a21 - a01 * a22) * inverseDeterminant;
+        double inv02 = (a01 * a12 - a02 * a11) * inverseDeterminant;
+        double inv10 = (a12 * a20 - a10 * a22) * inverseDeterminant;
+        double inv11 = (a00 * a22 - a02 * a20) * inverseDeterminant;
+        double inv12 = (a02 * a10 - a00 * a12) * inverseDeterminant;
+        double inv20 = (a10 * a21 - a11 * a20) * inverseDeterminant;
+        double inv21 = (a01 * a20 - a00 * a21) * inverseDeterminant;
+        double inv22 = (a00 * a11 - a01 * a10) * inverseDeterminant;
+
+        if (mesh.Vertices != null)
+        {
+            for (int i = 0; i < mesh.Vertices.Count; i++)
+            {
+                BveXVector3 vertex = mesh.Vertices[i];
+                double x = vertex.X * matrix[0] + vertex.Y * matrix[4] +
+                    vertex.Z * matrix[8] + matrix[12];
+                double y = vertex.X * matrix[1] + vertex.Y * matrix[5] +
+                    vertex.Z * matrix[9] + matrix[13];
+                double z = vertex.X * matrix[2] + vertex.Y * matrix[6] +
+                    vertex.Z * matrix[10] + matrix[14];
+                if (!IsFinite(x) || !IsFinite(y) || !IsFinite(z) ||
+                    Math.Abs(x) > float.MaxValue ||
+                    Math.Abs(y) > float.MaxValue ||
+                    Math.Abs(z) > float.MaxValue)
+                {
+                    diagnostic = "FrameTransformMatrix 適用後の頂点が数値範囲外です。";
+                    return false;
+                }
+                vertex.X = (float)x;
+                vertex.Y = (float)y;
+                vertex.Z = (float)z;
+            }
+        }
+
+        if (mesh.Normals != null)
+        {
+            for (int i = 0; i < mesh.Normals.Count; i++)
+            {
+                BveXVector3 normal = mesh.Normals[i];
+                double x = normal.X * inv00 + normal.Y * inv01 + normal.Z * inv02;
+                double y = normal.X * inv10 + normal.Y * inv11 + normal.Z * inv12;
+                double z = normal.X * inv20 + normal.Y * inv21 + normal.Z * inv22;
+                double length = Math.Sqrt(x * x + y * y + z * z);
+                if (!IsFinite(length) || length < 1e-12)
+                {
+                    diagnostic = "FrameTransformMatrix 適用後の法線が不正です。";
+                    return false;
+                }
+                normal.X = (float)(x / length);
+                normal.Y = (float)(y / length);
+                normal.Z = (float)(z / length);
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsFinite(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value);
     }
 
     private static bool TryParseMesh(List<Token> t, int start,
