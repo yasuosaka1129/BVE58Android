@@ -1,6 +1,6 @@
 # Unity C# Error Audit
 
-Updated: 2026-12-06
+Updated: 2026-12-12
 
 ## Scope
 
@@ -110,3 +110,13 @@ A source-validation project compiles every C# script against a small set of Unit
 - Structure model loading now resolves each .x material texture path against the model directory/Scenarios tree, reads its bytes, decodes it with Unity ImageConversion and assigns the resulting Texture2D to the matching material.
 - Validation covers PNG/JPEG paths, sampling settings, empty input and unsupported DDS rejection. The validation stub does not implement real pixel decoding; Unity Editor and Android runtime decoding remain to be verified.
 - DDS decoding, texture resource lifetime cleanup, UTF-8/legacy .x encoding strategy and full DirectX material fidelity remain open.
+
+
+## 2026-12-12 rendering and route-integration update
+
+- Added `MeshVertexColors` parsing for text `.x` meshes and carries indexed RGBA values into Unity `Mesh.colors`. A Built-in Render Pipeline shader, `BVE/VertexColorStandard`, multiplies vertex colour, diffuse tint and texture colour. The runtime material selector prefers this shader on the Built-in pipeline; URP still selects a URP shader and requires Editor/device validation for vertex-colour parity.
+- Texture loading now exposes alpha metadata. PNG RGBA/grayscale-alpha and indexed-colour `tRNS` are detected, DXT1/DXT3/DXT5 decoded alpha is retained, and DirectX diffuse or texture alpha configures alpha blending. BMP `BI_RGB` reserved bytes are not treated as alpha. The vehicle and scenery loaders carry the texture capability metadata to their materials.
+- `PutBetween` deformation now copies source per-vertex RGBA values into the deformed mesh. The existing placement tests additionally check colour/alpha preservation.
+- The source-validation workflow passed on commit `61d927fbfbd1ac3d4f8e6e2e29a174e1d67803de`: C# compile and smoke tests, Android-conditional source compile and SAF packaging validation. Subsequent PNG alpha fixture tests were added and require a fresh workflow run.
+- Existing route launch integration reads `Structure.Load` / Structure List templates, applies `Structure.Put` placements, loads `Background.Change` models and signal structures, then imports `FreeObj` models. Vehicle body models are loaded only from an explicit `consist.txt` manifest; the Panel2/runtime path already connects motion, BC/BP/MR/SAP/ER pressures and ATS intervention status.
+- **Not yet verified:** Unity 6000.0.32f1 Editor shader compilation, actual model rendering in the Android player, transparency sort order on complex scenery, real route asset orientation on Hankyu/Osaka Monorail data, live cab animation and braking feel on device. The GitHub Actions source stubs do not render scenes or validate a Unity player build. Compressed `.x`, full DirectX template/material/animation parity, all BVE5.8 commands and complete ATS plug-in equivalence remain outstanding.
