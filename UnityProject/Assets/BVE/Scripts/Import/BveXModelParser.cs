@@ -52,6 +52,7 @@ public sealed class BveXSkinWeights
 public sealed class BveXMesh
 {
     public string Name;
+    public string FramePath;
     public List<BveXVector3> Vertices = new List<BveXVector3>();
     public List<int[]> Faces = new List<int[]>();
     public List<int[]> Triangles = new List<int[]>();
@@ -70,10 +71,21 @@ public sealed class BveXMesh
 }
 
 [Serializable]
+public sealed class BveXFrame
+{
+    public string Name;
+    public string ParentName;
+    // Row-major local and accumulated transforms from the DirectX Frame tree.
+    public float[] LocalTransform = new float[16];
+    public float[] WorldTransform = new float[16];
+}
+
+[Serializable]
 public sealed class BveXModel
 {
     public string Header;
     public List<BveXMesh> Meshes = new List<BveXMesh>();
+    public List<BveXFrame> Frames = new List<BveXFrame>();
     public List<string> Diagnostics = new List<string>();
     public bool IsValid;
 }
@@ -692,7 +704,7 @@ public static class BveXModelParser
             {
                 int next;
                 string diagnostic;
-                if (!ParseFrame(tokens, i, identity, model, namedMaterials,
+                if (!ParseFrame(tokens, i, identity, string.Empty, model, namedMaterials,
                     out next, out diagnostic))
                 {
                     model.Diagnostics.Add(diagnostic);
@@ -736,6 +748,7 @@ public static class BveXModelParser
         List<Token> tokens,
         int start,
         float[] parentTransform,
+        string parentFramePath,
         BveXModel model,
         Dictionary<string, BveXMaterial> namedMaterials,
         out int next,
@@ -806,6 +819,18 @@ public static class BveXModelParser
 
         float[] effectiveTransform = MultiplyMatrices(
             localTransform, parentTransform);
+        string frameName = start + 1 < frameOpen &&
+            !string.IsNullOrEmpty(tokens[start + 1].Value)
+            ? tokens[start + 1].Value : "Frame_" + model.Frames.Count;
+        string framePath = string.IsNullOrEmpty(parentFramePath)
+            ? frameName : parentFramePath + "/" + frameName;
+        model.Frames.Add(new BveXFrame
+        {
+            Name = frameName,
+            ParentName = parentFramePath,
+            LocalTransform = (float[])localTransform.Clone(),
+            WorldTransform = (float[])effectiveTransform.Clone()
+        });
 
         // Process direct Frame and Mesh children in source order. Unknown
         // object blocks (for example animation data) are kept out of the
@@ -826,7 +851,7 @@ public static class BveXModelParser
             else if (Is(tokens[i], "Frame"))
             {
                 int childNext;
-                if (!ParseFrame(tokens, i, effectiveTransform,
+                if (!ParseFrame(tokens, i, effectiveTransform, framePath,
                     model, namedMaterials, out childNext, out diagnostic))
                     return false;
                 i = childNext;
@@ -840,6 +865,7 @@ public static class BveXModelParser
                     return false;
                 if (!TryApplyFrameTransform(mesh, effectiveTransform, out diagnostic))
                     return false;
+                mesh.FramePath = framePath;
                 model.Meshes.Add(mesh);
                 i = meshNext;
             }
