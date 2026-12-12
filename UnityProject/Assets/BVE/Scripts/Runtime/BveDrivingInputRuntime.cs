@@ -470,9 +470,12 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         string stationLabel = string.IsNullOrEmpty(nextStop.StationName)
             ? "駅 " + nextStop.StationIndex
             : nextStop.StationName;
+        string stationKind = nextStop.IsPassThrough
+            ? "通過"
+            : (nextStop.IsTerminal ? "終着" : "停車");
         GUI.Label(new Rect(16f, 132f, panelWidth - 16f, 22f),
-            stationLabel + "  " + distance.ToString("0") +
-            "m  着 " + arrival + "  発 " + departure);
+            stationLabel + " [" + stationKind + "]  " +
+            distance.ToString("0") + "m  着 " + arrival + "  発 " + departure);
 
         BveDayNightLightingRuntime clock = BveDayNightLightingRuntime.Active;
         if (clock != null)
