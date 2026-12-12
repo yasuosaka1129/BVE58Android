@@ -3022,7 +3022,7 @@ internal static class Program
             "3; 1;0;0;, 2;0;0;, 1;1;0;; 1; 3; 0,1,2;; " +
             "MeshMaterialList { 1; 1; 0;; " +
             "Material PlatformMatRight { 1;1;1;1;; 8; 0;0;0;; 0;0;0;; " +
-            "TextureFilename { \"platform.tga\"; } } } }");
+            "TextureFilename { \"platform.tga\"; } } } }";
         tree.Add("Scenery/Platform.x", platformModelText);
         tree.AddBytes("Scenery/platform.tga", CreateTgaFixture(
             2, 1, 1, 32, 8, new byte[] { 0, 0, 255, 128 }));
@@ -3141,9 +3141,8 @@ internal static class Program
                 .GetComponent<UnityEngine.MeshRenderer>().sharedMaterials[0];
             Assert(material.renderQueue != 3000 &&
                 material.GetTag("RenderType", false, "") != "Transparent" &&
-                !opaqueSynchronous.Models[7][i].GetComponent<UnityEngine.MeshRenderer>()
-                    .sharedMaterials[0].mainTexture.Equals(null),
-                "opaque TGA was incorrectly forced into transparent mode by its extension");
+                object.ReferenceEquals(material.mainTexture, opaqueSynchronous.Textures[0]),
+                "opaque TGA was incorrectly forced into transparent mode or lost its texture binding");
         }
         UnityEngine.Object.Destroy(opaqueSynchronous.Root);
         BveStructureModelLoader.DestroyOwnedResources(opaqueSynchronous);
