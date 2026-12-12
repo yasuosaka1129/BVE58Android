@@ -5816,6 +5816,9 @@ internal static class Program
             new UnityEngine.Material(UnityEngine.Shader.Find("Standard"));
         template.AddComponent<UnityEngine.MeshRenderer>().sharedMaterials =
             new[] { sourceMaterial };
+        source.Meshes.Add(sourceMesh);
+        source.Materials.Add(sourceMaterial);
+        source.StructureKeyToIndex["SceneKey"] = 3;
         source.Models[3] = new List<UnityEngine.GameObject> { template };
 
         var placements = new BveStructurePlacementCatalog();
@@ -5894,10 +5897,14 @@ internal static class Program
             placed.Models[3][3].GetComponent<UnityEngine.MeshFilter>();
         UnityEngine.Mesh betweenOwnedMesh0 = betweenFlag0.sharedMesh;
         UnityEngine.Mesh betweenOwnedMesh1 = betweenFlag1.sharedMesh;
-        Assert(placed.Meshes.Count == 2 &&
-            object.ReferenceEquals(placed.Meshes[0], betweenOwnedMesh0) &&
-            object.ReferenceEquals(placed.Meshes[1], betweenOwnedMesh1),
-            "PutBetween runtime meshes were not registered with the scene's owned-resource list");
+        Assert(placed.Meshes.Count == 3 &&
+            object.ReferenceEquals(placed.Meshes[0], sourceMesh) &&
+            object.ReferenceEquals(placed.Meshes[1], betweenOwnedMesh0) &&
+            object.ReferenceEquals(placed.Meshes[2], betweenOwnedMesh1) &&
+            placed.Materials.Count == 1 &&
+            object.ReferenceEquals(placed.Materials[0], sourceMaterial) &&
+            placed.StructureKeyToIndex.ContainsKey("SceneKey"),
+            "synchronous placement lost or duplicated source asset ownership metadata");
         Assert(betweenFlag0.sharedMesh != null &&
             !object.ReferenceEquals(betweenFlag0.sharedMesh, sourceMesh) &&
             Math.Abs(betweenFlag0.sharedMesh.vertices[1].x - 4.0f) < 1e-5 &&
@@ -6177,6 +6184,22 @@ internal static class Program
             1, secondRailStates, 10.0, out secondGeometry),
             "second rail for incremental PutBetween placement was rejected");
 
+        var betweenSource = new BveStructureModelLoadResult { IsValid = true };
+        var betweenTemplate = new UnityEngine.GameObject("incremental between template");
+        var betweenSourceMesh = new UnityEngine.Mesh();
+        betweenSourceMesh.vertices = new[]
+        {
+            new UnityEngine.Vector3(-1.0f, 0.0f, 0.0f),
+            new UnityEngine.Vector3( 1.0f, 0.0f, 0.0f),
+            new UnityEngine.Vector3( 0.0f, 1.0f, 0.0f)
+        };
+        betweenTemplate.AddComponent<UnityEngine.MeshFilter>().sharedMesh = betweenSourceMesh;
+        betweenTemplate.AddComponent<UnityEngine.MeshRenderer>().sharedMaterials =
+            new[] { new UnityEngine.Material(UnityEngine.Shader.Find("Standard")) };
+        betweenSource.Models[1] = new List<UnityEngine.GameObject> { betweenTemplate };
+        betweenSource.Meshes.Add(betweenSourceMesh);
+        betweenSource.StructureKeyToIndex["BetweenKey"] = 1;
+
         var betweenCatalog = new BveStructurePlacementCatalog();
         for (int i = 0; i < 35; i++)
         {
@@ -6194,7 +6217,7 @@ internal static class Program
         BveStructureModelLoadResult builtBetween = null;
         System.Collections.IEnumerator betweenOperation =
             BveStructurePlacementSceneBuilder.BuildIncrementally(
-                source, betweenCatalog,
+                betweenSource, betweenCatalog,
                 new List<BveTrackRailGeometry> { geometry, secondGeometry },
                 delegate { },
                 delegate(BveStructureModelLoadResult value) { builtBetween = value; });
@@ -6205,7 +6228,9 @@ internal static class Program
             builtBetween.TotalPlacementCommandCount == 35 &&
             builtBetween.Models.ContainsKey(1) &&
             builtBetween.Models[1].Count == 35 &&
-            builtBetween.Meshes.Count == 35 &&
+            builtBetween.Meshes.Count == 36 &&
+            object.ReferenceEquals(builtBetween.Meshes[0], betweenSourceMesh) &&
+            builtBetween.StructureKeyToIndex.ContainsKey("BetweenKey") &&
             builtBetween.Root.GetComponent<BveDistanceLodController>() != null &&
             builtBetween.Root.GetComponent<BveDistanceLodController>().RegisteredRendererCount == 35 &&
             betweenYields == 2,
@@ -6217,9 +6242,11 @@ internal static class Program
         var generatedMeshes = new List<UnityEngine.Mesh>(builtBetween.Meshes);
         UnityEngine.Object.Destroy(builtBetween.Root);
         BveStructureModelLoader.DestroyOwnedResources(builtBetween);
-        Assert(generatedMeshes.Count == 35 &&
-            generatedMeshes.TrueForAll(x => x != null && x.IsDestroyed),
-            "incremental PutBetween generated meshes were not all destroyed during teardown");
+        Assert(generatedMeshes.Count == 36 &&
+            object.ReferenceEquals(generatedMeshes[0], betweenSourceMesh) &&
+            generatedMeshes.GetRange(1, 35).TrueForAll(x => x != null && x.IsDestroyed) &&
+            betweenSourceMesh.IsDestroyed,
+            "incremental PutBetween meshes or transferred source resources were not released during teardown");
 
         int createdGameObjectStart = UnityEngine.GameObject.CreatedInstances.Count;
         int createdMeshStart = UnityEngine.Mesh.CreatedInstances.Count;
