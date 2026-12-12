@@ -2821,7 +2821,7 @@ internal static class Program
             "negative determinant FrameTransformMatrix did not reverse mesh and normal winding");
 
         string animationFixture =
-            "xof 0303txt 0032\\n" +
+            "xof 0303txt 0032\n" +
             "Frame RootBone { FrameTransformMatrix { " +
             "1;0;0;0; 0;1;0;0; 0;0;1;0; 0;0;0;1;; } " +
             "Mesh Dummy { 3; 0;0;0;, 1;0;0;, 0;1;0;; 1; 3; 0,1,2;; } } " +
