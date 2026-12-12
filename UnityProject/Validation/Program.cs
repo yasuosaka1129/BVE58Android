@@ -2350,6 +2350,13 @@ internal static class Program
             decodedPixels[0].g > 0.99f && decodedPixels[0].a > 0.99f,
             "32-bit BMP external RGBA masks were not decoded correctly");
 
+        byte[] invalid16BitMasks = CreateBmp16BitfieldFixture(true);
+        Assert(!BveXUnityTextureLoader.TryLoad(
+            "Textures/invalid-16bit-mask.bmp", invalid16BitMasks,
+            out texture, out hasTransparency, out diagnostic) &&
+            texture == null && !string.IsNullOrEmpty(diagnostic),
+            "16-bit BMP mask extending beyond the packed pixel width was accepted");
+
         byte[] truncatedAlphaMasks = CreateBmpAlphaBitfieldsFixture(false, 128);
         Array.Resize(ref truncatedAlphaMasks, 69);
         Assert(!BveXUnityTextureLoader.TryLoad(
@@ -3252,6 +3259,28 @@ internal static class Program
         // Red=31, green=31, blue=0, reserved high bit=1.
         bytes[54] = 0xe0;
         bytes[55] = 0xff;
+        return bytes;
+    }
+
+    private static byte[] CreateBmp16BitfieldFixture(bool invalidMask)
+    {
+        byte[] bytes = new byte[70];
+        bytes[0] = (byte)'B';
+        bytes[1] = (byte)'M';
+        SetUInt32(bytes, 2, (uint)bytes.Length);
+        SetUInt32(bytes, 10, 66);
+        SetUInt32(bytes, 14, 40);
+        SetUInt32(bytes, 18, 1);
+        SetUInt32(bytes, 22, 1);
+        bytes[26] = 1;
+        bytes[28] = 16;
+        SetUInt32(bytes, 30, 3); // BI_BITFIELDS
+        SetUInt32(bytes, 34, 4);
+        SetUInt32(bytes, 54, invalidMask ? 0x00010000u : 0xf800u);
+        SetUInt32(bytes, 58, 0x07e0u);
+        SetUInt32(bytes, 62, 0x001fu);
+        bytes[66] = 0xff;
+        bytes[67] = 0xff;
         return bytes;
     }
 
