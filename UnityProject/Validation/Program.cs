@@ -3774,10 +3774,11 @@ internal static class Program
             "0; .Background.Change('SkyDay')\n" +
             "100; .Background.Change(\"SkyNight\")\n" +
             "100; .Background.Change('SkyRain')\n" +
-            "150; .Background.Change()\n");
+            "150; .Background.Change('MissingSky')\n" +
+            "200; .Background.Change()\n");
         BveBackgroundChangeCatalog catalog =
             BveBackgroundChangeParser.ParseDocument(route);
-        Assert(catalog.Changes.Count == 3 &&
+        Assert(catalog.Changes.Count == 4 &&
             catalog.Changes[0].StructureKey == "SkyDay" &&
             catalog.Changes[0].TrackPosition == 0.0 &&
             catalog.Changes[1].StructureKey == "SkyNight" &&
@@ -3833,12 +3834,23 @@ internal static class Program
         Assert(controller.ApplyTrackPosition(50.0) &&
             controller.ActiveStructureKey == "SkyDay",
             "reverse travel did not restore the preceding route background");
+        Assert(controller.ApplyTrackPosition(150.0) &&
+            controller.ActiveStructureKey == "SkyRain" &&
+            controller.HasActiveBackground,
+            "a missing Background.Change model blanked the last valid background");
         Assert(!controller.ApplyTrackPosition(double.NaN) &&
             controller.ActiveStructureKey == "SkyDay",
             "invalid route position changed the active background");
-        Assert(diagnostics.Count == 1 &&
-            diagnostics[0].Contains("背景モデルを読み込みました"),
-            "valid background models produced unexpected loading diagnostics");
+        Assert(diagnostics.Count == 2 &&
+            diagnostics.Exists(delegate(string message)
+            {
+                return message != null && message.Contains("MissingSky");
+            }) &&
+            diagnostics.Exists(delegate(string message)
+            {
+                return message != null && message.Contains("背景モデルを読み込みました");
+            }),
+            "missing background models were not diagnosed while valid models remained usable");
 
         UnityEngine.Object.Destroy(controller.Root);
         for (int i = 0; i < sourceModels.Templates.Count; i++)
