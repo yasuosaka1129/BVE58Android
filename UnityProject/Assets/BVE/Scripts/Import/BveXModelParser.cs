@@ -453,22 +453,11 @@ public static class BveXModelParser
                 continue;
             }
 
-            int ignoredOpen;
-            if (TryFindObjectBlock(tokens, i, out ignoredOpen))
-            {
-                int afterIgnored = SkipBlock(tokens, ignoredOpen);
-                if (afterIgnored < 0)
-                {
-                    model.Diagnostics.Add(At(tokens, ignoredOpen,
-                        "未対応の .x オブジェクトの括弧が閉じていません。"));
-                    return model;
-                }
-                i = afterIgnored;
-            }
-            else
-            {
-                i++;
-            }
+            // Unrecognized top-level tokens may be binary-decoder header
+            // fields (for example the 0032 float-width marker) immediately
+            // before a Mesh block. Advance one token rather than guessing that
+            // two arbitrary tokens followed by '{' form an object to skip.
+            i++;
         }
 
         if (model.Meshes.Count == 0)
