@@ -3391,7 +3391,7 @@ internal static class Program
         SetUInt32(bytes, 46, 2);
         // Palette entry 0: red; entry 1: green.
         bytes[56] = 255;
-        bytes[59] = 0; bytes[60] = 255;
+        bytes[59] = 255; bytes[60] = 0;
         bytes[62] = 0x58; // 01011000
         return bytes;
     }
