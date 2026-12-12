@@ -2311,6 +2311,26 @@ internal static class Program
             decodedPixels[1].g > 0.99f && decodedPixels[1].r < 0.01f,
             "BMP BGR pixels or row orientation were decoded incorrectly");
 
+        byte[] indexed8Bmp = CreateBmp8IndexedFixture(false);
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/indexed8.bmp", indexed8Bmp,
+            out texture, out hasTransparency, out diagnostic) &&
+            !hasTransparency,
+            "8-bit indexed BMP failed to decode: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels.Length == 2 &&
+            decodedPixels[0].r > 0.99f && decodedPixels[0].g < 0.01f &&
+            decodedPixels[1].g > 0.99f && decodedPixels[1].r < 0.01f &&
+            decodedPixels[0].a > 0.99f && decodedPixels[1].a > 0.99f,
+            "8-bit indexed BMP palette colors, top-down rows, or reserved alpha were decoded incorrectly");
+
+        byte[] invalidIndexed8Bmp = CreateBmp8IndexedFixture(true);
+        Assert(!BveXUnityTextureLoader.TryLoad(
+            "Textures/invalid-indexed8.bmp", invalidIndexed8Bmp,
+            out texture, out hasTransparency, out diagnostic) &&
+            texture == null && !string.IsNullOrEmpty(diagnostic),
+            "8-bit indexed BMP with an out-of-range palette index was accepted");
+
         byte[] rgb555Bmp = CreateBmp16Rgb555Fixture();
         Assert(BveXUnityTextureLoader.TryLoad(
             "Textures/rgb555.bmp", rgb555Bmp,
@@ -3240,6 +3260,29 @@ internal static class Program
             writer.Flush();
             return stream.ToArray();
         }
+    }
+
+    private static byte[] CreateBmp8IndexedFixture(bool invalidIndex)
+    {
+        byte[] bytes = new byte[70];
+        bytes[0] = (byte)'B';
+        bytes[1] = (byte)'M';
+        SetUInt32(bytes, 2, (uint)bytes.Length);
+        SetUInt32(bytes, 10, 62);
+        SetUInt32(bytes, 14, 40);
+        SetUInt32(bytes, 18, 1);
+        SetUInt32(bytes, 22, unchecked((uint)-2)); // top-down, two rows
+        bytes[26] = 1;
+        bytes[28] = 8;
+        SetUInt32(bytes, 30, 0); // BI_RGB
+        SetUInt32(bytes, 34, 8); // two padded rows
+        SetUInt32(bytes, 46, 2); // two palette entries
+        // Palette entry 0: red; entry 1: green. Reserved bytes are nonzero.
+        bytes[54] = 0; bytes[55] = 0; bytes[56] = 255; bytes[57] = 127;
+        bytes[58] = 0; bytes[59] = 255; bytes[60] = 0; bytes[61] = 63;
+        bytes[62] = 1; // top row is green
+        bytes[66] = invalidIndex ? (byte)2 : (byte)0; // bottom row is red
+        return bytes;
     }
 
     private static byte[] CreateBmp16Rgb555Fixture()
