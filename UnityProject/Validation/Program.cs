@@ -3445,6 +3445,32 @@ internal static class Program
             BveDistanceLodController.LodLevel.Near,
             "distance LOD far threshold or invalid-distance fallback failed");
 
+        int cellX, cellY, cellZ;
+        Assert(BveDistanceLodController.TryGetSpatialCellCoordinates(
+                -0.01f, 0.01f, 128.01f,
+                out cellX, out cellY, out cellZ) &&
+            cellX == -1 && cellY == 0 && cellZ == 1,
+            "spatial LOD cell coordinates did not floor negative and positive positions");
+
+        float cellRadius =
+            BveDistanceLodController.SpatialCellHalfDiagonalMeters;
+        Assert(BveDistanceLodController.ShouldProcessSpatialCell(
+                1000f, false, true),
+            "spatial LOD skipped a cell's required initial visibility pass");
+        Assert(BveDistanceLodController.ShouldProcessSpatialCell(
+                1000f, true, false),
+            "active spatial LOD cell was not processed for its final far-cull transition");
+        Assert(BveDistanceLodController.ShouldProcessSpatialCell(
+                cellRadius + 169f, false, false) &&
+            !BveDistanceLodController.ShouldProcessSpatialCell(
+                cellRadius + 171f, false, false),
+            "inactive spatial LOD cell did not use the conservative re-entry radius");
+        Assert(BveDistanceLodController.IsSpatialCellActiveAtDistance(
+                cellRadius + 189f) &&
+            !BveDistanceLodController.IsSpatialCellActiveAtDistance(
+                cellRadius + 191f),
+            "spatial LOD cell active shell did not include its full cube radius");
+
         var manager = new BveDistanceLodController();
         var target = new UnityEngine.Transform();
         var renderer = new UnityEngine.MeshRenderer
