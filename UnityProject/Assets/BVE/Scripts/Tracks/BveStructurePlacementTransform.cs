@@ -616,32 +616,9 @@ public static class BveStructurePlacementSceneBuilder
         bool ownershipTransferred = false;
         try
         {
-        // Source meshes belong to the loaded model result, not this placement
-        // coroutine. Detect them from both the ownership list and templates so
-        // cancellation only destroys PutBetween meshes created by this builder.
-        var sourceMeshSet = new System.Collections.Generic.HashSet<Mesh>();
-        if (source.Meshes != null)
-        {
-            for (int i = 0; i < source.Meshes.Count; i++)
-                if (source.Meshes[i] != null)
-                    sourceMeshSet.Add(source.Meshes[i]);
-        }
-        if (source.Models != null)
-        {
-            foreach (System.Collections.Generic.KeyValuePair<int,
-                System.Collections.Generic.List<GameObject>> pair in source.Models)
-            {
-                if (pair.Value == null) continue;
-                for (int i = 0; i < pair.Value.Count; i++)
-                {
-                    GameObject template = pair.Value[i];
-                    MeshFilter filter = template == null
-                        ? null : template.GetComponent<MeshFilter>();
-                    if (filter != null && filter.sharedMesh != null)
-                        sourceMeshSet.Add(filter.sharedMesh);
-                }
-            }
-        }
+        // Imported source resources are already registered once in the
+        // aggregate result above. Each batch now reports only newly generated
+        // PutBetween meshes, avoiding a complete source-model scan per batch.
 
         // One controller owns every incremental batch. Creating a new
         // Update-driven LOD manager for each 32 placements scales component
@@ -709,8 +686,7 @@ public static class BveStructurePlacementSceneBuilder
                         if (mesh != null && ownedMeshSet.Add(mesh))
                         {
                             result.Meshes.Add(mesh);
-                            if (!sourceMeshSet.Contains(mesh))
-                                generatedMeshesForCleanup.Add(mesh);
+                            generatedMeshesForCleanup.Add(mesh);
                         }
                     }
                 }
@@ -815,9 +791,27 @@ public static class BveStructurePlacementSceneBuilder
         BveStructurePlacementCatalog placements,
         System.Collections.Generic.IList<BveTrackRailGeometry> railGeometries)
     {
-        return BuildInternal(
+        BveStructureModelLoadResult result = BuildInternal(
             source, placements, railGeometries,
             null, null, null, true, null);
+        CopySourceResources(source, result);
+        return result;
+    }
+
+    private static void CopySourceResources(
+        BveStructureModelLoadResult source,
+        BveStructureModelLoadResult result)
+    {
+        if (source == null || result == null) return;
+        foreach (System.Collections.Generic.KeyValuePair<string, int> pair
+            in source.StructureKeyToIndex)
+            result.StructureKeyToIndex[pair.Key] = pair.Value;
+        if (source.Textures != null)
+            result.Textures.AddRange(source.Textures);
+        if (source.Meshes != null)
+            result.Meshes.InsertRange(0, source.Meshes);
+        if (source.Materials != null)
+            result.Materials.AddRange(source.Materials);
     }
 
     private static BveStructureModelLoadResult BuildInternal(
@@ -831,15 +825,6 @@ public static class BveStructurePlacementSceneBuilder
         BveDistanceLodController sharedLodManager)
     {
         var result = new BveStructureModelLoadResult();
-        if (source != null)
-        {
-            foreach (System.Collections.Generic.KeyValuePair<string, int> keyPair
-                in source.StructureKeyToIndex)
-                result.StructureKeyToIndex[keyPair.Key] = keyPair.Value;
-            if (source.Textures != null) result.Textures.AddRange(source.Textures);
-            if (source.Meshes != null) result.Meshes.AddRange(source.Meshes);
-            if (source.Materials != null) result.Materials.AddRange(source.Materials);
-        }
         if (source == null || !source.IsValid || source.Models == null)
         {
             result.Diagnostics.Add("配置元のStructureモデルがありません。");
@@ -896,24 +881,26 @@ public static class BveStructurePlacementSceneBuilder
             // Keep the original model meshes as hidden templates. Signal.Put
             // refers to Structure List keys directly and must still be able
             // to instantiate those models even when no Structure.Put uses them.
-            foreach (System.Collections.Generic.KeyValuePair<int, System.Collections.Generic.List<GameObject>> pair
-                in source.Models)
+            if (prepareTemplates)
             {
-                if (pair.Value == null) continue;
-                result.Templates[pair.Key] = pair.Value;
-                if (!prepareTemplates) continue;
-                for (int templateIndex = 0; templateIndex < pair.Value.Count; templateIndex++)
+                foreach (System.Collections.Generic.KeyValuePair<int, System.Collections.Generic.List<GameObject>> pair
+                    in source.Models)
                 {
-                    GameObject template = pair.Value[templateIndex];
-                    if (template == null) continue;
-                    template.transform.SetParent(root.transform, false);
-                    MeshFilter templateFilter = template.GetComponent<MeshFilter>();
-                    MeshRenderer templateRenderer = template.GetComponent<MeshRenderer>();
-                    if (templateFilter != null) templateFilters[template] = templateFilter;
-                    if (templateRenderer != null)
+                    if (pair.Value == null) continue;
+                    result.Templates[pair.Key] = pair.Value;
+                    for (int templateIndex = 0; templateIndex < pair.Value.Count; templateIndex++)
                     {
-                        templateRenderers[template] = templateRenderer;
-                        templateRenderer.enabled = false;
+                        GameObject template = pair.Value[templateIndex];
+                        if (template == null) continue;
+                        template.transform.SetParent(root.transform, false);
+                        MeshFilter templateFilter = template.GetComponent<MeshFilter>();
+                        MeshRenderer templateRenderer = template.GetComponent<MeshRenderer>();
+                        if (templateFilter != null) templateFilters[template] = templateFilter;
+                        if (templateRenderer != null)
+                        {
+                            templateRenderers[template] = templateRenderer;
+                            templateRenderer.enabled = false;
+                        }
                     }
                 }
             }
