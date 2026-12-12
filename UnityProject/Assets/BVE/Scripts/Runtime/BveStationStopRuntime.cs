@@ -10,6 +10,7 @@ public sealed class BveStationStopRuntime
 {
     private const double PositionToleranceMeters = 1e-6;
     private const double StoppedSpeedMetersPerSecond = 0.05;
+    private const double DwellTimeToleranceSeconds = 1e-6;
 
     private readonly List<BveRouteTimetableStop> stops =
         new List<BveRouteTimetableStop>();
@@ -28,7 +29,7 @@ public sealed class BveStationStopRuntime
         get
         {
             return NextStop != null && !NextStop.IsTerminal &&
-                RemainingDwellSeconds <= PositionToleranceMeters;
+                RemainingDwellSeconds <= DwellTimeToleranceSeconds;
         }
     }
 
