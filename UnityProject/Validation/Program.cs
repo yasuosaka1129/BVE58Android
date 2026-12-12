@@ -550,6 +550,24 @@ internal static class Program
             Math.Abs(catalog.Placements[0].Z - 5.0) < 1e-9,
             "FreeObj placement or rail selection was not preserved");
 
+        BveRouteDocument mixedDocument = BveRouteTextParser.Parse(
+            "freeobj-structure-mixed.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Structure.FreeObj(2, \"objects/tree.x\")\n" +
+            "25; .Rail(1).FreeObj(2).Put(3, 4, 5)\n" +
+            "30; .Structure(4)\n" +
+            "31; .Put(6, 7, 8)\n" +
+            "40; .FreeObj(2).Put(9, 10, 11)\n" +
+            "50; .Structure.FreeObj(3, \"objects/other.x\")\n" +
+            "51; .Put(12, 13, 14)\n");
+        BveFreeObjCatalog mixedCatalog =
+            BveFreeObjParser.ParseDocument(mixedDocument);
+        Assert(mixedCatalog.Declarations.Count == 2 &&
+            mixedCatalog.Placements.Count == 2 &&
+            mixedCatalog.Placements[0].TrackPosition == 25.0 &&
+            mixedCatalog.Placements[1].TrackPosition == 40.0,
+            "FreeObj selection leaked across Structure.Put or Structure.FreeObj commands");
+
         BveRouteDocument invalid = BveRouteTextParser.Parse(
             "freeobj-invalid.map",
             "BveTs Map 2.02:utf-8\n" +
