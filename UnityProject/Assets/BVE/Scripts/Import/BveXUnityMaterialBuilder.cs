@@ -98,8 +98,18 @@ public static class BveXUnityMaterialBuilder
             }
             if (sourceMaterial != null)
             {
+                // URP Lit defaults to its metallic workflow. BVE .x supplies
+                // an explicit Blinn-Phong specular colour, so select URP's
+                // specular variant or the supplied _SpecColor is ignored.
+                if (material.HasProperty("_WorkflowMode") &&
+                    material.HasProperty("_SpecColor"))
+                {
+                    material.SetFloat("_WorkflowMode", 0f); // LitGUI.WorkflowMode.Specular
+                    material.EnableKeyword("_SPECULAR_SETUP");
+                }
+
                 // DirectX .x Material stores a Blinn-Phong specular exponent.
-                // Unity Standard uses perceptual smoothness, so convert rather
+                // Unity Standard/URP use perceptual smoothness, so convert rather
                 // than silently discarding the source highlight parameters.
                 float smoothness = ConvertSpecularPowerToSmoothness(sourceMaterial.Power);
                 if (material.HasProperty("_Glossiness"))
