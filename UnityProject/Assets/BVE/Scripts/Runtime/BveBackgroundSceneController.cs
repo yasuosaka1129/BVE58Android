@@ -117,7 +117,12 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
                     if (renderer != null)
                     {
                         renderer.enabled = true;
-                        BveShadowRuntime.ConfigureRenderer(renderer);
+                        // Backgrounds are camera-centred scenery; casting or
+                        // receiving dynamic shadows wastes fill rate and can
+                        // produce visible artifacts on a sky dome.
+                        renderer.shadowCastingMode =
+                            UnityEngine.Rendering.ShadowCastingMode.Off;
+                        renderer.receiveShadows = false;
                     }
                     createdCount++;
                 }
