@@ -2338,6 +2338,57 @@ internal static class Program
             mesh.FaceMaterialIndices[0] == 0,
             "material or texture filename was not parsed");
 
+        // Nested DirectX Frames must compose their local matrices into mesh
+        // coordinates. The parent translates X by 10m and the child translates
+        // Z by 5m, so the mesh must no longer be collapsed at the model origin.
+        string framedFixture =
+            "xof 0303txt 0032\\n" +
+            "Frame Parent { " +
+            "FrameTransformMatrix { 1;0;0;0; 0;1;0;0; 0;0;1;0; 10;0;0;1;; } " +
+            "Frame Child { " +
+            "FrameTransformMatrix { 1;0;0;0; 0;1;0;0; 0;0;1;0; 0;0;5;1;; } " +
+            "Mesh FramedTriangle { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,2;; " +
+            "MeshNormals { 3; 0;0;1;, 0;0;1;, 0;0;1;; " +
+            "1; 3; 0,1,2;; } } } }";
+        BveXModel framedModel = BveXModelParser.Parse(framedFixture);
+        Assert(framedModel.IsValid && framedModel.Meshes.Count == 1 &&
+            Math.Abs(framedModel.Meshes[0].Vertices[0].X - 10f) < 1e-6 &&
+            Math.Abs(framedModel.Meshes[0].Vertices[0].Z - 5f) < 1e-6 &&
+            Math.Abs(framedModel.Meshes[0].Vertices[1].X - 11f) < 1e-6 &&
+            Math.Abs(framedModel.Meshes[0].Vertices[2].Y - 1f) < 1e-6,
+            "nested DirectX FrameTransformMatrix values were not composed for mesh vertices: " +
+            string.Join(" | ", framedModel.Diagnostics.ToArray()));
+
+        // Non-uniform scale must transform normals by the inverse transpose,
+        // not by the point transform, or lit surfaces become visibly skewed.
+        string scaledFrameFixture =
+            "xof 0303txt 0032\\n" +
+            "Frame Scaled { " +
+            "FrameTransformMatrix { 2;0;0;0; 0;3;0;0; 0;0;4;0; 0;0;0;1;; } " +
+            "Mesh ScaledTriangle { 3; 1;0;0;, 0;1;0;, 0;0;1;; " +
+            "1; 3; 0,1,2;; " +
+            "MeshNormals { 3; 1;1;0;, 1;1;0;, 1;1;0;; " +
+            "1; 3; 0,1,2;; } } }";
+        BveXModel scaledFrameModel = BveXModelParser.Parse(scaledFrameFixture);
+        Assert(scaledFrameModel.IsValid &&
+            Math.Abs(scaledFrameModel.Meshes[0].Vertices[0].X - 2f) < 1e-6 &&
+            Math.Abs(scaledFrameModel.Meshes[0].Normals[0].X -
+                (1.5 / Math.Sqrt(3.25))) < 1e-5 &&
+            Math.Abs(scaledFrameModel.Meshes[0].Normals[0].Y -
+                (1.0 / Math.Sqrt(3.25))) < 1e-5,
+            "non-uniform FrameTransformMatrix did not apply inverse-transpose normal transformation");
+
+        string malformedFrameFixture =
+            "xof 0303txt 0032\\nFrame Broken { " +
+            "FrameTransformMatrix { 1;0;0;0; 0;1;0;0; 0;0;1;0; 0;0;0;; } " +
+            "Mesh Triangle { 3; 0;0;0;, 1;0;0;, 0;1;0;; 1; 3; 0,1,2;; } }";
+        BveXModel malformedFrameModel = BveXModelParser.Parse(malformedFrameFixture);
+        Assert(!malformedFrameModel.IsValid &&
+            malformedFrameModel.Diagnostics.Exists(x =>
+                x.Contains("16個")),
+            "malformed FrameTransformMatrix was silently accepted");
+
         var modelAssets = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "Scenery/Models/platform.x",
