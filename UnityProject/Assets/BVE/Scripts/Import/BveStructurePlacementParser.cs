@@ -163,6 +163,10 @@ public static class BveStructurePlacementParser
             if (TryGetModernStructureMethod(
                 command.CommandName, out modernKey, out modernMethod))
             {
+                // A keyed BVE 5.8 Structure placement is self-contained and
+                // supersedes the legacy Structure(index) selector. Prevent a
+                // later generic Put from reusing that stale legacy index.
+                selectedStructure = null;
                 BveStructurePlacement modernPlacement;
                 string diagnostic;
                 if (!TryParseModernPlacement(
