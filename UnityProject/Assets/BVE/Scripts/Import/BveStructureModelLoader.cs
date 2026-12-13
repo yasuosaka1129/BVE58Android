@@ -845,7 +845,13 @@ public static class BveStructureModelLoader
                     if (instances.Count > 0)
                     {
                         result.Models[pair.Key] = instances;
-                        importedModelTemplates[reference.ResolvedPath] = instances;
+                        // Unity cloning does not provide a safe way to duplicate
+                        // this runtime-only Frame binding dictionary. Keep
+                        // animated model roots independent and initialize each
+                        // Structure ID against its own Frame Transform objects.
+                        if (parsed.AnimationSets == null ||
+                            parsed.AnimationSets.Count == 0)
+                            importedModelTemplates[reference.ResolvedPath] = instances;
                     }
                     else
                         result.Diagnostics.Add("Structure.Load(" + pair.Key +
