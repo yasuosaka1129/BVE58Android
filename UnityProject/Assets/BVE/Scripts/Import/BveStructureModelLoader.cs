@@ -563,7 +563,8 @@ public static class BveStructureModelLoader
                         skinMeshIndex++)
                     {
                         BveXMesh candidate = parsed.Meshes[skinMeshIndex];
-                        if (candidate != null && candidate.SkinWeights != null &&
+                        if ((onlyMeshIndex < 0 || onlyMeshIndex == skinMeshIndex) &&
+                            candidate != null && candidate.SkinWeights != null &&
                             candidate.SkinWeights.Count > 0)
                         {
                             hasSkinnedMeshes = true;
