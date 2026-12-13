@@ -371,6 +371,32 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
         return animationRuntime.Play(animationSetIndex, loop, out diagnostic);
     }
 
+    /// <summary>
+    /// Starts a named .x AnimationSet on one consist car. The source name is
+    /// matched case-insensitively and duplicate names are rejected.
+    /// </summary>
+    public bool TryPlayCarAnimationSet(
+        int carIndex, string animationSetName, bool loop,
+        out string diagnostic)
+    {
+        BveXAnimationRuntime animationRuntime;
+        if (!TryGetCarAnimationRuntime(
+            carIndex, out animationRuntime, out diagnostic))
+            return false;
+
+        int animationSetIndex;
+        if (!animationRuntime.TryGetAnimationSetIndex(
+            animationSetName, out animationSetIndex))
+        {
+            diagnostic = "車両" + (carIndex + 1) +
+                "両目に一意なAnimationSet '" +
+                (animationSetName ?? string.Empty) + "' がありません。";
+            return false;
+        }
+        return animationRuntime.Play(
+            animationSetIndex, loop, out diagnostic);
+    }
+
     /// <summary>Stops the selected car's animation while retaining its current pose.</summary>
     public bool TryStopCarAnimation(int carIndex, out string diagnostic)
     {
