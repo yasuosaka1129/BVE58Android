@@ -343,15 +343,16 @@ if map_bootstrap.is_file() and picker_controller.is_file():
             if required_reference not in vehicle_text:
                 errors.append("BVE performance dependency inventory is incomplete: " + required_reference)
 
-    # All BVE text readers use one CP932 provider path. Do not silently fall back
-    # to Encoding.Default, which is UTF-8 on modern .NET runtimes and can garble CP932.
+    # BVE content readers use one header-aware decoder, which resolves BOM/header
+    # charsets and shares the CP932 provider. The bounded ZIP first-line scanner keeps
+    # its streaming implementation but must still use the same CP932 helper.
     encoding_helper = PROJECT / "Assets/BVE/Scripts/Import/BveTextEncoding.cs"
     encoding_readers = (
         PROJECT / "Assets/BVE/Scripts/Import/BveMapParser.cs",
         PROJECT / "Assets/BVE/Scripts/Import/BveVehicleParser.cs",
         PROJECT / "Assets/BVE/Scripts/Import/BvePanelParser.cs",
-        PROJECT / "Assets/BVE/Scripts/Import/BveRoutePackageInstaller.cs",
         PROJECT / "Assets/BVE/Scripts/Import/BveStructureCommandBuilder.cs",
+        PROJECT / "Assets/BVE/Scripts/Import/BveXTextModelReader.cs",
     )
     if not encoding_helper.is_file():
         errors.append("Shared BVE CP932 encoding helper is missing.")
@@ -366,8 +367,10 @@ if map_bootstrap.is_file() and picker_controller.is_file():
             errors.append(f"BVE text reader is missing: {reader_path.relative_to(PROJECT)}")
             continue
         reader_text = reader_path.read_text(encoding="utf-8")
-        if "BveTextEncoding.GetCp932()" not in reader_text:
-            errors.append(f"BVE text reader does not use the shared CP932 helper: {reader_path.relative_to(PROJECT)}")
+        if ("BveTextEncoding.ReadAllText(" not in reader_text and
+                "BveTextEncoding.ReadAllLines(" not in reader_text and
+                "return BveTextEncoding.ReadAllLines(" not in reader_text):
+            errors.append(f"BVE text reader does not use the shared header-aware decoder: {reader_path.relative_to(PROJECT)}")
         if "Encoding.Default" in reader_text:
             errors.append(f"BVE text reader silently falls back to Encoding.Default: {reader_path.relative_to(PROJECT)}")
     installer_file = PROJECT / "Assets/BVE/Scripts/Import/BveRoutePackageInstaller.cs"
