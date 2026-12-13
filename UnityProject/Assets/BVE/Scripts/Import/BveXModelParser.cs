@@ -2187,6 +2187,20 @@ public static class BveXModelParser
                     return false;
                 }
             }
+            for (int faceIndex = 0; faceIndex < mesh.Faces.Count; faceIndex++)
+            {
+                int[] face = mesh.Faces[faceIndex];
+                int faceInfluenceCount = 0;
+                for (int corner = 0; corner < face.Length; corner++)
+                    faceInfluenceCount += influencesPerVertex[face[corner]];
+                if (faceInfluenceCount > mesh.SkinMaxFaceWeights)
+                {
+                    diagnostic = At(t, p,
+                        "面 " + faceIndex +
+                        " のボーン影響数がXSkinMeshHeaderの上限を超えています。");
+                    return false;
+                }
+            }
         }
         if (mesh.Normals.Count > 0 && mesh.FaceNormals.Count != mesh.Faces.Count)
         {
