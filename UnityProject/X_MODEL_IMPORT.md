@@ -14,7 +14,8 @@ The supplied Osaka Monorail Main Line Ver. 1.2 archive contains 409 `.x` files. 
 - Shares decoded textures through a reference-counted cache so repeated structure instances do not duplicate the same texture in memory.
 - Expands face corners into Unity vertices so UVs and per-corner normals can be retained, then triangulates polygons.
 - Creates Unity child MeshFilter / MeshRenderer objects and material instances.
-- Applies DirectX Material diffuse opacity to URP Lit and Built-in Standard alpha blending, including transparent render queue and depth-write settings.
+- Applies DirectX Material diffuse opacity and decoded DDS per-pixel alpha to URP Lit and Built-in Standard blending, including transparent render queue and depth-write settings.
+- Detects non-opaque pixels during DDS decode and caches the transparency flag with the reference-counted texture, avoiding a repeated pixel scan for every material instance.
 - Resolves referenced DDS paths relative to the `.x` file (including case-only filename differences), then assigns decoded DXT1/DXT5 textures.
 - Uses a shared reference-counted texture cache so repeated route structures reuse texture memory.
 - Adds a first-pass route scene renderer and a `BveMapPreviewBootstrap` component that can load a direct BVE Map 2.02 file and display supported structures in a chosen chainage window.
@@ -39,4 +40,4 @@ The direct Map loader expands Include files as inserted map content: each includ
 
 ## Coordinate and geometry notes
 
-The current reader preserves source vertex coordinates and flips the V texture coordinate (`v` becomes `1-v`). Polygon triangulation uses a fan, which is suitable for convex polygons; concave polygons may require a more advanced triangulator. The renderer uses the project's available URP/Standard shader fallback and does not yet load the referenced DDS files.
+The current reader preserves source vertex coordinates and flips the V texture coordinate (`v` becomes `1-v`). Polygon triangulation uses a fan, which is suitable for convex polygons; concave polygons may require a more advanced triangulator. The renderer uses the project's available URP/Standard shader fallback and loads the supported DDS formats described above.
