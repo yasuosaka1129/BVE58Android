@@ -684,7 +684,7 @@ public static class BveStructureModelLoader
                                 result.Diagnostics.Add("Structure.Load(" + pair.Key +
                                     ") Mesh " + meshIndex +
                                     " のスキニングを生成できません: " + skinDiagnostic);
-                                UnityEngine.Object.Destroy(model.GameObject);
+                                BveXUnityModelFactory.DestroyResult(model);
                                 continue;
                             }
 
