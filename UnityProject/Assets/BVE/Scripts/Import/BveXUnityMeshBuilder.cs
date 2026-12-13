@@ -165,7 +165,13 @@ public static class BveXUnityMeshBuilder
                         result.Diagnostics.Add("面 " + faceIndex + " に不正なUVがあります。");
                         return result;
                     }
-                    uvs.Add(new Vector2(uv.U, uv.V));
+                    // Direct3D .x MeshTextureCoords use a top-left origin
+                    // (V grows downward). Unity mesh UVs use a bottom-left
+                    // origin, so convert V once here for every .x material.
+                    // Texture decoders already upload image rows in Unity's
+                    // bottom-up pixel order; leaving V unchanged would invert
+                    // every referenced texture vertically.
+                    uvs.Add(new Vector2(uv.U, 1f - uv.V));
                 }
                 else
                 {
