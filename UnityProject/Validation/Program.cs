@@ -4509,15 +4509,17 @@ internal static class Program
             built.Mesh.Colors[2].b > 0.99f &&
             Math.Abs(built.Mesh.Colors[3].a - 0.5f) < 1e-6,
             "Unity mesh did not preserve indexed .x vertex RGBA colors");
+        // The source .x data stores Direct3D UVs (top-left origin).
+        // The resulting Unity Mesh must have converted V to bottom-left origin.
         Assert(Math.Abs(built.Mesh.Uvs[0].x - 0f) < 1e-6 &&
-            Math.Abs(built.Mesh.Uvs[0].y - 0f) < 1e-6 &&
+            Math.Abs(built.Mesh.Uvs[0].y - 1f) < 1e-6 &&
             Math.Abs(built.Mesh.Uvs[1].x - 1f) < 1e-6 &&
-            Math.Abs(built.Mesh.Uvs[1].y - 0f) < 1e-6 &&
+            Math.Abs(built.Mesh.Uvs[1].y - 1f) < 1e-6 &&
             Math.Abs(built.Mesh.Uvs[2].x - 1f) < 1e-6 &&
-            Math.Abs(built.Mesh.Uvs[2].y - 1f) < 1e-6 &&
+            Math.Abs(built.Mesh.Uvs[2].y - 0f) < 1e-6 &&
             Math.Abs(built.Mesh.Uvs[3].x - 0f) < 1e-6 &&
-            Math.Abs(built.Mesh.Uvs[3].y - 1f) < 1e-6,
-            "Unity mesh did not preserve the exact source texture coordinates");
+            Math.Abs(built.Mesh.Uvs[3].y - 0f) < 1e-6,
+            "DirectX .x UV V coordinates were not converted to Unity's bottom-left origin");
         Assert(built.Mesh.Normals.Count == 4,
             "Unity mesh did not preserve per-corner normals");
 
