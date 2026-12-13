@@ -149,10 +149,30 @@ namespace BVE.Unity.Simulation
         public float SpeedResistanceNsPerM = 85f;
         public int PowerNotches = 5;
         public int BrakeNotches = 8;
-        // Parsed metadata only: brake-system-specific pressure semantics are not
-        // yet applied to the generic normalized pressure-response prototype.
         public string BrakeSystemType = String.Empty;
         public float MaximumBrakePressurePa = 440000f;
+        public float[] BrakePressureRates = new float[0];
+        public float SapBcRatio = 0.94f;
+        public float SapBcOffsetPa = 30000f;
+        public float BpInitialPressurePa = 490000f;
+        public float BrakeLeverDelaySeconds = 0.2f;
+        public float SapApplySpeed = 500f;
+        public float SapReleaseSpeed = 500f;
+        public float ErApplySpeed = 500f;
+        public float ErReleaseSpeed = 500f;
+        public float ErRapidReleaseSpeed = 1000f;
+        public float BpApplySpeed = 500f;
+        public float BpReleaseSpeed = 500f;
+        public float BpRapidReleaseSpeed = 1000f;
+        public float BcApplySpeed = 500f;
+        public float BcReleaseSpeed = 500f;
+        public float SapVolumeRatio = 20f;
+        public float ErVolumeRatio = 20f;
+        public float BpVolumeRatio = 20f;
+        public float BcVolumeRatio = 20f;
+        public float CompressorLowerPressurePa = 700000f;
+        public float CompressorUpperPressurePa = 800000f;
+        public float CompressorCompressionSpeedPaPerSecond = 5000f;
         public float DoorCloseTimeSeconds = 5f;
     }
 
@@ -177,6 +197,11 @@ namespace BVE.Unity.Simulation
         }
         public bool EmergencyBrakeApplied { get; private set; }
         public float ServiceBrakePressureRatio { get; private set; }
+        public float BrakeCylinderPressurePa { get; private set; }
+        public float BrakePipePressurePa { get; private set; }
+        public float MainReservoirPressurePa { get; private set; }
+        public float StraightAirPipePressurePa { get; private set; }
+        public float EqualizingReservoirPressurePa { get; private set; }
         public float AutomaticBrakeRatio { get; private set; }
         public float CurrentSpeedLimitKmh { get; private set; } = 120f;
         public float OverspeedKmh { get; private set; }
@@ -194,6 +219,9 @@ namespace BVE.Unity.Simulation
         private readonly BveVehiclePerformance vehicle;
         private int travelDirection = 1;
         private double routeLengthMeters = Double.PositiveInfinity;
+        private float requestedBrakePressureRatio;
+        private float delayedBrakePressureRatio;
+        private float brakeLeverDelayRemainingSeconds;
 
         public BveTrainDynamics(BveVehiclePerformance performance)
         {
@@ -215,6 +243,57 @@ namespace BVE.Unity.Simulation
                 vehicle.DoorCloseTimeSeconds, 5f, 120f);
             if (vehicle.BrakeSystemType == null)
                 vehicle.BrakeSystemType = String.Empty;
+            vehicle.SapBcRatio = SanitizePositive(vehicle.SapBcRatio, 0.94f, 2f);
+            vehicle.SapBcOffsetPa = SanitizeNonNegative(vehicle.SapBcOffsetPa, 30000f, 1000000f);
+            vehicle.BpInitialPressurePa = SanitizePositive(vehicle.BpInitialPressurePa, 490000f, 2000000f);
+            vehicle.BrakeLeverDelaySeconds = SanitizeNonNegative(vehicle.BrakeLeverDelaySeconds, 0.2f, 10f);
+            vehicle.SapApplySpeed = SanitizePositive(vehicle.SapApplySpeed, 500f, 100000f);
+            vehicle.SapReleaseSpeed = SanitizePositive(vehicle.SapReleaseSpeed, 500f, 100000f);
+            vehicle.ErApplySpeed = SanitizePositive(vehicle.ErApplySpeed, 500f, 100000f);
+            vehicle.ErReleaseSpeed = SanitizePositive(vehicle.ErReleaseSpeed, 500f, 100000f);
+            vehicle.ErRapidReleaseSpeed = SanitizePositive(vehicle.ErRapidReleaseSpeed, 1000f, 100000f);
+            vehicle.BpApplySpeed = SanitizePositive(vehicle.BpApplySpeed, 500f, 100000f);
+            vehicle.BpReleaseSpeed = SanitizePositive(vehicle.BpReleaseSpeed, 500f, 100000f);
+            vehicle.BpRapidReleaseSpeed = SanitizePositive(vehicle.BpRapidReleaseSpeed, 1000f, 100000f);
+            vehicle.BcApplySpeed = SanitizePositive(vehicle.BcApplySpeed, 500f, 100000f);
+            vehicle.BcReleaseSpeed = SanitizePositive(vehicle.BcReleaseSpeed, 500f, 100000f);
+            vehicle.SapVolumeRatio = SanitizePositive(vehicle.SapVolumeRatio, 20f, 10000f);
+            vehicle.ErVolumeRatio = SanitizePositive(vehicle.ErVolumeRatio, 20f, 10000f);
+            vehicle.BpVolumeRatio = SanitizePositive(vehicle.BpVolumeRatio, 20f, 10000f);
+            vehicle.BcVolumeRatio = SanitizePositive(vehicle.BcVolumeRatio, 20f, 10000f);
+            vehicle.CompressorLowerPressurePa = SanitizePositive(vehicle.CompressorLowerPressurePa, 700000f, 3000000f);
+            vehicle.CompressorUpperPressurePa = SanitizePositive(vehicle.CompressorUpperPressurePa, 800000f, 3000000f);
+            vehicle.CompressorCompressionSpeedPaPerSecond = SanitizePositive(
+                vehicle.CompressorCompressionSpeedPaPerSecond, 5000f, 1000000f);
+            if (vehicle.CompressorUpperPressurePa < vehicle.CompressorLowerPressurePa)
+            {
+                float swap = vehicle.CompressorUpperPressurePa;
+                vehicle.CompressorUpperPressurePa = vehicle.CompressorLowerPressurePa;
+                vehicle.CompressorLowerPressurePa = swap;
+            }
+
+            if (vehicle.BrakePressureRates == null || vehicle.BrakePressureRates.Length == 0)
+            {
+                vehicle.BrakePressureRates = new float[vehicle.BrakeNotches + 1];
+                for (int i = 0; i < vehicle.BrakePressureRates.Length; i++)
+                    vehicle.BrakePressureRates[i] = (float)i / vehicle.BrakeNotches;
+            }
+            else
+            {
+                var safeRates = new float[vehicle.BrakePressureRates.Length];
+                for (int i = 0; i < safeRates.Length; i++)
+                {
+                    float rate = vehicle.BrakePressureRates[i];
+                    safeRates[i] = IsFinite(rate) ? Mathf.Clamp(rate, 0f, 1.5f) : 0f;
+                }
+                vehicle.BrakePressureRates = safeRates;
+            }
+
+            MainReservoirPressurePa = vehicle.CompressorUpperPressurePa;
+            BrakePipePressurePa = vehicle.BpInitialPressurePa;
+            EqualizingReservoirPressurePa = vehicle.BpInitialPressurePa;
+            BrakeCylinderPressurePa = 0f;
+            StraightAirPipePressurePa = 0f;
         }
 
         private static bool IsFinite(float value)
@@ -403,6 +482,142 @@ namespace BVE.Unity.Simulation
             }
         }
 
+        private float GetPressureRateForNotch(int notch)
+        {
+            if (vehicle.BrakePressureRates == null || vehicle.BrakePressureRates.Length == 0)
+                return (float)Mathf.Clamp(notch, 0, vehicle.BrakeNotches) /
+                    Mathf.Max(1, vehicle.BrakeNotches);
+            int index = Mathf.Clamp(notch, 0, vehicle.BrakePressureRates.Length - 1);
+            return Mathf.Clamp01Extended(vehicle.BrakePressureRates[index]);
+        }
+
+        private static float MathfClamp01Extended(float value)
+        {
+            return Mathf.Clamp(value, 0f, 1.5f);
+        }
+
+        private void UpdateAirBrakeSystem(float dt, float requestedRatio, bool emergency)
+        {
+            requestedRatio = emergency ? 1f : Mathf.Clamp01Extended(requestedRatio);
+            if (Mathf.Abs(requestedRatio - requestedBrakePressureRatio) > 0.0001f)
+            {
+                requestedBrakePressureRatio = requestedRatio;
+                brakeLeverDelayRemainingSeconds = vehicle.BrakeLeverDelaySeconds;
+                if (brakeLeverDelayRemainingSeconds <= 0f)
+                    delayedBrakePressureRatio = requestedBrakePressureRatio;
+            }
+            if (brakeLeverDelayRemainingSeconds > 0f)
+            {
+                brakeLeverDelayRemainingSeconds = Mathf.Max(
+                    0f, brakeLeverDelayRemainingSeconds - dt);
+                if (brakeLeverDelayRemainingSeconds <= 0f)
+                    delayedBrakePressureRatio = requestedBrakePressureRatio;
+            }
+            if (emergency)
+            {
+                delayedBrakePressureRatio = 1f;
+                brakeLeverDelayRemainingSeconds = 0f;
+            }
+
+            float command = Mathf.Clamp(delayedBrakePressureRatio, 0f, 1.5f);
+            string type = (vehicle.BrakeSystemType ?? String.Empty).Trim();
+            bool straightAir = String.Equals(type, "Smee", StringComparison.OrdinalIgnoreCase);
+            bool automaticAir = String.Equals(type, "Cl", StringComparison.OrdinalIgnoreCase);
+
+            // The main reservoir charges independently and stops at the configured upper limit.
+            if (MainReservoirPressurePa < vehicle.CompressorLowerPressurePa)
+            {
+                MainReservoirPressurePa = Mathf.Min(vehicle.CompressorUpperPressurePa,
+                    MainReservoirPressurePa + vehicle.CompressorCompressionSpeedPaPerSecond * dt);
+            }
+
+            if (straightAir)
+            {
+                float sapTarget = command * vehicle.MaximumBrakePressurePa;
+                StraightAirPipePressurePa = MovePressureWithReservoir(
+                    StraightAirPipePressurePa, sapTarget,
+                    vehicle.SapApplySpeed, vehicle.SapReleaseSpeed, vehicle.SapVolumeRatio, dt);
+                float cylinderTarget = Mathf.Clamp(
+                    (StraightAirPipePressurePa - vehicle.SapBcOffsetPa) * vehicle.SapBcRatio,
+                    0f, vehicle.MaximumBrakePressurePa);
+                BrakeCylinderPressurePa = MovePressureWithReservoir(
+                    BrakeCylinderPressurePa, cylinderTarget,
+                    vehicle.BcApplySpeed, vehicle.BcReleaseSpeed, vehicle.BcVolumeRatio, dt);
+                BrakePipePressurePa = MovePressureWithReservoir(BrakePipePressurePa,
+                    vehicle.BpInitialPressurePa, vehicle.BpApplySpeed,
+                    vehicle.BpReleaseSpeed, vehicle.BpVolumeRatio, dt);
+                EqualizingReservoirPressurePa = BrakePipePressurePa;
+            }
+            else if (automaticAir)
+            {
+                float erTarget = Mathf.Max(0f,
+                    vehicle.BpInitialPressurePa - command * vehicle.MaximumBrakePressurePa);
+                float erReleaseSpeed = emergency ? vehicle.ErRapidReleaseSpeed : vehicle.ErReleaseSpeed;
+                EqualizingReservoirPressurePa = MovePressureWithReservoir(
+                    EqualizingReservoirPressurePa, erTarget,
+                    vehicle.ErApplySpeed, erReleaseSpeed, vehicle.ErVolumeRatio, dt);
+
+                float bpReleaseSpeed = emergency ? vehicle.BpRapidReleaseSpeed : vehicle.BpReleaseSpeed;
+                BrakePipePressurePa = MovePressureWithReservoir(
+                    BrakePipePressurePa, EqualizingReservoirPressurePa,
+                    vehicle.BpApplySpeed, bpReleaseSpeed, vehicle.BpVolumeRatio, dt);
+
+                float cylinderTarget = Mathf.Clamp(
+                    vehicle.BpInitialPressurePa - BrakePipePressurePa,
+                    0f, vehicle.MaximumBrakePressurePa);
+                BrakeCylinderPressurePa = MovePressureWithReservoir(
+                    BrakeCylinderPressurePa, cylinderTarget,
+                    vehicle.BcApplySpeed, vehicle.BcReleaseSpeed, vehicle.BcVolumeRatio, dt);
+                StraightAirPipePressurePa = 0f;
+            }
+            else
+            {
+                // Ecb is the default electric-command air-brake mode. BP and ER remain
+                // charged while the electric command directly controls brake-cylinder pressure.
+                float cylinderTarget = Mathf.Clamp(command * vehicle.MaximumBrakePressurePa,
+                    0f, vehicle.MaximumBrakePressurePa);
+                BrakeCylinderPressurePa = MovePressureWithReservoir(
+                    BrakeCylinderPressurePa, cylinderTarget,
+                    vehicle.BcApplySpeed, vehicle.BcReleaseSpeed, vehicle.BcVolumeRatio, dt);
+                BrakePipePressurePa = MovePressureWithReservoir(BrakePipePressurePa,
+                    vehicle.BpInitialPressurePa, vehicle.BpApplySpeed,
+                    vehicle.BpReleaseSpeed, vehicle.BpVolumeRatio, dt);
+                EqualizingReservoirPressurePa = BrakePipePressurePa;
+                StraightAirPipePressurePa = 0f;
+            }
+
+            // Existing train-force calculations use a normalized service-brake ratio;
+            // now derive it from the simulated brake-cylinder pressure in pascals.
+            ServiceBrakePressureRatio = Mathf.Clamp01(
+                BrakeCylinderPressurePa / Mathf.Max(1f, vehicle.MaximumBrakePressurePa));
+
+            // The compressor recovers the main reservoir after filling the downstream circuits.
+            if (MainReservoirPressurePa < vehicle.CompressorLowerPressurePa)
+            {
+                MainReservoirPressurePa = Mathf.Min(vehicle.CompressorUpperPressurePa,
+                    MainReservoirPressurePa + vehicle.CompressorCompressionSpeedPaPerSecond * dt);
+            }
+        }
+
+        private float MovePressureWithReservoir(float currentPa, float targetPa,
+            float applySpeed, float releaseSpeed, float volumeRatio, float dt)
+        {
+            float oldPa = Mathf.Max(0f, currentPa);
+            float target = Mathf.Max(0f, targetPa);
+            float rate = target >= oldPa ? applySpeed : releaseSpeed;
+            float currentRoot = Mathf.Sqrt(oldPa);
+            float targetRoot = Mathf.Sqrt(target);
+            float nextRoot = Mathf.MoveTowards(currentRoot, targetRoot,
+                Mathf.Max(0f, rate) * Mathf.Max(0f, dt));
+            float nextPa = nextRoot * nextRoot;
+            if (nextPa > oldPa)
+            {
+                float consumedPa = (nextPa - oldPa) / Mathf.Max(1f, volumeRatio);
+                MainReservoirPressurePa = Mathf.Max(0f, MainReservoirPressurePa - consumedPa);
+            }
+            return nextPa;
+        }
+
         private void StepFixed(float dt, float gradePermille, float speedLimitKmh)
         {
             if (LeftDoorsClosing)
@@ -434,24 +649,15 @@ namespace BVE.Unity.Simulation
             IsOverspeed = OverspeedKmh > 0.5f;
             float powerRatio = EmergencyBrakeApplied || ReverserPosition == 0 ? 0f :
                 (float)PowerNotch / Mathf.Max(1, vehicle.PowerNotches);
-            float manualBrakeRatio = (float)BrakeNotch / Mathf.Max(1, vehicle.BrakeNotches);
+            float manualBrakeRatio = GetPressureRateForNotch(BrakeNotch);
             float brakeCommandRatio = EmergencyBrakeApplied ? 1f :
                 Mathf.Max(manualBrakeRatio, AutomaticBrakeRatio);
-            // Keep the train secured while doors are open. Without this interlock,
-            // releasing the brake handle could vent the simulated pressure even
-            // though the door-open force floor below still prevents traction.
+            // Keep the train secured while doors are open, including while their
+            // configured close timer is running.
             if (!DoorsClosed)
                 brakeCommandRatio = Mathf.Max(brakeCommandRatio, 0.7f);
 
-            // Approximate pneumatic brake-cylinder response instead of applying
-            // the handle command instantaneously. Emergency application builds
-            // pressure faster; release remains gradual. Rates will later be
-            // replaced by parsed vehicle brake-system characteristics.
-            float pressureRate = brakeCommandRatio >= ServiceBrakePressureRatio
-                ? (EmergencyBrakeApplied ? 3.0f : 1.5f) : 0.8f;
-            ServiceBrakePressureRatio = Mathf.MoveTowards(
-                ServiceBrakePressureRatio, brakeCommandRatio, pressureRate * dt);
-
+            UpdateAirBrakeSystem(dt, brakeCommandRatio, EmergencyBrakeApplied);
             float brakeRatio = ServiceBrakePressureRatio;
             float speedKmh = SpeedMps * 3.6f;
             // A performance table's first characteristic curve can contain a
