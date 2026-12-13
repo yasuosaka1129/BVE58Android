@@ -7778,7 +7778,7 @@ internal static class Program
             new BveRailState { TrackPosition = 0.0, LateralOffset = 6.0 },
             new BveRailState { TrackPosition = 100.0, LateralOffset = 6.0 }
         };
-        BveTrackRailGeometry rail, secondRail;
+        BveTrackRailGeometry rail = null, secondRail = null;
         Assert(BveTrackGeometryBuilder.TryBuildRail(1, railStates, 10.0, out rail) &&
             BveTrackGeometryBuilder.TryBuildRail(2, betweenStates, 10.0, out secondRail),
             "rail geometry for Frame hierarchy Structure placement was rejected");

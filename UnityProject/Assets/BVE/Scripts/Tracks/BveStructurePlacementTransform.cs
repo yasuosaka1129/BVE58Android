@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -1001,7 +1002,7 @@ public static class BveStructurePlacementSceneBuilder
                 BveRouteVector3 position = new BveRouteVector3();
                 BveRouteVector3 forward = new BveRouteVector3(0.0, 0.0, 1.0);
                 BveRouteVector3 up = new BveRouteVector3(0.0, 1.0, 0.0);
-                string diagnostic;
+                string diagnostic = string.Empty;
                 if (!placement.IsBetween &&
                     !BveStructurePlacementTransform.TryEvaluate(
                         referenceRail, placement, out position, out forward, out up, out diagnostic))
