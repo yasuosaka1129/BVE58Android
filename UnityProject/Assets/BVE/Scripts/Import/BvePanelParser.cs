@@ -34,7 +34,8 @@ namespace BVE.Unity.Import
     }
 
     /// <summary>
-    /// Reads BVE Trainsim Instrument Panel 2.01 settings and validates referenced images.
+    /// Reads BVE Trainsim Instrument Panel 2.00/2.01 settings, including the optional
+    /// encoding suffix in the file header, and validates referenced images.
     /// This parser creates a platform-neutral description; Unity rendering is a separate step.
     /// </summary>
     public sealed class BvePanelParser
