@@ -3432,7 +3432,7 @@ internal static class Program
             "model factory did not create a separate bind-pose skeleton and SkinnedMeshRenderer: " +
             string.Join(" | ", created.Diagnostics.ToArray()));
 
-        SkinnedMeshRenderer renderer = created.SkinnedRenderers[0];
+        UnityEngine.SkinnedMeshRenderer renderer = created.SkinnedRenderers[0];
         Assert(renderer.sharedMesh != null &&
             renderer.sharedMesh.boneWeights.Length == 3 &&
             renderer.sharedMesh.bindposes.Length == 3 &&
@@ -3440,16 +3440,16 @@ internal static class Program
             renderer.rootBone == created.GameObject.transform,
             "SkinnedMeshRenderer did not receive expanded weights, bind poses or the model root");
 
-        BoneWeight mixed = renderer.sharedMesh.boneWeights[0];
+        UnityEngine.BoneWeight mixed = renderer.sharedMesh.boneWeights[0];
         Assert(mixed.boneIndex0 == 1 && mixed.boneIndex1 == 2 &&
             Math.Abs(mixed.weight0 - 0.25f) < 1e-5f &&
             Math.Abs(mixed.weight1 - 0.75f) < 1e-5f,
             "four-influence Unity weights did not preserve and normalize the two source bones");
-        BoneWeight unweighted = renderer.sharedMesh.boneWeights[1];
+        UnityEngine.BoneWeight unweighted = renderer.sharedMesh.boneWeights[1];
         Assert(unweighted.boneIndex0 == 0 &&
             Math.Abs(unweighted.weight0 - 1f) < 1e-5f,
             "a source vertex without SkinWeights did not remain rigid in model space");
-        BoneWeight rootOnly = renderer.sharedMesh.boneWeights[2];
+        UnityEngine.BoneWeight rootOnly = renderer.sharedMesh.boneWeights[2];
         Assert(rootOnly.boneIndex0 == 1 &&
             Math.Abs(rootOnly.weight0 - 1f) < 1e-5f,
             "single-bone influence was not retained after face-vertex expansion");
@@ -3460,7 +3460,7 @@ internal static class Program
             Math.Abs(renderer.sharedMesh.bindposes[2].m03 + 10f) < 1e-5f,
             "DirectX SkinWeights offset matrices were not converted into model-root bind poses");
 
-        Transform rootBone;
+        UnityEngine.Transform rootBone;
         Assert(created.BoneTransforms.TryGetValue("RootBone", out rootBone) &&
             Math.Abs(rootBone.localPosition.x - 5f) < 1e-5f,
             "separate bone hierarchy did not retain the source Frame bind translation");
@@ -3480,10 +3480,10 @@ internal static class Program
             "skinned bone could not return to its original bind pose: " + diagnostic);
 
         string missingBoneDiagnostic;
-        BoneWeight[] invalidWeights;
-        Transform[] invalidBones;
-        Matrix4x4[] invalidBindPoses;
-        var incompleteBindings = new Dictionary<string, Transform>(
+        UnityEngine.BoneWeight[] invalidWeights;
+        UnityEngine.Transform[] invalidBones;
+        UnityEngine.Matrix4x4[] invalidBindPoses;
+        var incompleteBindings = new Dictionary<string, UnityEngine.Transform>(
             created.BoneTransforms);
         incompleteBindings.Remove("SecondBone");
         Assert(!BveXUnitySkinningBuilder.TryBuild(
