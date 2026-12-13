@@ -29,6 +29,28 @@ namespace BVE.Unity.Import
         public int PowerNotchCount = 5;
         public int BrakeNotchCount = 8;
         public float MaximumBrakePressurePa = 440000f;
+        public float[] BrakePressureRates = new float[0];
+        public float SapBcRatio = 0.94f;
+        public float SapBcOffsetPa = 30000f;
+        public float BpInitialPressurePa = 490000f;
+        public float BrakeLeverDelaySeconds = 0.2f;
+        public float SapApplySpeed = 500f;
+        public float SapReleaseSpeed = 500f;
+        public float ErApplySpeed = 500f;
+        public float ErReleaseSpeed = 500f;
+        public float ErRapidReleaseSpeed = 1000f;
+        public float BpApplySpeed = 500f;
+        public float BpReleaseSpeed = 500f;
+        public float BpRapidReleaseSpeed = 1000f;
+        public float BcApplySpeed = 500f;
+        public float BcReleaseSpeed = 500f;
+        public float SapVolumeRatio = 20f;
+        public float ErVolumeRatio = 20f;
+        public float BpVolumeRatio = 20f;
+        public float BcVolumeRatio = 20f;
+        public float CompressorLowerPressurePa = 700000f;
+        public float CompressorUpperPressurePa = 800000f;
+        public float CompressorCompressionSpeedPaPerSecond = 5000f;
         public float DoorCloseTimeSeconds = 5f;
         public float TotalMassKg = 315000f;
         public string BrakeSystemType = String.Empty;
@@ -334,14 +356,49 @@ namespace BVE.Unity.Import
             }
 
             string[] brakeTypes = { "Ecb", "Smee", "Cl" };
+            string brakeSection = String.Empty;
             for (int i = 0; i < brakeTypes.Length; i++)
             {
                 if (!result.ParameterSections.ContainsKey(brakeTypes[i])) continue;
-                p.BrakeSystemType = brakeTypes[i];
-                p.MaximumBrakePressurePa = ReadFloat(result, brakeTypes[i],
+                brakeSection = brakeTypes[i];
+                p.BrakeSystemType = brakeSection;
+                p.MaximumBrakePressurePa = ReadFloat(result, brakeSection,
                     "MaximumPressure", p.MaximumBrakePressurePa);
+                p.BrakePressureRates = ReadFloatList(result, brakeSection, "PressureRates");
+                p.SapBcRatio = ReadFloat(result, brakeSection, "SapBcRatio", p.SapBcRatio);
+                p.SapBcOffsetPa = ReadFloat(result, brakeSection, "SapBcOffset", p.SapBcOffsetPa);
+                p.BpInitialPressurePa = ReadFloat(result, brakeSection,
+                    "BpInitialPressure", p.BpInitialPressurePa);
+                p.BrakeLeverDelaySeconds = ReadFloat(result, brakeSection,
+                    "LeverDelay", p.BrakeLeverDelaySeconds);
                 break;
             }
+
+            p.SapApplySpeed = ReadFloat(result, "Sap", "ApplySpeed", p.SapApplySpeed);
+            p.SapReleaseSpeed = ReadFloat(result, "Sap", "ReleaseSpeed", p.SapReleaseSpeed);
+            p.SapVolumeRatio = ReadFloat(result, "Sap", "VolumeRatio", p.SapVolumeRatio);
+            p.ErApplySpeed = ReadFloat(result, "Er", "ApplySpeed", p.ErApplySpeed);
+            p.ErReleaseSpeed = ReadFloat(result, "Er", "ReleaseSpeed", p.ErReleaseSpeed);
+            p.ErRapidReleaseSpeed = ReadFloat(result, "Er", "RapidReleaseSpeed", p.ErRapidReleaseSpeed);
+            p.ErVolumeRatio = ReadFloat(result, "Er", "VolumeRatio", p.ErVolumeRatio);
+            p.BpApplySpeed = ReadFloat(result, "Bp", "ApplySpeed", p.BpApplySpeed);
+            p.BpReleaseSpeed = ReadFloat(result, "Bp", "ReleaseSpeed", p.BpReleaseSpeed);
+            p.BpRapidReleaseSpeed = ReadFloat(result, "Bp", "RapidReleaseSpeed", p.BpRapidReleaseSpeed);
+            p.BpVolumeRatio = ReadFloat(result, "Bp", "VolumeRatio", p.BpVolumeRatio);
+            string bcSection = result.ParameterSections.ContainsKey("BcServo") ? "BcServo" :
+                (result.ParameterSections.ContainsKey("Bc") ? "Bc" : String.Empty);
+            if (bcSection.Length > 0)
+            {
+                p.BcApplySpeed = ReadFloat(result, bcSection, "ApplySpeed", p.BcApplySpeed);
+                p.BcReleaseSpeed = ReadFloat(result, bcSection, "ReleaseSpeed", p.BcReleaseSpeed);
+                p.BcVolumeRatio = ReadFloat(result, bcSection, "VolumeRatio", p.BcVolumeRatio);
+            }
+            p.CompressorLowerPressurePa = ReadFloat(result, "Compressor",
+                "LowerPressure", p.CompressorLowerPressurePa);
+            p.CompressorUpperPressurePa = ReadFloat(result, "Compressor",
+                "UpperPressure", p.CompressorUpperPressurePa);
+            p.CompressorCompressionSpeedPaPerSecond = ReadFloat(result, "Compressor",
+                "CompressionSpeed", p.CompressorCompressionSpeedPaPerSecond);
 
             p.DoorCloseTimeSeconds = ReadFloat(result, "Door", "CloseTime", p.DoorCloseTimeSeconds);
 
@@ -360,6 +417,33 @@ namespace BVE.Unity.Import
                 ref p.BrakeNotchCount, 32, 1);
             ValidatePositiveFloat(result, "Brake.MaximumPressure", ref p.MaximumBrakePressurePa, 2000000f);
             ValidateNonNegativeFloat(result, "Door.CloseTime", ref p.DoorCloseTimeSeconds, 120f);
+            p.SapBcRatio = ValidateParameter(result, "Brake.SapBcRatio", p.SapBcRatio, 0.94f, 0f, 2f, true);
+            p.SapBcOffsetPa = ValidateParameter(result, "Brake.SapBcOffset", p.SapBcOffsetPa, 30000f, 0f, 1000000f, true);
+            p.BpInitialPressurePa = ValidateParameter(result, "Brake.BpInitialPressure", p.BpInitialPressurePa, 490000f, 10000f, 2000000f, false);
+            p.BrakeLeverDelaySeconds = ValidateParameter(result, "Brake.LeverDelay", p.BrakeLeverDelaySeconds, 0.2f, 0f, 10f, true);
+            p.SapApplySpeed = ValidateParameter(result, "Sap.ApplySpeed", p.SapApplySpeed, 500f, 0f, 100000f, false);
+            p.SapReleaseSpeed = ValidateParameter(result, "Sap.ReleaseSpeed", p.SapReleaseSpeed, 500f, 0f, 100000f, false);
+            p.ErApplySpeed = ValidateParameter(result, "Er.ApplySpeed", p.ErApplySpeed, 500f, 0f, 100000f, false);
+            p.ErReleaseSpeed = ValidateParameter(result, "Er.ReleaseSpeed", p.ErReleaseSpeed, 500f, 0f, 100000f, false);
+            p.ErRapidReleaseSpeed = ValidateParameter(result, "Er.RapidReleaseSpeed", p.ErRapidReleaseSpeed, 1000f, 0f, 100000f, false);
+            p.BpApplySpeed = ValidateParameter(result, "Bp.ApplySpeed", p.BpApplySpeed, 500f, 0f, 100000f, false);
+            p.BpReleaseSpeed = ValidateParameter(result, "Bp.ReleaseSpeed", p.BpReleaseSpeed, 500f, 0f, 100000f, false);
+            p.BpRapidReleaseSpeed = ValidateParameter(result, "Bp.RapidReleaseSpeed", p.BpRapidReleaseSpeed, 1000f, 0f, 100000f, false);
+            p.BcApplySpeed = ValidateParameter(result, bcSection + ".ApplySpeed", p.BcApplySpeed, 500f, 0f, 100000f, false);
+            p.BcReleaseSpeed = ValidateParameter(result, bcSection + ".ReleaseSpeed", p.BcReleaseSpeed, 500f, 0f, 100000f, false);
+            p.SapVolumeRatio = ValidateParameter(result, "Sap.VolumeRatio", p.SapVolumeRatio, 20f, 0.1f, 10000f, false);
+            p.ErVolumeRatio = ValidateParameter(result, "Er.VolumeRatio", p.ErVolumeRatio, 20f, 0.1f, 10000f, false);
+            p.BpVolumeRatio = ValidateParameter(result, "Bp.VolumeRatio", p.BpVolumeRatio, 20f, 0.1f, 10000f, false);
+            p.BcVolumeRatio = ValidateParameter(result, bcSection + ".VolumeRatio", p.BcVolumeRatio, 20f, 0.1f, 10000f, false);
+            p.CompressorLowerPressurePa = ValidateParameter(result, "Compressor.LowerPressure", p.CompressorLowerPressurePa, 700000f, 10000f, 3000000f, false);
+            p.CompressorUpperPressurePa = ValidateParameter(result, "Compressor.UpperPressure", p.CompressorUpperPressurePa, 800000f, 10000f, 3000000f, false);
+            p.CompressorCompressionSpeedPaPerSecond = ValidateParameter(result, "Compressor.CompressionSpeed", p.CompressorCompressionSpeedPaPerSecond, 5000f, 0f, 1000000f, false);
+            if (p.CompressorUpperPressurePa < p.CompressorLowerPressurePa)
+            {
+                result.Diagnostics.Add("WARNING: Compressor.UpperPressure が LowerPressure より低いため、既定の設定に戻します。");
+                p.CompressorLowerPressurePa = 700000f;
+                p.CompressorUpperPressurePa = 800000f;
+            }
 
             p.TotalMassKg = p.MotorcarWeightKg * p.MotorcarCount +
                 p.TrailerWeightKg * p.TrailerCount;
@@ -400,11 +484,33 @@ namespace BVE.Unity.Import
             // Preserve zero powered cars for trailer-only consists; the dynamics
             // engine must not invent a motor car when the parsed count is zero.
             result.FallbackPerformance.MotorcarCount = Math.Max(0, Math.Min(100, p.MotorcarCount));
-            // Preserve the parsed brake-system metadata for the runtime. The current
-            // pressure response remains normalized and generic until each BVE brake
-            // system's actual semantics and response parameters are implemented.
+            // Pass the selected BVE brake system and its pressure/valve settings into
+            // the pneumatic runtime. The current implementation is a first-pass model.
             result.FallbackPerformance.BrakeSystemType = p.BrakeSystemType;
             result.FallbackPerformance.MaximumBrakePressurePa = p.MaximumBrakePressurePa;
+            result.FallbackPerformance.BrakePressureRates = p.BrakePressureRates;
+            result.FallbackPerformance.SapBcRatio = p.SapBcRatio;
+            result.FallbackPerformance.SapBcOffsetPa = p.SapBcOffsetPa;
+            result.FallbackPerformance.BpInitialPressurePa = p.BpInitialPressurePa;
+            result.FallbackPerformance.BrakeLeverDelaySeconds = p.BrakeLeverDelaySeconds;
+            result.FallbackPerformance.SapApplySpeed = p.SapApplySpeed;
+            result.FallbackPerformance.SapReleaseSpeed = p.SapReleaseSpeed;
+            result.FallbackPerformance.ErApplySpeed = p.ErApplySpeed;
+            result.FallbackPerformance.ErReleaseSpeed = p.ErReleaseSpeed;
+            result.FallbackPerformance.ErRapidReleaseSpeed = p.ErRapidReleaseSpeed;
+            result.FallbackPerformance.BpApplySpeed = p.BpApplySpeed;
+            result.FallbackPerformance.BpReleaseSpeed = p.BpReleaseSpeed;
+            result.FallbackPerformance.BpRapidReleaseSpeed = p.BpRapidReleaseSpeed;
+            result.FallbackPerformance.BcApplySpeed = p.BcApplySpeed;
+            result.FallbackPerformance.BcReleaseSpeed = p.BcReleaseSpeed;
+            result.FallbackPerformance.SapVolumeRatio = p.SapVolumeRatio;
+            result.FallbackPerformance.ErVolumeRatio = p.ErVolumeRatio;
+            result.FallbackPerformance.BpVolumeRatio = p.BpVolumeRatio;
+            result.FallbackPerformance.BcVolumeRatio = p.BcVolumeRatio;
+            result.FallbackPerformance.CompressorLowerPressurePa = p.CompressorLowerPressurePa;
+            result.FallbackPerformance.CompressorUpperPressurePa = p.CompressorUpperPressurePa;
+            result.FallbackPerformance.CompressorCompressionSpeedPaPerSecond =
+                p.CompressorCompressionSpeedPaPerSecond;
             // Carry the parsed door-close duration into the train runtime so
             // closing and traction interlocking use the selected vehicle's data.
             result.FallbackPerformance.DoorCloseTimeSeconds = p.DoorCloseTimeSeconds;
@@ -454,6 +560,43 @@ namespace BVE.Unity.Import
                 else if (key.EndsWith("PowerNotchCount", StringComparison.Ordinal)) value = 5;
                 else if (key.EndsWith("BrakeNotchCount", StringComparison.Ordinal)) value = 8;
             }
+        }
+
+        private static float[] ReadFloatList(BveVehicleDocument result,
+            string section, string key)
+        {
+            Dictionary<string, string> values;
+            string raw;
+            if (!result.ParameterSections.TryGetValue(section, out values) ||
+                !values.TryGetValue(key, out raw) || String.IsNullOrWhiteSpace(raw))
+                return new float[0];
+
+            string[] parts = raw.Split(',');
+            var parsed = new float[parts.Length];
+            for (int i = 0; i < parts.Length; i++)
+            {
+                float value;
+                if (!Single.TryParse(Unquote(parts[i]), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out value) ||
+                    Single.IsNaN(value) || Single.IsInfinity(value) || value < 0f || value > 1.5f)
+                {
+                    result.Diagnostics.Add("WARNING: " + section + "." + key +
+                        " に不正な値があるため、均等な段階値を使用します。");
+                    return new float[0];
+                }
+                parsed[i] = value;
+            }
+            return parsed;
+        }
+
+        private static float ValidateParameter(BveVehicleDocument result, string key,
+            float value, float fallback, float minimum, float maximum, bool allowZero)
+        {
+            bool invalid = Single.IsNaN(value) || Single.IsInfinity(value) ||
+                value > maximum || value < minimum || (!allowZero && value <= 0f);
+            if (!invalid) return value;
+            result.Diagnostics.Add("WARNING: " + key + " の値が範囲外のため既定値を使用します。");
+            return fallback;
         }
 
         private static float ReadFloat(BveVehicleDocument result, string section, string key, float fallback)
