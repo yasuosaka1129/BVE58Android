@@ -233,6 +233,81 @@ public static class BveXUnitySkinningBuilder
         return true;
     }
 
+    /// <summary>
+    /// Creates a hierarchy of Unity bone Transforms from the source .x Frame
+    /// local matrices. Callers own the supplied root and should destroy it if
+    /// this method fails.
+    /// </summary>
+    public static bool TryCreateBoneHierarchy(
+        BveXModel model,
+        Transform modelRoot,
+        out Dictionary<string, Transform> boneFrameTransforms,
+        out string diagnostic)
+    {
+        boneFrameTransforms = new Dictionary<string, Transform>(
+            StringComparer.OrdinalIgnoreCase);
+        diagnostic = string.Empty;
+        if (model == null || model.Frames == null ||
+            model.Frames.Count == 0 || modelRoot == null)
+        {
+            diagnostic = "ボーン階層を生成するFrameまたはモデルルートがありません。";
+            return false;
+        }
+
+        var created = new List<GameObject>(model.Frames.Count);
+        for (int i = 0; i < model.Frames.Count; i++)
+        {
+            BveXFrame frame = model.Frames[i];
+            if (frame == null || string.IsNullOrWhiteSpace(frame.Name))
+            {
+                diagnostic = "ボーン階層に名前のないFrameがあります。";
+                boneFrameTransforms.Clear();
+                return false;
+            }
+
+            string framePath = string.IsNullOrEmpty(frame.ParentName)
+                ? frame.Name : frame.ParentName + "/" + frame.Name;
+            if (boneFrameTransforms.ContainsKey(framePath))
+            {
+                diagnostic = "ボーンFrameパスが重複しています: " + framePath;
+                boneFrameTransforms.Clear();
+                return false;
+            }
+
+            Transform parent = modelRoot;
+            if (!string.IsNullOrEmpty(frame.ParentName) &&
+                !boneFrameTransforms.TryGetValue(frame.ParentName, out parent))
+            {
+                diagnostic = "ボーン親Frameが先行して定義されていません: " +
+                    frame.ParentName;
+                boneFrameTransforms.Clear();
+                return false;
+            }
+
+            float[] scale, rotation, position;
+            if (!BveXAnimationTransformBuilder.TryDecomposeDirectXMatrix(
+                frame.LocalTransform, out scale, out rotation, out position))
+            {
+                diagnostic = "ボーンFrameのbind poseをTRSへ変換できません: " +
+                    framePath;
+                boneFrameTransforms.Clear();
+                return false;
+            }
+
+            var bone = new GameObject(frame.Name + " Bone");
+            bone.transform.SetParent(parent, false);
+            bone.transform.localPosition = new Vector3(
+                position[0], position[1], position[2]);
+            bone.transform.localRotation = new Quaternion(
+                rotation[0], rotation[1], rotation[2], rotation[3]);
+            bone.transform.localScale = new Vector3(
+                scale[0], scale[1], scale[2]);
+            boneFrameTransforms.Add(framePath, bone.transform);
+            created.Add(bone);
+        }
+        return true;
+    }
+
     private static bool TryResolveBoneFrame(
         BveXModel model, string boneName,
         out string framePath, out BveXFrame resolved)
