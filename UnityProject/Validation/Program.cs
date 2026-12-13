@@ -3390,6 +3390,21 @@ internal static class Program
             Math.Abs(model.Meshes[0].SkinWeights[0].Weights[0] - 0.75f) < 1e-6f,
             "SkinWeights bone name, vertex indices, weights or offset matrix were not retained");
 
+        BveXModel excessiveFaceWeights = BveXModelParser.Parse(
+            "xof 0303txt 0032\\n" +
+            "Mesh FaceWeightLimit { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,2;; " +
+            "XSkinMeshHeader { 1; 1; 1; } " +
+            "SkinWeights { \\"RootBone\\"; 2; 0,2; 0.5,0.5; " +
+            "1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1;; } }");
+        Assert(!excessiveFaceWeights.IsValid &&
+            excessiveFaceWeights.Diagnostics.Exists(delegate(string item)
+            {
+                return item.Contains("XSkinMeshHeader") &&
+                    item.Contains("面");
+            }),
+            "Mesh accepted more per-face bone influences than XSkinMeshHeader allows");
+
         model = BveXModelParser.Parse(
             "xof 0303txt 0032\n// no mesh follows\n");
         Assert(!model.IsValid, "empty text .x document was accepted");
@@ -3409,7 +3424,7 @@ internal static class Program
             "1;0;0;0; 0;1;0;0; 0;0;1;0; 2;0;0;1;; } " +
             "Mesh SkinnedPart { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
             "1; 3; 0,1,2;; " +
-            "XSkinMeshHeader { 2; 2; 2; } " +
+            "XSkinMeshHeader { 2; 3; 2; } " +
             "SkinWeights { \"RootBone\"; 2; 0,2; 0.25,1.0; " +
             "1,0,0,0, 0,1,0,0, 0,0,1,0, 2,0,0,1;; } " +
             "SkinWeights { \"SecondBone\"; 1; 0; 0.75; " +
@@ -3692,7 +3707,7 @@ internal static class Program
             "1;0;0;0; 0;1;0;0; 0;0;1;0; 2;0;0;1;; } " +
             "Mesh SkinnedPart { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
             "1; 3; 0,1,2;; " +
-            "XSkinMeshHeader { 2; 2; 2; } " +
+            "XSkinMeshHeader { 2; 3; 2; } " +
             "SkinWeights { \"RootBone\"; 2; 0,2; 0.25,1.0; " +
             "1,0,0,0, 0,1,0,0, 0,0,1,0, 2,0,0,1;; } " +
             "SkinWeights { \"SecondBone\"; 1; 0; 0.75; " +
