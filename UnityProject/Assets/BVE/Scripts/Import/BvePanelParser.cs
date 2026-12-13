@@ -249,6 +249,7 @@ namespace BVE.Unity.Import
         {
             byte[] bytes = File.ReadAllBytes(path);
             int offset = 0;
+            bool isUtf16Bom = false;
             Encoding bomEncoding = null;
             if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
             {
@@ -258,16 +259,18 @@ namespace BVE.Unity.Import
             else if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
             {
                 bomEncoding = Encoding.Unicode;
+                isUtf16Bom = true;
                 offset = 2;
             }
             else if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
             {
                 bomEncoding = Encoding.BigEndianUnicode;
+                isUtf16Bom = true;
                 offset = 2;
             }
 
             string rawHeader;
-            if (bomEncoding == Encoding.Unicode || bomEncoding == Encoding.BigEndianUnicode)
+            if (isUtf16Bom)
             {
                 string preliminary = bomEncoding.GetString(bytes, offset, bytes.Length - offset);
                 int newline = preliminary.IndexOfAny(new[] { '\r', '\n' });
