@@ -3396,7 +3396,7 @@ internal static class Program
     private static void TestBveXUnitySkinning()
     {
         string fixture =
-            "xof 0303txt 0032\\n" +
+            "xof 0303txt 0032\n" +
             "AnimTicksPerSecond { 60; } " +
             "Frame RootBone { " +
             "FrameTransformMatrix { " +
