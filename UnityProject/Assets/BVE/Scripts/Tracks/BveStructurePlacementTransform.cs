@@ -647,8 +647,6 @@ public static class BveStructurePlacementSceneBuilder
             new System.Collections.Generic.Dictionary<GameObject, MeshFilter[]>();
         var sharedTemplateRenderers =
             new System.Collections.Generic.Dictionary<GameObject, Renderer[]>();
-        var sharedTemplateRendererEnabled =
-            new System.Collections.Generic.Dictionary<GameObject, bool[]>();
 
         int total = placements.Placements.Count;
         const int batchSize = 32;
@@ -666,7 +664,6 @@ public static class BveStructurePlacementSceneBuilder
                 sharedRailGeometryByIndex,
                 sharedTemplateFilters,
                 sharedTemplateRenderers,
-                sharedTemplateRendererEnabled,
                 first, end,
                 batchIndex == 0,
                 sharedLodManager);
@@ -795,7 +792,7 @@ public static class BveStructurePlacementSceneBuilder
             ? 0 : placements.Placements.Count;
         BveStructureModelLoadResult result = BuildInternal(
             source, placements, railGeometries,
-            null, null, null, null,
+            null, null, null,
             0, placementCount, true, null);
         CopySourceResources(source, result);
         return result;
@@ -824,7 +821,6 @@ public static class BveStructurePlacementSceneBuilder
         System.Collections.Generic.Dictionary<int, BveTrackRailGeometry> sharedRailGeometryByIndex,
         System.Collections.Generic.Dictionary<GameObject, MeshFilter[]> sharedTemplateFilters,
         System.Collections.Generic.Dictionary<GameObject, Renderer[]> sharedTemplateRenderers,
-        System.Collections.Generic.Dictionary<GameObject, bool[]> sharedTemplateRendererEnabled,
         int firstPlacementIndex,
         int endPlacementIndex,
         bool prepareTemplates,
@@ -876,8 +872,6 @@ public static class BveStructurePlacementSceneBuilder
             new System.Collections.Generic.Dictionary<GameObject, MeshFilter[]>();
         var templateRenderers = sharedTemplateRenderers ??
             new System.Collections.Generic.Dictionary<GameObject, Renderer[]>();
-        var templateRendererEnabled = sharedTemplateRendererEnabled ??
-            new System.Collections.Generic.Dictionary<GameObject, bool[]>();
 
         GameObject root = null;
         // PutBetween creates a new, deformed Mesh for each placement. Keep
@@ -910,25 +904,16 @@ public static class BveStructurePlacementSceneBuilder
                         template.transform.SetParent(root.transform, false);
                         // Imported .x Frame roots often have no root renderer:
                         // their MeshFilters and Renderers live under Frame nodes.
-                        // Cache the complete subtree and preserve each renderer's
-                        // authored enabled flag before hiding the source template.
+                        // Cache the complete subtree, then deactivate only the
+                        // template root. Renderer.enabled remains authored state,
+                        // so another Build call can still clone it faithfully.
                         MeshFilter[] hierarchyFilters =
                             template.GetComponentsInChildren<MeshFilter>(true);
                         Renderer[] hierarchyRenderers =
                             template.GetComponentsInChildren<Renderer>(true);
-                        var originalEnabled = new bool[hierarchyRenderers.Length];
-                        for (int rendererIndex = 0;
-                            rendererIndex < hierarchyRenderers.Length;
-                            rendererIndex++)
-                        {
-                            Renderer hierarchyRenderer = hierarchyRenderers[rendererIndex];
-                            if (hierarchyRenderer == null) continue;
-                            originalEnabled[rendererIndex] = hierarchyRenderer.enabled;
-                            hierarchyRenderer.enabled = false;
-                        }
                         templateFilters[template] = hierarchyFilters;
                         templateRenderers[template] = hierarchyRenderers;
-                        templateRendererEnabled[template] = originalEnabled;
+                        template.SetActive(false);
                     }
                 }
             }
@@ -1026,11 +1011,6 @@ public static class BveStructurePlacementSceneBuilder
                     if (!templateRenderers.TryGetValue(template, out sourceRenderers) ||
                         sourceRenderers == null)
                         sourceRenderers = template.GetComponentsInChildren<Renderer>(true);
-                    bool[] authoredRendererEnabled;
-                    if (!templateRendererEnabled.TryGetValue(
-                        template, out authoredRendererEnabled))
-                        authoredRendererEnabled = null;
-
                     if (sourceRenderers == null || sourceRenderers.Length == 0)
                     {
                         result.Diagnostics.Add("Structure.Load(" + resolvedStructureIndex +
@@ -1066,7 +1046,21 @@ public static class BveStructurePlacementSceneBuilder
 
                     int generatedMeshStart = generatedBetweenMeshes.Count;
                     bool placementFailed = false;
+                    float modelMinX = 0f;
+                    float modelMaxX = 0f;
                     if (placement.IsBetween)
+                    {
+                        if (!TryGetModelMeshXBounds(
+                            sourceFilters, out modelMinX, out modelMaxX, out diagnostic))
+                        {
+                            result.Diagnostics.Add("Structure.PutBetween(" +
+                                (placement.StructureKey ?? resolvedStructureIndex.ToString()) +
+                                ") @ " + placement.TrackPosition + "m: " + diagnostic);
+                            placementFailed = true;
+                        }
+                    }
+
+                    if (placement.IsBetween && !placementFailed)
                     {
                         MeshFilter[] instanceFilters =
                             instance.GetComponentsInChildren<MeshFilter>(true);
@@ -1097,6 +1091,7 @@ public static class BveStructurePlacementSceneBuilder
                                 if (!TryBuildBetweenMesh(
                                     sourceFilter.sharedMesh,
                                     referenceRail, betweenRail, placement,
+                                    modelMinX, modelMaxX,
                                     out deformedMesh, out diagnostic))
                                 {
                                     placementFailed = true;
@@ -1165,14 +1160,8 @@ public static class BveStructurePlacementSceneBuilder
                     {
                         Renderer renderer = instanceRenderers[rendererIndex];
                         if (renderer == null) continue;
-                        bool shouldBeEnabled =
-                            authoredRendererEnabled != null &&
-                            rendererIndex < authoredRendererEnabled.Length
-                                ? authoredRendererEnabled[rendererIndex]
-                                : renderer.enabled;
-                        renderer.enabled = shouldBeEnabled;
                         BveShadowRuntime.ConfigureRenderer(renderer);
-                        if (!shouldBeEnabled) continue;
+                        if (!renderer.enabled) continue;
                         lodManager.Register(renderer.transform, renderer);
                         activeRendererCount++;
                     }
@@ -1248,11 +1237,63 @@ public static class BveStructurePlacementSceneBuilder
         return namedTracks != null && namedTracks.TryGetValue(key, out railIndex);
     }
 
+    private static bool TryGetModelMeshXBounds(
+        MeshFilter[] meshFilters,
+        out float minX,
+        out float maxX,
+        out string diagnostic)
+    {
+        minX = 0f;
+        maxX = 0f;
+        diagnostic = string.Empty;
+        if (meshFilters == null || meshFilters.Length == 0)
+        {
+            diagnostic = "PutBetween の対象モデルに MeshFilter がありません。";
+            return false;
+        }
+
+        minX = float.MaxValue;
+        maxX = float.MinValue;
+        bool foundVertex = false;
+        for (int filterIndex = 0; filterIndex < meshFilters.Length; filterIndex++)
+        {
+            MeshFilter filter = meshFilters[filterIndex];
+            if (filter == null || filter.sharedMesh == null)
+            {
+                diagnostic = "PutBetween 対象モデルに MeshFilter または Mesh がありません。";
+                return false;
+            }
+            Vector3[] vertices = filter.sharedMesh.vertices;
+            if (vertices == null || vertices.Length == 0) continue;
+            for (int vertexIndex = 0; vertexIndex < vertices.Length; vertexIndex++)
+            {
+                float x = vertices[vertexIndex].x;
+                if (!IsFinite(x))
+                {
+                    diagnostic = "PutBetween 対象モデルに不正な X 座標があります。";
+                    return false;
+                }
+                minX = Math.Min(minX, x);
+                maxX = Math.Max(maxX, x);
+                foundVertex = true;
+            }
+        }
+
+        if (!foundVertex || maxX - minX < 1e-5f)
+        {
+            diagnostic = "PutBetween 対象モデル全体の X 幅が 0 または不正です。";
+            return false;
+        }
+        return true;
+    }
+
     private static bool TryBuildBetweenMesh(
         Mesh sourceMesh,
         BveTrackRailGeometry rail1,
         BveTrackRailGeometry rail2,
         BveStructurePlacement placement,
+        float modelMinX,
+        float modelMaxX,
         out Mesh deformedMesh,
         out string diagnostic)
     {
@@ -1271,8 +1312,6 @@ public static class BveStructurePlacementSceneBuilder
             return false;
         }
 
-        float minX = vertices[0].x;
-        float maxX = vertices[0].x;
         for (int i = 0; i < vertices.Length; i++)
         {
             Vector3 vertex = vertices[i];
@@ -1281,12 +1320,12 @@ public static class BveStructurePlacementSceneBuilder
                 diagnostic = "PutBetween 対象 Mesh に有限範囲外の頂点があります。";
                 return false;
             }
-            minX = Math.Min(minX, vertex.x);
-            maxX = Math.Max(maxX, vertex.x);
         }
-        if (maxX - minX < 1e-5f)
+        float minX = modelMinX;
+        float maxX = modelMaxX;
+        if (!IsFinite(minX) || !IsFinite(maxX) || maxX - minX < 1e-5f)
         {
-            diagnostic = "PutBetween 対象 Mesh の X 幅が 0 のため変形できません。";
+            diagnostic = "PutBetween 対象モデル全体の X 幅が 0 または不正です。";
             return false;
         }
 

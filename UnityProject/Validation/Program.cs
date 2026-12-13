@@ -7871,8 +7871,9 @@ internal static class Program
             "Structure.Put did not preserve child Frame nodes or shared source meshes");
         Assert(clonedRenderers[0].enabled && !clonedRenderers[1].enabled &&
             clonedRenderers[2].enabled &&
-            !rendererA.enabled && !rendererB.enabled && !skinRenderer.enabled,
-            "Structure.Put did not preserve authored renderer enabled flags while hiding source templates");
+            rendererA.enabled && !rendererB.enabled && skinRenderer.enabled &&
+            !template.activeSelf,
+            "Structure.Put did not preserve authored renderer states while hiding the source template root");
         UnityEngine.SkinnedMeshRenderer clonedSkin =
             instance.GetComponentsInChildren<UnityEngine.SkinnedMeshRenderer>(true)[0];
         Assert(clonedSkin.bones != null && clonedSkin.bones.Length == 1 &&
