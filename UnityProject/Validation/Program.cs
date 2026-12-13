@@ -8693,11 +8693,15 @@ internal static class Program
             animatedCarModel.AnimationSets.Count == 1,
             "animated vehicle .x fixture did not parse: " +
             string.Join(" | ", animatedCarModel.Diagnostics.ToArray()));
+        var animatedVehicleTree = new InMemoryScenarioTree();
+        animatedVehicleTree.Add("Vehicles/animated-car.x", animatedCarModelText);
         var animatedVisual = new BveVehicleConsistVisualRuntime();
-        Assert(animatedVisual.ConfigureFromModels(controller,
-            new[] { animatedCarModel, animatedCarModel, animatedCarModel },
+        Assert(animatedVisual.ConfigureFromScenarioTree(controller,
+            animatedVehicleTree,
+            new[] { "Vehicles/animated-car.x", "Vehicles/animated-car.x",
+                "Vehicles/animated-car.x" },
             out diagnostic),
-            "vehicle consist factory did not preserve/initialize .x animation: " +
+            "vehicle scenario-tree import did not preserve/initialize .x animation: " +
             diagnostic);
         BveXAnimationRuntime firstCarAnimation;
         BveXAnimationRuntime secondCarAnimation;
