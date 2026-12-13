@@ -880,6 +880,57 @@ if vehicle_parser_file.is_file():
     if "Mathf." in vehicle_parser_text:
         errors.append("Vehicle parser references Mathf without a UnityEngine dependency; use System.Math for parser bounds.")
 
+# Vehicle air-brake parameters, runtime pressure states and panel subjects must stay connected.
+train_dynamics_file = PROJECT / "Assets/BVE/Scripts/Simulation/BveTrainDynamics.cs"
+panel_runtime_file = PROJECT / "Assets/BVE/Scripts/Import/BvePanelRuntime.cs"
+if train_dynamics_file.is_file():
+    dynamics_text = train_dynamics_file.read_text(encoding="utf-8")
+    for required in (
+        "public float BrakeCylinderPressurePa { get; private set; }",
+        "public float BrakePipePressurePa { get; private set; }",
+        "public float MainReservoirPressurePa { get; private set; }",
+        "public float StraightAirPipePressurePa { get; private set; }",
+        "public float EqualizingReservoirPressurePa { get; private set; }",
+        "UpdateAirBrakeSystem(dt, manualBrakeRatio, AutomaticBrakeRatio,",
+        "Mathf.Sqrt(oldPa)",
+        "Mathf.MoveTowards(currentRoot, targetRoot",
+        'String.Equals(type, "Smee", StringComparison.OrdinalIgnoreCase)',
+        'String.Equals(type, "Cl", StringComparison.OrdinalIgnoreCase)',
+        "vehicle.CompressorCompressionSpeedPaPerSecond * dt",
+        "ServiceBrakePressureRatio = Mathf.Clamp(",
+    ):
+        if required not in dynamics_text:
+            errors.append("Vehicle-specific pneumatic brake simulation is incomplete: " + required)
+
+if vehicle_parser_file.is_file():
+    for required in (
+        'ReadFloatList(result, brakeSection, "PressureRates")',
+        'ReadFloat(result, brakeSection, "BpInitialPressure"',
+        'ReadFloat(result, "Sap", "ApplySpeed"',
+        'ReadFloat(result, "Er", "RapidReleaseSpeed"',
+        'ReadFloat(result, "Bp", "RapidReleaseSpeed"',
+        'ContainsKey("BcServo")',
+        'ReadFloat(result, "Compressor",',
+        "FallbackPerformance.BrakePressureRates = p.BrakePressureRates;",
+        "FallbackPerformance.CompressorCompressionSpeedPaPerSecond =",
+    ):
+        if required not in vehicle_parser_text:
+            errors.append("Vehicle parameter parser does not transfer brake settings: " + required)
+
+if panel_runtime_file.is_file():
+    panel_runtime_text = panel_runtime_file.read_text(encoding="utf-8")
+    for required in (
+        'else if (key == "bc") value = state.BrakeCylinderPressureKpa;',
+        'else if (key == "bp") value = state.BrakePipePressureKpa;',
+        'else if (key == "mr") value = state.MainReservoirPressureKpa;',
+        'else if (key == "sap") value = state.StraightAirPipePressureKpa;',
+        'else if (key == "er") value = state.EqualizingReservoirPressureKpa;',
+        "dynamics.BrakeCylinderPressurePa / 1000.0",
+        "dynamics.MainReservoirPressurePa / 1000.0",
+    ):
+        if required not in panel_runtime_text:
+            errors.append("BVE panel pressure subjects are not connected to runtime values: " + required)
+
 # Audio loop sources must restart after their state transition stops playback.
 # Without the isPlaying check, a clip left assigned by StopLoop() never resumes.
 audio_runtime = PROJECT / "Assets/BVE/Scripts/BveVehicleAudioRuntime.cs"
