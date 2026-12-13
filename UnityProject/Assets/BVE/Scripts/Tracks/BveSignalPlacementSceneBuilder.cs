@@ -167,7 +167,7 @@ public static class BveSignalPlacementSceneBuilder
                                     instance.AddComponent<BveXAnimationRuntime>();
                             string animationDiagnostic;
                             if (!instanceAnimation.RebindFromClone(
-                                sourceAnimation, instance.transform,
+                                sourceAnimation, instance,
                                 out animationDiagnostic))
                                 Add(diagnostics, Source(placement) +
                                     " 信号機AnimationSetを複製先へ再結合できません: " +

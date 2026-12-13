@@ -175,7 +175,7 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
     /// </summary>
     public bool RebindFromClone(
         BveXAnimationRuntime sourceRuntime,
-        Transform clonedModelRoot,
+        GameObject clonedModelRoot,
         out string diagnostic)
     {
         diagnostic = string.Empty;
@@ -186,6 +186,7 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
             return false;
         }
 
+        Transform clonedRootTransform = clonedModelRoot.transform;
         Transform[] cloneTransforms =
             clonedModelRoot.GetComponentsInChildren<Transform>(true);
         var cloneTransformsByPath = new Dictionary<string, Transform>(
@@ -194,7 +195,7 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
         {
             string relativePath;
             if (!TryBuildRelativeTransformPath(
-                clonedModelRoot, cloneTransforms[i], out relativePath))
+                clonedRootTransform, cloneTransforms[i], out relativePath))
                 continue;
             if (cloneTransformsByPath.ContainsKey(relativePath))
             {

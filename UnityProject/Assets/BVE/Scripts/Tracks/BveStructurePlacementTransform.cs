@@ -1095,7 +1095,7 @@ public static class BveStructurePlacementSceneBuilder
                             instanceAnimation =
                                 instance.AddComponent<BveXAnimationRuntime>();
                         if (!instanceAnimation.RebindFromClone(
-                            sourceAnimation, instance.transform, out diagnostic))
+                            sourceAnimation, instance, out diagnostic))
                             result.Diagnostics.Add(
                                 "Structure.Load(" + resolvedStructureIndex +
                                 ") の配置先AnimationSetを再結合できません: " + diagnostic);

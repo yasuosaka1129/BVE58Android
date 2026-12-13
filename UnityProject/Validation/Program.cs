@@ -3538,7 +3538,7 @@ internal static class Program
         if (cloneAnimation == null)
             cloneAnimation = animationClone.AddComponent<BveXAnimationRuntime>();
         Assert(cloneAnimation.RebindFromClone(
-            animationRuntime, animationClone.transform, out diagnostic),
+            animationRuntime, animationClone, out diagnostic),
             "cloned .x AnimationSet could not rebind to its own Frame/bone hierarchy: " +
             diagnostic);
         UnityEngine.Transform cloneRootBone, cloneVisualFrame;
