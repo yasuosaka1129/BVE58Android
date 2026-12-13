@@ -335,8 +335,8 @@ namespace BVE.Unity.Import
             // BVE header examples also use underscore-separated encoding names
             // such as ISO_8859-1; .NET commonly registers the hyphenated IANA label.
             string lookupName = normalized.Replace('_', '-');
-            try { return Encoding.GetEncoding(lookupName); }
-            catch { return Encoding.GetEncoding(normalized); }
+            try { return BveTextEncoding.GetEncoding(lookupName); }
+            catch { return BveTextEncoding.GetEncoding(normalized); }
         }
 
         private static string StripComment(string line)
