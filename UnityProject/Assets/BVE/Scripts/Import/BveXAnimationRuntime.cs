@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Applies sampled DirectX .x animation deltas to the identity Frame nodes
-/// created by the current importer. The parser bakes bind-pose Frame matrices
-/// into mesh vertices, so applying absolute frame matrices here would
-/// double-transform the geometry.
+/// Applies bind-relative animation deltas to identity visual Frame nodes and
+/// absolute local transforms to a separate bind-pose skeleton when supplied.
+/// The parser bakes bind-pose Frame matrices into mesh vertices, so visual
+/// transforms must remain deltas while skinning bones use source local poses.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class BveXAnimationRuntime : MonoBehaviour
