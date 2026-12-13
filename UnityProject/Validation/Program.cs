@@ -7962,6 +7962,65 @@ internal static class Program
         UnityEngine.Object.Destroy(betweenPlaced.Root);
         BveStructureModelLoader.DestroyOwnedResources(betweenPlaced);
         UnityEngine.Object.Destroy(betweenSource.Root);
+
+        // The no-Frame .x loader exposes sibling meshes as separate template
+        // GameObjects. PutBetween must still normalize them against their common
+        // Structure bounds instead of stretching each piece across the full gap.
+        var splitSource = new BveStructureModelLoadResult { IsValid = true };
+        splitSource.Root = new UnityEngine.GameObject("Split mesh PutBetween source");
+        var splitTemplates = new List<UnityEngine.GameObject>();
+        UnityEngine.Mesh[] splitMeshes = new UnityEngine.Mesh[2];
+        for (int i = 0; i < 2; i++)
+        {
+            var splitTemplate = new UnityEngine.GameObject("SplitTemplate" + i);
+            splitTemplate.transform.SetParent(splitSource.Root.transform, false);
+            var splitMesh = new UnityEngine.Mesh();
+            splitMesh.vertices = i == 0
+                ? new[]
+                {
+                    new UnityEngine.Vector3(-5f, 0f, 0f),
+                    new UnityEngine.Vector3(-3f, 0f, 0f),
+                    new UnityEngine.Vector3(-4f, 1f, 0f)
+                }
+                : new[]
+                {
+                    new UnityEngine.Vector3(3f, 0f, 0f),
+                    new UnityEngine.Vector3(5f, 0f, 0f),
+                    new UnityEngine.Vector3(4f, 1f, 0f)
+                };
+            splitTemplate.AddComponent<UnityEngine.MeshFilter>().sharedMesh = splitMesh;
+            splitTemplate.AddComponent<UnityEngine.MeshRenderer>().sharedMaterials =
+                rendererA.sharedMaterials;
+            splitTemplates.Add(splitTemplate);
+            splitMeshes[i] = splitMesh;
+            splitSource.Meshes.Add(splitMesh);
+        }
+        splitSource.Models[33] = splitTemplates;
+        var splitCatalog = new BveStructurePlacementCatalog();
+        splitCatalog.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 33, RailIndex = 1, RailKey2 = "2",
+            IsBetween = true, BetweenFlag = 0, TrackPosition = 40.0
+        });
+        BveStructureModelLoadResult splitPlaced =
+            BveStructurePlacementSceneBuilder.Build(
+                splitSource, splitCatalog,
+                new List<BveTrackRailGeometry> { rail, secondRail });
+        Assert(splitPlaced.IsValid && splitPlaced.Models.ContainsKey(33) &&
+            splitPlaced.Models[33].Count == 2 &&
+            splitPlaced.CreatedMeshInstanceCount == 2,
+            "PutBetween did not preserve separate no-Frame template meshes: " +
+            string.Join(" | ", splitPlaced.Diagnostics));
+        UnityEngine.Vector3 splitLeft = splitPlaced.Models[33][0]
+            .GetComponent<UnityEngine.MeshFilter>().sharedMesh.vertices[1];
+        UnityEngine.Vector3 splitRight = splitPlaced.Models[33][1]
+            .GetComponent<UnityEngine.MeshFilter>().sharedMesh.vertices[0];
+        Assert(Math.Abs(splitLeft.x - 1.2f) < 1e-4 &&
+            Math.Abs(splitRight.x - 4.8f) < 1e-4,
+            "PutBetween stretched separate mesh templates independently instead of using the common Structure bounds");
+        UnityEngine.Object.Destroy(splitPlaced.Root);
+        BveStructureModelLoader.DestroyOwnedResources(splitPlaced);
+        UnityEngine.Object.Destroy(splitSource.Root);
     }
 
     private static void TestIncrementalStructurePlacementBuilder()

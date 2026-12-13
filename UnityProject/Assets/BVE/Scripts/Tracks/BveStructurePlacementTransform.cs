@@ -998,6 +998,62 @@ public static class BveStructurePlacementSceneBuilder
                     continue;
                 }
 
+                // PutBetween spans the complete logical Structure, which may
+                // be represented by one Frame root or several mesh GameObjects
+                // when the .x file has no Frame hierarchy. Compute one common
+                // lateral range before creating any instance.
+                float placementModelMinX = 0f;
+                float placementModelMaxX = 0f;
+                if (placement.IsBetween)
+                {
+                    var placementMeshFilters = new List<MeshFilter>();
+                    bool hasSkinnedRenderer = false;
+                    for (int sourceTemplateIndex = 0;
+                        sourceTemplateIndex < templates.Count;
+                        sourceTemplateIndex++)
+                    {
+                        GameObject sourceTemplate = templates[sourceTemplateIndex];
+                        if (sourceTemplate == null) continue;
+                        if (sourceTemplate.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length > 0)
+                        {
+                            hasSkinnedRenderer = true;
+                            break;
+                        }
+
+                        MeshFilter[] sourceTemplateFilters;
+                        if (!templateFilters.TryGetValue(
+                            sourceTemplate, out sourceTemplateFilters) ||
+                            sourceTemplateFilters == null)
+                        {
+                            sourceTemplateFilters =
+                                sourceTemplate.GetComponentsInChildren<MeshFilter>(true);
+                            templateFilters[sourceTemplate] = sourceTemplateFilters;
+                        }
+                        if (sourceTemplateFilters != null)
+                            placementMeshFilters.AddRange(sourceTemplateFilters);
+                    }
+
+                    if (hasSkinnedRenderer)
+                    {
+                        result.Diagnostics.Add("Structure.PutBetween(" +
+                            (placement.StructureKey ?? resolvedStructureIndex.ToString()) +
+                            ") @ " + placement.TrackPosition +
+                            "m: SkinnedMeshRenderer を含むモデルは現在のPutBetween変形対象外です。");
+                        continue;
+                    }
+                    if (!TryGetModelMeshXBounds(
+                        placementMeshFilters.ToArray(),
+                        out placementModelMinX,
+                        out placementModelMaxX,
+                        out diagnostic))
+                    {
+                        result.Diagnostics.Add("Structure.PutBetween(" +
+                            (placement.StructureKey ?? resolvedStructureIndex.ToString()) +
+                            ") @ " + placement.TrackPosition + "m: " + diagnostic);
+                        continue;
+                    }
+                }
+
                 for (int templateIndex = 0; templateIndex < templates.Count; templateIndex++)
                 {
                     GameObject template = templates[templateIndex];
@@ -1018,20 +1074,6 @@ public static class BveStructurePlacementSceneBuilder
                         continue;
                     }
 
-                    // PutBetween vertices are rewritten into route/world space.
-                    // That operation is currently valid for static MeshFilters.
-                    // A SkinnedMeshRenderer requires bind-pose-aware deformation;
-                    // explicitly reject it rather than displaying it at origin.
-                    if (placement.IsBetween &&
-                        template.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length > 0)
-                    {
-                        result.Diagnostics.Add("Structure.PutBetween(" +
-                            (placement.StructureKey ?? resolvedStructureIndex.ToString()) +
-                            ") @ " + placement.TrackPosition +
-                            "m: SkinnedMeshRenderer を含むモデルは現在のPutBetween変形対象外です。");
-                        continue;
-                    }
-
                     GameObject instance = UnityEngine.Object.Instantiate(template);
                     if (instance == null)
                     {
@@ -1046,20 +1088,6 @@ public static class BveStructurePlacementSceneBuilder
 
                     int generatedMeshStart = generatedBetweenMeshes.Count;
                     bool placementFailed = false;
-                    float modelMinX = 0f;
-                    float modelMaxX = 0f;
-                    if (placement.IsBetween)
-                    {
-                        if (!TryGetModelMeshXBounds(
-                            sourceFilters, out modelMinX, out modelMaxX, out diagnostic))
-                        {
-                            result.Diagnostics.Add("Structure.PutBetween(" +
-                                (placement.StructureKey ?? resolvedStructureIndex.ToString()) +
-                                ") @ " + placement.TrackPosition + "m: " + diagnostic);
-                            placementFailed = true;
-                        }
-                    }
-
                     if (placement.IsBetween && !placementFailed)
                     {
                         MeshFilter[] instanceFilters =
@@ -1091,7 +1119,7 @@ public static class BveStructurePlacementSceneBuilder
                                 if (!TryBuildBetweenMesh(
                                     sourceFilter.sharedMesh,
                                     referenceRail, betweenRail, placement,
-                                    modelMinX, modelMaxX,
+                                    placementModelMinX, placementModelMaxX,
                                     out deformedMesh, out diagnostic))
                                 {
                                     placementFailed = true;
