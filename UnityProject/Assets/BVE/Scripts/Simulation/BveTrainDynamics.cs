@@ -366,9 +366,8 @@ namespace BVE.Unity.Simulation
         }
 
         /// <summary>
-        /// Applies or releases the emergency-brake command. This is a prototype
-        /// pneumatic-pressure model; vehicle-specific BVE brake-cylinder data is
-        /// not yet parsed, so the rates are deliberately generic.
+        /// Applies or releases the emergency-brake command. Emergency pressure is
+        /// derived from the selected vehicle's PressureRates when an emergency entry exists.
         /// </summary>
         public void SetEmergencyBrake(bool applied)
         {
@@ -584,7 +583,7 @@ namespace BVE.Unity.Simulation
 
                 float cylinderTarget = Mathf.Clamp(
                     vehicle.BpInitialPressurePa - BrakePipePressurePa,
-                    0f, vehicle.MaximumBrakePressurePa);
+                    0f, vehicle.MaximumBrakePressurePa * 1.5f);
                 BrakeCylinderPressurePa = MovePressureWithReservoir(
                     BrakeCylinderPressurePa, cylinderTarget,
                     vehicle.BcApplySpeed, vehicle.BcReleaseSpeed, vehicle.BcVolumeRatio, dt);
@@ -608,7 +607,7 @@ namespace BVE.Unity.Simulation
 
             // Existing train-force calculations use a normalized service-brake ratio;
             // now derive it from the simulated brake-cylinder pressure in pascals.
-            ServiceBrakePressureRatio = Mathf.Clamp01(
+            ServiceBrakePressureRatio = Mathf.Clamp(
                 BrakeCylinderPressurePa / Mathf.Max(1f, vehicle.MaximumBrakePressurePa), 0f, 1.5f);
 
         }
@@ -688,9 +687,8 @@ namespace BVE.Unity.Simulation
             float motorCount = Mathf.Clamp(vehicle.MotorcarCount, 0, 100);
             float traction = tractionPerMotor * motorCount;
             // The BVE Brake/Force table describes the electric-brake characteristic.
-            // Until pneumatic brake-system dynamics are implemented, retain the starter
-            // service-brake floor rather than allowing a low-speed electric-brake taper
-            // to remove all service braking.
+            // Pneumatic service braking is driven separately by the simulated BC pressure;
+            // retain that force floor when the electric-brake curve tapers at low speed.
             float brake = Mathf.Max(vehicle.MaximumServiceBrakeForceN * brakeRatio,
                 brakePerMotor * motorCount);
             if (EmergencyBrakeApplied)
