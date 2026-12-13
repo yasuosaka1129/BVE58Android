@@ -898,6 +898,11 @@ if train_dynamics_file.is_file():
         'String.Equals(type, "Cl", StringComparison.OrdinalIgnoreCase)',
         "vehicle.CompressorCompressionSpeedPaPerSecond * dt",
         "ServiceBrakePressureRatio = Mathf.Clamp(",
+        "private float MoveBrakeCylinderPressure(float currentPa, float targetPa, float dt)",
+        "vehicle.BcApplyStartPa",
+        "vehicle.BcApplyStopPa",
+        "vehicle.BcReleaseStartPa",
+        "vehicle.BcReleaseStopPa",
     ):
         if required not in dynamics_text:
             errors.append("Vehicle-specific pneumatic brake simulation is incomplete: " + required)
@@ -910,6 +915,12 @@ if vehicle_parser_file.is_file():
         'ReadFloat(result, "Er", "RapidReleaseSpeed"',
         'ReadFloat(result, "Bp", "RapidReleaseSpeed"',
         'ContainsKey("BcServo")',
+        '"ApplyStart", p.BcApplyStartPa',
+        '"ApplyStop", p.BcApplyStopPa',
+        '"ReleaseStart", p.BcReleaseStartPa',
+        '"ReleaseStop", p.BcReleaseStopPa',
+        'FallbackPerformance.BcApplyStartPa = p.BcApplyStartPa;',
+        'FallbackPerformance.BcReleaseStopPa = p.BcReleaseStopPa;',
         'ReadFloat(result, "Compressor",',
         "FallbackPerformance.BrakePressureRates = p.BrakePressureRates;",
         "FallbackPerformance.CompressorCompressionSpeedPaPerSecond =",
