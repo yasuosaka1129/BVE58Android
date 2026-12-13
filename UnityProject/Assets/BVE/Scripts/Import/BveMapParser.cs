@@ -73,7 +73,7 @@ namespace BVE.Unity.Import
                 return route;
             }
 
-            string scenarioText = ReadText(scenarioPath);
+            string scenarioText = BveTextEncoding.ReadAllText(scenarioPath);
             var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (Match match in ScenarioField.Matches(scenarioText))
                 fields[match.Groups[1].Value] = Unquote(match.Groups[2].Value.Trim());
@@ -197,7 +197,7 @@ namespace BVE.Unity.Import
             try
             {
                 string[] lines;
-                try { lines = File.ReadAllLines(fullPath, DetectEncoding(fullPath)); }
+                try { lines = BveTextEncoding.ReadAllLines(fullPath); }
                 catch (Exception ex)
                 {
                     route.Diagnostics.Add("Cannot read map " + fullPath + ": " + ex.Message);
@@ -502,7 +502,7 @@ namespace BVE.Unity.Import
             if (route.StationListFiles.Contains(fullPath, StringComparer.OrdinalIgnoreCase)) return;
             route.StationListFiles.Add(fullPath);
             string[] lines;
-            try { lines = File.ReadAllLines(fullPath, DetectEncoding(fullPath)); }
+            try { lines = BveTextEncoding.ReadAllLines(fullPath); }
             catch (Exception ex)
             {
                 route.Diagnostics.Add("Cannot read station list " + fullPath + ": " + ex.Message);
@@ -562,7 +562,7 @@ namespace BVE.Unity.Import
             route.SignalAspectListFiles.Add(fullPath);
 
             string[] lines;
-            try { lines = File.ReadAllLines(fullPath, DetectEncoding(fullPath)); }
+            try { lines = BveTextEncoding.ReadAllLines(fullPath); }
             catch (Exception ex)
             {
                 route.Diagnostics.Add("Cannot read signal aspect list " + fullPath + ": " + ex.Message);
@@ -777,31 +777,6 @@ namespace BVE.Unity.Import
                 return resolved;
             }
             catch { return null; }
-        }
-
-        private static Encoding DetectEncoding(string path)
-        {
-            byte[] bytes = File.ReadAllBytes(path);
-            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
-                return new UTF8Encoding(true);
-            try
-            {
-                new UTF8Encoding(false, true).GetString(bytes);
-                return new UTF8Encoding(false, true);
-            }
-            catch
-            {
-                return BveTextEncoding.GetCp932();
-            }
-        }
-
-        private static string ReadText(string path)
-        {
-            byte[] bytes = File.ReadAllBytes(path);
-            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
-                return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
-            try { return new UTF8Encoding(false, true).GetString(bytes); }
-            catch { return BveTextEncoding.GetCp932().GetString(bytes); }
         }
 
         private static string Unquote(string value)
