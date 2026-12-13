@@ -1345,7 +1345,7 @@ public static class BveXModelParser
             {
                 int next;
                 int ticksPerSecond;
-                string diagnostic;
+                string diagnostic = string.Empty;
                 if (model.AnimationTicksPerSecond != 0 ||
                     !TryParseAnimTicksPerSecond(tokens, i,
                         out ticksPerSecond, out next, out diagnostic))
