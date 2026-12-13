@@ -356,12 +356,26 @@ namespace BVE.Unity.Import
                         normals.Add(Vector3.zero);
                 }
 
-                // Fan triangulation preserves convex polygons and is sufficient for the route assets inspected.
-                for (int corner = 1; corner < face.Length - 1; corner++)
+                List<int> faceTriangles;
+                if (TryTriangulateFace(raw.Vertices, face, out faceTriangles))
                 {
-                    submeshes[materialIndex].Add(baseVertex);
-                    submeshes[materialIndex].Add(baseVertex + corner + 1);
-                    submeshes[materialIndex].Add(baseVertex + corner);
+                    // Keep the same winding conversion as the previous fan triangulator.
+                    for (int triangle = 0; triangle < faceTriangles.Count; triangle += 3)
+                    {
+                        submeshes[materialIndex].Add(baseVertex + faceTriangles[triangle]);
+                        submeshes[materialIndex].Add(baseVertex + faceTriangles[triangle + 2]);
+                        submeshes[materialIndex].Add(baseVertex + faceTriangles[triangle + 1]);
+                    }
+                }
+                else
+                {
+                    diagnostics.Add("Mesh " + raw.Name + " contains a polygon that could not be ear-clipped; using fan fallback.");
+                    for (int corner = 1; corner < face.Length - 1; corner++)
+                    {
+                        submeshes[materialIndex].Add(baseVertex);
+                        submeshes[materialIndex].Add(baseVertex + corner + 1);
+                        submeshes[materialIndex].Add(baseVertex + corner);
+                    }
                 }
             }
 
@@ -383,6 +397,115 @@ namespace BVE.Unity.Import
             for (int i = 0; i < materialCount; i++)
                 output.SubmeshTriangles[i] = submeshes[i].ToArray();
             return output;
+        }
+
+        // Triangulates a simple polygon using ear clipping. Returned indices address the
+        // face's corner list (not the source vertex array), preserving per-corner UVs/normals.
+        private static bool TryTriangulateFace(Vector3[] sourceVertices, int[] face, out List<int> triangles)
+        {
+            triangles = new List<int>();
+            if (sourceVertices == null || face == null || face.Length < 3) return false;
+            if (face.Length == 3)
+            {
+                triangles.Add(0); triangles.Add(1); triangles.Add(2);
+                return true;
+            }
+
+            Vector3 normal = Vector3.zero;
+            for (int i = 0; i < face.Length; i++)
+            {
+                Vector3 a = sourceVertices[face[i]];
+                Vector3 b = sourceVertices[face[(i + 1) % face.Length]];
+                normal.x += (a.y - b.y) * (a.z + b.z);
+                normal.y += (a.z - b.z) * (a.x + b.x);
+                normal.z += (a.x - b.x) * (a.y + b.y);
+            }
+            if (normal.sqrMagnitude < 1e-12f) return false;
+
+            Vector3 abs = new Vector3(Mathf.Abs(normal.x), Mathf.Abs(normal.y), Mathf.Abs(normal.z));
+            int dropAxis = abs.x >= abs.y && abs.x >= abs.z ? 0 : (abs.y >= abs.z ? 1 : 2);
+            var projected = new Vector2[face.Length];
+            float minX = Single.PositiveInfinity, minY = Single.PositiveInfinity;
+            float maxX = Single.NegativeInfinity, maxY = Single.NegativeInfinity;
+            for (int i = 0; i < face.Length; i++)
+            {
+                Vector3 p = sourceVertices[face[i]];
+                Vector2 q = dropAxis == 0 ? new Vector2(p.y, p.z) :
+                    (dropAxis == 1 ? new Vector2(p.x, p.z) : new Vector2(p.x, p.y));
+                projected[i] = q;
+                minX = Mathf.Min(minX, q.x); minY = Mathf.Min(minY, q.y);
+                maxX = Mathf.Max(maxX, q.x); maxY = Mathf.Max(maxY, q.y);
+            }
+
+            float scale = Mathf.Max(maxX - minX, maxY - minY, 1f);
+            float epsilon = scale * scale * 1e-7f;
+            float signedArea = 0f;
+            for (int i = 0; i < projected.Length; i++)
+            {
+                Vector2 a = projected[i], b = projected[(i + 1) % projected.Length];
+                signedArea += a.x * b.y - b.x * a.y;
+            }
+            if (Mathf.Abs(signedArea) <= epsilon) return false;
+            float winding = signedArea > 0f ? 1f : -1f;
+
+            var remaining = new List<int>(face.Length);
+            for (int i = 0; i < face.Length; i++) remaining.Add(i);
+            int guard = face.Length * face.Length;
+            while (remaining.Count > 3 && guard-- > 0)
+            {
+                bool clipped = false;
+                for (int i = 0; i < remaining.Count; i++)
+                {
+                    int previous = remaining[(i + remaining.Count - 1) % remaining.Count];
+                    int current = remaining[i];
+                    int next = remaining[(i + 1) % remaining.Count];
+                    float cross = Cross(projected[current] - projected[previous],
+                        projected[next] - projected[current]) * winding;
+                    if (cross <= epsilon) continue;
+
+                    bool containsPoint = false;
+                    for (int p = 0; p < remaining.Count; p++)
+                    {
+                        int candidate = remaining[p];
+                        if (candidate == previous || candidate == current || candidate == next) continue;
+                        if (PointInTriangle(projected[candidate], projected[previous],
+                            projected[current], projected[next], winding, epsilon))
+                        {
+                            containsPoint = true;
+                            break;
+                        }
+                    }
+                    if (containsPoint) continue;
+
+                    triangles.Add(previous);
+                    triangles.Add(current);
+                    triangles.Add(next);
+                    remaining.RemoveAt(i);
+                    clipped = true;
+                    break;
+                }
+                if (!clipped) return false;
+            }
+
+            if (remaining.Count != 3) return false;
+            triangles.Add(remaining[0]);
+            triangles.Add(remaining[1]);
+            triangles.Add(remaining[2]);
+            return true;
+        }
+
+        private static float Cross(Vector2 a, Vector2 b)
+        {
+            return a.x * b.y - a.y * b.x;
+        }
+
+        private static bool PointInTriangle(Vector2 point, Vector2 a, Vector2 b, Vector2 c,
+            float winding, float epsilon)
+        {
+            float ab = Cross(b - a, point - a) * winding;
+            float bc = Cross(c - b, point - b) * winding;
+            float ca = Cross(a - c, point - c) * winding;
+            return ab >= -epsilon && bc >= -epsilon && ca >= -epsilon;
         }
 
         private static List<Token> Tokenize(string source, List<string> diagnostics)
