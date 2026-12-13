@@ -14,6 +14,12 @@ public sealed class BveXUnityModelResult
     // bind animation or other per-frame behavior without searching names.
     public Dictionary<string, Transform> FrameTransforms =
         new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
+    // Separate bind-pose skeleton: visual Frame nodes remain identity-based
+    // for baked static geometry, while bone nodes retain source bind transforms.
+    public Dictionary<string, Transform> BoneTransforms =
+        new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
+    public List<SkinnedMeshRenderer> SkinnedRenderers =
+        new List<SkinnedMeshRenderer>();
     public List<string> Diagnostics = new List<string>();
     public bool IsValid;
 }
@@ -104,7 +110,9 @@ public static class BveXUnityModelFactory
 
         GameObject root = null;
         var frameObjects = new Dictionary<string, GameObject>(
-            StringComparer.Ordinal);
+            StringComparer.OrdinalIgnoreCase);
+        var boneFrameObjects = new Dictionary<string, GameObject>(
+            StringComparer.OrdinalIgnoreCase);
         try
         {
             root = new GameObject(string.IsNullOrEmpty(objectName)
@@ -150,6 +158,33 @@ public static class BveXUnityModelFactory
                         parentObject.transform, false);
                     frameObjects.Add(framePath, frameObject);
                     result.FrameTransforms.Add(framePath, frameObject.transform);
+
+                    GameObject boneFrameObject = new GameObject(frame.Name + " Bone");
+                    GameObject boneParentObject = root;
+                    if (!string.IsNullOrEmpty(frame.ParentName) &&
+                        !boneFrameObjects.TryGetValue(
+                            frame.ParentName, out boneParentObject))
+                    {
+                        result.Diagnostics.Add("ボーン親Frameが見つかりません: " +
+                            frame.ParentName);
+                        UnityEngine.Object.Destroy(boneFrameObject);
+                        UnityEngine.Object.Destroy(root);
+                        return result;
+                    }
+                    if (!TryApplyDirectXLocalTransform(
+                        boneFrameObject.transform, frame.LocalTransform))
+                    {
+                        result.Diagnostics.Add("ボーンFrameのbind poseをUnity Transformへ変換できません: " +
+                            framePath);
+                        UnityEngine.Object.Destroy(boneFrameObject);
+                        UnityEngine.Object.Destroy(root);
+                        return result;
+                    }
+                    boneFrameObject.transform.SetParent(
+                        boneParentObject.transform, false);
+                    boneFrameObjects.Add(framePath, boneFrameObject);
+                    result.BoneTransforms.Add(
+                        framePath, boneFrameObject.transform);
                 }
             }
 
@@ -186,8 +221,49 @@ public static class BveXUnityModelFactory
                     return result;
                 }
 
-                meshObject.GameObject.transform.SetParent(
-                    parent.transform, false);
+                if (sourceMesh.SkinWeights != null &&
+                    sourceMesh.SkinWeights.Count > 0)
+                {
+                    BoneWeight[] skinWeights;
+                    Transform[] skinBones;
+                    Matrix4x4[] bindPoses;
+                    string skinDiagnostic;
+                    if (!BveXUnitySkinningBuilder.TryBuild(
+                        source, sourceMesh, result.BoneTransforms,
+                        root.transform, out skinWeights, out skinBones,
+                        out bindPoses, out skinDiagnostic))
+                    {
+                        result.Diagnostics.Add("Mesh '" +
+                            (sourceMesh.Name ?? i.ToString()) +
+                            "' のスキニングを生成できません: " + skinDiagnostic);
+                        UnityEngine.Object.Destroy(meshObject.GameObject);
+                        UnityEngine.Object.Destroy(root);
+                        return result;
+                    }
+
+                    meshObject.Mesh.boneWeights = skinWeights;
+                    meshObject.Mesh.bindposes = bindPoses;
+                    MeshRenderer staticRenderer =
+                        meshObject.GameObject.GetComponent<MeshRenderer>();
+                    if (staticRenderer != null) staticRenderer.enabled = false;
+                    SkinnedMeshRenderer skinnedRenderer =
+                        meshObject.GameObject.AddComponent<SkinnedMeshRenderer>();
+                    skinnedRenderer.sharedMesh = meshObject.Mesh;
+                    skinnedRenderer.sharedMaterials = meshObject.Materials.ToArray();
+                    skinnedRenderer.bones = skinBones;
+                    skinnedRenderer.rootBone = root.transform;
+                    result.SkinnedRenderers.Add(skinnedRenderer);
+
+                    // Skinned vertices are already in model-root coordinates;
+                    // parent the renderer at the model root, not under a Frame.
+                    meshObject.GameObject.transform.SetParent(
+                        root.transform, false);
+                }
+                else
+                {
+                    meshObject.GameObject.transform.SetParent(
+                        parent.transform, false);
+                }
                 result.Meshes.AddRange(meshObject.Meshes);
                 result.Materials.AddRange(meshObject.Materials);
             }
@@ -215,5 +291,20 @@ public static class BveXUnityModelFactory
         string objectName)
     {
         return Create(source, objectName, null);
+    }
+
+    private static bool TryApplyDirectXLocalTransform(
+        Transform target, float[] directXMatrix)
+    {
+        if (target == null) return false;
+        float[] scale, rotation, position;
+        if (!BveXAnimationTransformBuilder.TryDecomposeDirectXMatrix(
+            directXMatrix, out scale, out rotation, out position))
+            return false;
+        target.localPosition = new Vector3(position[0], position[1], position[2]);
+        target.localRotation = new Quaternion(
+            rotation[0], rotation[1], rotation[2], rotation[3]);
+        target.localScale = new Vector3(scale[0], scale[1], scale[2]);
+        return true;
     }
 }
