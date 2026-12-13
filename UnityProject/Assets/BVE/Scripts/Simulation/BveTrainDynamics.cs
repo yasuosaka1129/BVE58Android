@@ -222,6 +222,7 @@ namespace BVE.Unity.Simulation
         private float requestedBrakePressureRatio;
         private float delayedBrakePressureRatio;
         private float brakeLeverDelayRemainingSeconds;
+        private bool previousEmergencyBrakeApplied;
 
         public BveTrainDynamics(BveVehiclePerformance performance)
         {
@@ -243,7 +244,7 @@ namespace BVE.Unity.Simulation
                 vehicle.DoorCloseTimeSeconds, 5f, 120f);
             if (vehicle.BrakeSystemType == null)
                 vehicle.BrakeSystemType = String.Empty;
-            vehicle.SapBcRatio = SanitizePositive(vehicle.SapBcRatio, 0.94f, 2f);
+            vehicle.SapBcRatio = SanitizeNonNegative(vehicle.SapBcRatio, 0.94f, 2f);
             vehicle.SapBcOffsetPa = SanitizeNonNegative(vehicle.SapBcOffsetPa, 30000f, 1000000f);
             vehicle.BpInitialPressurePa = SanitizePositive(vehicle.BpInitialPressurePa, 490000f, 2000000f);
             vehicle.BrakeLeverDelaySeconds = SanitizeNonNegative(vehicle.BrakeLeverDelaySeconds, 0.2f, 10f);
@@ -496,35 +497,49 @@ namespace BVE.Unity.Simulation
             return Mathf.Clamp(value, 0f, 1.5f);
         }
 
-        private void UpdateAirBrakeSystem(float dt, float requestedRatio, bool emergency)
+        private void UpdateAirBrakeSystem(float dt, float manualRatio,
+            float automaticRatio, float minimumHoldRatio, bool emergency)
         {
             float emergencyRatio = 1f;
             if (emergency && vehicle.BrakePressureRates != null &&
                 vehicle.BrakePressureRates.Length > vehicle.BrakeNotches + 1)
-                emergencyRatio = Mathf.Clamp01Extended(
+                emergencyRatio = MathfClamp01Extended(
                     vehicle.BrakePressureRates[vehicle.BrakePressureRates.Length - 1]);
-            requestedRatio = emergency ? emergencyRatio : MathfClamp01Extended(requestedRatio);
-            if (Mathf.Abs(requestedRatio - requestedBrakePressureRatio) > 0.0001f)
-            {
-                requestedBrakePressureRatio = requestedRatio;
-                brakeLeverDelayRemainingSeconds = vehicle.BrakeLeverDelaySeconds;
-                if (brakeLeverDelayRemainingSeconds <= 0f)
-                    delayedBrakePressureRatio = requestedBrakePressureRatio;
-            }
-            if (brakeLeverDelayRemainingSeconds > 0f)
-            {
-                brakeLeverDelayRemainingSeconds = Mathf.Max(
-                    0f, brakeLeverDelayRemainingSeconds - dt);
-                if (brakeLeverDelayRemainingSeconds <= 0f)
-                    delayedBrakePressureRatio = requestedBrakePressureRatio;
-            }
+
+            manualRatio = MathfClamp01Extended(manualRatio);
             if (emergency)
             {
+                requestedBrakePressureRatio = manualRatio;
                 delayedBrakePressureRatio = emergencyRatio;
                 brakeLeverDelayRemainingSeconds = 0f;
             }
+            else
+            {
+                // The cab lever delay applies to manual handle changes, not to
+                // continuously varying automatic station/speed-protection requests.
+                if (previousEmergencyBrakeApplied ||
+                    Mathf.Abs(manualRatio - requestedBrakePressureRatio) > 0.0001f)
+                {
+                    requestedBrakePressureRatio = manualRatio;
+                    brakeLeverDelayRemainingSeconds = vehicle.BrakeLeverDelaySeconds;
+                    if (brakeLeverDelayRemainingSeconds <= 0f)
+                        delayedBrakePressureRatio = requestedBrakePressureRatio;
+                }
+                if (brakeLeverDelayRemainingSeconds > 0f)
+                {
+                    brakeLeverDelayRemainingSeconds = Mathf.Max(
+                        0f, brakeLeverDelayRemainingSeconds - dt);
+                    if (brakeLeverDelayRemainingSeconds <= 0f)
+                        delayedBrakePressureRatio = requestedBrakePressureRatio;
+                }
+            }
+            previousEmergencyBrakeApplied = emergency;
 
-            float command = Mathf.Clamp(delayedBrakePressureRatio, 0f, 1.5f);
+            float command = Mathf.Max(
+                Mathf.Clamp(delayedBrakePressureRatio, 0f, 1.5f),
+                Mathf.Clamp01(automaticRatio),
+                Mathf.Clamp01(minimumHoldRatio));
+            if (emergency) command = emergencyRatio;
             string type = (vehicle.BrakeSystemType ?? String.Empty).Trim();
             bool straightAir = String.Equals(type, "Smee", StringComparison.OrdinalIgnoreCase);
             bool automaticAir = String.Equals(type, "Cl", StringComparison.OrdinalIgnoreCase);
@@ -544,7 +559,7 @@ namespace BVE.Unity.Simulation
                     vehicle.SapApplySpeed, vehicle.SapReleaseSpeed, vehicle.SapVolumeRatio, dt);
                 float cylinderTarget = Mathf.Clamp(
                     (StraightAirPipePressurePa - vehicle.SapBcOffsetPa) * vehicle.SapBcRatio,
-                    0f, vehicle.MaximumBrakePressurePa);
+                    0f, vehicle.MaximumBrakePressurePa * 1.5f);
                 BrakeCylinderPressurePa = MovePressureWithReservoir(
                     BrakeCylinderPressurePa, cylinderTarget,
                     vehicle.BcApplySpeed, vehicle.BcReleaseSpeed, vehicle.BcVolumeRatio, dt);
@@ -580,7 +595,7 @@ namespace BVE.Unity.Simulation
                 // Ecb is the default electric-command air-brake mode. BP and ER remain
                 // charged while the electric command directly controls brake-cylinder pressure.
                 float cylinderTarget = Mathf.Clamp(command * vehicle.MaximumBrakePressurePa,
-                    0f, vehicle.MaximumBrakePressurePa);
+                    0f, vehicle.MaximumBrakePressurePa * 1.5f);
                 BrakeCylinderPressurePa = MovePressureWithReservoir(
                     BrakeCylinderPressurePa, cylinderTarget,
                     vehicle.BcApplySpeed, vehicle.BcReleaseSpeed, vehicle.BcVolumeRatio, dt);
@@ -594,7 +609,7 @@ namespace BVE.Unity.Simulation
             // Existing train-force calculations use a normalized service-brake ratio;
             // now derive it from the simulated brake-cylinder pressure in pascals.
             ServiceBrakePressureRatio = Mathf.Clamp01(
-                BrakeCylinderPressurePa / Mathf.Max(1f, vehicle.MaximumBrakePressurePa));
+                BrakeCylinderPressurePa / Mathf.Max(1f, vehicle.MaximumBrakePressurePa), 0f, 1.5f);
 
         }
 
@@ -649,14 +664,10 @@ namespace BVE.Unity.Simulation
             float powerRatio = EmergencyBrakeApplied || ReverserPosition == 0 ? 0f :
                 (float)PowerNotch / Mathf.Max(1, vehicle.PowerNotches);
             float manualBrakeRatio = GetPressureRateForNotch(BrakeNotch);
-            float brakeCommandRatio = EmergencyBrakeApplied ? 1f :
-                Mathf.Max(manualBrakeRatio, AutomaticBrakeRatio);
-            // Keep the train secured while doors are open, including while their
-            // configured close timer is running.
-            if (!DoorsClosed)
-                brakeCommandRatio = Mathf.Max(brakeCommandRatio, 0.7f);
-
-            UpdateAirBrakeSystem(dt, brakeCommandRatio, EmergencyBrakeApplied);
+            float doorHoldRatio = DoorsClosed ? 0f : 0.7f;
+            // Automatic braking and door interlocks bypass the manual lever delay.
+            UpdateAirBrakeSystem(dt, manualBrakeRatio, AutomaticBrakeRatio,
+                doorHoldRatio, EmergencyBrakeApplied);
             float brakeRatio = ServiceBrakePressureRatio;
             float speedKmh = SpeedMps * 3.6f;
             // A performance table's first characteristic curve can contain a
