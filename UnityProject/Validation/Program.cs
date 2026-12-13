@@ -32,6 +32,7 @@ internal static class Program
             TestVertexColorShaderSelection();
             TestAssetFormatRegistry();
             TestTextXModelParser();
+            TestBveXAnimationHierarchySampler();
             TestStructureLoadTgaTextureIntegration();
             TestXModelUnityMeshBuilder();
             TestTrackRibbonMeshBuilder();
@@ -3386,6 +3387,47 @@ internal static class Program
         Assert(!model.IsValid, "empty text .x document was accepted");
     }
 
+
+    private static void TestBveXAnimationHierarchySampler()
+    {
+        string fixture =
+            "xof 0303txt 0032\n" +
+            "Frame Parent { " +
+            "FrameTransformMatrix { " +
+            "1;0;0;0; 0;1;0;0; 0;0;1;0; 10;0;0;1;; } " +
+            "Frame Child { " +
+            "FrameTransformMatrix { " +
+            "2;0;0;0; 0;3;0;0; 0;0;4;0; 2;0;0;1;; } " +
+            "Mesh Triangle { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,2;; } } } " +
+            "AnimationSet ShiftChild { Animation { { Parent/Child } " +
+            "AnimationKey { 2; 1; 0; 3; 5,0,0;;; } } }";
+        BveXModel model = BveXModelParser.Parse(fixture);
+        Assert(model.IsValid && model.Frames.Count == 2 &&
+            model.AnimationSets.Count == 1,
+            "bind-aware hierarchy fixture did not parse: " +
+            string.Join(" | ", model.Diagnostics.ToArray()));
+
+        List<BveXAnimationFrameTransform> transforms;
+        string diagnostic;
+        Assert(BveXAnimationHierarchySampler.TrySample(
+            model, model.AnimationSets[0], 0.0,
+            out transforms, out diagnostic),
+            "hierarchical animation sampling failed: " + diagnostic);
+        Assert(transforms.Count == 2 &&
+            transforms[0].FramePath == "Parent" &&
+            transforms[1].FramePath == "Parent/Child",
+            "hierarchical animation sampler changed parent-before-child order");
+        Assert(Math.Abs(transforms[0].WorldTransform[12] - 10f) < 1e-5f,
+            "unanimated parent bind translation was not preserved");
+        Assert(Math.Abs(transforms[1].LocalTransform[12] - 5f) < 1e-5f &&
+            Math.Abs(transforms[1].WorldTransform[12] - 15f) < 1e-5f,
+            "animated child local/world translation was not composed");
+        Assert(Math.Abs(transforms[1].LocalTransform[0] - 2f) < 1e-5f &&
+            Math.Abs(transforms[1].LocalTransform[5] - 3f) < 1e-5f &&
+            Math.Abs(transforms[1].LocalTransform[10] - 4f) < 1e-5f,
+            "partial position animation did not preserve bind-pose scale");
+    }
 
     private static void TestStructureLoadTgaTextureIntegration()
     {
