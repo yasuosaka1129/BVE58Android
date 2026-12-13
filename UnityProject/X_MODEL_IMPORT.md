@@ -7,6 +7,7 @@ The supplied Osaka Monorail Main Line Ver. 1.2 archive contains 409 `.x` files. 
 ## Implemented
 
 - Tokenizes text-encoded `.x` data, skipping whitespace and comments.
+- Walks nested `Frame` scopes, reads `FrameTransformMatrix`, composes parent/child transforms, and bakes the resulting transforms into mesh vertices and inverse-transpose normals. Mirrored frames also correct triangle winding.
 - Reads mesh vertex arrays and polygon face indices.
 - Reads UV coordinates, normal arrays and per-face normal indices.
 - Reads material diffuse/specular/emissive values and texture filename references.
@@ -23,7 +24,7 @@ The supplied Osaka Monorail Main Line Ver. 1.2 archive contains 409 `.x` files. 
 ## Not yet implemented
 
 - Additional DDS formats, DX10 headers, and mip-level upload. The inspected archive's 523 DDS files are DXT5 (467) or DXT1 (56), and both formats are supported for the first mip level.
-- Binary or compressed `.x` files, animation, skinning, arbitrary custom templates, vertex colors, and Frame hierarchies/transforms.
+- Binary or compressed `.x` files, animation, skinning, arbitrary custom templates, and vertex colors. Frame transform support covers the standard `Frame` / `FrameTransformMatrix` hierarchy; unusual extension templates and animated frame tracks are not interpreted.
 - Full BVE-specific model positioning, span deformation, track-relative orientation, and batching/LOD/culling.
 - Automated Unity Editor or Android build verification. The current environment did not have Unity or a C# compiler available, so this code is committed as an implementation stage and must be compiled/tested in Unity before use.
 
