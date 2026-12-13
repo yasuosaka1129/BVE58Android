@@ -520,6 +520,16 @@ namespace BVE.Unity.Import
                 (String.IsNullOrEmpty(p.BrakeSystemType) ? "未指定" : p.BrakeSystemType) +
                 " / 最大圧力設定値=" +
                 p.MaximumBrakePressurePa.ToString("0", CultureInfo.InvariantCulture) + " Pa。");
+            result.Diagnostics.Add("INFO: 空気ブレーキ設定: PressureRates=" +
+                (p.BrakePressureRates == null || p.BrakePressureRates.Length == 0
+                    ? "均等段階（既定）" : p.BrakePressureRates.Length + " 段階") +
+                " / BP初期圧=" +
+                p.BpInitialPressurePa.ToString("0", CultureInfo.InvariantCulture) +
+                " Pa / SAP-BC比=" +
+                p.SapBcRatio.ToString("0.###", CultureInfo.InvariantCulture) +
+                " / MR圧縮=" +
+                p.CompressorLowerPressurePa.ToString("0", CultureInfo.InvariantCulture) + "-" +
+                p.CompressorUpperPressurePa.ToString("0", CultureInfo.InvariantCulture) + " Pa。");
             result.Diagnostics.Add("INFO: 車両パラメーターを読み込みました。編成質量=" +
                 p.TotalMassKg.ToString("0", CultureInfo.InvariantCulture) + " kg / 力行=" +
                 p.PowerNotchCount + " 段 / 常用ブレーキ=" + p.BrakeNotchCount + " 段。");
