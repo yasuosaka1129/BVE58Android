@@ -3711,7 +3711,7 @@ internal static class Program
             "Mesh AnimatedMesh { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
             "1; 3; 0,1,2;; } } } " +
             "AnimationSet Move { Animation { { Root/Child } " +
-            "AnimationKey { 2; 1; 0; 3; 1,0,0;;; } } }");
+            "AnimationKey { 2; 2; 0; 3; 1,0,0;; 60; 3; 3,0,0;;; } } }");
 
         var catalog = new BveStructureLoadCatalog();
         catalog.Declarations[7] = new BveStructureLoadDeclaration
@@ -3749,10 +3749,56 @@ internal static class Program
             "Structure.Load did not initialize independent .x animation runtimes");
 
         string diagnostic;
-        Assert(firstRuntime.Evaluate(0, 0.0, out diagnostic),
-            "Structure.Load animation runtime could not evaluate: " + diagnostic);
+        Assert(firstRuntime.Evaluate(0, 30.0, out diagnostic),
+            "Structure.Load animation runtime could not evaluate its midpoint: " + diagnostic);
+        UnityEngine.Transform sourceAnimatedFrame;
+        Assert(firstRuntime.TryGetFrameTransform(
+            "Root/Child", out sourceAnimatedFrame) &&
+            Math.Abs(sourceAnimatedFrame.localPosition.x - 2.0f) < 1e-4f,
+            "source Structure.Load AnimationSet did not reach its midpoint pose");
+
+        var routeStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 100.0 }
+        };
+        BveTrackRailGeometry routeRail;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, routeStates, 10.0, out routeRail),
+            "animated Structure.Put integration rail was rejected");
+        var placements = new BveStructurePlacementCatalog();
+        placements.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 7, RailIndex = 0, TrackPosition = 50.0
+        });
+        BveStructureModelLoadResult placed =
+            BveStructurePlacementSceneBuilder.Build(
+                loaded, placements, new List<BveTrackRailGeometry> { routeRail });
+        Assert(placed.IsValid && placed.Models.ContainsKey(7) &&
+            placed.Models[7].Count == 1,
+            "animated Structure.Put did not create its placed model: " +
+            string.Join(" | ", placed.Diagnostics));
+        BveXAnimationRuntime placedRuntime =
+            placed.Models[7][0].GetComponent<BveXAnimationRuntime>();
+        UnityEngine.Transform placedAnimatedFrame;
+        Assert(placedRuntime != null && placedRuntime.IsInitialized &&
+            placedRuntime.TryGetFrameTransform(
+                "Root/Child", out placedAnimatedFrame) &&
+            !object.ReferenceEquals(placedAnimatedFrame, sourceAnimatedFrame) &&
+            Math.Abs(placedAnimatedFrame.localPosition.x - 2.0f) < 1e-4f,
+            "Structure.Put did not rebind the imported AnimationSet to its cloned Frame pose");
+        Assert(firstRuntime.Evaluate(0, 0.0, out diagnostic) &&
+            Math.Abs(sourceAnimatedFrame.localPosition.x - 1.0f) < 1e-4f &&
+            Math.Abs(placedAnimatedFrame.localPosition.x - 2.0f) < 1e-4f,
+            "source Structure.Load animation changed the placed model's independent Frame pose");
+        Assert(placedRuntime.Evaluate(0, 0.0, out diagnostic) &&
+            Math.Abs(placedAnimatedFrame.localPosition.x - 1.0f) < 1e-4f &&
+            Math.Abs(sourceAnimatedFrame.localPosition.x - 1.0f) < 1e-4f,
+            "placed Structure.Put AnimationSet could not animate independently");
+
+        UnityEngine.Object.Destroy(placed.Root);
+        BveStructureModelLoader.DestroyOwnedResources(placed);
         UnityEngine.Object.Destroy(loaded.Root);
-        BveStructureModelLoader.DestroyOwnedResources(loaded);
     }
 
     private static void TestStructureLoadSkinnedModelIntegration()
