@@ -331,6 +331,58 @@ public sealed class BveVehicleConsistVisualRuntime : MonoBehaviour
     }
 
     /// <summary>
+    /// Finds the DirectX .x animation runtime attached to one imported car.
+    /// Caller-owned models without AnimationSets return false, not an error.
+    /// </summary>
+    public bool TryGetCarAnimationRuntime(
+        int carIndex,
+        out BveXAnimationRuntime animationRuntime,
+        out string diagnostic)
+    {
+        animationRuntime = null;
+        diagnostic = string.Empty;
+        if (carObjects == null || carIndex < 0 || carIndex >= carObjects.Length ||
+            carObjects[carIndex] == null)
+        {
+            diagnostic = "車両アニメーションの車両番号が範囲外です。";
+            return false;
+        }
+
+        animationRuntime =
+            carObjects[carIndex].GetComponent<BveXAnimationRuntime>();
+        if (animationRuntime == null || !animationRuntime.IsInitialized)
+        {
+            animationRuntime = null;
+            diagnostic = (carIndex + 1) +
+                "両目の車両モデルに再生可能な .x AnimationSet がありません。";
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Starts one parsed .x AnimationSet on the requested consist car.</summary>
+    public bool TryPlayCarAnimationSet(
+        int carIndex, int animationSetIndex, bool loop, out string diagnostic)
+    {
+        BveXAnimationRuntime animationRuntime;
+        if (!TryGetCarAnimationRuntime(
+            carIndex, out animationRuntime, out diagnostic))
+            return false;
+        return animationRuntime.Play(animationSetIndex, loop, out diagnostic);
+    }
+
+    /// <summary>Stops the selected car's animation while retaining its current pose.</summary>
+    public bool TryStopCarAnimation(int carIndex, out string diagnostic)
+    {
+        BveXAnimationRuntime animationRuntime;
+        if (!TryGetCarAnimationRuntime(
+            carIndex, out animationRuntime, out diagnostic))
+            return false;
+        animationRuntime.Stop();
+        return true;
+    }
+
+    /// <summary>
     /// Optionally binds separately animated bogies and couplers.
     /// Bogie offsets are supplied by the vehicle model in metres from each
     /// car center (+ toward its front); no generic bogie spacing is assumed.
