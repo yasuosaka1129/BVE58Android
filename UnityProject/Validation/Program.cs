@@ -32,6 +32,7 @@ internal static class Program
             TestVertexColorShaderSelection();
             TestAssetFormatRegistry();
             TestTextXModelParser();
+            TestBveXUnitySkinning();
             TestBveXAnimationHierarchySampler();
             TestStructureLoadAnimationRuntimeIntegration();
             TestStructureLoadTgaTextureIntegration();
@@ -3391,6 +3392,115 @@ internal static class Program
         Assert(!model.IsValid, "empty text .x document was accepted");
     }
 
+
+    private static void TestBveXUnitySkinning()
+    {
+        string fixture =
+            "xof 0303txt 0032\\n" +
+            "AnimTicksPerSecond { 60; } " +
+            "Frame RootBone { " +
+            "FrameTransformMatrix { " +
+            "1;0;0;0; 0;1;0;0; 0;0;1;0; 5;0;0;1;; } " +
+            "Frame MeshFrame { " +
+            "FrameTransformMatrix { " +
+            "1;0;0;0; 0;1;0;0; 0;0;1;0; 2;0;0;1;; } " +
+            "Mesh SkinnedPart { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,2;; " +
+            "XSkinMeshHeader { 2; 2; 2; } " +
+            "SkinWeights { \\"RootBone\\"; 2; 0,2; 0.25,1.0; " +
+            "1,0,0,0, 0,1,0,0, 0,0,1,0, 2,0,0,1;; } " +
+            "SkinWeights { \\"SecondBone\\"; 1; 0; 0.75; " +
+            "1,0,0,0, 0,1,0,0, 0,0,1,0, -3,0,0,1;; } } } } " +
+            "Frame SecondBone { " +
+            "FrameTransformMatrix { " +
+            "1;0;0;0; 0;1;0;0; 0;0;1;0; 10;0;0;1;; } } " +
+            "AnimationSet MoveBone { Animation { { RootBone } " +
+            "AnimationKey { 2; 2; 0; 3; 5,0,0;; 60; 3; 6,0,0;;; } } }";
+
+        BveXModel model = BveXModelParser.Parse(fixture);
+        Assert(model.IsValid && model.Frames.Count == 3 &&
+            model.Meshes.Count == 1 &&
+            model.Meshes[0].SkinWeights.Count == 2,
+            "two-bone .x skinning fixture did not parse: " +
+            string.Join(" | ", model.Diagnostics.ToArray()));
+
+        BveXUnityModelResult created = BveXUnityModelFactory.Create(
+            model, "Skinning Validation");
+        Assert(created.IsValid && created.GameObject != null &&
+            created.SkinnedRenderers.Count == 1 &&
+            created.BoneTransforms.Count == model.Frames.Count,
+            "model factory did not create a separate bind-pose skeleton and SkinnedMeshRenderer: " +
+            string.Join(" | ", created.Diagnostics.ToArray()));
+
+        SkinnedMeshRenderer renderer = created.SkinnedRenderers[0];
+        Assert(renderer.sharedMesh != null &&
+            renderer.sharedMesh.boneWeights.Length == 3 &&
+            renderer.sharedMesh.bindposes.Length == 3 &&
+            renderer.bones.Length == 3 &&
+            renderer.rootBone == created.GameObject.transform,
+            "SkinnedMeshRenderer did not receive expanded weights, bind poses or the model root");
+
+        BoneWeight mixed = renderer.sharedMesh.boneWeights[0];
+        Assert(mixed.boneIndex0 == 1 && mixed.boneIndex1 == 2 &&
+            Math.Abs(mixed.weight0 - 0.25f) < 1e-5f &&
+            Math.Abs(mixed.weight1 - 0.75f) < 1e-5f,
+            "four-influence Unity weights did not preserve and normalize the two source bones");
+        BoneWeight unweighted = renderer.sharedMesh.boneWeights[1];
+        Assert(unweighted.boneIndex0 == 0 &&
+            Math.Abs(unweighted.weight0 - 1f) < 1e-5f,
+            "a source vertex without SkinWeights did not remain rigid in model space");
+        BoneWeight rootOnly = renderer.sharedMesh.boneWeights[2];
+        Assert(rootOnly.boneIndex0 == 1 &&
+            Math.Abs(rootOnly.weight0 - 1f) < 1e-5f,
+            "single-bone influence was not retained after face-vertex expansion");
+
+        // The source mesh has been baked to x=7. Its SkinWeights offsets
+        // convert that model-space vertex to each bone's bind-local space.
+        Assert(Math.Abs(renderer.sharedMesh.bindposes[1].m03 + 5f) < 1e-5f &&
+            Math.Abs(renderer.sharedMesh.bindposes[2].m03 + 10f) < 1e-5f,
+            "DirectX SkinWeights offset matrices were not converted into model-root bind poses");
+
+        Transform rootBone;
+        Assert(created.BoneTransforms.TryGetValue("RootBone", out rootBone) &&
+            Math.Abs(rootBone.localPosition.x - 5f) < 1e-5f,
+            "separate bone hierarchy did not retain the source Frame bind translation");
+
+        var animationRuntime = created.GameObject.AddComponent<BveXAnimationRuntime>();
+        string diagnostic;
+        Assert(animationRuntime.Initialize(
+            model, created.FrameTransforms, created.BoneTransforms,
+            out diagnostic),
+            "animation runtime did not bind the separate skinned skeleton: " + diagnostic);
+        Assert(animationRuntime.Evaluate(0, 30.0, out diagnostic) &&
+            Math.Abs(rootBone.localPosition.x - 5.5f) < 1e-4f,
+            "AnimationKey did not update the skinned bone using its absolute local Frame transform: " +
+            diagnostic);
+        Assert(animationRuntime.Evaluate(0, 0.0, out diagnostic) &&
+            Math.Abs(rootBone.localPosition.x - 5f) < 1e-4f,
+            "skinned bone could not return to its original bind pose: " + diagnostic);
+
+        string missingBoneDiagnostic;
+        BoneWeight[] invalidWeights;
+        Transform[] invalidBones;
+        Matrix4x4[] invalidBindPoses;
+        var incompleteBindings = new Dictionary<string, Transform>(
+            created.BoneTransforms);
+        incompleteBindings.Remove("SecondBone");
+        Assert(!BveXUnitySkinningBuilder.TryBuild(
+            model, model.Meshes[0], incompleteBindings,
+            created.GameObject.transform, out invalidWeights,
+            out invalidBones, out invalidBindPoses,
+            out missingBoneDiagnostic) &&
+            invalidWeights == null && invalidBones == null &&
+            invalidBindPoses == null &&
+            missingBoneDiagnostic.IndexOf("SecondBone",
+                StringComparison.OrdinalIgnoreCase) >= 0,
+            "skinning builder accepted a missing bone or returned partial arrays");
+
+        UnityEngine.Object.Destroy(created.GameObject);
+        BveVehicleConsistModelFactory.DestroyResources(
+            created.Meshes, created.Materials);
+    }
 
     private static void TestBveXAnimationHierarchySampler()
     {
