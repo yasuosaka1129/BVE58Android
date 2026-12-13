@@ -85,7 +85,7 @@ namespace BVE.Unity.Import
             }
 
             string text;
-            try { text = File.ReadAllText(path, DetectEncoding(path)); }
+            try { text = BveTextEncoding.ReadAllText(path); }
             catch (Exception ex)
             {
                 result.Diagnostics.Add("Cannot read X model: " + ex.Message);
@@ -617,17 +617,5 @@ namespace BVE.Unity.Import
             return false;
         }
 
-        private static System.Text.Encoding DetectEncoding(string path)
-        {
-            byte[] bytes = File.ReadAllBytes(path);
-            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
-                return new UTF8Encoding(true);
-            try
-            {
-                new UTF8Encoding(false, true).GetString(bytes);
-                return new UTF8Encoding(false, true);
-            }
-            catch { return System.Text.Encoding.GetEncoding(932); }
-        }
     }
 }
