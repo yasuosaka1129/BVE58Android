@@ -33,6 +33,7 @@ internal static class Program
             TestAssetFormatRegistry();
             TestTextXModelParser();
             TestBveXAnimationHierarchySampler();
+            TestStructureLoadAnimationRuntimeIntegration();
             TestStructureLoadTgaTextureIntegration();
             TestXModelUnityMeshBuilder();
             TestTrackRibbonMeshBuilder();
@@ -3503,6 +3504,61 @@ internal static class Program
             !animationRuntime.IsPlaying &&
             Math.Abs(frameBindings["Parent/Child"].localPosition.x - 5f) < 1e-4f,
             "non-looping animation did not stop at the final key");
+    }
+
+    private static void TestStructureLoadAnimationRuntimeIntegration()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Scenery/route.map", "BveTs Map 2.02:utf-8\n");
+        tree.Add("Scenery/Animated.x",
+            "xof 0303txt 0032\n" +
+            "AnimTicksPerSecond { 60; } " +
+            "Frame Root { Frame Child { " +
+            "Mesh AnimatedMesh { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,2;; } } } " +
+            "AnimationSet Move { Animation { { Root/Child } " +
+            "AnimationKey { 2; 1; 0; 3; 1,0,0;;; } } }");
+
+        var catalog = new BveStructureLoadCatalog();
+        catalog.Declarations[7] = new BveStructureLoadDeclaration
+        {
+            Index = 7,
+            ModelPath = "Animated.x",
+            SourcePath = "Scenery/route.map"
+        };
+        catalog.Declarations[8] = new BveStructureLoadDeclaration
+        {
+            Index = 8,
+            ModelPath = "Animated.x",
+            SourcePath = "Scenery/route.map"
+        };
+
+        BveStructureModelLoadResult loaded =
+            BveStructureModelLoader.Load(catalog, tree);
+        Assert(loaded != null && loaded.IsValid &&
+            loaded.Models.ContainsKey(7) && loaded.Models.ContainsKey(8) &&
+            loaded.Models[7].Count == 1 && loaded.Models[8].Count == 1,
+            "Structure.Load did not import both animated model declarations: " +
+            string.Join(" | ", loaded == null
+                ? new string[0] : loaded.Diagnostics.ToArray()));
+
+        UnityEngine.GameObject firstRoot = loaded.Models[7][0];
+        UnityEngine.GameObject secondRoot = loaded.Models[8][0];
+        Assert(!object.ReferenceEquals(firstRoot, secondRoot),
+            "animated Structure IDs incorrectly shared one mutable Unity model root");
+        BveXAnimationRuntime firstRuntime =
+            firstRoot.GetComponent<BveXAnimationRuntime>();
+        BveXAnimationRuntime secondRuntime =
+            secondRoot.GetComponent<BveXAnimationRuntime>();
+        Assert(firstRuntime != null && secondRuntime != null &&
+            firstRuntime.IsInitialized && secondRuntime.IsInitialized,
+            "Structure.Load did not initialize independent .x animation runtimes");
+
+        string diagnostic;
+        Assert(firstRuntime.Evaluate(0, 0.0, out diagnostic),
+            "Structure.Load animation runtime could not evaluate: " + diagnostic);
+        UnityEngine.Object.Destroy(loaded.Root);
+        BveStructureModelLoader.DestroyOwnedResources(loaded);
     }
 
     private static void TestStructureLoadTgaTextureIntegration()
