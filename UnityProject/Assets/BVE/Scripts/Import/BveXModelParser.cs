@@ -307,7 +307,12 @@ public static class BveXAnimationTransformBuilder
         return TryBuildDirectXMatrix(mergedPose, out matrix);
     }
 
-    private static bool TryDecomposeDirectXMatrix(
+    /// <summary>
+    /// Decomposes an affine DirectX row-vector TRS matrix into scale,
+    /// quaternion and translation. Sheared matrices are rejected because
+    /// Unity Transform cannot represent shear exactly.
+    /// </summary>
+    public static bool TryDecomposeDirectXMatrix(
         float[] matrix,
         out float[] scale,
         out float[] rotation,
