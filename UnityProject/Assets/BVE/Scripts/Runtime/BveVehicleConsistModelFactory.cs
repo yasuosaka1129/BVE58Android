@@ -102,7 +102,9 @@ public static class BveVehicleConsistModelFactory
                     if (animationRuntime == null ||
                         !animationRuntime.Initialize(
                             model, carModel.FrameTransforms,
-                            carModel.BoneTransforms,
+                            carModel.BoneTransforms != null &&
+                                carModel.BoneTransforms.Count > 0
+                                ? carModel.BoneTransforms : null,
                             out animationDiagnostic))
                     {
                         UnityEngine.Object.Destroy(carModel.GameObject);
