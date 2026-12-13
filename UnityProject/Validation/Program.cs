@@ -3723,6 +3723,7 @@ internal static class Program
                 string.Join(" | ", synchronous.Diagnostics.ToArray())));
 
         UnityEngine.SkinnedMeshRenderer synchronousRenderer = null;
+        UnityEngine.GameObject synchronousMeshObject = null;
         for (int i = createdBefore;
             i < UnityEngine.GameObject.CreatedInstances.Count; i++)
         {
@@ -3732,7 +3733,11 @@ internal static class Program
                 continue;
             synchronousRenderer =
                 candidate.GetComponent<UnityEngine.SkinnedMeshRenderer>();
-            if (synchronousRenderer != null) break;
+            if (synchronousRenderer != null)
+            {
+                synchronousMeshObject = candidate;
+                break;
+            }
         }
         UnityEngine.GameObject synchronousRoot = synchronous.Models[7][0];
         BveXAnimationRuntime synchronousAnimation =
@@ -3743,7 +3748,9 @@ internal static class Program
             synchronousRenderer.sharedMesh.boneWeights.Length == 3 &&
             synchronousRenderer.bones.Length == 3 &&
             synchronousRenderer.rootBone == synchronousRoot.transform &&
-            synchronousRenderer.GetComponent<MeshRenderer>() == null,
+            synchronousMeshObject != null &&
+            synchronousMeshObject.GetComponent<UnityEngine.MeshRenderer>() != null &&
+            !synchronousMeshObject.GetComponent<UnityEngine.MeshRenderer>().enabled,
             "Structure.Load did not create a root-relative SkinnedMeshRenderer");
         Assert(synchronousAnimation != null &&
             synchronousAnimation.IsInitialized &&
@@ -3763,7 +3770,7 @@ internal static class Program
         int progress = 0, total = 0;
         System.Collections.IEnumerator incrementalOperation =
             BveStructureModelLoader.LoadIncrementally(
-                structureCatalog, tree,
+                structureCatalog, tree, null,
                 delegate(int done, int maximum)
                 {
                     progress = done;
@@ -3785,6 +3792,7 @@ internal static class Program
                 string.Join(" | ", incremental.Diagnostics.ToArray())));
 
         UnityEngine.SkinnedMeshRenderer incrementalRenderer = null;
+        UnityEngine.GameObject incrementalMeshObject = null;
         int incrementalStart = Math.Max(0,
             UnityEngine.GameObject.CreatedInstances.Count - 64);
         for (int i = incrementalStart;
@@ -3796,7 +3804,11 @@ internal static class Program
                 continue;
             UnityEngine.SkinnedMeshRenderer renderer =
                 candidate.GetComponent<UnityEngine.SkinnedMeshRenderer>();
-            if (renderer != null) incrementalRenderer = renderer;
+            if (renderer != null)
+            {
+                incrementalRenderer = renderer;
+                incrementalMeshObject = candidate;
+            }
         }
         BveXAnimationRuntime incrementalAnimation =
             incremental.Models[7][0].GetComponent<BveXAnimationRuntime>();
@@ -3804,6 +3816,9 @@ internal static class Program
         Assert(incrementalRenderer != null &&
             incrementalRenderer.sharedMesh != null &&
             incrementalRenderer.sharedMesh.boneWeights.Length == 3 &&
+            incrementalMeshObject != null &&
+            incrementalMeshObject.GetComponent<UnityEngine.MeshRenderer>() != null &&
+            !incrementalMeshObject.GetComponent<UnityEngine.MeshRenderer>().enabled &&
             incrementalAnimation != null &&
             incrementalAnimation.TryGetBoneTransform(
                 "RootBone", out incrementalRootBone) &&
