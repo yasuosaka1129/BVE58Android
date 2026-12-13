@@ -116,6 +116,44 @@ public static class BveStructureModelLoader
         completed(paths, diagnostics);
     }
 
+    /// <summary>
+    /// Uses decoded metadata whenever possible. For old/external BMP texture
+    /// caches, inspect the bounded source header rather than treating every
+    /// BMP as transparent merely because of its extension.
+    /// </summary>
+    private static bool MayContainTextureTransparency(
+        string texturePath, IBveScenarioTree scenarioTree)
+    {
+        string extension = System.IO.Path.GetExtension(texturePath ?? string.Empty);
+        if (!String.Equals(extension, ".bmp", StringComparison.OrdinalIgnoreCase))
+            return BveXUnityTextureLoader.MayContainTransparency(texturePath);
+        if (scenarioTree == null) return false;
+
+        try
+        {
+            IBveScenarioFileSizeProvider sizeProvider =
+                scenarioTree as IBveScenarioFileSizeProvider;
+            long size;
+            if (sizeProvider != null &&
+                sizeProvider.TryGetFileSize(texturePath, out size) &&
+                (size <= 0 || size > MaxTextureFileBytes))
+                return false;
+
+            byte[] bytes = scenarioTree.ReadAllBytes(texturePath);
+            if (bytes == null || bytes.Length == 0 ||
+                bytes.Length > MaxTextureFileBytes)
+                return false;
+            return BveXUnityTextureLoader.MayContainTransparency(
+                texturePath, bytes);
+        }
+        catch
+        {
+            // Missing/unreadable metadata must not force an otherwise opaque
+            // texture into the transparent render queue.
+            return false;
+        }
+    }
+
     private static BveAssetReferenceResult ResolveAssetReference(
         string sourcePath,
         string assetPath,
@@ -752,8 +790,8 @@ public static class BveStructureModelLoader
                                         // not alpha metadata. Use a conservative format hint
                                         // only when the actual decoder result is unavailable.
                                         sourceMaterial.TextureHasTransparency =
-                                            BveXUnityTextureLoader.MayContainTransparency(
-                                                textureReference.ResolvedPath);
+                                            MayContainTextureTransparency(
+                                                textureReference.ResolvedPath, scenarioTree);
                                         sourceMaterial.TextureTransparencyKnown = true;
                                     }
                                 }
@@ -831,8 +869,8 @@ public static class BveStructureModelLoader
                                         // An externally supplied texture cache may not
                                         // have been produced by this decoder session.
                                         sourceMaterial.TextureHasTransparency =
-                                            BveXUnityTextureLoader.MayContainTransparency(
-                                                textureReference.ResolvedPath);
+                                            MayContainTextureTransparency(
+                                                textureReference.ResolvedPath, scenarioTree);
                                         sourceMaterial.TextureTransparencyKnown = true;
                                     }
                                 }
@@ -1417,8 +1455,8 @@ public static class BveStructureModelLoader
                                 // A texture may have been retained from an
                                 // earlier cache entry without alpha metadata.
                                 sourceMaterial.TextureHasTransparency =
-                                    BveXUnityTextureLoader.MayContainTransparency(
-                                        textureReference.ResolvedPath);
+                                    MayContainTextureTransparency(
+                                                textureReference.ResolvedPath, scenarioTree);
                                 sourceMaterial.TextureTransparencyKnown = true;
                             }
                         }
