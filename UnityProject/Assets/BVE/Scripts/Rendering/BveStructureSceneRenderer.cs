@@ -29,6 +29,7 @@ namespace BVE.Unity.Rendering
             new Dictionary<int, SignalVisualSet>();
 
         public IReadOnlyList<string> Diagnostics { get { return diagnostics; } }
+        public int LoadedModelInstanceCount { get { return instances.Count; } }
 
         public void Build(BveRouteDocument route, BveTrackGeometry geometry,
             double fromMeters, double toMeters)
