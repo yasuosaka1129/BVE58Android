@@ -1,0 +1,180 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+/// <summary>
+/// Applies sampled DirectX .x animation deltas to the identity Frame nodes
+/// created by the current importer. The parser bakes bind-pose Frame matrices
+/// into mesh vertices, so applying absolute frame matrices here would
+/// double-transform the geometry.
+/// </summary>
+[DisallowMultipleComponent]
+public sealed class BveXAnimationRuntime : MonoBehaviour
+{
+    private sealed class PendingTransform
+    {
+        public Transform Target;
+        public Vector3 Position;
+        public Quaternion Rotation;
+        public Vector3 Scale;
+    }
+
+    private BveXModel model;
+    private Dictionary<string, Transform> frameTransforms =
+        new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
+
+    public bool IsInitialized { get; private set; }
+
+    /// <summary>
+    /// Connects parsed Frame paths to the corresponding identity GameObjects.
+    /// All paths are validated before the runtime becomes available.
+    /// </summary>
+    public bool Initialize(
+        BveXModel source,
+        IDictionary<string, Transform> frameBindings,
+        out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        IsInitialized = false;
+        model = null;
+        frameTransforms.Clear();
+
+        if (source == null || source.Frames == null ||
+            source.Frames.Count == 0 || source.AnimationSets == null ||
+            source.AnimationSets.Count == 0 || frameBindings == null)
+        {
+            diagnostic = "アニメーション可能なXモデルまたはFrame bindingがありません。";
+            return false;
+        }
+
+        var validated = new Dictionary<string, Transform>(
+            StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, Transform> pair in frameBindings)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value == null ||
+                validated.ContainsKey(pair.Key))
+            {
+                diagnostic = "Frame bindingに空のパス、null、または重複があります。";
+                return false;
+            }
+            validated.Add(pair.Key, pair.Value);
+        }
+
+        for (int i = 0; i < source.Frames.Count; i++)
+        {
+            BveXFrame frame = source.Frames[i];
+            if (frame == null || string.IsNullOrEmpty(frame.Name))
+            {
+                diagnostic = "Frame階層に名前のないFrameがあります。";
+                return false;
+            }
+            string framePath = string.IsNullOrEmpty(frame.ParentName)
+                ? frame.Name : frame.ParentName + "/" + frame.Name;
+            if (!validated.ContainsKey(framePath))
+            {
+                diagnostic = "Frame '" + framePath +
+                    "' に対応するUnity Transformがありません。";
+                return false;
+            }
+        }
+
+        frameTransforms = validated;
+        model = source;
+        IsInitialized = true;
+        return true;
+    }
+
+    /// <summary>
+    /// Evaluates an AnimationSet at its source tick value and applies the
+    /// resulting frame deltas. Call this from the vehicle/model animation
+    /// clock; this component does not assume a ticks-per-second value.
+    /// </summary>
+    public bool Evaluate(
+        int animationSetIndex, double time, out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (!IsInitialized || model == null)
+        {
+            diagnostic = "Xアニメーションランタイムが初期化されていません。";
+            return false;
+        }
+        if (animationSetIndex < 0 ||
+            animationSetIndex >= model.AnimationSets.Count)
+        {
+            diagnostic = "AnimationSet番号が範囲外です。";
+            return false;
+        }
+
+        List<BveXAnimationFrameTransform> sampled;
+        if (!BveXAnimationHierarchySampler.TrySample(
+            model, model.AnimationSets[animationSetIndex],
+            time, out sampled, out diagnostic))
+            return false;
+
+        // Build the complete update first. A matrix containing shear or an
+        // unresolved frame must not leave half the hierarchy at a new pose.
+        var pending = new List<PendingTransform>(sampled.Count);
+        for (int i = 0; i < sampled.Count; i++)
+        {
+            BveXAnimationFrameTransform frame = sampled[i];
+            Transform target;
+            if (frame == null || string.IsNullOrEmpty(frame.FramePath) ||
+                !frameTransforms.TryGetValue(frame.FramePath, out target) ||
+                target == null)
+            {
+                diagnostic = "アニメーション対象FrameがUnity階層にありません。";
+                return false;
+            }
+
+            float[] scale, rotation, position;
+            if (!BveXAnimationTransformBuilder.TryDecomposeDirectXMatrix(
+                frame.LocalDeltaTransform, out scale, out rotation, out position))
+            {
+                diagnostic = "Frame '" + frame.FramePath +
+                    "' の差分変換にshearまたは非対応行列が含まれています。";
+                return false;
+            }
+
+            pending.Add(new PendingTransform
+            {
+                Target = target,
+                Position = new Vector3(position[0], position[1], position[2]),
+                Rotation = new Quaternion(
+                    rotation[0], rotation[1], rotation[2], rotation[3]),
+                Scale = new Vector3(scale[0], scale[1], scale[2])
+            });
+        }
+
+        for (int i = 0; i < pending.Count; i++)
+        {
+            PendingTransform value = pending[i];
+            value.Target.localPosition = value.Position;
+            value.Target.localRotation = value.Rotation;
+            value.Target.localScale = value.Scale;
+        }
+        return true;
+    }
+
+    /// <summary>Returns the largest key time in an AnimationSet, in source ticks.</summary>
+    public bool TryGetDurationTicks(int animationSetIndex, out int durationTicks)
+    {
+        durationTicks = 0;
+        if (!IsInitialized || model == null ||
+            animationSetIndex < 0 ||
+            animationSetIndex >= model.AnimationSets.Count)
+            return false;
+
+        BveXAnimationSet set = model.AnimationSets[animationSetIndex];
+        if (set == null || set.Tracks == null || set.Tracks.Count == 0)
+            return false;
+        for (int i = 0; i < set.Tracks.Count; i++)
+        {
+            BveXAnimationTrack track = set.Tracks[i];
+            if (track == null || track.Keys == null || track.Keys.Count == 0)
+                return false;
+            int lastTime = track.Keys[track.Keys.Count - 1].Time;
+            if (lastTime > durationTicks) durationTicks = lastTime;
+        }
+        return true;
+    }
+}
