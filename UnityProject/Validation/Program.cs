@@ -9006,6 +9006,113 @@ internal static class Program
             !firstRenderer.enabled && !skinnedRenderer.enabled,
             "signal hierarchy instance lost its meshes or modified source template renderer states");
 
+        // Signal.Put must carry a live AnimationSet runtime into the placed
+        // clone, not just preserve the animated pose that happened to exist
+        // when the signal scene was built.
+        var animatedSignalModel = new BveXModel
+        {
+            AnimationTicksPerSecond = 60,
+            IsValid = true
+        };
+        float[] identityFrameMatrix =
+        {
+            1f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f,
+            0f, 0f, 1f, 0f,
+            0f, 0f, 0f, 1f
+        };
+        animatedSignalModel.Frames.Add(new BveXFrame
+        {
+            Name = "signal-frame",
+            LocalTransform = (float[])identityFrameMatrix.Clone(),
+            WorldTransform = (float[])identityFrameMatrix.Clone()
+        });
+        var animatedSignalTrack = new BveXAnimationTrack
+        {
+            FrameName = "signal-frame",
+            BoundFramePath = "signal-frame",
+            KeyType = 2
+        };
+        animatedSignalTrack.Keys.Add(new BveXAnimationKey
+        {
+            Time = 0,
+            Values = new[] { 0f, 0f, 0f }
+        });
+        animatedSignalTrack.Keys.Add(new BveXAnimationKey
+        {
+            Time = 60,
+            Values = new[] { 2f, 0f, 0f }
+        });
+        var animatedSignalSet = new BveXAnimationSet
+        {
+            Name = "SignalLampMotion"
+        };
+        animatedSignalSet.Tracks.Add(animatedSignalTrack);
+        animatedSignalModel.AnimationSets.Add(animatedSignalSet);
+
+        BveXAnimationRuntime sourceSignalAnimation =
+            frameRoot.AddComponent<BveXAnimationRuntime>();
+        string animationDiagnostic;
+        Assert(sourceSignalAnimation.Initialize(
+                animatedSignalModel,
+                new Dictionary<string, UnityEngine.Transform>
+                {
+                    { "signal-frame", frame.transform }
+                },
+                out animationDiagnostic) &&
+            sourceSignalAnimation.Evaluate(0, 30.0, out animationDiagnostic) &&
+            Math.Abs(frame.transform.localPosition.x - 1f) < 1e-5f,
+            "signal AnimationSet fixture did not evaluate before placement: " +
+            animationDiagnostic);
+
+        BveXAnimationRuntime[] placedSignalAnimations =
+            built.GetComponentsInChildren<BveXAnimationRuntime>(true);
+        UnityEngine.Transform placedSignalFrame = null;
+        UnityEngine.Transform[] placedSignalTransforms =
+            built.GetComponentsInChildren<UnityEngine.Transform>(true);
+        for (int i = 0; i < placedSignalTransforms.Length; i++)
+        {
+            if (placedSignalTransforms[i] != null &&
+                placedSignalTransforms[i].name == "signal-frame")
+            {
+                placedSignalFrame = placedSignalTransforms[i];
+                break;
+            }
+        }
+        UnityEngine.Transform reboundSignalFrame;
+        Assert(placedSignalAnimations.Length == 1 &&
+            placedSignalAnimations[0].IsInitialized &&
+            placedSignalAnimations[0].TryGetFrameTransform(
+                "signal-frame", out reboundSignalFrame) &&
+            placedSignalFrame != null &&
+            object.ReferenceEquals(placedSignalFrame, reboundSignalFrame) &&
+            !object.ReferenceEquals(placedSignalFrame, frame.transform) &&
+            Math.Abs(placedSignalFrame.localPosition.x - 1f) < 1e-5f &&
+            !diagnostics.Exists(delegate(string message)
+            {
+                return message != null &&
+                    message.Contains("AnimationSetを複製先へ再結合できません");
+            }),
+            "Signal.Put did not rebind the animated Frame to its independent placed hierarchy");
+
+        Assert(sourceSignalAnimation.Evaluate(
+                0, 0.0, out animationDiagnostic) &&
+            Math.Abs(frame.transform.localPosition.x) < 1e-5f &&
+            Math.Abs(placedSignalFrame.localPosition.x - 1f) < 1e-5f,
+            "changing the source signal AnimationSet also changed the placed signal pose");
+        Assert(placedSignalAnimations[0].Evaluate(
+                0, 60.0, out animationDiagnostic) &&
+            Math.Abs(placedSignalFrame.localPosition.x - 2f) < 1e-5f &&
+            Math.Abs(frame.transform.localPosition.x) < 1e-5f,
+            "the placed signal AnimationSet did not animate independently of its source template");
+        Assert(sourceSignalAnimation.Evaluate(
+                0, 60.0, out animationDiagnostic) &&
+            placedSignalAnimations[0].Evaluate(
+                0, 30.0, out animationDiagnostic) &&
+            Math.Abs(frame.transform.localPosition.x - 2f) < 1e-5f &&
+            Math.Abs(placedSignalFrame.localPosition.x - 1f) < 1e-5f,
+            "two signal instances could not retain independently sampled AnimationSet poses");
+
         UnityEngine.Object.Destroy(built);
     }
 
