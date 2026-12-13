@@ -610,8 +610,10 @@ public static class BveXAnimationHierarchySampler
                     transforms.Clear();
                     return false;
                 }
+                // DirectX uses row vectors: child-local is applied
+                // before the parent delta (L * P = W), so L = W * P^-1.
                 localDelta = MultiplyDirectXMatrices(
-                    parentDeltaInverse, worldDelta);
+                    worldDelta, parentDeltaInverse);
             }
             if (!IsFiniteMatrix(worldDelta) || !IsFiniteMatrix(localDelta))
             {
