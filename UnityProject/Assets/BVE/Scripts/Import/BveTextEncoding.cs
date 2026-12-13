@@ -12,6 +12,32 @@ namespace BVE.Unity.Import
     {
         private static bool providerRegistrationAttempted;
 
+        public static Encoding GetEncoding(string name)
+        {
+            if (String.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("Encoding name is required.", nameof(name));
+
+            try
+            {
+                return Encoding.GetEncoding(name);
+            }
+            catch (Exception firstError)
+            {
+                TryRegisterCodePagesProvider();
+                try
+                {
+                    return Encoding.GetEncoding(name);
+                }
+                catch (Exception secondError)
+                {
+                    throw new NotSupportedException(
+                        "指定された文字コードを利用できません: " + name +
+                        "。System.Text.Encoding.CodePages の導入が必要な場合があります。",
+                        secondError ?? firstError);
+                }
+            }
+        }
+
         public static Encoding GetCp932()
         {
             try
