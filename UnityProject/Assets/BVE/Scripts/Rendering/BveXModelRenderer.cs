@@ -24,7 +24,7 @@ namespace BVE.Unity.Rendering
         public bool LoadModel(string modelPath)
         {
             ClearGenerated();
-            BveXModelData model = BveXTextModelReader.Load(modelPath);
+            BveXModelData model = BveXTextModelReader.LoadCached(modelPath);
             if (logDiagnostics)
             {
                 foreach (string diagnostic in model.Diagnostics)
