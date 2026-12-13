@@ -66,12 +66,23 @@ namespace BVE.Unity.Import
             }
 
             int first = FirstMeaningfulLine(lines);
-            if (first < 0 || !lines[first].TrimStart('\uFEFF').Trim().StartsWith(
-                "BveTs Instrument Panel 2.01", StringComparison.OrdinalIgnoreCase))
+            string header = first >= 0
+                ? lines[first].TrimStart('\uFEFF').Trim()
+                : String.Empty;
+            result.Header = header;
+
+            // BVE panel files in the wild use both 2.00 and 2.01 headers.
+            // Their common section/key syntax is compatible with this reader, so do not
+            // reject a 2.00 panel merely because the renderer was first developed for 2.01.
+            bool supportedHeader = StartsWithHeaderVersion(header, "BveTs Instrument Panel 2.00") ||
+                StartsWithHeaderVersion(header, "BveTs Instrument Panel 2.01");
+            if (!supportedHeader)
             {
-                result.Diagnostics.Add("WARNING: BveTs Instrument Panel 2.01 ヘッダーがありません。");
+                result.Diagnostics.Add(String.IsNullOrEmpty(header)
+                    ? "WARNING: パネルファイルの形式ヘッダーが空です。"
+                    : "WARNING: 未対応または不明なパネル形式ヘッダーです: " + header +
+                      " (共通セクションの解析は続行します)");
             }
-            else result.Header = lines[first].Trim();
 
             string sectionName = String.Empty;
             BvePanelElement current = null;
@@ -169,6 +180,14 @@ namespace BVE.Unity.Import
             result.Diagnostics.Add("INFO: 運転台パネル設定を読み込みました。計器要素=" +
                 result.Elements.Count + " 件。");
             return result;
+        }
+
+        private static bool StartsWithHeaderVersion(string header, string expected)
+        {
+            if (String.IsNullOrEmpty(header) || header.Length < expected.Length) return false;
+            return String.Equals(header.Substring(0, expected.Length), expected,
+                StringComparison.OrdinalIgnoreCase) &&
+                (header.Length == expected.Length || Char.IsWhiteSpace(header[expected.Length]));
         }
 
         private static bool IsElementSection(string name)
