@@ -482,6 +482,10 @@ public sealed class BveXAnimationFrameTransform
     public string ParentFramePath;
     public float[] LocalTransform;
     public float[] WorldTransform;
+    // Deltas are relative to the parser's bind-pose baked geometry. The local
+    // delta is suitable for identity Frame nodes in the current Unity importer.
+    public float[] WorldDeltaTransform;
+    public float[] LocalDeltaTransform;
 }
 
 /// <summary>
@@ -557,21 +561,18 @@ public static class BveXAnimationHierarchySampler
                 return false;
             }
 
-            float[] parentWorld = null;
-            if (!string.IsNullOrEmpty(frame.ParentName))
+            BveXAnimationFrameTransform parent = null;
+            if (!string.IsNullOrEmpty(frame.ParentName) &&
+                !byPath.TryGetValue(frame.ParentName, out parent))
             {
-                BveXAnimationFrameTransform parent;
-                if (!byPath.TryGetValue(frame.ParentName, out parent))
-                {
-                    diagnostic = "Frame '" + framePath +
-                        "' の親Frameが先行して定義されていません: " +
-                        frame.ParentName;
-                    transforms.Clear();
-                    return false;
-                }
-                parentWorld = parent.WorldTransform;
+                diagnostic = "Frame '" + framePath +
+                    "' の親Frameが先行して定義されていません: " +
+                    frame.ParentName;
+                transforms.Clear();
+                return false;
             }
 
+            float[] parentWorld = parent == null ? null : parent.WorldTransform;
             float[] world = parentWorld == null
                 ? (float[])local.Clone()
                 : MultiplyDirectXMatrices(local, parentWorld);
@@ -583,12 +584,51 @@ public static class BveXAnimationHierarchySampler
                 return false;
             }
 
+            float[] bindWorldInverse;
+            if (!TryInvertDirectXAffine(frame.WorldTransform, out bindWorldInverse))
+            {
+                diagnostic = "Frame '" + framePath +
+                    "' のbind world transformが特異行列です。";
+                transforms.Clear();
+                return false;
+            }
+            // The existing importer bakes bind-world transforms into Mesh
+            // vertices. Convert the sampled pose to a delta so identity Frame
+            // GameObjects can move those already-baked vertices without
+            // applying the original static transform a second time.
+            float[] worldDelta = MultiplyDirectXMatrices(
+                bindWorldInverse, world);
+            float[] localDelta = worldDelta;
+            if (parent != null)
+            {
+                float[] parentDeltaInverse;
+                if (!TryInvertDirectXAffine(
+                    parent.WorldDeltaTransform, out parentDeltaInverse))
+                {
+                    diagnostic = "Frame '" + framePath +
+                        "' の親Frameアニメーション変換が特異行列です。";
+                    transforms.Clear();
+                    return false;
+                }
+                localDelta = MultiplyDirectXMatrices(
+                    parentDeltaInverse, worldDelta);
+            }
+            if (!IsFiniteMatrix(worldDelta) || !IsFiniteMatrix(localDelta))
+            {
+                diagnostic = "Frame '" + framePath +
+                    "' のアニメーション差分行列が有限範囲を超えました。";
+                transforms.Clear();
+                return false;
+            }
+
             var sampled = new BveXAnimationFrameTransform
             {
                 FramePath = framePath,
                 ParentFramePath = frame.ParentName ?? string.Empty,
                 LocalTransform = local,
-                WorldTransform = world
+                WorldTransform = world,
+                WorldDeltaTransform = worldDelta,
+                LocalDeltaTransform = localDelta
             };
             transforms.Add(sampled);
             byPath.Add(framePath, sampled);
@@ -605,6 +645,61 @@ public static class BveXAnimationHierarchySampler
             }
         }
         return true;
+    }
+
+    private static bool TryInvertDirectXAffine(
+        float[] matrix, out float[] inverse)
+    {
+        inverse = null;
+        if (!IsFiniteMatrix(matrix) ||
+            Math.Abs(matrix[3]) > 1e-5f ||
+            Math.Abs(matrix[7]) > 1e-5f ||
+            Math.Abs(matrix[11]) > 1e-5f ||
+            Math.Abs(matrix[15] - 1f) > 1e-5f)
+            return false;
+
+        double a00 = matrix[0], a01 = matrix[1], a02 = matrix[2];
+        double a10 = matrix[4], a11 = matrix[5], a12 = matrix[6];
+        double a20 = matrix[8], a21 = matrix[9], a22 = matrix[10];
+        double c00 = a11 * a22 - a12 * a21;
+        double c01 = a02 * a21 - a01 * a22;
+        double c02 = a01 * a12 - a02 * a11;
+        double c10 = a12 * a20 - a10 * a22;
+        double c11 = a00 * a22 - a02 * a20;
+        double c12 = a02 * a10 - a00 * a12;
+        double c20 = a10 * a21 - a11 * a20;
+        double c21 = a01 * a20 - a00 * a21;
+        double c22 = a00 * a11 - a01 * a10;
+        double determinant = a00 * c00 + a01 * c10 + a02 * c20;
+        if (double.IsNaN(determinant) || double.IsInfinity(determinant) ||
+            Math.Abs(determinant) < 1e-12)
+            return false;
+        double reciprocal = 1.0 / determinant;
+        var result = IdentityMatrix();
+        result[0] = (float)(c00 * reciprocal);
+        result[1] = (float)(c01 * reciprocal);
+        result[2] = (float)(c02 * reciprocal);
+        result[4] = (float)(c10 * reciprocal);
+        result[5] = (float)(c11 * reciprocal);
+        result[6] = (float)(c12 * reciprocal);
+        result[8] = (float)(c20 * reciprocal);
+        result[9] = (float)(c21 * reciprocal);
+        result[10] = (float)(c22 * reciprocal);
+        result[12] = -(float)(matrix[12] * result[0] +
+            matrix[13] * result[4] + matrix[14] * result[8]);
+        result[13] = -(float)(matrix[12] * result[1] +
+            matrix[13] * result[5] + matrix[14] * result[9]);
+        result[14] = -(float)(matrix[12] * result[2] +
+            matrix[13] * result[6] + matrix[14] * result[10]);
+        if (!IsFiniteMatrix(result)) return false;
+        inverse = result;
+        return true;
+    }
+
+    private static float[] IdentityMatrix()
+    {
+        return new[] { 1f,0f,0f,0f, 0f,1f,0f,0f,
+            0f,0f,1f,0f, 0f,0f,0f,1f };
     }
 
     private static float[] MultiplyDirectXMatrices(float[] left, float[] right)
