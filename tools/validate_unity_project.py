@@ -540,7 +540,7 @@ if structure_renderer.is_file():
         "structureSceneRenderer.Build(route, geometry, loadedTrackGeometries",
     ):
         source = structure_text if required.startswith("IDictionary") or required.startswith("trackGeometries") else ""
-        if required.startswith("structureRenderer.Build"):
+        if required.startswith("structureSceneRenderer.Build"):
             source = (PROJECT / "Assets/BVE/Scripts/BveMapPreviewBootstrap.cs").read_text(encoding="utf-8")
         if required not in source:
             errors.append("Multi-track structure placement is incomplete: " + required)
