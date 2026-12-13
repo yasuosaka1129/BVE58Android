@@ -1531,6 +1531,15 @@ public static class BveStructureModelLoader
             return ranges;
         }
 
+        // A skinned mesh owns one renderer/bind-pose relationship. Keep all
+        // faces together so the incremental importer creates only one skeleton
+        // and one SkinnedMeshRenderer for this source Mesh.
+        if (source.SkinWeights != null && source.SkinWeights.Count > 0)
+        {
+            ranges.Add(new[] { 0, faceCount });
+            return ranges;
+        }
+
         int firstFace = 0;
         int cornerCount = 0;
         for (int faceIndex = 0; faceIndex < faceCount; faceIndex++)
@@ -1564,9 +1573,17 @@ public static class BveStructureModelLoader
             endFace < firstFace || endFace > source.Faces.Count)
             return null;
 
+        if (source.SkinWeights != null && source.SkinWeights.Count > 0 &&
+            (firstFace != 0 || endFace != source.Faces.Count))
+            return null;
+
+        if (source.SkinWeights != null && source.SkinWeights.Count > 0)
+            return source;
+
         var chunk = new BveXMesh
         {
             Name = source.Name,
+            FramePath = source.FramePath,
             Vertices = source.Vertices,
             Normals = source.Normals,
             TextureCoordinates = source.TextureCoordinates,
