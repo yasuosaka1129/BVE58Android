@@ -12,7 +12,7 @@ The supplied Osaka Monorail Main Line Ver. 1.2 archive contains 409 `.x` files. 
 - Reads material diffuse/specular/emissive values and texture filename references.
 - Decodes DDS DXT1/BC1 and DXT5/BC3 base-level texture data into Unity RGBA textures.
 - Shares decoded textures through a reference-counted cache so repeated structure instances do not duplicate the same texture in memory.
-- Expands face corners into Unity vertices so UVs and per-corner normals can be retained, then triangulates polygons.
+- Expands face corners into Unity vertices so UVs and per-corner normals can be retained, then triangulates simple concave polygons with projected 2D ear clipping; unsupported/degenerate polygons emit a diagnostic and use a fan fallback.
 - Creates Unity child MeshFilter / MeshRenderer objects and material instances.
 - Applies DirectX Material diffuse opacity and decoded DDS per-pixel alpha to URP Lit and Built-in Standard blending, including transparent render queue and depth-write settings.
 - Detects non-opaque pixels during DDS decode and caches the transparency flag with the reference-counted texture, avoiding a repeated pixel scan for every material instance.
@@ -40,4 +40,4 @@ The direct Map loader expands Include files as inserted map content: each includ
 
 ## Coordinate and geometry notes
 
-The current reader preserves source vertex coordinates and flips the V texture coordinate (`v` becomes `1-v`). Polygon triangulation uses a fan, which is suitable for convex polygons; concave polygons may require a more advanced triangulator. The renderer uses the project's available URP/Standard shader fallback and loads the supported DDS formats described above.
+The current reader preserves source vertex coordinates and flips the V texture coordinate (`v` becomes `1-v`). Polygon triangulation projects each face onto its dominant plane and uses ear clipping for simple concave polygons. Self-intersecting or degenerate faces are not guaranteed and fall back to fan triangulation with a diagnostic. The renderer uses the project's available URP/Standard shader fallback and loads the supported DDS formats described above.
