@@ -938,10 +938,69 @@ public static class BveXUnityTextureLoader
         string extension = System.IO.Path.GetExtension(relativePath ?? string.Empty);
         return string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(extension, ".dds", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(extension, ".tga", StringComparison.OrdinalIgnoreCase) ||
-            // BMP files with explicit BI_BITFIELDS / BI_ALPHABITFIELDS masks
-            // can carry real alpha even though BI_RGB's reserved byte is ignored.
-            string.Equals(extension, ".bmp", StringComparison.OrdinalIgnoreCase);
+            string.Equals(extension, ".tga", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Checks the actual BMP header when an external texture cache has lost
+    /// decoded alpha metadata. A .bmp extension alone is insufficient:
+    /// BI_RGB files commonly use the fourth byte as reserved data.
+    /// </summary>
+    public static bool MayContainTransparency(
+        string relativePath, byte[] encodedBytes)
+    {
+        string extension = System.IO.Path.GetExtension(relativePath ?? string.Empty);
+        if (!string.Equals(extension, ".bmp", StringComparison.OrdinalIgnoreCase))
+            return MayContainTransparency(relativePath);
+
+        return HasExplicitBmpAlphaMask(encodedBytes);
+    }
+
+    private static bool HasExplicitBmpAlphaMask(byte[] bytes)
+    {
+        if (bytes == null || bytes.Length < 54 ||
+            bytes[0] != (byte)'B' || bytes[1] != (byte)'M')
+            return false;
+
+        uint dibSize = ReadBmpUInt32(bytes, 14);
+        ushort bitsPerPixel = ReadBmpUInt16(bytes, 28);
+        uint compression = ReadBmpUInt32(bytes, 30);
+        if ((bitsPerPixel != 16 && bitsPerPixel != 32) ||
+            (compression != 3u && compression != 6u) ||
+            dibSize < 40 || 14L + dibSize > bytes.Length)
+            return false;
+
+        int alphaMaskOffset;
+        if (dibSize >= 56)
+        {
+            // BITMAPV3INFOHEADER and later embed the alpha mask.
+            alphaMaskOffset = 66;
+        }
+        else if (compression == 6u && dibSize == 40)
+        {
+            // BI_ALPHABITFIELDS with a 40-byte header stores four masks
+            // immediately after the DIB header.
+            alphaMaskOffset = 66;
+        }
+        else if (compression == 6u && dibSize >= 52)
+        {
+            // A 52-byte DIB header embeds RGB masks and appends alpha.
+            long externalAlphaOffset = 14L + dibSize;
+            if (externalAlphaOffset > Int32.MaxValue - 4 ||
+                externalAlphaOffset + 4 > bytes.Length)
+                return false;
+            alphaMaskOffset = (int)externalAlphaOffset;
+        }
+        else
+        {
+            return false;
+        }
+
+        if (alphaMaskOffset < 0 || alphaMaskOffset > bytes.Length - 4)
+            return false;
+        uint alphaMask = ReadBmpUInt32(bytes, alphaMaskOffset);
+        return IsValidBmpChannelMask(alphaMask) &&
+            (bitsPerPixel != 16 || (alphaMask & 0xffff0000u) == 0);
     }
 
     private static bool TryDecodeDxtBaseLevel(
