@@ -2553,8 +2553,34 @@ internal static class Program
         Assert(BveXUnityTextureLoader.MayContainTransparency("Textures/alpha.png") &&
             BveXUnityTextureLoader.MayContainTransparency("Textures/legacy.dds") &&
             BveXUnityTextureLoader.MayContainTransparency("Textures/alpha.tga") &&
-            !BveXUnityTextureLoader.MayContainTransparency("Textures/photo.jpg"),
-            "preloaded texture alpha capability hint did not distinguish supported alpha formats");
+            !BveXUnityTextureLoader.MayContainTransparency("Textures/photo.jpg") &&
+            !BveXUnityTextureLoader.MayContainTransparency("Textures/opaque.bmp"),
+            "path-only texture alpha hint did not avoid classifying ordinary BMP files as transparent");
+
+        // A BMP is transparent only when its bitfield header actually declares
+        // a valid alpha channel. The extension by itself must not enable blending.
+        byte[] alphaMaskedBmp = new byte[70];
+        alphaMaskedBmp[0] = (byte)'B';
+        alphaMaskedBmp[1] = (byte)'M';
+        alphaMaskedBmp[10] = 70; // Pixel data follows the 56-byte DIB header.
+        alphaMaskedBmp[14] = 56; // BITMAPV3INFOHEADER.
+        alphaMaskedBmp[18] = 1;  // Width.
+        alphaMaskedBmp[22] = 1;  // Height.
+        alphaMaskedBmp[26] = 1;  // Planes.
+        alphaMaskedBmp[28] = 32; // 32-bit pixels.
+        alphaMaskedBmp[30] = 3;  // BI_BITFIELDS.
+        // Embedded RGBA masks at file offsets 54, 58, 62 and 66.
+        alphaMaskedBmp[56] = 0xff; // Red: 0x00ff0000.
+        alphaMaskedBmp[59] = 0xff; // Green: 0x0000ff00.
+        alphaMaskedBmp[62] = 0xff; // Blue: 0x000000ff.
+        alphaMaskedBmp[69] = 0xff; // Alpha: 0xff000000.
+        byte[] opaqueBitfieldBmp = (byte[])alphaMaskedBmp.Clone();
+        Array.Clear(opaqueBitfieldBmp, 66, 4);
+        Assert(BveXUnityTextureLoader.MayContainTransparency(
+                "Textures/alpha-mask.bmp", alphaMaskedBmp) &&
+            !BveXUnityTextureLoader.MayContainTransparency(
+                "Textures/no-alpha-mask.bmp", opaqueBitfieldBmp),
+            "BMP alpha fallback did not inspect the explicit bitfield alpha mask");
 
         Assert(!BveXUnityTextureLoader.TryLoad(
             "Textures/platform.dds", new byte[] { 1, 2, 3 },
