@@ -37,6 +37,9 @@ namespace BVE.Unity
         public bool createPreviewCameraIfMissing = true;
         public bool createGround = true;
         public float trackSampleSpacingMeters = 0.5f;
+        [Header("Cab camera")]
+        [Min(0.5f)] public float cabCameraHeightMeters = 2.45f;
+        [Range(2f, 25f)] public float cabCameraPitchDegrees = 12f;
         [Header("Realtime shadow rendering")]
         public bool enableRealtimeShadows = true;
         public LightShadows realtimeShadowType = LightShadows.Soft;
@@ -203,9 +206,11 @@ namespace BVE.Unity
                 Mathf.Sin(sample.HeadingRadians), 0f,
                 Mathf.Cos(sample.HeadingRadians));
             if (forward.sqrMagnitude < 1e-6f) forward = Vector3.forward;
-            camera.transform.position = sample.Position + Vector3.up * 2.45f;
+            camera.transform.position = sample.Position +
+                Vector3.up * Mathf.Max(0.5f, cabCameraHeightMeters);
             camera.transform.rotation = Quaternion.LookRotation(
-                Quaternion.Euler(4.0f, 0f, 0f) * forward.normalized, Vector3.up);
+                forward.normalized, Vector3.up) *
+                Quaternion.Euler(Mathf.Clamp(cabCameraPitchDegrees, 2f, 25f), 0f, 0f);
             camera.nearClipPlane = Mathf.Max(0.05f, camera.nearClipPlane);
             camera.farClipPlane = Mathf.Max(camera.farClipPlane, 2500f);
         }
