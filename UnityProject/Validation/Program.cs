@@ -8678,6 +8678,48 @@ internal static class Program
         autoVisual.Clear();
         Assert(autoVisual.ConfiguredCarCount == 0,
             "generated model roots were not released by Clear");
+
+        string animatedCarModelText =
+            "xof 0303txt 0032\n" +
+            "AnimTicksPerSecond { 60; } " +
+            "Frame CarRoot { Frame Wheel { " +
+            "Mesh WheelMesh { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,2;; } } } " +
+            "AnimationSet WheelTravel { Animation { { CarRoot/Wheel } " +
+            "AnimationKey { 2; 2; 0; 3; 0,0,0;; 60; 3; 1,0,0;;; } } }";
+        BveXModel animatedCarModel =
+            BveXModelParser.Parse(animatedCarModelText);
+        Assert(animatedCarModel.IsValid && animatedCarModel.Frames.Count == 2 &&
+            animatedCarModel.AnimationSets.Count == 1,
+            "animated vehicle .x fixture did not parse: " +
+            string.Join(" | ", animatedCarModel.Diagnostics.ToArray()));
+        var animatedVisual = new BveVehicleConsistVisualRuntime();
+        Assert(animatedVisual.ConfigureFromModels(controller,
+            new[] { animatedCarModel, animatedCarModel, animatedCarModel },
+            out diagnostic),
+            "vehicle consist factory did not preserve/initialize .x animation: " +
+            diagnostic);
+        BveXAnimationRuntime firstCarAnimation;
+        BveXAnimationRuntime secondCarAnimation;
+        Assert(animatedVisual.TryGetCarAnimationRuntime(
+            0, out firstCarAnimation, out diagnostic) &&
+            animatedVisual.TryGetCarAnimationRuntime(
+            1, out secondCarAnimation, out diagnostic) &&
+            !object.ReferenceEquals(firstCarAnimation, secondCarAnimation) &&
+            firstCarAnimation.IsInitialized && secondCarAnimation.IsInitialized,
+            "per-car .x animation runtimes were not independently initialized: " +
+            diagnostic);
+        Assert(animatedVisual.TryPlayCarAnimationSet(0, 0, false, out diagnostic) &&
+            firstCarAnimation.IsPlaying,
+            "consist visual could not start a car's .x AnimationSet: " + diagnostic);
+        Assert(animatedVisual.TryStopCarAnimation(0, out diagnostic) &&
+            !firstCarAnimation.IsPlaying,
+            "consist visual could not stop a car's .x AnimationSet: " + diagnostic);
+        Assert(!animatedVisual.TryPlayCarAnimationSet(
+            4, 0, false, out diagnostic),
+            "consist visual accepted an out-of-range car animation index");
+        animatedVisual.Clear();
+
         UnityEngine.GameObject[] partialRoots;
         List<UnityEngine.Mesh> partialMeshes;
         List<UnityEngine.Material> partialMaterials;
