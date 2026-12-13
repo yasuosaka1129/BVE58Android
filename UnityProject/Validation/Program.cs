@@ -8703,8 +8703,8 @@ internal static class Program
             out diagnostic),
             "vehicle scenario-tree import did not preserve/initialize .x animation: " +
             diagnostic);
-        BveXAnimationRuntime firstCarAnimation;
-        BveXAnimationRuntime secondCarAnimation;
+        BveXAnimationRuntime firstCarAnimation = null;
+        BveXAnimationRuntime secondCarAnimation = null;
         Assert(animatedVisual.TryGetCarAnimationRuntime(
             0, out firstCarAnimation, out diagnostic) &&
             animatedVisual.TryGetCarAnimationRuntime(
@@ -8723,8 +8723,8 @@ internal static class Program
             0, "WheelTravel", false, out diagnostic) &&
             firstCarAnimation.IsPlaying,
             "consist visual could not start a named car .x AnimationSet: " + diagnostic);
-        UnityEngine.Transform animatedWheelTransform;
-        UnityEngine.Transform secondCarWheelTransform;
+        UnityEngine.Transform animatedWheelTransform = null;
+        UnityEngine.Transform secondCarWheelTransform = null;
         Assert(firstCarAnimation.TryGetFrameTransform(
             "CarRoot/Wheel", out animatedWheelTransform) &&
             secondCarAnimation.TryGetFrameTransform(
