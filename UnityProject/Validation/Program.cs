@@ -3390,6 +3390,25 @@ internal static class Program
 
     private static void TestBveXAnimationHierarchySampler()
     {
+        float[] bindMatrix;
+        Assert(BveXAnimationTransformBuilder.TryBuildDirectXMatrix(
+            new BveXAnimationFramePose
+            {
+                Scale = new[] { 2f, 3f, 4f },
+                Rotation = new[] { 0f, 0f, 0.70710677f, 0.70710677f },
+                Position = new[] { 2f, 3f, 4f }
+            }, out bindMatrix),
+            "bind transform for partial-channel test could not be built");
+        float[] mergedMatrix;
+        Assert(BveXAnimationTransformBuilder.TryBuildDirectXMatrix(
+            new BveXAnimationFramePose { Position = new[] { 5f, 0f, 0f } },
+            bindMatrix, out mergedMatrix),
+            "partial animation channels could not be merged with bind pose");
+        Assert(Math.Abs(mergedMatrix[1] - 2f) < 1e-4f &&
+            Math.Abs(mergedMatrix[4] + 3f) < 1e-4f &&
+            Math.Abs(mergedMatrix[12] - 5f) < 1e-4f,
+            "partial position animation did not preserve bind rotation and scale");
+
         string fixture =
             "xof 0303txt 0032\n" +
             "Frame Parent { " +
