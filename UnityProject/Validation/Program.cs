@@ -7903,12 +7903,19 @@ internal static class Program
             meshObject.transform.SetParent(
                 i == 0 ? betweenFrameA.transform : betweenFrameB.transform, false);
             var mesh = new UnityEngine.Mesh();
-            mesh.vertices = new[]
-            {
-                new UnityEngine.Vector3(-1f - i, 0f, 0f),
-                new UnityEngine.Vector3(1f + i, 0f, 0f),
-                new UnityEngine.Vector3(0f, 1f, 2f)
-            };
+            mesh.vertices = i == 0
+                ? new[]
+                {
+                    new UnityEngine.Vector3(-5f, 0f, 0f),
+                    new UnityEngine.Vector3(-3f, 0f, 0f),
+                    new UnityEngine.Vector3(-4f, 1f, 0f)
+                }
+                : new[]
+                {
+                    new UnityEngine.Vector3(3f, 0f, 0f),
+                    new UnityEngine.Vector3(5f, 0f, 0f),
+                    new UnityEngine.Vector3(4f, 1f, 2f)
+                };
             meshObject.AddComponent<UnityEngine.MeshFilter>().sharedMesh = mesh;
             meshObject.AddComponent<UnityEngine.MeshRenderer>().sharedMaterials =
                 rendererA.sharedMaterials;
@@ -7942,6 +7949,13 @@ internal static class Program
             placedBetweenFilters[0].transform.parent != null &&
             placedBetweenFilters[1].transform.parent != null,
             "PutBetween did not deform each descendant mesh while preserving Frame parents");
+        UnityEngine.Vector3 leftPartVertex =
+            placedBetweenFilters[0].sharedMesh.vertices[1];
+        UnityEngine.Vector3 rightPartVertex =
+            placedBetweenFilters[1].sharedMesh.vertices[0];
+        Assert(Math.Abs(leftPartVertex.x - 1.2f) < 1e-4 &&
+            Math.Abs(rightPartVertex.x - 4.8f) < 1e-4,
+            "PutBetween did not use the shared model X bounds across split Frame meshes");
         Assert(betweenPlaced.Meshes.Count == 4 &&
             betweenPlaced.Root.GetComponent<BveDistanceLodController>().RegisteredRendererCount == 2,
             "PutBetween child meshes were not registered or their generated meshes were not owned");
@@ -8828,20 +8842,30 @@ internal static class Program
             "Signal.Put did not create a scene for a Frame-root model with descendant renderers: " +
             string.Join(" | ", diagnostics.ToArray()));
 
-        // The lightweight validation stubs do not attach a MonoBehaviour's
-        // Transform to its GameObject Transform the way Unity does. Inspect
-        // the fixture renderers directly: both descendants must have been
-        // discovered and enabled by the hierarchy-aware signal builder.
-        Assert(firstRenderer.enabled && skinnedRenderer.enabled &&
-            firstRenderer.receiveShadows && skinnedRenderer.receiveShadows &&
-            firstRenderer.shadowCastingMode ==
+        // Instantiate now creates an independent cloned Frame hierarchy.
+        // Inspect the actual placed children, while confirming that the source
+        // templates retain their authored disabled renderer states.
+        UnityEngine.MeshRenderer[] placedMeshRenderers =
+            built.GetComponentsInChildren<UnityEngine.MeshRenderer>(true);
+        UnityEngine.SkinnedMeshRenderer[] placedSkinnedRenderers =
+            built.GetComponentsInChildren<UnityEngine.SkinnedMeshRenderer>(true);
+        UnityEngine.MeshFilter[] placedFilters =
+            built.GetComponentsInChildren<UnityEngine.MeshFilter>(true);
+        Assert(placedMeshRenderers.Length == 1 &&
+            placedSkinnedRenderers.Length == 1 &&
+            placedMeshRenderers[0].enabled && placedSkinnedRenderers[0].enabled &&
+            placedMeshRenderers[0].receiveShadows &&
+            placedSkinnedRenderers[0].receiveShadows &&
+            placedMeshRenderers[0].shadowCastingMode ==
                 UnityEngine.Rendering.ShadowCastingMode.On &&
-            skinnedRenderer.shadowCastingMode ==
+            placedSkinnedRenderers[0].shadowCastingMode ==
                 UnityEngine.Rendering.ShadowCastingMode.On,
-            "Signal.Put did not enable/configure descendant MeshRenderer and SkinnedMeshRenderer nodes");
-        Assert(firstFilter.sharedMesh != null &&
-            skinnedRenderer.sharedMesh != null,
-            "signal hierarchy fixture lost its source meshes");
+            "Signal.Put did not enable/configure cloned descendant MeshRenderer and SkinnedMeshRenderer nodes");
+        Assert(placedFilters.Length == 1 &&
+            placedFilters[0].sharedMesh != null &&
+            placedSkinnedRenderers[0].sharedMesh != null &&
+            !firstRenderer.enabled && !skinnedRenderer.enabled,
+            "signal hierarchy instance lost its meshes or modified source template renderer states");
 
         UnityEngine.Object.Destroy(built);
     }
