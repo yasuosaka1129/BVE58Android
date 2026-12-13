@@ -180,6 +180,7 @@ namespace UnityEngine
     {
         public Vector3 position;
         public Vector3 localPosition;
+        public Vector3 localScale = new Vector3(1f, 1f, 1f);
         public Vector3 forward;
         public Quaternion rotation;
         public Quaternion localRotation;
@@ -502,18 +503,26 @@ namespace UnityEngine
 
     public struct Quaternion
     {
-        public static Quaternion identity { get { return new Quaternion(); } }
+        public float x, y, z, w;
+        public Quaternion(float x, float y, float z, float w)
+        {
+            this.x = x; this.y = y; this.z = z; this.w = w;
+        }
+        public static Quaternion identity
+        {
+            get { return new Quaternion(0f, 0f, 0f, 1f); }
+        }
         public static Quaternion Euler(float x, float y, float z)
         {
-            return new Quaternion();
+            return identity;
         }
         public static Quaternion operator *(Quaternion a, Quaternion b)
         {
-            return new Quaternion();
+            return identity;
         }
         public static Quaternion LookRotation(Vector3 forward, Vector3 upwards)
         {
-            return new Quaternion();
+            return identity;
         }
     }
 
