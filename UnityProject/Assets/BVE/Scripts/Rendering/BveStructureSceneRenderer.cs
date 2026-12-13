@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using BVE.Unity.Core;
 using BVE.Unity.Geometry;
 using BVE.Unity.Import;
@@ -15,6 +16,9 @@ namespace BVE.Unity.Rendering
     public sealed class BveStructureSceneRenderer : MonoBehaviour
     {
         private readonly List<GameObject> instances = new List<GameObject>();
+        private readonly Dictionary<string, GameObject> structureInstances =
+            new Dictionary<string, GameObject>(StringComparer.OrdinalIgnoreCase);
+        private readonly List<GameObject> signalInstances = new List<GameObject>();
         private readonly List<string> diagnostics = new List<string>();
         private sealed class SignalVisualSet
         {
@@ -30,6 +34,8 @@ namespace BVE.Unity.Rendering
 
         public IReadOnlyList<string> Diagnostics { get { return diagnostics; } }
         public int LoadedModelInstanceCount { get { return instances.Count; } }
+        public int LoadedStructureInstanceCount { get { return structureInstances.Count; } }
+        public int LoadedSignalModelInstanceCount { get { return signalInstances.Count; } }
 
         public void Build(BveRouteDocument route, BveTrackGeometry geometry,
             double fromMeters, double toMeters)
@@ -41,20 +47,25 @@ namespace BVE.Unity.Rendering
             IDictionary<string, BveTrackGeometry> trackGeometries,
             double fromMeters, double toMeters)
         {
-            ClearInstances();
             diagnostics.Clear();
 
             if (route == null || geometry == null)
             {
+                ClearInstances();
                 diagnostics.Add("Route document and track geometry are required.");
                 return;
             }
             if (toMeters < fromMeters)
             {
+                ClearInstances();
                 diagnostics.Add("Visible chainage range is invalid.");
                 return;
             }
 
+            // Signal models are small in number and depend on current block aspects;
+            // structure/repeater objects are retained and updated incrementally below.
+            ClearSignalInstances();
+            var visibleStructureIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var assets = new Dictionary<string, BveStructureAsset>(StringComparer.OrdinalIgnoreCase);
             foreach (BveStructureAsset asset in route.StructureAssets)
                 if (asset != null && !String.IsNullOrEmpty(asset.Key))
@@ -64,15 +75,17 @@ namespace BVE.Unity.Rendering
             {
                 if (placement.DistanceMeters < fromMeters || placement.DistanceMeters > toMeters)
                     continue;
-                AddPlacement(placement, assets, geometry, trackGeometries);
+                AddPlacement(placement, assets, geometry, trackGeometries, visibleStructureIds);
             }
 
             foreach (BveRepeaterSegment segment in route.RepeaterSegments)
             {
                 foreach (BveStructurePlacement placement in
                     BveStructureCommandBuilder.EnumerateRepeaterPlacements(segment, fromMeters, toMeters))
-                    AddPlacement(placement, assets, geometry, trackGeometries);
+                    AddPlacement(placement, assets, geometry, trackGeometries, visibleStructureIds);
             }
+
+            RemoveStaleStructureInstances(visibleStructureIds);
         }
 
         /// <summary>
@@ -83,6 +96,7 @@ namespace BVE.Unity.Rendering
             BveTrackGeometry mainGeometry, IDictionary<string, BveTrackGeometry> trackGeometries,
             double fromMeters, double toMeters)
         {
+            ClearSignalInstances();
             if (route == null || profile == null || mainGeometry == null)
             {
                 diagnostics.Add("Route, signal profile and main track geometry are required for signal preview.");
@@ -170,6 +184,7 @@ namespace BVE.Unity.Rendering
                     visual.AspectModels[aspectIndex] = aspectObject;
                     aspectObject.SetActive(aspectIndex == initialIndex);
                     instances.Add(aspectObject);
+                    signalInstances.Add(aspectObject);
 
                     string glareKey = placement.AspectDefinition.GetGlareStructureKey(aspectIndex);
                     if (!String.IsNullOrEmpty(glareKey))
@@ -191,6 +206,7 @@ namespace BVE.Unity.Rendering
                                 visual.GlareModels[aspectIndex] = glareObject;
                                 glareObject.SetActive(aspectIndex == initialIndex);
                                 instances.Add(glareObject);
+                                signalInstances.Add(glareObject);
                             }
                         }
                     }
@@ -257,19 +273,79 @@ namespace BVE.Unity.Rendering
         public void ClearInstances()
         {
             for (int i = 0; i < instances.Count; i++)
-            {
-                if (instances[i] == null) continue;
-                if (Application.isPlaying) Destroy(instances[i]);
-                else DestroyImmediate(instances[i]);
-            }
+                DestroySceneObject(instances[i]);
             instances.Clear();
+            structureInstances.Clear();
+            signalInstances.Clear();
             signalVisuals.Clear();
+        }
+
+        private void ClearSignalInstances()
+        {
+            for (int i = 0; i < signalInstances.Count; i++)
+            {
+                GameObject instance = signalInstances[i];
+                instances.Remove(instance);
+                DestroySceneObject(instance);
+            }
+            signalInstances.Clear();
+            signalVisuals.Clear();
+        }
+
+        private static void DestroySceneObject(GameObject instance)
+        {
+            if (instance == null) return;
+            if (Application.isPlaying) Destroy(instance);
+            else DestroyImmediate(instance);
+        }
+
+        private static string GetPlacementIdentity(BveStructurePlacement placement)
+        {
+            if (placement == null) return String.Empty;
+            return (placement.SourceFile ?? String.Empty) + "|" +
+                placement.SourceLine.ToString(CultureInfo.InvariantCulture) + "|" +
+                placement.DistanceMeters.ToString("R", CultureInfo.InvariantCulture) + "|" +
+                (placement.StructureKey ?? String.Empty) + "|" +
+                (placement.TrackKey ?? String.Empty) + "|" +
+                (placement.SecondTrackKey ?? String.Empty) + "|" +
+                placement.X.ToString("R", CultureInfo.InvariantCulture) + "|" +
+                placement.Y.ToString("R", CultureInfo.InvariantCulture) + "|" +
+                placement.RotationY.ToString("R", CultureInfo.InvariantCulture);
+        }
+
+        private void RemoveStaleStructureInstances(HashSet<string> visibleStructureIds)
+        {
+            var staleKeys = new List<string>();
+            foreach (KeyValuePair<string, GameObject> item in structureInstances)
+                if (!visibleStructureIds.Contains(item.Key) || item.Value == null)
+                    staleKeys.Add(item.Key);
+
+            for (int i = 0; i < staleKeys.Count; i++)
+            {
+                GameObject instance;
+                if (structureInstances.TryGetValue(staleKeys[i], out instance))
+                {
+                    instances.Remove(instance);
+                    DestroySceneObject(instance);
+                    structureInstances.Remove(staleKeys[i]);
+                }
+            }
         }
 
         private void AddPlacement(BveStructurePlacement placement,
             Dictionary<string, BveStructureAsset> assets, BveTrackGeometry mainGeometry,
-            IDictionary<string, BveTrackGeometry> trackGeometries)
+            IDictionary<string, BveTrackGeometry> trackGeometries,
+            HashSet<string> visibleStructureIds)
         {
+            string identity = GetPlacementIdentity(placement);
+            visibleStructureIds.Add(identity);
+            GameObject existing;
+            if (structureInstances.TryGetValue(identity, out existing))
+            {
+                if (existing != null) return;
+                structureInstances.Remove(identity);
+            }
+
             BveStructureAsset asset;
             if (!assets.TryGetValue(placement.StructureKey ?? "", out asset))
             {
@@ -362,6 +438,7 @@ namespace BVE.Unity.Rendering
                         placement.StructureKey);
             }
             instances.Add(instance);
+            structureInstances[identity] = instance;
         }
 
         private void OnDestroy()
