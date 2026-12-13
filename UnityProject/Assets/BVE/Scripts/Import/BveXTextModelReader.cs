@@ -101,44 +101,185 @@ namespace BVE.Unity.Import
             }
 
             List<Token> tokens = Tokenize(text, result.Diagnostics);
-            for (int i = 0; i < tokens.Count; i++)
-            {
-                if (!EqualsToken(tokens[i], "Mesh") ||
-                    (i > 0 && EqualsToken(tokens[i - 1], "template"))) continue;
-
-                int open = i + 1;
-                string meshName = "";
-                if (open < tokens.Count && tokens[open].Value != "{")
-                {
-                    meshName = tokens[open].Value;
-                    open++;
-                }
-                if (open >= tokens.Count || tokens[open].Value != "{") continue;
-
-                int close = FindMatchingBrace(tokens, open);
-                if (close < 0)
-                {
-                    result.Diagnostics.Add("Unclosed Mesh block near token " + i);
-                    break;
-                }
-
-                RawMesh raw;
-                if (TryReadMesh(tokens, open, close, meshName, out raw))
-                {
-                    BveXMeshData built = BuildUnityMesh(raw, result.Diagnostics);
-                    if (built != null) result.Meshes.Add(built);
-                }
-                else
-                {
-                    result.Diagnostics.Add("Could not decode Mesh block: " +
-                        (String.IsNullOrEmpty(meshName) ? "(unnamed)" : meshName));
-                }
-                i = close;
-            }
+            ReadScope(tokens, 0, tokens.Count, Matrix4x4.identity, result, 0);
 
             if (result.Meshes.Count == 0)
                 result.Diagnostics.Add("No supported Mesh objects were found in the text .x file.");
             return result;
+        }
+
+        // DirectX .x stores row-vector matrices in row-major text order, with
+        // translation in the fourth row. Transpose once into Unity's column-vector
+        // convention, then compose parent * local for nested Frame scopes.
+        private static void ReadScope(List<Token> tokens, int start, int limit,
+            Matrix4x4 parentTransform, BveXModelData result, int depth)
+        {
+            if (depth > 128)
+            {
+                result.Diagnostics.Add("Frame nesting limit exceeded; remaining X scope was skipped.");
+                return;
+            }
+
+            Matrix4x4 accumulatedTransform = parentTransform;
+
+            // Resolve this Frame's transform before visiting meshes so the file's
+            // placement of FrameTransformMatrix does not change mesh results.
+            for (int i = start; i < limit; i++)
+            {
+                if (EqualsToken(tokens[i], "FrameTransformMatrix") &&
+                    !(i > 0 && EqualsToken(tokens[i - 1], "template")))
+                {
+                    int open = FindBlockOpen(tokens, i, limit);
+                    int close = open >= 0 ? FindMatchingBrace(tokens, open) : -1;
+                    if (open >= 0 && close >= 0 && close < limit)
+                    {
+                        Matrix4x4 local;
+                        if (TryReadFrameTransform(tokens, open, close, out local))
+                            accumulatedTransform = parentTransform * local;
+                        else
+                            result.Diagnostics.Add("Invalid FrameTransformMatrix near token " + i +
+                                "; identity transform was used.");
+                        i = close;
+                        continue;
+                    }
+                }
+
+                // Skip an entire nested/unknown block while looking only at the
+                // immediate children of this scope.
+                if (tokens[i].Value == "{")
+                {
+                    int close = FindMatchingBrace(tokens, i);
+                    if (close > i && close < limit) i = close;
+                }
+            }
+
+            for (int i = start; i < limit; i++)
+            {
+                if (EqualsToken(tokens[i], "Frame") &&
+                    !(i > 0 && EqualsToken(tokens[i - 1], "template")))
+                {
+                    int open = FindBlockOpen(tokens, i, limit);
+                    int close = open >= 0 ? FindMatchingBrace(tokens, open) : -1;
+                    if (open >= 0 && close >= 0 && close < limit)
+                    {
+                        ReadScope(tokens, open + 1, close,
+                            accumulatedTransform, result, depth + 1);
+                        i = close;
+                        continue;
+                    }
+                    result.Diagnostics.Add("Unclosed Frame block near token " + i);
+                }
+                else if (EqualsToken(tokens[i], "Mesh") &&
+                    !(i > 0 && EqualsToken(tokens[i - 1], "template")))
+                {
+                    int open = FindBlockOpen(tokens, i, limit);
+                    int close = open >= 0 ? FindMatchingBrace(tokens, open) : -1;
+                    if (open >= 0 && close >= 0 && close < limit)
+                    {
+                        string meshName = open == i + 1 ? String.Empty : tokens[open - 1].Value;
+                        RawMesh raw;
+                        if (TryReadMesh(tokens, open, close, meshName, out raw))
+                        {
+                            BveXMeshData built = BuildUnityMesh(raw, result.Diagnostics);
+                            if (built != null)
+                            {
+                                ApplyFrameTransform(built, accumulatedTransform,
+                                    result.Diagnostics);
+                                result.Meshes.Add(built);
+                            }
+                        }
+                        else
+                        {
+                            result.Diagnostics.Add("Could not decode Mesh block: " +
+                                (String.IsNullOrEmpty(meshName) ? "(unnamed)" : meshName));
+                        }
+                        i = close;
+                        continue;
+                    }
+                    result.Diagnostics.Add("Unclosed Mesh block near token " + i);
+                }
+
+                if (tokens[i].Value == "{")
+                {
+                    int close = FindMatchingBrace(tokens, i);
+                    if (close > i && close < limit) i = close;
+                }
+            }
+        }
+
+        private static int FindBlockOpen(List<Token> tokens, int keywordIndex, int limit)
+        {
+            int open = keywordIndex + 1;
+            if (open < limit && tokens[open].Value != "{") open++;
+            return open < limit && tokens[open].Value == "{" ? open : -1;
+        }
+
+        private static bool TryReadFrameTransform(List<Token> tokens, int open,
+            int close, out Matrix4x4 unityMatrix)
+        {
+            unityMatrix = Matrix4x4.identity;
+            int cursor = open + 1;
+            var directXValues = new float[16];
+            for (int i = 0; i < directXValues.Length; i++)
+            {
+                double value;
+                if (!ReadDouble(tokens, ref cursor, close, out value) ||
+                    Double.IsNaN(value) || Double.IsInfinity(value) ||
+                    value > Single.MaxValue || value < -Single.MaxValue)
+                    return false;
+                directXValues[i] = (float)value;
+            }
+
+            var directXMatrix = Matrix4x4.zero;
+            for (int row = 0; row < 4; row++)
+                for (int column = 0; column < 4; column++)
+                    directXMatrix[row, column] = directXValues[row * 4 + column];
+
+            unityMatrix = directXMatrix.transpose;
+            return true;
+        }
+
+        private static void ApplyFrameTransform(BveXMeshData mesh,
+            Matrix4x4 transform, List<string> diagnostics)
+        {
+            if (mesh == null || mesh.Vertices == null) return;
+            if (transform == Matrix4x4.identity) return;
+
+            for (int i = 0; i < mesh.Vertices.Length; i++)
+                mesh.Vertices[i] = transform.MultiplyPoint3x4(mesh.Vertices[i]);
+
+            float determinant = transform.determinant;
+            if (mesh.Normals != null && mesh.Normals.Length == mesh.Vertices.Length)
+            {
+                if (Mathf.Abs(determinant) > 1e-8f)
+                {
+                    Matrix4x4 normalMatrix = transform.inverse.transpose;
+                    for (int i = 0; i < mesh.Normals.Length; i++)
+                        mesh.Normals[i] = normalMatrix.MultiplyVector(mesh.Normals[i]).normalized;
+                }
+                else
+                {
+                    mesh.Normals = new Vector3[0];
+                    diagnostics.Add("Mesh " + mesh.Name +
+                        " has a singular FrameTransformMatrix; normals will be recalculated.");
+                }
+            }
+
+            // A reflection reverses triangle orientation. Preserve the renderer's
+            // existing DirectX-to-Unity winding conversion after applying the matrix.
+            if (determinant < -1e-8f && mesh.SubmeshTriangles != null)
+            {
+                for (int submesh = 0; submesh < mesh.SubmeshTriangles.Length; submesh++)
+                {
+                    int[] triangles = mesh.SubmeshTriangles[submesh];
+                    for (int i = 0; i + 2 < triangles.Length; i += 3)
+                    {
+                        int swap = triangles[i + 1];
+                        triangles[i + 1] = triangles[i + 2];
+                        triangles[i + 2] = swap;
+                    }
+                }
+            }
         }
 
         private static bool TryReadMesh(List<Token> tokens, int open, int close,
