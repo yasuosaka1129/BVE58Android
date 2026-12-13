@@ -140,9 +140,19 @@ namespace BVE.Unity.Import
             if (String.IsNullOrWhiteSpace(name))
                 throw new ArgumentException("Encoding name is required.", nameof(name));
 
+            string normalizedName = name.Trim();
+            if (normalizedName.Equals("shift_jis", StringComparison.OrdinalIgnoreCase) ||
+                normalizedName.Equals("shift-jis", StringComparison.OrdinalIgnoreCase) ||
+                normalizedName.Equals("sjis", StringComparison.OrdinalIgnoreCase) ||
+                normalizedName.Equals("cp932", StringComparison.OrdinalIgnoreCase) ||
+                normalizedName.Equals("windows-31j", StringComparison.OrdinalIgnoreCase) ||
+                normalizedName.Equals("ms_kanji", StringComparison.OrdinalIgnoreCase) ||
+                normalizedName.Equals("x-sjis", StringComparison.OrdinalIgnoreCase))
+                return GetCp932();
+
             try
             {
-                return Encoding.GetEncoding(name);
+                return Encoding.GetEncoding(normalizedName);
             }
             catch (Exception firstError)
             {
@@ -155,8 +165,8 @@ namespace BVE.Unity.Import
                 {
                     // Some BVE add-ons use the underscore form from the file-format
                     // documentation (for example ISO_8859-1) instead of the IANA label.
-                    string normalized = name.Replace('_', '-');
-                    if (!String.Equals(normalized, name, StringComparison.Ordinal))
+                    string normalized = normalizedName.Replace('_', '-');
+                    if (!String.Equals(normalized, normalizedName, StringComparison.Ordinal))
                     {
                         try { return Encoding.GetEncoding(normalized); }
                         catch { }
