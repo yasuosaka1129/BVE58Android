@@ -18,9 +18,10 @@ public sealed class BveVehicleConsistModelAssetSet
 }
 
 /// <summary>
-/// Loads text/binary vehicle .x files and referenced PNG/JPEG/BMP/DDS textures
-/// from the selected Scenarios tree. Alpha-channel metadata is retained for
-/// material construction. All references are constrained to that tree.
+/// Loads text/binary vehicle .x files and referenced PNG/JPEG/BMP/TGA/DDS textures
+/// from the selected Scenarios tree. Decoded alpha metadata is retained per
+/// shared texture so opaque images are not needlessly rendered as transparent.
+/// All references are constrained to that tree.
 /// </summary>
 public static class BveVehicleConsistModelAssetLoader
 {
@@ -137,6 +138,8 @@ public static class BveVehicleConsistModelAssetLoader
         var result = new BveVehicleConsistModelAssetSet();
         var textureCache = new Dictionary<string, Texture2D>(
             StringComparer.OrdinalIgnoreCase);
+        var textureTransparencyCache = new Dictionary<string, bool>(
+            StringComparer.OrdinalIgnoreCase);
         var parsedModelCache = new Dictionary<string, BveXModel>(
             StringComparer.OrdinalIgnoreCase);
         var loadedModels = new BveXModel[scenarioRelativeModelPaths.Length];
@@ -241,9 +244,10 @@ public static class BveVehicleConsistModelAssetLoader
                         !string.Equals(extension, ".jpg", StringComparison.OrdinalIgnoreCase) &&
                         !string.Equals(extension, ".jpeg", StringComparison.OrdinalIgnoreCase) &&
                         !string.Equals(extension, ".bmp", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(extension, ".tga", StringComparison.OrdinalIgnoreCase) &&
                         !string.Equals(extension, ".dds", StringComparison.OrdinalIgnoreCase))
                     {
-                        diagnostics.Add("未対応の車両テクスチャ形式です（PNG/JPEG/BMP/DDS）: " +
+                        diagnostics.Add("未対応の車両テクスチャ形式です（PNG/JPEG/BMP/TGA/DDS）: " +
                             resolved.ResolvedPath);
                         continue;
                     }
@@ -283,12 +287,22 @@ public static class BveVehicleConsistModelAssetLoader
                         material.TextureHasTransparency =
                             material.TextureHasTransparency || decodedTransparency;
                         textureCache.Add(resolved.ResolvedPath, texture);
+                        textureTransparencyCache.Add(
+                            resolved.ResolvedPath, decodedTransparency);
                         result.OwnedTextures.Add(texture);
                     }
-                    material.TextureHasTransparency =
-                        material.TextureHasTransparency ||
-                        BveXUnityTextureLoader.MayContainTransparency(
-                            resolved.ResolvedPath);
+                    else
+                    {
+                        // Multiple model materials can share one decoded image.
+                        // Reuse the decoder's exact alpha result instead of
+                        // treating every PNG/TGA/DDS file as transparent merely
+                        // because its format is capable of carrying alpha.
+                        bool cachedTransparency;
+                        if (textureTransparencyCache.TryGetValue(
+                            resolved.ResolvedPath, out cachedTransparency))
+                            material.TextureHasTransparency =
+                                material.TextureHasTransparency || cachedTransparency;
+                    }
                     result.Textures[material] = texture;
                 }
             }

@@ -9227,6 +9227,64 @@ internal static class Program
                 previousTexturePipeline;
         }
         BveVehicleConsistModelAssetLoader.DestroyTextures(textureAssets.OwnedTextures);
+
+        // Vehicle model imports must accept the same TGA format as the shared
+        // .x texture decoder and preserve measured alpha, not an extension hint.
+        string tgaModelText = texturedModelText.Replace("body.png", "body.tga");
+        var alphaTgaTree = new InMemoryScenarioTree();
+        alphaTgaTree.Add("Vehicles/car.x", tgaModelText);
+        alphaTgaTree.AddBytes("Vehicles/body.tga", CreateTgaFixture(
+            2, 1, 1, 32, 8, new byte[] { 0, 0, 255, 128 }));
+        BveVehicleConsistModelAssetSet alphaTgaAssets;
+        List<string> alphaTgaDiagnostics;
+        Assert(BveVehicleConsistModelAssetLoader.TryLoad(
+                alphaTgaTree, new[] { "Vehicles/car.x" },
+                out alphaTgaAssets, out alphaTgaDiagnostics) &&
+            alphaTgaAssets.Textures.Count == 1 &&
+            alphaTgaAssets.OwnedTextures.Count == 1 &&
+            alphaTgaAssets.Models[0].Meshes[0].Materials[0].TextureHasTransparency,
+            "vehicle asset loader rejected a valid alpha TGA texture or lost its decoded alpha: " +
+            string.Join(" | ", alphaTgaDiagnostics.ToArray()));
+        List<UnityEngine.Material> alphaTgaMaterials;
+        List<string> alphaTgaMaterialDiagnostics;
+        Assert(BveXUnityMaterialBuilder.TryBuild(
+                alphaTgaAssets.Models[0].Meshes[0], alphaTgaAssets.Textures,
+                out alphaTgaMaterials, out alphaTgaMaterialDiagnostics) &&
+            alphaTgaMaterials.Count == 1 &&
+            alphaTgaMaterials[0].renderQueue == 3000 &&
+            alphaTgaMaterials[0].GetTag("RenderType", false, "") == "Transparent",
+            "vehicle alpha TGA material did not use transparent blending");
+        for (int i = 0; i < alphaTgaMaterials.Count; i++)
+            UnityEngine.Object.Destroy(alphaTgaMaterials[i]);
+        BveVehicleConsistModelAssetLoader.DestroyTextures(
+            alphaTgaAssets.OwnedTextures);
+
+        var opaqueTgaTree = new InMemoryScenarioTree();
+        opaqueTgaTree.Add("Vehicles/car.x", tgaModelText);
+        opaqueTgaTree.AddBytes("Vehicles/body.tga", CreateTgaFixture(
+            2, 1, 1, 32, 8, new byte[] { 0, 0, 255, 255 }));
+        BveVehicleConsistModelAssetSet opaqueTgaAssets;
+        List<string> opaqueTgaDiagnostics;
+        Assert(BveVehicleConsistModelAssetLoader.TryLoad(
+                opaqueTgaTree, new[] { "Vehicles/car.x" },
+                out opaqueTgaAssets, out opaqueTgaDiagnostics) &&
+            opaqueTgaAssets.Textures.Count == 1 &&
+            !opaqueTgaAssets.Models[0].Meshes[0].Materials[0].TextureHasTransparency,
+            "opaque vehicle TGA was treated as transparent based only on its extension");
+        List<UnityEngine.Material> opaqueTgaMaterials;
+        List<string> opaqueTgaMaterialDiagnostics;
+        Assert(BveXUnityMaterialBuilder.TryBuild(
+                opaqueTgaAssets.Models[0].Meshes[0], opaqueTgaAssets.Textures,
+                out opaqueTgaMaterials, out opaqueTgaMaterialDiagnostics) &&
+            opaqueTgaMaterials.Count == 1 &&
+            opaqueTgaMaterials[0].renderQueue != 3000 &&
+            opaqueTgaMaterials[0].GetTag("RenderType", false, "") != "Transparent",
+            "opaque vehicle TGA unnecessarily enabled transparent blending");
+        for (int i = 0; i < opaqueTgaMaterials.Count; i++)
+            UnityEngine.Object.Destroy(opaqueTgaMaterials[i]);
+        BveVehicleConsistModelAssetLoader.DestroyTextures(
+            opaqueTgaAssets.OwnedTextures);
+
         var texturedVisual = new BveVehicleConsistVisualRuntime();
         Assert(texturedVisual.ConfigureFromScenarioTree(controller, texturedTree,
             new[] { "Vehicles/car.x", "Vehicles/car.x", "Vehicles/car.x" },
