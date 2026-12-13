@@ -183,6 +183,8 @@ namespace BVE.Unity.Rendering
 
             if (material.HasProperty("_Surface"))
                 material.SetFloat("_Surface", transparent ? 1f : 0f); // URP Lit
+            if (material.HasProperty("_Mode"))
+                material.SetFloat("_Mode", transparent ? 3f : 0f); // Built-in Standard
             if (material.HasProperty("_Blend"))
                 material.SetFloat("_Blend", 0f); // Alpha blend
             if (material.HasProperty("_ZWrite"))
@@ -196,6 +198,7 @@ namespace BVE.Unity.Rendering
             if (material.HasProperty("_AlphaClip"))
                 material.SetFloat("_AlphaClip", 0f);
 
+            material.SetOverrideTag("RenderType", transparent ? "Transparent" : "");
             if (transparent)
             {
                 material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
