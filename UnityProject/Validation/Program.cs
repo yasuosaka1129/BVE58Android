@@ -8724,14 +8724,32 @@ internal static class Program
             firstCarAnimation.IsPlaying,
             "consist visual could not start a named car .x AnimationSet: " + diagnostic);
         UnityEngine.Transform animatedWheelTransform;
+        UnityEngine.Transform secondCarWheelTransform;
         Assert(firstCarAnimation.TryGetFrameTransform(
             "CarRoot/Wheel", out animatedWheelTransform) &&
-            Math.Abs(animatedWheelTransform.localPosition.x) < 0.001,
-            "vehicle animation Frame path did not resolve to its Unity Transform");
+            secondCarAnimation.TryGetFrameTransform(
+            "CarRoot/Wheel", out secondCarWheelTransform) &&
+            Math.Abs(animatedWheelTransform.localPosition.x) < 0.001 &&
+            Math.Abs(secondCarWheelTransform.localPosition.x) < 0.001,
+            "vehicle animation Frame path did not resolve to independent Unity Transforms");
         Assert(firstCarAnimation.Advance(0.5, out diagnostic) &&
             firstCarAnimation.IsPlaying &&
-            Math.Abs(animatedWheelTransform.localPosition.x - 0.5) < 0.001,
-            "loaded vehicle .x animation did not advance its Wheel Frame to the interpolated position: " +
+            Math.Abs(animatedWheelTransform.localPosition.x - 0.5) < 0.001 &&
+            Math.Abs(secondCarWheelTransform.localPosition.x) < 0.001,
+            "loaded vehicle .x animation did not interpolate its Wheel Frame independently: " +
+            diagnostic);
+        Assert(firstCarAnimation.Advance(0.5, out diagnostic) &&
+            !firstCarAnimation.IsPlaying &&
+            Math.Abs(animatedWheelTransform.localPosition.x - 1.0) < 0.001,
+            "non-looping vehicle .x animation did not clamp at its final key and stop: " +
+            diagnostic);
+        Assert(animatedVisual.TryPlayCarAnimationSet(
+            0, "WheelTravel", true, out diagnostic) &&
+            firstCarAnimation.IsPlaying &&
+            firstCarAnimation.Advance(1.25, out diagnostic) &&
+            firstCarAnimation.IsPlaying &&
+            Math.Abs(animatedWheelTransform.localPosition.x - 0.25) < 0.001,
+            "looping vehicle .x animation did not wrap to the expected interpolated tick: " +
             diagnostic);
         Assert(animatedVisual.TryStopCarAnimation(0, out diagnostic) &&
             !firstCarAnimation.IsPlaying,
