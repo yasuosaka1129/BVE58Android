@@ -197,8 +197,10 @@ namespace BVE.Unity.Rendering
                     int b = previousRing + next;
                     int c = currentRing + p;
                     int d = currentRing + next;
-                    triangles.Add(a); triangles.Add(c); triangles.Add(b);
-                    triangles.Add(b); triangles.Add(c); triangles.Add(d);
+                    // Profile points are wound counter-clockwise in the X/Y plane.
+                    // This ordering points each longitudinal face outwards.
+                    triangles.Add(a); triangles.Add(b); triangles.Add(c);
+                    triangles.Add(b); triangles.Add(d); triangles.Add(c);
                 }
             }
 
