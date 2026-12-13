@@ -76,6 +76,104 @@ namespace BVE.Unity.Import
             public List<BveXMaterialData> Materials = new List<BveXMaterialData>();
         }
 
+        private sealed class ModelCacheEntry
+        {
+            public BveXModelData Model;
+            public long FileLength;
+            public long LastWriteTicks;
+            public long LastUse;
+            public long VertexCount;
+        }
+
+        // Structure repeaters often instantiate the same rail, sleeper, pole and
+        // platform model hundreds of times. Cache parsed CPU-side .x data, not Unity
+        // Mesh objects, so each instance can still be independently deformed.
+        private static readonly Dictionary<string, ModelCacheEntry> ModelCache =
+            new Dictionary<string, ModelCacheEntry>(StringComparer.OrdinalIgnoreCase);
+        private static long modelCacheClock;
+        private static long modelCacheVertexCount;
+        private const int MaximumCachedModels = 96;
+        private const long MaximumCachedVertices = 350000;
+
+        public static BveXModelData LoadCached(string path)
+        {
+            string fullPath;
+            long fileLength;
+            long lastWriteTicks;
+            try
+            {
+                fullPath = Path.GetFullPath(path);
+                var info = new FileInfo(fullPath);
+                if (!info.Exists) return Load(path);
+                fileLength = info.Length;
+                lastWriteTicks = info.LastWriteTimeUtc.Ticks;
+            }
+            catch
+            {
+                return Load(path);
+            }
+
+            ModelCacheEntry cached;
+            if (ModelCache.TryGetValue(fullPath, out cached) &&
+                cached.FileLength == fileLength &&
+                cached.LastWriteTicks == lastWriteTicks)
+            {
+                cached.LastUse = ++modelCacheClock;
+                return cached.Model;
+            }
+
+            BveXModelData loaded = Load(fullPath);
+            if (loaded == null || loaded.Meshes.Count == 0) return loaded;
+
+            long vertices = 0;
+            for (int i = 0; i < loaded.Meshes.Count; i++)
+                if (loaded.Meshes[i] != null && loaded.Meshes[i].Vertices != null)
+                    vertices += loaded.Meshes[i].Vertices.LongLength;
+
+            // A single unusually large asset is still loadable, but is not retained
+            // in the shared cache where it could evict the rest of a route's models.
+            if (vertices <= 0 || vertices > MaximumCachedVertices) return loaded;
+
+            if (ModelCache.TryGetValue(fullPath, out cached))
+            {
+                modelCacheVertexCount -= cached.VertexCount;
+                ModelCache.Remove(fullPath);
+            }
+
+            ModelCache[fullPath] = new ModelCacheEntry {
+                Model = loaded,
+                FileLength = fileLength,
+                LastWriteTicks = lastWriteTicks,
+                LastUse = ++modelCacheClock,
+                VertexCount = vertices
+            };
+            modelCacheVertexCount += vertices;
+            TrimModelCache();
+            return loaded;
+        }
+
+        private static void TrimModelCache()
+        {
+            while (ModelCache.Count > MaximumCachedModels ||
+                modelCacheVertexCount > MaximumCachedVertices)
+            {
+                string oldestPath = null;
+                long oldestUse = Int64.MaxValue;
+                foreach (KeyValuePair<string, ModelCacheEntry> item in ModelCache)
+                {
+                    if (item.Value.LastUse < oldestUse)
+                    {
+                        oldestUse = item.Value.LastUse;
+                        oldestPath = item.Key;
+                    }
+                }
+                if (oldestPath == null) break;
+                ModelCacheEntry removed = ModelCache[oldestPath];
+                modelCacheVertexCount -= removed.VertexCount;
+                ModelCache.Remove(oldestPath);
+            }
+        }
+
         public static BveXModelData Load(string path)
         {
             var result = new BveXModelData { SourcePath = path };
