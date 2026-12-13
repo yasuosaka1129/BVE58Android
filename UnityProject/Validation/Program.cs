@@ -3047,7 +3047,7 @@ internal static class Program
             "MSZIP-compressed binary bzip .x was not imported");
 
         string compressedTextSource =
-            "xof 0303txt 0032\\n" + new string(' ', 40000) +
+            "xof 0303txt 0032\n" + new string(' ', 40000) +
             "Mesh CompressedText { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
             "1; 3; 0,1,2;; }";
         BveXModel tzipModel = BveXModelParser.Parse(
@@ -3407,9 +3407,9 @@ internal static class Program
             "Mesh SkinnedPart { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
             "1; 3; 0,1,2;; " +
             "XSkinMeshHeader { 2; 2; 2; } " +
-            "SkinWeights { \\"RootBone\\"; 2; 0,2; 0.25,1.0; " +
+            "SkinWeights { \"RootBone\"; 2; 0,2; 0.25,1.0; " +
             "1,0,0,0, 0,1,0,0, 0,0,1,0, 2,0,0,1;; } " +
-            "SkinWeights { \\"SecondBone\\"; 1; 0; 0.75; " +
+            "SkinWeights { \"SecondBone\"; 1; 0; 0.75; " +
             "1,0,0,0, 0,1,0,0, 0,0,1,0, -3,0,0,1;; } } } } " +
             "Frame SecondBone { " +
             "FrameTransformMatrix { " +
