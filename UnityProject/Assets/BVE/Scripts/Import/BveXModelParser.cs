@@ -271,6 +271,142 @@ public static class BveXAnimationTransformBuilder
         return true;
     }
 
+    /// <summary>
+    /// Builds a sampled frame-local matrix while preserving bind-pose channels
+    /// that are absent from the AnimationSet. DirectX FrameTransformMatrix
+    /// values use row-vector convention and must be affine TRS when only some
+    /// channels are animated.
+    /// </summary>
+    public static bool TryBuildDirectXMatrix(
+        BveXAnimationFramePose pose,
+        float[] bindLocalTransform,
+        out float[] matrix)
+    {
+        matrix = null;
+        if (!IsFiniteMatrix(bindLocalTransform)) return false;
+        if (pose == null)
+        {
+            matrix = (float[])bindLocalTransform.Clone();
+            return true;
+        }
+        if (pose.Matrix != null)
+            return TryBuildDirectXMatrix(pose, out matrix);
+
+        float[] bindScale, bindRotation, bindPosition;
+        if (!TryDecomposeDirectXMatrix(
+            bindLocalTransform, out bindScale, out bindRotation, out bindPosition))
+            return false;
+
+        var mergedPose = new BveXAnimationFramePose
+        {
+            FramePath = pose.FramePath,
+            Scale = pose.Scale ?? bindScale,
+            Rotation = pose.Rotation ?? bindRotation,
+            Position = pose.Position ?? bindPosition
+        };
+        return TryBuildDirectXMatrix(mergedPose, out matrix);
+    }
+
+    private static bool TryDecomposeDirectXMatrix(
+        float[] matrix,
+        out float[] scale,
+        out float[] rotation,
+        out float[] position)
+    {
+        scale = null;
+        rotation = null;
+        position = null;
+        if (!IsFiniteMatrix(matrix) ||
+            Math.Abs(matrix[3]) > 1e-5f ||
+            Math.Abs(matrix[7]) > 1e-5f ||
+            Math.Abs(matrix[11]) > 1e-5f ||
+            Math.Abs(matrix[15] - 1f) > 1e-5f)
+            return false;
+
+        double sx = Math.Sqrt((double)matrix[0] * matrix[0] +
+            (double)matrix[1] * matrix[1] + (double)matrix[2] * matrix[2]);
+        double sy = Math.Sqrt((double)matrix[4] * matrix[4] +
+            (double)matrix[5] * matrix[5] + (double)matrix[6] * matrix[6]);
+        double sz = Math.Sqrt((double)matrix[8] * matrix[8] +
+            (double)matrix[9] * matrix[9] + (double)matrix[10] * matrix[10]);
+        if (!IsFinite(sx) || !IsFinite(sy) || !IsFinite(sz) ||
+            sx < 1e-10 || sy < 1e-10 || sz < 1e-10)
+            return false;
+
+        double r00 = matrix[0] / sx, r01 = matrix[1] / sx, r02 = matrix[2] / sx;
+        double r10 = matrix[4] / sy, r11 = matrix[5] / sy, r12 = matrix[6] / sy;
+        double r20 = matrix[8] / sz, r21 = matrix[9] / sz, r22 = matrix[10] / sz;
+        double dot01 = r00 * r10 + r01 * r11 + r02 * r12;
+        double dot02 = r00 * r20 + r01 * r21 + r02 * r22;
+        double dot12 = r10 * r20 + r11 * r21 + r12 * r22;
+        if (Math.Abs(dot01) > 1e-4 || Math.Abs(dot02) > 1e-4 ||
+            Math.Abs(dot12) > 1e-4)
+            return false;
+
+        double determinant =
+            r00 * (r11 * r22 - r12 * r21) -
+            r01 * (r10 * r22 - r12 * r20) +
+            r02 * (r10 * r21 - r11 * r20);
+        if (!IsFinite(determinant) || Math.Abs(Math.Abs(determinant) - 1.0) > 1e-4)
+            return false;
+        if (determinant < 0.0)
+        {
+            sx = -sx;
+            r00 = -r00; r01 = -r01; r02 = -r02;
+        }
+
+        // Quaternion extraction uses the conventional column-vector rotation
+        // matrix, which is the transpose of the DirectX row-vector matrix.
+        double c00 = r00, c01 = r10, c02 = r20;
+        double c10 = r01, c11 = r11, c12 = r21;
+        double c20 = r02, c21 = r12, c22 = r22;
+        double x, y, z, w;
+        double trace = c00 + c11 + c22;
+        if (trace > 0.0)
+        {
+            double s = Math.Sqrt(trace + 1.0) * 2.0;
+            if (s < 1e-12) return false;
+            w = 0.25 * s;
+            x = (c21 - c12) / s;
+            y = (c02 - c20) / s;
+            z = (c10 - c01) / s;
+        }
+        else if (c00 > c11 && c00 > c22)
+        {
+            double s = Math.Sqrt(Math.Max(0.0, 1.0 + c00 - c11 - c22)) * 2.0;
+            if (s < 1e-12) return false;
+            w = (c21 - c12) / s;
+            x = 0.25 * s;
+            y = (c01 + c10) / s;
+            z = (c02 + c20) / s;
+        }
+        else if (c11 > c22)
+        {
+            double s = Math.Sqrt(Math.Max(0.0, 1.0 + c11 - c00 - c22)) * 2.0;
+            if (s < 1e-12) return false;
+            w = (c02 - c20) / s;
+            x = (c01 + c10) / s;
+            y = 0.25 * s;
+            z = (c12 + c21) / s;
+        }
+        else
+        {
+            double s = Math.Sqrt(Math.Max(0.0, 1.0 + c22 - c00 - c11)) * 2.0;
+            if (s < 1e-12) return false;
+            w = (c10 - c01) / s;
+            x = (c02 + c20) / s;
+            y = (c12 + c21) / s;
+            z = 0.25 * s;
+        }
+        double qLength = Math.Sqrt(x*x + y*y + z*z + w*w);
+        if (!IsFinite(qLength) || qLength < 1e-12) return false;
+        scale = new[] { (float)sx, (float)sy, (float)sz };
+        rotation = new[] { (float)(x/qLength), (float)(y/qLength),
+            (float)(z/qLength), (float)(w/qLength) };
+        position = new[] { matrix[12], matrix[13], matrix[14] };
+        return true;
+    }
+
     private static float[] Identity()
     {
         return new[] { 1f,0f,0f,0f, 0f,1f,0f,0f,
@@ -339,6 +475,163 @@ public static class BveXAnimationPoseSampler
         return true;
     }
 }
+[Serializable]
+public sealed class BveXAnimationFrameTransform
+{
+    public string FramePath;
+    public string ParentFramePath;
+    public float[] LocalTransform;
+    public float[] WorldTransform;
+}
+
+/// <summary>
+/// Evaluates a complete animation pose through the DirectX Frame hierarchy.
+/// Unanimated frames retain their bind transforms; partial S/R/T tracks keep
+/// the corresponding unanimated bind-pose channels.
+/// </summary>
+public static class BveXAnimationHierarchySampler
+{
+    public static bool TrySample(
+        BveXModel model,
+        BveXAnimationSet animationSet,
+        double time,
+        out List<BveXAnimationFrameTransform> transforms,
+        out string diagnostic)
+    {
+        transforms = new List<BveXAnimationFrameTransform>();
+        diagnostic = string.Empty;
+        if (model == null || model.Frames == null || model.Frames.Count == 0)
+        {
+            diagnostic = "XモデルにFrame階層がありません。";
+            return false;
+        }
+
+        List<BveXAnimationFramePose> poses;
+        if (!BveXAnimationPoseSampler.TrySample(
+            animationSet, time, out poses, out diagnostic))
+            return false;
+
+        var posesByPath = new Dictionary<string, BveXAnimationFramePose>(
+            StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < poses.Count; i++)
+        {
+            BveXAnimationFramePose pose = poses[i];
+            if (pose == null || string.IsNullOrEmpty(pose.FramePath) ||
+                posesByPath.ContainsKey(pose.FramePath))
+            {
+                diagnostic = "AnimationSetに空または重複したFrameパスがあります。";
+                return false;
+            }
+            posesByPath.Add(pose.FramePath, pose);
+        }
+
+        var byPath = new Dictionary<string, BveXAnimationFrameTransform>(
+            StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < model.Frames.Count; i++)
+        {
+            BveXFrame frame = model.Frames[i];
+            if (frame == null || string.IsNullOrEmpty(frame.Name))
+            {
+                diagnostic = "Frame階層に名前のないFrameがあります。";
+                transforms.Clear();
+                return false;
+            }
+            string framePath = string.IsNullOrEmpty(frame.ParentName)
+                ? frame.Name : frame.ParentName + "/" + frame.Name;
+            if (byPath.ContainsKey(framePath))
+            {
+                diagnostic = "Frameパスが重複しています: " + framePath;
+                transforms.Clear();
+                return false;
+            }
+
+            BveXAnimationFramePose pose;
+            posesByPath.TryGetValue(framePath, out pose);
+            float[] local;
+            if (!BveXAnimationTransformBuilder.TryBuildDirectXMatrix(
+                pose, frame.LocalTransform, out local))
+            {
+                diagnostic = "Frame '" + framePath +
+                    "' のbind poseまたはAnimationKey変換を合成できません。";
+                transforms.Clear();
+                return false;
+            }
+
+            float[] parentWorld = null;
+            if (!string.IsNullOrEmpty(frame.ParentName))
+            {
+                BveXAnimationFrameTransform parent;
+                if (!byPath.TryGetValue(frame.ParentName, out parent))
+                {
+                    diagnostic = "Frame '" + framePath +
+                        "' の親Frameが先行して定義されていません: " +
+                        frame.ParentName;
+                    transforms.Clear();
+                    return false;
+                }
+                parentWorld = parent.WorldTransform;
+            }
+
+            float[] world = parentWorld == null
+                ? (float[])local.Clone()
+                : MultiplyDirectXMatrices(local, parentWorld);
+            if (!IsFiniteMatrix(world))
+            {
+                diagnostic = "Frame '" + framePath +
+                    "' のworld transformが有限範囲を超えました。";
+                transforms.Clear();
+                return false;
+            }
+
+            var sampled = new BveXAnimationFrameTransform
+            {
+                FramePath = framePath,
+                ParentFramePath = frame.ParentName ?? string.Empty,
+                LocalTransform = local,
+                WorldTransform = world
+            };
+            transforms.Add(sampled);
+            byPath.Add(framePath, sampled);
+        }
+
+        foreach (KeyValuePair<string, BveXAnimationFramePose> pair in posesByPath)
+        {
+            if (!byPath.ContainsKey(pair.Key))
+            {
+                diagnostic = "AnimationSetが参照するFrameがモデル階層にありません: " +
+                    pair.Key;
+                transforms.Clear();
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static float[] MultiplyDirectXMatrices(float[] left, float[] right)
+    {
+        var result = new float[16];
+        for (int row = 0; row < 4; row++)
+            for (int column = 0; column < 4; column++)
+            {
+                double value = 0.0;
+                for (int k = 0; k < 4; k++)
+                    value += (double)left[row * 4 + k] *
+                        right[k * 4 + column];
+                result[row * 4 + column] = (float)value;
+            }
+        return result;
+    }
+
+    private static bool IsFiniteMatrix(float[] values)
+    {
+        if (values == null || values.Length != 16) return false;
+        for (int i = 0; i < values.Length; i++)
+            if (float.IsNaN(values[i]) || float.IsInfinity(values[i]))
+                return false;
+        return true;
+    }
+}
+
 public static class BveXModelParser
 {
     private const int MaxTokens = 2000000;
