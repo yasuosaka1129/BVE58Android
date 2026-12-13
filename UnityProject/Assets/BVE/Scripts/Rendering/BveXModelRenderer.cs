@@ -154,27 +154,61 @@ namespace BVE.Unity.Rendering
             }
             if (shader == null) return null;
             var material = new Material(shader);
-            if (source != null)
+            Color diffuse = source != null ? source.Diffuse : Color.white;
+            material.color = diffuse;
+            material.name = source != null && !String.IsNullOrEmpty(source.Name)
+                ? source.Name : "BVE X Default";
+
+            if (source != null && !String.IsNullOrEmpty(source.TextureFile))
             {
-                material.color = source.Diffuse;
-                material.name = source.Name;
-                if (!String.IsNullOrEmpty(source.TextureFile))
+                Texture2D texture = LoadReferencedTexture(modelDirectory, source.TextureFile);
+                if (texture != null)
                 {
-                    Texture2D texture = LoadReferencedTexture(modelDirectory, source.TextureFile);
-                    if (texture != null)
-                    {
-                        material.mainTexture = texture;
-                        if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", texture);
-                        if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", texture);
-                    }
+                    material.mainTexture = texture;
+                    if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", texture);
+                    if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", texture);
                 }
+            }
+
+            // DirectX .x Material stores opacity in the fourth diffuse component.
+            // Configure both URP and the Built-in Standard shader explicitly; setting
+            // Color.a alone does not enable alpha blending in either shader.
+            ConfigureMaterialAlphaMode(material, diffuse.a < 0.999f);
+            return material;
+        }
+
+        private static void ConfigureMaterialAlphaMode(Material material, bool transparent)
+        {
+            if (material == null) return;
+
+            if (material.HasProperty("_Surface"))
+                material.SetFloat("_Surface", transparent ? 1f : 0f); // URP Lit
+            if (material.HasProperty("_Blend"))
+                material.SetFloat("_Blend", 0f); // Alpha blend
+            if (material.HasProperty("_ZWrite"))
+                material.SetFloat("_ZWrite", transparent ? 0f : 1f);
+            if (material.HasProperty("_SrcBlend"))
+                material.SetInt("_SrcBlend", (int)(transparent
+                    ? BlendMode.SrcAlpha : BlendMode.One));
+            if (material.HasProperty("_DstBlend"))
+                material.SetInt("_DstBlend", (int)(transparent
+                    ? BlendMode.OneMinusSrcAlpha : BlendMode.Zero));
+            if (material.HasProperty("_AlphaClip"))
+                material.SetFloat("_AlphaClip", 0f);
+
+            if (transparent)
+            {
+                material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                material.DisableKeyword("_ALPHATEST_ON");
+                material.EnableKeyword("_ALPHABLEND_ON");
+                material.renderQueue = (int)RenderQueue.Transparent;
             }
             else
             {
-                material.color = Color.white;
-                material.name = "BVE X Default";
+                material.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                material.DisableKeyword("_ALPHABLEND_ON");
+                material.renderQueue = (int)RenderQueue.Geometry;
             }
-            return material;
         }
 
 
