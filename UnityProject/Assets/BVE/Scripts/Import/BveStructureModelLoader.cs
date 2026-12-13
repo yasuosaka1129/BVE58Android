@@ -812,7 +812,33 @@ public static class BveStructureModelLoader
                     }
 
                     if (preserveFrameHierarchy && createdAnyMesh)
+                    {
+                        // Keep the imported Frame nodes identity-based because
+                        // parsed mesh vertices already contain bind-world
+                        // transforms. The runtime applies per-frame deltas.
+                        if (parsed.AnimationSets != null &&
+                            parsed.AnimationSets.Count > 0)
+                        {
+                            var animationBindings =
+                                new Dictionary<string, Transform>(
+                                    StringComparer.OrdinalIgnoreCase);
+                            foreach (KeyValuePair<string, GameObject> framePair
+                                in frameObjects)
+                                animationBindings[framePair.Key] =
+                                    framePair.Value.transform;
+
+                            BveXAnimationRuntime animationRuntime =
+                                modelRoot.AddComponent<BveXAnimationRuntime>();
+                            string animationDiagnostic;
+                            if (!animationRuntime.Initialize(
+                                parsed, animationBindings,
+                                out animationDiagnostic))
+                                result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                                    ") の .x AnimationSet を初期化できません: " +
+                                    animationDiagnostic);
+                        }
                         instances.Add(modelRoot);
+                    }
                     else if (preserveFrameHierarchy)
                         UnityEngine.Object.Destroy(modelRoot);
 
