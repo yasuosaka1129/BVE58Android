@@ -46,6 +46,21 @@ namespace BVE.Unity.Rendering
         private readonly List<Vector3> sleeperVertices = new List<Vector3>();
         private readonly List<int> sleeperTriangles = new List<int>();
 
+        public int GeneratedTrackVertexCount
+        {
+            get { return runtimeTrackMesh != null ? runtimeTrackMesh.vertexCount : 0; }
+        }
+
+        public int GeneratedSleeperVertexCount
+        {
+            get { return runtimeSleeperMesh != null ? runtimeSleeperMesh.vertexCount : 0; }
+        }
+
+        public Bounds GeneratedTrackBounds
+        {
+            get { return runtimeTrackMesh != null ? runtimeTrackMesh.bounds : new Bounds(); }
+        }
+
         private void Awake()
         {
             meshFilter = GetComponent<MeshFilter>();
