@@ -145,23 +145,86 @@ namespace BVE.Unity.Rendering
         private void AddRail(List<BveTrackGeometry.TrackSample> samples, float side,
             List<Vector3> vertices, List<int> triangles, List<Vector2> uv)
         {
+            // A compact 12-point rail section: wide foot, narrow web and raised head.
+            // Dimensions remain configurable through the existing rail width/height fields.
+            float footHalfWidth = Mathf.Max(railWidthMeters * 1.0f, 0.035f);
+            float webHalfWidth = Mathf.Max(railWidthMeters * 0.11f, 0.006f);
+            float headHalfWidth = Mathf.Max(railWidthMeters * 0.42f, 0.02f);
+            float totalHeight = Mathf.Max(railHeightMeters, 0.04f);
+            float footHeight = totalHeight * 0.16f;
+            float headBottom = totalHeight * 0.68f;
+            Vector2[] profile =
+            {
+                new Vector2(-footHalfWidth, 0f),
+                new Vector2( footHalfWidth, 0f),
+                new Vector2( footHalfWidth, footHeight),
+                new Vector2( webHalfWidth, footHeight),
+                new Vector2( webHalfWidth, headBottom),
+                new Vector2( headHalfWidth, headBottom),
+                new Vector2( headHalfWidth, totalHeight),
+                new Vector2(-headHalfWidth, totalHeight),
+                new Vector2(-headHalfWidth, headBottom),
+                new Vector2(-webHalfWidth, headBottom),
+                new Vector2(-webHalfWidth, footHeight),
+                new Vector2(-footHalfWidth, footHeight)
+            };
+
             int start = vertices.Count;
+            int sectionCount = profile.Length;
             for (int i = 0; i < samples.Count; i++)
             {
-                var s = samples[i];
-                Vector3 right = Right(s.HeadingRadians);
-                float localGauge = Mathf.Clamp((float)s.GaugeMeters, 0.3f, 2.5f);
-                float lateral = side * localGauge * 0.5f;
-                Vector3 center = s.Position + right * lateral + Vector3.up *
-                    (railHeightMeters + (float)(s.CantMeters * lateral / localGauge));
-                Vector3 half = right * (railWidthMeters * 0.5f);
-                vertices.Add(center - half);
-                vertices.Add(center + half);
-                uv.Add(new Vector2(0, i)); uv.Add(new Vector2(1, i));
+                BveTrackGeometry.TrackSample sample = samples[i];
+                Vector3 right = Right(sample.HeadingRadians);
+                float localGauge = Mathf.Clamp((float)sample.GaugeMeters, 0.3f, 2.5f);
+                float railCenterOffset = side * localGauge * 0.5f;
+                for (int p = 0; p < sectionCount; p++)
+                {
+                    float lateral = railCenterOffset + profile[p].x;
+                    float cantHeight = (float)sample.CantMeters * lateral / localGauge;
+                    vertices.Add(sample.Position + right * lateral +
+                        Vector3.up * (profile[p].y + cantHeight));
+                    uv.Add(new Vector2(p / (float)sectionCount,
+                        (float)(chainageStartMeters + i * sampleSpacingMeters) * 0.5f));
+                }
+
                 if (i == 0) continue;
-                int a = start + (i - 1) * 2;
-                triangles.Add(a); triangles.Add(a + 2); triangles.Add(a + 1);
-                triangles.Add(a + 1); triangles.Add(a + 2); triangles.Add(a + 3);
+                int previousRing = start + (i - 1) * sectionCount;
+                int currentRing = start + i * sectionCount;
+                for (int p = 0; p < sectionCount; p++)
+                {
+                    int next = (p + 1) % sectionCount;
+                    int a = previousRing + p;
+                    int b = previousRing + next;
+                    int c = currentRing + p;
+                    int d = currentRing + next;
+                    triangles.Add(a); triangles.Add(c); triangles.Add(b);
+                    triangles.Add(b); triangles.Add(c); triangles.Add(d);
+                }
+            }
+
+            // Close both ends so short preview windows have no visibly open rail section.
+            int firstCenter = vertices.Count;
+            Vector3 firstMean = Vector3.zero;
+            for (int p = 0; p < sectionCount; p++)
+                firstMean += vertices[start + p];
+            firstMean /= sectionCount;
+            vertices.Add(firstMean);
+            uv.Add(new Vector2(0.5f, 0f));
+
+            int lastRing = start + (samples.Count - 1) * sectionCount;
+            int lastCenter = vertices.Count;
+            Vector3 lastMean = Vector3.zero;
+            for (int p = 0; p < sectionCount; p++)
+                lastMean += vertices[lastRing + p];
+            lastMean /= sectionCount;
+            vertices.Add(lastMean);
+            uv.Add(new Vector2(0.5f, 1f));
+
+            for (int p = 0; p < sectionCount; p++)
+            {
+                int next = (p + 1) % sectionCount;
+                triangles.Add(firstCenter); triangles.Add(start + next); triangles.Add(start + p);
+                triangles.Add(lastCenter); triangles.Add(lastRing + p); triangles.Add(lastRing + next);
             }
         }
 
