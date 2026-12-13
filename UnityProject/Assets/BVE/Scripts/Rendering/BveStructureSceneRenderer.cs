@@ -310,7 +310,14 @@ namespace BVE.Unity.Rendering
                 (placement.SecondTrackKey ?? String.Empty) + "|" +
                 placement.X.ToString("R", CultureInfo.InvariantCulture) + "|" +
                 placement.Y.ToString("R", CultureInfo.InvariantCulture) + "|" +
-                placement.RotationY.ToString("R", CultureInfo.InvariantCulture);
+                placement.Z.ToString("R", CultureInfo.InvariantCulture) + "|" +
+                placement.RotationX.ToString("R", CultureInfo.InvariantCulture) + "|" +
+                placement.RotationY.ToString("R", CultureInfo.InvariantCulture) + "|" +
+                placement.RotationZ.ToString("R", CultureInfo.InvariantCulture) + "|" +
+                placement.Tilt.ToString(CultureInfo.InvariantCulture) + "|" +
+                placement.Span.ToString("R", CultureInfo.InvariantCulture) + "|" +
+                placement.IsBetweenTracks.ToString() + "|" +
+                placement.BetweenTracksFlag.ToString(CultureInfo.InvariantCulture);
         }
 
         private void RemoveStaleStructureInstances(HashSet<string> visibleStructureIds)
