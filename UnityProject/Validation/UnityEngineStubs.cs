@@ -206,6 +206,7 @@ namespace UnityEngine
     }
     public sealed class Transform
     {
+        public string name;
         public Vector3 position;
         public Vector3 localPosition;
         public Vector3 localScale = new Vector3(1f, 1f, 1f);
@@ -229,6 +230,7 @@ namespace UnityEngine
         public GameObject(string name)
         {
             this.name = name;
+            transform.name = name;
             CreatedInstances.Add(this);
         }
         public void SetActive(bool active) { activeSelf = active; }
@@ -267,6 +269,11 @@ namespace UnityEngine
                     current = current.parent;
                 }
                 if (!isChild) continue;
+                if (typeof(T) == typeof(Transform))
+                {
+                    result.Add((T)(object)candidate.transform);
+                    continue;
+                }
                 foreach (object component in candidate.components.Values)
                     if (component is T) result.Add((T)component);
             }
@@ -300,6 +307,7 @@ namespace UnityEngine
                 clone.transform.forward = original.transform.forward;
                 clone.transform.rotation = original.transform.rotation;
                 clone.transform.localRotation = original.transform.localRotation;
+                clone.transform.name = original.transform.name;
                 objectMap[original] = clone;
                 transformMap[original.transform] = clone.transform;
             }
@@ -354,6 +362,25 @@ namespace UnityEngine
                             }
                             else
                             {
+                                IDictionary<string, Transform> sourceBindings =
+                                    value as IDictionary<string, Transform>;
+                                if (sourceBindings != null)
+                                {
+                                    var mappedBindings =
+                                        new Dictionary<string, Transform>(
+                                            StringComparer.OrdinalIgnoreCase);
+                                    foreach (KeyValuePair<string, Transform> binding
+                                        in sourceBindings)
+                                    {
+                                        Transform mappedTransform;
+                                        mappedBindings[binding.Key] =
+                                            binding.Value != null &&
+                                            transformMap.TryGetValue(
+                                                binding.Value, out mappedTransform)
+                                                ? mappedTransform : binding.Value;
+                                    }
+                                    value = mappedBindings;
+                                }
                                 Transform[] sourceTransforms = value as Transform[];
                                 if (sourceTransforms != null)
                                 {

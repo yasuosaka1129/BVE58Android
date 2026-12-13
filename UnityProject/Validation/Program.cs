@@ -3526,6 +3526,40 @@ internal static class Program
             Math.Abs(rootBone.localPosition.x - 5f) < 1e-4f,
             "skinned bone could not return to its original bind pose: " + diagnostic);
 
+        // Placed .x models need independent visual Frame and bind-pose skeleton
+        // references. The clone must preserve the current pose without sharing
+        // live Transforms with the hidden source template.
+        Assert(animationRuntime.Evaluate(0, 30.0, out diagnostic),
+            "source skinned animation could not reach its intermediate pose: " + diagnostic);
+        UnityEngine.GameObject animationClone =
+            UnityEngine.Object.Instantiate(created.GameObject);
+        BveXAnimationRuntime cloneAnimation =
+            animationClone.GetComponent<BveXAnimationRuntime>();
+        if (cloneAnimation == null)
+            cloneAnimation = animationClone.AddComponent<BveXAnimationRuntime>();
+        Assert(cloneAnimation.RebindFromClone(
+            animationRuntime, animationClone.transform, out diagnostic),
+            "cloned .x AnimationSet could not rebind to its own Frame/bone hierarchy: " +
+            diagnostic);
+        UnityEngine.Transform cloneRootBone, cloneVisualFrame;
+        Assert(cloneAnimation.TryGetBoneTransform("RootBone", out cloneRootBone) &&
+            cloneAnimation.TryGetFrameTransform("RootBone", out cloneVisualFrame) &&
+            !object.ReferenceEquals(cloneRootBone, rootBone) &&
+            !object.ReferenceEquals(
+                cloneVisualFrame, created.FrameTransforms["RootBone"]),
+            "cloned animation did not expose independent visual and bone transforms");
+        Assert(Math.Abs(cloneRootBone.localPosition.x - 5.5f) < 1e-4f,
+            "cloned skinned animation did not preserve the source's current pose");
+        Assert(animationRuntime.Evaluate(0, 0.0, out diagnostic) &&
+            Math.Abs(rootBone.localPosition.x - 5f) < 1e-4f &&
+            Math.Abs(cloneRootBone.localPosition.x - 5.5f) < 1e-4f,
+            "source animation updates leaked into the placed clone's separate bone hierarchy");
+        Assert(cloneAnimation.Evaluate(0, 0.0, out diagnostic) &&
+            Math.Abs(cloneRootBone.localPosition.x - 5f) < 1e-4f &&
+            Math.Abs(rootBone.localPosition.x - 5f) < 1e-4f,
+            "cloned AnimationSet did not evaluate independently after rebinding");
+        UnityEngine.Object.Destroy(animationClone);
+
         string missingBoneDiagnostic;
         UnityEngine.BoneWeight[] invalidWeights;
         UnityEngine.Transform[] invalidBones;

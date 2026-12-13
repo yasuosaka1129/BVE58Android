@@ -1085,6 +1085,21 @@ public static class BveStructurePlacementSceneBuilder
                         placement.TrackPosition + "m Model " + templateIndex;
                     instance.SetActive(true);
                     instance.transform.SetParent(root.transform, false);
+                    BveXAnimationRuntime sourceAnimation =
+                        template.GetComponent<BveXAnimationRuntime>();
+                    if (sourceAnimation != null && sourceAnimation.IsInitialized)
+                    {
+                        BveXAnimationRuntime instanceAnimation =
+                            instance.GetComponent<BveXAnimationRuntime>();
+                        if (instanceAnimation == null)
+                            instanceAnimation =
+                                instance.AddComponent<BveXAnimationRuntime>();
+                        if (!instanceAnimation.RebindFromClone(
+                            sourceAnimation, instance.transform, out diagnostic))
+                            result.Diagnostics.Add(
+                                "Structure.Load(" + resolvedStructureIndex +
+                                ") の配置先AnimationSetを再結合できません: " + diagnostic);
+                    }
 
                     int generatedMeshStart = generatedBetweenMeshes.Count;
                     bool placementFailed = false;

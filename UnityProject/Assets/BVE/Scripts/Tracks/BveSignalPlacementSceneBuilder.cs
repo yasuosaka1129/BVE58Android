@@ -156,6 +156,23 @@ public static class BveSignalPlacementSceneBuilder
                             placement.TrackPosition + "m";
                         instance.SetActive(true);
                         instance.transform.SetParent(aspectRoot.transform, false);
+                        BveXAnimationRuntime sourceAnimation =
+                            template.GetComponent<BveXAnimationRuntime>();
+                        if (sourceAnimation != null && sourceAnimation.IsInitialized)
+                        {
+                            BveXAnimationRuntime instanceAnimation =
+                                instance.GetComponent<BveXAnimationRuntime>();
+                            if (instanceAnimation == null)
+                                instanceAnimation =
+                                    instance.AddComponent<BveXAnimationRuntime>();
+                            string animationDiagnostic;
+                            if (!instanceAnimation.RebindFromClone(
+                                sourceAnimation, instance.transform,
+                                out animationDiagnostic))
+                                Add(diagnostics, Source(placement) +
+                                    " 信号機AnimationSetを複製先へ再結合できません: " +
+                                    animationDiagnostic);
+                        }
                         instance.transform.position = new Vector3(
                             (float)position.X, (float)position.Y, (float)position.Z);
                         instance.transform.rotation = Quaternion.LookRotation(
