@@ -794,7 +794,7 @@ public static class BveStructurePlacementSceneBuilder
             ? 0 : placements.Placements.Count;
         BveStructureModelLoadResult result = BuildInternal(
             source, placements, railGeometries,
-            null, null, null, null, null, null,
+            null, null, null, null,
             0, placementCount, true, null);
         CopySourceResources(source, result);
         return result;
