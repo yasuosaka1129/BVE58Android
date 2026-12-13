@@ -938,7 +938,10 @@ public static class BveXUnityTextureLoader
         string extension = System.IO.Path.GetExtension(relativePath ?? string.Empty);
         return string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(extension, ".dds", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(extension, ".tga", StringComparison.OrdinalIgnoreCase);
+            string.Equals(extension, ".tga", StringComparison.OrdinalIgnoreCase) ||
+            // BMP files with explicit BI_BITFIELDS / BI_ALPHABITFIELDS masks
+            // can carry real alpha even though BI_RGB's reserved byte is ignored.
+            string.Equals(extension, ".bmp", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool TryDecodeDxtBaseLevel(
