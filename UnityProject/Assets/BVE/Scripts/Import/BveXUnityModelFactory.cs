@@ -10,6 +10,10 @@ public sealed class BveXUnityModelResult
     public Mesh Mesh;
     public List<Mesh> Meshes = new List<Mesh>();
     public List<Material> Materials = new List<Material>();
+    // Stable source Frame paths mapped to identity Unity nodes. Consumers can
+    // bind animation or other per-frame behavior without searching names.
+    public Dictionary<string, Transform> FrameTransforms =
+        new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
     public List<string> Diagnostics = new List<string>();
     public bool IsValid;
 }
@@ -145,6 +149,7 @@ public static class BveXUnityModelFactory
                     frameObject.transform.SetParent(
                         parentObject.transform, false);
                     frameObjects.Add(framePath, frameObject);
+                    result.FrameTransforms.Add(framePath, frameObject.transform);
                 }
             }
 
