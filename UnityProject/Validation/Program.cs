@@ -2852,13 +2852,24 @@ internal static class Program
             "AnimationKey { 2; 1; 0; 3; 1,2,3;;; } } }";
         BveXModel hierarchicalAnimationModel =
             BveXModelParser.Parse(hierarchicalAnimationFixture);
+        string hierarchicalFrameSummary = string.Empty;
+        for (int frameIndex = 0;
+            frameIndex < hierarchicalAnimationModel.Frames.Count; frameIndex++)
+        {
+            BveXFrame frame = hierarchicalAnimationModel.Frames[frameIndex];
+            if (frameIndex > 0) hierarchicalFrameSummary += ", ";
+            hierarchicalFrameSummary += (frame.ParentName ?? string.Empty) +
+                "/" + (frame.Name ?? string.Empty);
+        }
         Assert(hierarchicalAnimationModel.IsValid &&
+            hierarchicalAnimationModel.Frames.Count == 2 &&
             hierarchicalAnimationModel.AnimationSets.Count == 1 &&
             hierarchicalAnimationModel.AnimationSets[0].Tracks[0].BoundFramePath ==
                 "Parent/Child",
             "explicit hierarchical Animation Frame path was not resolved: " +
             string.Join(" | ", hierarchicalAnimationModel.Diagnostics.ToArray()) +
             " ; frameCount=" + hierarchicalAnimationModel.Frames.Count +
+            " ; frames=[" + hierarchicalFrameSummary + "]" +
             " ; track=" + (hierarchicalAnimationModel.AnimationSets.Count > 0 &&
                 hierarchicalAnimationModel.AnimationSets[0].Tracks.Count > 0
                 ? hierarchicalAnimationModel.AnimationSets[0].Tracks[0].FrameName +
