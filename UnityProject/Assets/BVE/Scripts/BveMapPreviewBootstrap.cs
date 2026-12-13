@@ -627,6 +627,27 @@ namespace BVE.Unity
                         Math.Max(visibleStartMeters, visibleEndMeters));
                 ApplyShadowCastingToGeneratedRenderers();
 
+                int trackVertexCount = 0;
+                int sleeperVertexCount = 0;
+                for (int i = 0; i < generatedTrackRenderers.Count; i++)
+                {
+                    BveTrackMeshRenderer trackRenderer = generatedTrackRenderers[i];
+                    if (trackRenderer == null) continue;
+                    trackVertexCount += trackRenderer.GeneratedTrackVertexCount;
+                    sleeperVertexCount += trackRenderer.GeneratedSleeperVertexCount;
+                }
+                Camera activeCamera = Camera.main;
+                Debug.Log("[BVE Render Diagnostics] trackMeshes=" + generatedTrackRenderers.Count +
+                    " / trackVertices=" + trackVertexCount +
+                    " / sleeperVertices=" + sleeperVertexCount +
+                    " / loadedModels=" + structureRenderer.LoadedModelInstanceCount +
+                    " / structurePlacements=" + route.StructurePlacements.Count +
+                    " / camera=" + (activeCamera != null
+                        ? activeCamera.transform.position.ToString("F1") : "missing"), this);
+                if (trackVertexCount == 0)
+                    Debug.LogError("[BVE Render Diagnostics] Track mesh contains no vertices. " +
+                        "Check parsed Curve/Gradient and track geometry data.", this);
+
                 foreach (string diagnostic in structureRenderer.Diagnostics)
                     Debug.LogWarning("[BVE Structure Preview] " + diagnostic, this);
 
