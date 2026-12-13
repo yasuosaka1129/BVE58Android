@@ -905,7 +905,7 @@ if train_dynamics_file.is_file():
 if vehicle_parser_file.is_file():
     for required in (
         'ReadFloatList(result, brakeSection, "PressureRates")',
-        'ReadFloat(result, brakeSection, "BpInitialPressure"',
+        'p.BpInitialPressurePa = ReadFloat(result, brakeSection,',
         'ReadFloat(result, "Sap", "ApplySpeed"',
         'ReadFloat(result, "Er", "RapidReleaseSpeed"',
         'ReadFloat(result, "Bp", "RapidReleaseSpeed"',
