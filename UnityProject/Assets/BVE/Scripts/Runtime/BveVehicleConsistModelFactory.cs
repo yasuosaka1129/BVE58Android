@@ -94,7 +94,7 @@ public static class BveVehicleConsistModelFactory
 
                     BveXAnimationRuntime animationRuntime =
                         carModel.GameObject.AddComponent<BveXAnimationRuntime>();
-                    string animationDiagnostic;
+                    string animationDiagnostic = string.Empty;
                     if (animationRuntime == null ||
                         !animationRuntime.Initialize(
                             model, carModel.FrameTransforms,
