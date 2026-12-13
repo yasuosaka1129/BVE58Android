@@ -318,6 +318,8 @@ public static class BveXUnityModelFactory
     public static void DestroyResult(BveXUnityModelResult result)
     {
         if (result == null) return;
+        bool primaryMeshIsListed = result.Meshes != null &&
+            result.Mesh != null && result.Meshes.Contains(result.Mesh);
         if (result.GameObject != null)
             UnityEngine.Object.Destroy(result.GameObject);
         if (result.Meshes != null)
@@ -327,8 +329,7 @@ public static class BveXUnityModelFactory
                     UnityEngine.Object.Destroy(result.Meshes[i]);
             result.Meshes.Clear();
         }
-        if (result.Mesh != null &&
-            (result.Meshes == null || !result.Meshes.Contains(result.Mesh)))
+        if (result.Mesh != null && !primaryMeshIsListed)
             UnityEngine.Object.Destroy(result.Mesh);
         if (result.Materials != null)
         {
