@@ -243,7 +243,6 @@ namespace BVE.Unity.Import
             Matrix4x4 transform, List<string> diagnostics)
         {
             if (mesh == null || mesh.Vertices == null) return;
-            if (transform == Matrix4x4.identity) return;
 
             for (int i = 0; i < mesh.Vertices.Length; i++)
                 mesh.Vertices[i] = transform.MultiplyPoint3x4(mesh.Vertices[i]);
