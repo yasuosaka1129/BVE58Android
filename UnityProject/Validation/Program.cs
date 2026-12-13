@@ -3461,6 +3461,33 @@ internal static class Program
             Math.Abs(transforms[1].LocalTransform[5] - 3f) < 1e-5f &&
             Math.Abs(transforms[1].LocalTransform[10] - 4f) < 1e-5f,
             "partial position animation did not preserve bind-pose scale");
+
+        var frameBindings = new Dictionary<string, UnityEngine.Transform>(
+            StringComparer.OrdinalIgnoreCase)
+        {
+            { "Parent", new UnityEngine.Transform() },
+            { "Parent/Child", new UnityEngine.Transform() }
+        };
+        var animationRuntime = new BveXAnimationRuntime();
+        Assert(animationRuntime.Initialize(
+            model, frameBindings, out diagnostic),
+            "Unity animation runtime initialization failed: " + diagnostic);
+        Assert(animationRuntime.Evaluate(0, 0.0, out diagnostic),
+            "Unity animation runtime evaluation failed: " + diagnostic);
+        Assert(Math.Abs(frameBindings["Parent"].localPosition.x - 12f) < 1e-4f &&
+            Math.Abs(frameBindings["Parent"].localPosition.y + 10f) < 1e-4f,
+            "Unity runtime did not apply the parent bind-relative transform");
+        Assert(Math.Abs(frameBindings["Parent"].localRotation.z - 0.70710677f) < 1e-4f &&
+            Math.Abs(frameBindings["Parent"].localRotation.w - 0.70710677f) < 1e-4f,
+            "Unity runtime did not apply the parent animation quaternion");
+        Assert(Math.Abs(frameBindings["Parent/Child"].localPosition.x - 3f) < 1e-4f &&
+            Math.Abs(frameBindings["Parent/Child"].localPosition.y) < 1e-4f &&
+            Math.Abs(frameBindings["Parent/Child"].localScale.x - 1f) < 1e-4f,
+            "Unity runtime did not apply child-local animation delta");
+        int durationTicks;
+        Assert(animationRuntime.TryGetDurationTicks(0, out durationTicks) &&
+            durationTicks == 0,
+            "Unity runtime returned an incorrect AnimationSet duration");
     }
 
     private static void TestStructureLoadTgaTextureIntegration()
