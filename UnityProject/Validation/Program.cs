@@ -3391,11 +3391,11 @@ internal static class Program
             "SkinWeights bone name, vertex indices, weights or offset matrix were not retained");
 
         BveXModel excessiveFaceWeights = BveXModelParser.Parse(
-            "xof 0303txt 0032\\n" +
+            "xof 0303txt 0032\n" +
             "Mesh FaceWeightLimit { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
             "1; 3; 0,1,2;; " +
             "XSkinMeshHeader { 1; 1; 1; } " +
-            "SkinWeights { \\"RootBone\\"; 2; 0,2; 0.5,0.5; " +
+            "SkinWeights { \"RootBone\"; 2; 0,2; 0.5,0.5; " +
             "1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1;; } }");
         Assert(!excessiveFaceWeights.IsValid &&
             excessiveFaceWeights.Diagnostics.Exists(delegate(string item)
