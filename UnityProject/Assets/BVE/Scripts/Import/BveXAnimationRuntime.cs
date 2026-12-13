@@ -163,6 +163,45 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
         return true;
     }
 
+    public int AnimationSetCount
+    {
+        get
+        {
+            return !IsInitialized || model == null ||
+                model.AnimationSets == null ? 0 : model.AnimationSets.Count;
+        }
+    }
+
+    /// <summary>
+    /// Resolves an AnimationSet by its source name. Duplicate names are
+    /// rejected as ambiguous rather than silently selecting one.
+    /// </summary>
+    public bool TryGetAnimationSetIndex(
+        string animationSetName, out int animationSetIndex)
+    {
+        animationSetIndex = -1;
+        if (!IsInitialized || model == null ||
+            string.IsNullOrWhiteSpace(animationSetName) ||
+            model.AnimationSets == null)
+            return false;
+
+        int matchCount = 0;
+        for (int i = 0; i < model.AnimationSets.Count; i++)
+        {
+            BveXAnimationSet set = model.AnimationSets[i];
+            if (set != null && string.Equals(
+                set.Name, animationSetName.Trim(),
+                StringComparison.OrdinalIgnoreCase))
+            {
+                animationSetIndex = i;
+                matchCount++;
+            }
+        }
+        if (matchCount == 1) return true;
+        animationSetIndex = -1;
+        return false;
+    }
+
     /// <summary>
     /// Starts playback using the file's AnimTicksPerSecond declaration.
     /// Looping is an explicit caller choice; a missing tick-rate declaration
