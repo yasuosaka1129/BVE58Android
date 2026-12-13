@@ -88,7 +88,7 @@ public static class BveAssetFormatRegistry
             StringComparer.OrdinalIgnoreCase);
 
         Add(result, BveAssetKind.Model, BveAssetSupportLevel.RuntimePartial,
-            "DirectX 3Dモデル（テキスト/バイナリ/MSZIP圧縮）", "テキストtxt、非圧縮bin、MSZIP圧縮tzip/bzip（32/64bit浮動小数点）の .x を解析できます。Mesh・Frame階層と変換行列・面・法線・UV・頂点カラー・複数材質・共有材質参照を解析し、Unity Mesh生成と対応テクスチャ適用ができます。未対応のスキニング/ボーン変形、AnimationSet再生、Effect/カスタムテンプレートの意味解釈、すべてのDirectX拡張、BVE5.8との描画完全一致は未対応です。",
+            "DirectX 3Dモデル（テキスト/バイナリ/MSZIP圧縮・階層AnimationSet）", "テキストtxt、非圧縮bin、MSZIP圧縮tzip/bzip（32/64bit浮動小数点）の .x を解析できます。Mesh・Frame階層と変換行列・面・法線・UV・頂点カラー・複数材質・共有材質参照を解析し、Unity Mesh生成と対応テクスチャ適用ができます。AnimTicksPerSecondとAnimationSet/AnimationKeyを解析し、階層Frameの回転/拡大率/位置キーをUnity Transformへ再生できます。未対応・制限事項はスキニング/ボーン変形、CompressedAnimationSet、AnimationOptionsの再生規則、行列キーの厳密なTRS補間、shearを伴う差分変換、Effect/カスタムテンプレートの意味解釈、すべてのDirectX拡張、BVE5.8との描画完全一致です。ループ再生は呼び出し側が指定します。",
             ".x");
         Add(result, BveAssetKind.Model, BveAssetSupportLevel.RecognizedOnly,
             "その他の3Dモデル", "この形式のモデルパーサーと描画処理は未実装です。",
