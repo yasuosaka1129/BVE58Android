@@ -2845,7 +2845,7 @@ internal static class Program
         // An explicit hierarchical reference disambiguates repeated local
         // Frame names in nested DirectX models.
         string hierarchicalAnimationFixture =
-            "xof 0303txt 0032\\n" +
+            "xof 0303txt 0032\n" +
             "Frame Parent { Frame Child { " +
             "Mesh Triangle { 3; 0;0;0;, 1;0;0;, 0;1;0;; 1; 3; 0,1,2;; } } } " +
             "AnimationSet Nested { Animation { { Parent/Child } " +
