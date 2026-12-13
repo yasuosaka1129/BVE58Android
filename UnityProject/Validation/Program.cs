@@ -3420,7 +3420,9 @@ internal static class Program
             "Mesh Triangle { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
             "1; 3; 0,1,2;; } } } " +
             "AnimationSet ShiftChild { " +
-            "Animation { { Parent } AnimationKey { 2; 1; 0; 3; 12,0,0;;; } } " +
+            "Animation { { Parent } " +
+            "AnimationKey { 0; 1; 0; 4; 0,0,0.70710677,0.70710677;;; } " +
+            "AnimationKey { 2; 1; 0; 3; 12,0,0;;; } } " +
             "Animation { { Parent/Child } " +
             "AnimationKey { 2; 1; 0; 3; 5,0,0;;; } } }";
         BveXModel model = BveXModelParser.Parse(fixture);
@@ -3440,13 +3442,17 @@ internal static class Program
             transforms[1].FramePath == "Parent/Child",
             "hierarchical animation sampler changed parent-before-child order");
         Assert(Math.Abs(transforms[0].WorldTransform[12] - 12f) < 1e-5f &&
-            Math.Abs(transforms[0].LocalDeltaTransform[12] - 2f) < 1e-5f,
-            "animated parent bind/world delta was not preserved");
+            Math.Abs(transforms[0].WorldTransform[1] - 1f) < 1e-4f &&
+            Math.Abs(transforms[0].WorldTransform[4] + 1f) < 1e-4f,
+            "animated parent rotation/translation was not evaluated");
+        Assert(Math.Abs(transforms[0].LocalDeltaTransform[1] - 1f) < 1e-4f,
+            "parent delta did not retain the animated rotation");
         Assert(Math.Abs(transforms[1].LocalTransform[12] - 5f) < 1e-5f &&
             Math.Abs(transforms[1].WorldTransform[12] - 17f) < 1e-5f &&
-            Math.Abs(transforms[1].WorldDeltaTransform[12] - 5f) < 1e-5f &&
-            Math.Abs(transforms[1].LocalDeltaTransform[12] - 3f) < 1e-5f,
-            "parent/child animation deltas were not composed relative to baked geometry");
+            Math.Abs(transforms[1].LocalDeltaTransform[12] - 3f) < 1e-4f &&
+            Math.Abs(transforms[1].LocalDeltaTransform[13]) < 1e-4f &&
+            Math.Abs(transforms[1].LocalDeltaTransform[1]) < 1e-4f,
+            "parent-rotated child delta was not composed in DirectX row-vector order");
         Assert(Math.Abs(transforms[1].LocalTransform[0] - 2f) < 1e-5f &&
             Math.Abs(transforms[1].LocalTransform[5] - 3f) < 1e-5f &&
             Math.Abs(transforms[1].LocalTransform[10] - 4f) < 1e-5f,
