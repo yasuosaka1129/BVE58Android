@@ -3751,7 +3751,7 @@ internal static class Program
         string diagnostic;
         Assert(firstRuntime.Evaluate(0, 30.0, out diagnostic),
             "Structure.Load animation runtime could not evaluate its midpoint: " + diagnostic);
-        UnityEngine.Transform sourceAnimatedFrame;
+        UnityEngine.Transform sourceAnimatedFrame = null;
         Assert(firstRuntime.TryGetFrameTransform(
             "Root/Child", out sourceAnimatedFrame) &&
             Math.Abs(sourceAnimatedFrame.localPosition.x - 2.0f) < 1e-4f,
@@ -3780,7 +3780,7 @@ internal static class Program
             string.Join(" | ", placed.Diagnostics));
         BveXAnimationRuntime placedRuntime =
             placed.Models[7][0].GetComponent<BveXAnimationRuntime>();
-        UnityEngine.Transform placedAnimatedFrame;
+        UnityEngine.Transform placedAnimatedFrame = null;
         Assert(placedRuntime != null && placedRuntime.IsInitialized &&
             placedRuntime.TryGetFrameTransform(
                 "Root/Child", out placedAnimatedFrame) &&
