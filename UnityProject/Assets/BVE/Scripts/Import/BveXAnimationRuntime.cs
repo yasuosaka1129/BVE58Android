@@ -17,10 +17,16 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
         public Vector3 Position;
         public Quaternion Rotation;
         public Vector3 Scale;
+        public Transform BoneTarget;
+        public Vector3 BonePosition;
+        public Quaternion BoneRotation;
+        public Vector3 BoneScale;
     }
 
     private BveXModel model;
     private Dictionary<string, Transform> frameTransforms =
+        new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, Transform> boneFrameTransforms =
         new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
     private int playingAnimationSetIndex;
     private int playbackStartTicks;
@@ -47,6 +53,16 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
             frameTransform != null;
     }
 
+    public bool TryGetBoneTransform(string framePath, out Transform boneTransform)
+    {
+        boneTransform = null;
+        if (!IsInitialized || string.IsNullOrWhiteSpace(framePath))
+            return false;
+
+        return boneFrameTransforms.TryGetValue(
+            framePath.Trim(), out boneTransform) && boneTransform != null;
+    }
+
     /// <summary>
     /// Connects parsed Frame paths to the corresponding identity GameObjects.
     /// All paths are validated before the runtime becomes available.
@@ -56,12 +72,27 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
         IDictionary<string, Transform> frameBindings,
         out string diagnostic)
     {
+        return Initialize(source, frameBindings, null, out diagnostic);
+    }
+
+    /// <summary>
+    /// Initializes identity visual Frame nodes and an optional separate
+    /// bind-pose skeleton. Visual nodes receive bind-relative deltas; bone
+    /// nodes receive the sampled absolute local Frame transforms.
+    /// </summary>
+    public bool Initialize(
+        BveXModel source,
+        IDictionary<string, Transform> frameBindings,
+        IDictionary<string, Transform> boneBindings,
+        out string diagnostic)
+    {
         diagnostic = string.Empty;
         IsInitialized = false;
         IsPlaying = false;
         LastDiagnostic = string.Empty;
         model = null;
         frameTransforms.Clear();
+        boneFrameTransforms.Clear();
 
         if (source == null || source.Frames == null ||
             source.Frames.Count == 0 || source.AnimationSets == null ||
@@ -84,6 +115,22 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
             validated.Add(pair.Key, pair.Value);
         }
 
+        var validatedBones = new Dictionary<string, Transform>(
+            StringComparer.OrdinalIgnoreCase);
+        if (boneBindings != null)
+        {
+            foreach (KeyValuePair<string, Transform> pair in boneBindings)
+            {
+                if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value == null ||
+                    validatedBones.ContainsKey(pair.Key))
+                {
+                    diagnostic = "ボーンFrame bindingに空のパス、null、または重複があります。";
+                    return false;
+                }
+                validatedBones.Add(pair.Key, pair.Value);
+            }
+        }
+
         for (int i = 0; i < source.Frames.Count; i++)
         {
             BveXFrame frame = source.Frames[i];
@@ -100,9 +147,16 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
                     "' に対応するUnity Transformがありません。";
                 return false;
             }
+            if (boneBindings != null && !validatedBones.ContainsKey(framePath))
+            {
+                diagnostic = "Frame '" + framePath +
+                    "' に対応するボーンTransformがありません。";
+                return false;
+            }
         }
 
         frameTransforms = validated;
+        boneFrameTransforms = validatedBones;
         model = source;
         IsInitialized = true;
         return true;
@@ -158,14 +212,37 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
                 return false;
             }
 
-            pending.Add(new PendingTransform
+            var value = new PendingTransform
             {
                 Target = target,
                 Position = new Vector3(position[0], position[1], position[2]),
                 Rotation = new Quaternion(
                     rotation[0], rotation[1], rotation[2], rotation[3]),
                 Scale = new Vector3(scale[0], scale[1], scale[2])
-            });
+            };
+
+            Transform boneTarget;
+            if (boneFrameTransforms.TryGetValue(frame.FramePath, out boneTarget))
+            {
+                float[] boneScale, boneRotation, bonePosition;
+                if (!BveXAnimationTransformBuilder.TryDecomposeDirectXMatrix(
+                    frame.LocalTransform, out boneScale,
+                    out boneRotation, out bonePosition))
+                {
+                    diagnostic = "ボーンFrame '" + frame.FramePath +
+                        "' の絶対bind変換を分解できません。";
+                    return false;
+                }
+                value.BoneTarget = boneTarget;
+                value.BonePosition = new Vector3(
+                    bonePosition[0], bonePosition[1], bonePosition[2]);
+                value.BoneRotation = new Quaternion(
+                    boneRotation[0], boneRotation[1],
+                    boneRotation[2], boneRotation[3]);
+                value.BoneScale = new Vector3(
+                    boneScale[0], boneScale[1], boneScale[2]);
+            }
+            pending.Add(value);
         }
 
         for (int i = 0; i < pending.Count; i++)
@@ -174,6 +251,12 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
             value.Target.localPosition = value.Position;
             value.Target.localRotation = value.Rotation;
             value.Target.localScale = value.Scale;
+            if (value.BoneTarget != null)
+            {
+                value.BoneTarget.localPosition = value.BonePosition;
+                value.BoneTarget.localRotation = value.BoneRotation;
+                value.BoneTarget.localScale = value.BoneScale;
+            }
         }
         return true;
     }
