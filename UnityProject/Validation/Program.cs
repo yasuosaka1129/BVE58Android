@@ -3419,7 +3419,9 @@ internal static class Program
             "2;0;0;0; 0;3;0;0; 0;0;4;0; 2;0;0;1;; } " +
             "Mesh Triangle { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
             "1; 3; 0,1,2;; } } } " +
-            "AnimationSet ShiftChild { Animation { { Parent/Child } " +
+            "AnimationSet ShiftChild { " +
+            "Animation { { Parent } AnimationKey { 2; 1; 0; 3; 12,0,0;;; } } " +
+            "Animation { { Parent/Child } " +
             "AnimationKey { 2; 1; 0; 3; 5,0,0;;; } } }";
         BveXModel model = BveXModelParser.Parse(fixture);
         Assert(model.IsValid && model.Frames.Count == 2 &&
@@ -3437,11 +3439,14 @@ internal static class Program
             transforms[0].FramePath == "Parent" &&
             transforms[1].FramePath == "Parent/Child",
             "hierarchical animation sampler changed parent-before-child order");
-        Assert(Math.Abs(transforms[0].WorldTransform[12] - 10f) < 1e-5f,
-            "unanimated parent bind translation was not preserved");
+        Assert(Math.Abs(transforms[0].WorldTransform[12] - 12f) < 1e-5f &&
+            Math.Abs(transforms[0].LocalDeltaTransform[12] - 2f) < 1e-5f,
+            "animated parent bind/world delta was not preserved");
         Assert(Math.Abs(transforms[1].LocalTransform[12] - 5f) < 1e-5f &&
-            Math.Abs(transforms[1].WorldTransform[12] - 15f) < 1e-5f,
-            "animated child local/world translation was not composed");
+            Math.Abs(transforms[1].WorldTransform[12] - 17f) < 1e-5f &&
+            Math.Abs(transforms[1].WorldDeltaTransform[12] - 5f) < 1e-5f &&
+            Math.Abs(transforms[1].LocalDeltaTransform[12] - 3f) < 1e-5f,
+            "parent/child animation deltas were not composed relative to baked geometry");
         Assert(Math.Abs(transforms[1].LocalTransform[0] - 2f) < 1e-5f &&
             Math.Abs(transforms[1].LocalTransform[5] - 3f) < 1e-5f &&
             Math.Abs(transforms[1].LocalTransform[10] - 4f) < 1e-5f,
