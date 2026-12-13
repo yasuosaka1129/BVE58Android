@@ -22,8 +22,15 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
     private BveXModel model;
     private Dictionary<string, Transform> frameTransforms =
         new Dictionary<string, Transform>(StringComparer.OrdinalIgnoreCase);
+    private int playingAnimationSetIndex;
+    private int playbackStartTicks;
+    private int playbackEndTicks;
+    private double playbackTimeTicks;
+    private bool loopPlayback;
 
     public bool IsInitialized { get; private set; }
+    public bool IsPlaying { get; private set; }
+    public string LastDiagnostic { get; private set; }
 
     /// <summary>
     /// Connects parsed Frame paths to the corresponding identity GameObjects.
@@ -36,6 +43,8 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
     {
         diagnostic = string.Empty;
         IsInitialized = false;
+        IsPlaying = false;
+        LastDiagnostic = string.Empty;
         model = null;
         frameTransforms.Clear();
 
@@ -86,8 +95,7 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
 
     /// <summary>
     /// Evaluates an AnimationSet at its source tick value and applies the
-    /// resulting frame deltas. Call this from the vehicle/model animation
-    /// clock; this component does not assume a ticks-per-second value.
+    /// resulting frame deltas atomically.
     /// </summary>
     public bool Evaluate(
         int animationSetIndex, double time, out string diagnostic)
@@ -155,10 +163,124 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
         return true;
     }
 
-    /// <summary>Returns the largest key time in an AnimationSet, in source ticks.</summary>
+    /// <summary>
+    /// Starts playback using the file's AnimTicksPerSecond declaration.
+    /// Looping is an explicit caller choice; a missing tick-rate declaration
+    /// is not guessed and leaves direct Evaluate calls available.
+    /// </summary>
+    public bool Play(
+        int animationSetIndex, bool loop, out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (!IsInitialized || model == null)
+        {
+            diagnostic = "Xアニメーションランタイムが初期化されていません。";
+            return false;
+        }
+        if (model.AnimationTicksPerSecond <= 0)
+        {
+            diagnostic = "Xモデルに有効なAnimTicksPerSecondがありません。";
+            return false;
+        }
+
+        int startTicks, endTicks;
+        if (!TryGetRangeTicks(animationSetIndex, out startTicks, out endTicks))
+        {
+            diagnostic = "AnimationSetのキー時刻範囲を取得できません。";
+            return false;
+        }
+
+        playingAnimationSetIndex = animationSetIndex;
+        playbackStartTicks = startTicks;
+        playbackEndTicks = endTicks;
+        playbackTimeTicks = startTicks;
+        loopPlayback = loop;
+        IsPlaying = false;
+
+        if (!Evaluate(animationSetIndex, playbackTimeTicks, out diagnostic))
+        {
+            LastDiagnostic = diagnostic;
+            return false;
+        }
+        IsPlaying = playbackEndTicks > playbackStartTicks;
+        LastDiagnostic = string.Empty;
+        return true;
+    }
+
+    /// <summary>Stops time advancement and retains the currently applied pose.</summary>
+    public void Stop()
+    {
+        IsPlaying = false;
+    }
+
+    /// <summary>
+    /// Advances playback by elapsed seconds. Public to allow a vehicle-wide
+    /// clock to drive multiple model animation components deterministically.
+    /// </summary>
+    public bool Advance(double deltaSeconds, out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (!IsPlaying) return true;
+        if (double.IsNaN(deltaSeconds) || double.IsInfinity(deltaSeconds) ||
+            deltaSeconds < 0.0)
+        {
+            diagnostic = "アニメーション経過時間が不正です。";
+            LastDiagnostic = diagnostic;
+            return false;
+        }
+
+        playbackTimeTicks += deltaSeconds * model.AnimationTicksPerSecond;
+        bool stopAfterEvaluation = false;
+        int span = playbackEndTicks - playbackStartTicks;
+        if (loopPlayback && span > 0)
+        {
+            if (playbackTimeTicks > playbackEndTicks)
+            {
+                double wrapped = (playbackTimeTicks - playbackStartTicks) % span;
+                playbackTimeTicks = playbackStartTicks + wrapped;
+            }
+        }
+        else if (playbackTimeTicks >= playbackEndTicks)
+        {
+            playbackTimeTicks = playbackEndTicks;
+            stopAfterEvaluation = true;
+        }
+
+        if (!Evaluate(playingAnimationSetIndex, playbackTimeTicks, out diagnostic))
+        {
+            IsPlaying = false;
+            LastDiagnostic = diagnostic;
+            return false;
+        }
+        if (stopAfterEvaluation) IsPlaying = false;
+        LastDiagnostic = string.Empty;
+        return true;
+    }
+
+    private void Update()
+    {
+        if (!IsPlaying) return;
+        string diagnostic;
+        if (!Advance(Time.deltaTime, out diagnostic))
+            LastDiagnostic = diagnostic;
+    }
+
+    /// <summary>Returns the AnimationSet's key-time duration in source ticks.</summary>
     public bool TryGetDurationTicks(int animationSetIndex, out int durationTicks)
     {
         durationTicks = 0;
+        int startTicks, endTicks;
+        if (!TryGetRangeTicks(animationSetIndex, out startTicks, out endTicks))
+            return false;
+        durationTicks = endTicks - startTicks;
+        return true;
+    }
+
+    public bool TryGetRangeTicks(
+        int animationSetIndex, out int startTicks, out int endTicks)
+    {
+        startTicks = 0;
+        endTicks = 0;
         if (!IsInitialized || model == null ||
             animationSetIndex < 0 ||
             animationSetIndex >= model.AnimationSets.Count)
@@ -167,14 +289,18 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
         BveXAnimationSet set = model.AnimationSets[animationSetIndex];
         if (set == null || set.Tracks == null || set.Tracks.Count == 0)
             return false;
+        startTicks = int.MaxValue;
+        endTicks = int.MinValue;
         for (int i = 0; i < set.Tracks.Count; i++)
         {
             BveXAnimationTrack track = set.Tracks[i];
             if (track == null || track.Keys == null || track.Keys.Count == 0)
                 return false;
+            int firstTime = track.Keys[0].Time;
             int lastTime = track.Keys[track.Keys.Count - 1].Time;
-            if (lastTime > durationTicks) durationTicks = lastTime;
+            if (firstTime < startTicks) startTicks = firstTime;
+            if (lastTime > endTicks) endTicks = lastTime;
         }
-        return true;
+        return startTicks != int.MaxValue && endTicks >= startTicks;
     }
 }
