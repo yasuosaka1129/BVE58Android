@@ -39,9 +39,10 @@ namespace BVE.Unity.Import
     }
 
     /// <summary>
-    /// Reads the text-encoded DirectX .x mesh subset used by the supplied Osaka Monorail assets.
+    /// Reads the text-encoded DirectX .x mesh subset used by the supplied Osaka Monorail assets,
+    /// including standard nested Frame / FrameTransformMatrix transforms.
     /// Binary/compressed .x, animation, skinning, and arbitrary custom templates are intentionally
-    /// not interpreted by this first-stage reader.
+    /// not interpreted by this reader.
     /// </summary>
     public static class BveXTextModelReader
     {
