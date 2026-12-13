@@ -86,7 +86,12 @@ namespace BVE.Unity.Import
             {
                 int colon = header.IndexOf(':');
                 if (colon >= 0)
-                    declaredEncoding = header.Substring(colon + 1).Trim();
+                {
+                    string suffix = header.Substring(colon + 1).Trim();
+                    int commentStart = suffix.IndexOfAny(new[] { ';', '#' });
+                    if (commentStart >= 0) suffix = suffix.Substring(0, commentStart);
+                    declaredEncoding = suffix.Trim();
+                }
             }
 
             Encoding selected;
@@ -148,6 +153,15 @@ namespace BVE.Unity.Import
                 }
                 catch (Exception secondError)
                 {
+                    // Some BVE add-ons use the underscore form from the file-format
+                    // documentation (for example ISO_8859-1) instead of the IANA label.
+                    string normalized = name.Replace('_', '-');
+                    if (!String.Equals(normalized, name, StringComparison.Ordinal))
+                    {
+                        try { return Encoding.GetEncoding(normalized); }
+                        catch { }
+                    }
+
                     throw new NotSupportedException(
                         "指定された文字コードを利用できません: " + name +
                         "。System.Text.Encoding.CodePages の導入が必要な場合があります。",
@@ -213,7 +227,7 @@ namespace BVE.Unity.Import
             }
             catch
             {
-                // GetCp932 reports a clear unsupported-platform error if registration failed.
+                // The public readers report a clear unsupported-platform error if registration failed.
             }
         }
     }
