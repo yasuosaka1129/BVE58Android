@@ -3421,7 +3421,8 @@ internal static class Program
             "1; 3; 0,1,2;; } } } " +
             "AnimationSet ShiftChild { " +
             "Animation { { Parent } " +
-            "AnimationKey { 0; 1; 0; 4; 0,0,0.70710677,0.70710677;;; } " +
+            "AnimationKey { 0; 1; 0; 4; 0,0,0.70710677,0.70710677;;; } } " +
+            "Animation { { Parent } " +
             "AnimationKey { 2; 1; 0; 3; 12,0,0;;; } } " +
             "Animation { { Parent/Child } " +
             "AnimationKey { 2; 1; 0; 3; 5,0,0;;; } } }";
