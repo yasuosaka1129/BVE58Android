@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using BVE.Unity.Core;
 using BVE.Unity.Geometry;
 using BVE.Unity.Import;
