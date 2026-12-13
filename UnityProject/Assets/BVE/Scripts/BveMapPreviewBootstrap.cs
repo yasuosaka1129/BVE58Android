@@ -81,7 +81,9 @@ namespace BVE.Unity
         private double lastTrackWindowStartMeters = Double.NaN;
         private double lastStructureWindowStartMeters = Double.NaN;
         private const double TrackWindowRebuildThresholdMeters = 25.0;
-        private const double StructureWindowRebuildThresholdMeters = 100.0;
+        private const double StructureWindowRebuildThresholdMeters = 250.0;
+        private readonly HashSet<string> loggedStructureDiagnostics =
+            new HashSet<string>(StringComparer.Ordinal);
         private bool settingsVisible;
         private bool controllerSettingsVisible;
         private Vector2 controllerSettingsScroll;
@@ -495,6 +497,7 @@ namespace BVE.Unity
                 structureSceneRenderer.ClearInstances();
             loadedRouteDocument = null;
             lastStructureWindowStartMeters = Double.NaN;
+            loggedStructureDiagnostics.Clear();
             loadedTrackGeometries = null;
             generatedTrackRenderers.Clear();
             try
@@ -661,6 +664,9 @@ namespace BVE.Unity
                     " / trackVertices=" + trackVertexCount +
                     " / sleeperVertices=" + sleeperVertexCount +
                     " / loadedModels=" + structureSceneRenderer.LoadedModelInstanceCount +
+                    " / loadedStructures=" + structureSceneRenderer.LoadedStructureInstanceCount +
+                    " / signalModels=" + structureSceneRenderer.LoadedSignalModelInstanceCount +
+                    " / structureAssets=" + route.StructureAssets.Count +
                     " / structurePlacements=" + route.StructurePlacements.Count +
                     " / camera=" + (activeCamera != null
                         ? activeCamera.transform.position.ToString("F1") : "missing"), this);
@@ -668,9 +674,10 @@ namespace BVE.Unity
                     Debug.LogError("[BVE Render Diagnostics] Track mesh contains no vertices. " +
                         "Check parsed Curve/Gradient and track geometry data.", this);
 
-                foreach (string diagnostic in structureSceneRenderer.Diagnostics)
-                    Debug.LogWarning("[BVE Structure Preview] " + diagnostic, this);
-
+                LogStructureDiagnostics();
+                statusMessage = "読み込み完了: " + route.Title +
+                    " / 構造物 " + structureSceneRenderer.LoadedStructureInstanceCount +
+                    " 個 / 信号モデル " + structureSceneRenderer.LoadedSignalModelInstanceCount + " 個";
                 Debug.Log("BVE preview loaded: " + route.Title +
                     " / events=" + route.Events.Count +
                     " / structures=" + route.StructurePlacements.Count +
@@ -2219,9 +2226,23 @@ namespace BVE.Unity
                     loadedTrackGeometry, loadedTrackGeometries, start, end);
             lastStructureWindowStartMeters = start;
 
-            foreach (string diagnostic in structureSceneRenderer.Diagnostics)
-                Debug.LogWarning("[BVE Scene Stream] " + diagnostic, this);
+            LogStructureDiagnostics();
+            Debug.Log("[BVE Scene Stream] visible=" + start.ToString("0", CultureInfo.InvariantCulture) +
+                "-" + end.ToString("0", CultureInfo.InvariantCulture) +
+                " m / structures=" + structureSceneRenderer.LoadedStructureInstanceCount +
+                " / signalModels=" + structureSceneRenderer.LoadedSignalModelInstanceCount, this);
             ApplyShadowCastingToGeneratedRenderers();
+        }
+
+        private void LogStructureDiagnostics()
+        {
+            if (structureSceneRenderer == null) return;
+            foreach (string diagnostic in structureSceneRenderer.Diagnostics)
+            {
+                if (String.IsNullOrWhiteSpace(diagnostic) ||
+                    !loggedStructureDiagnostics.Add(diagnostic)) continue;
+                Debug.LogWarning("[BVE Structure] " + diagnostic, this);
+            }
         }
 
         private Material CreatePreviewMaterial(string materialName, Color color)
