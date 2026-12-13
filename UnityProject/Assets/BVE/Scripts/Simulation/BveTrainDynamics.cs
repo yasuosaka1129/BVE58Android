@@ -488,7 +488,7 @@ namespace BVE.Unity.Simulation
                 return (float)Mathf.Clamp(notch, 0, vehicle.BrakeNotches) /
                     Mathf.Max(1, vehicle.BrakeNotches);
             int index = Mathf.Clamp(notch, 0, vehicle.BrakePressureRates.Length - 1);
-            return Mathf.Clamp01Extended(vehicle.BrakePressureRates[index]);
+            return MathfClamp01Extended(vehicle.BrakePressureRates[index]);
         }
 
         private static float MathfClamp01Extended(float value)
@@ -498,7 +498,12 @@ namespace BVE.Unity.Simulation
 
         private void UpdateAirBrakeSystem(float dt, float requestedRatio, bool emergency)
         {
-            requestedRatio = emergency ? 1f : Mathf.Clamp01Extended(requestedRatio);
+            float emergencyRatio = 1f;
+            if (emergency && vehicle.BrakePressureRates != null &&
+                vehicle.BrakePressureRates.Length > vehicle.BrakeNotches + 1)
+                emergencyRatio = Mathf.Clamp01Extended(
+                    vehicle.BrakePressureRates[vehicle.BrakePressureRates.Length - 1]);
+            requestedRatio = emergency ? emergencyRatio : MathfClamp01Extended(requestedRatio);
             if (Mathf.Abs(requestedRatio - requestedBrakePressureRatio) > 0.0001f)
             {
                 requestedBrakePressureRatio = requestedRatio;
@@ -515,7 +520,7 @@ namespace BVE.Unity.Simulation
             }
             if (emergency)
             {
-                delayedBrakePressureRatio = 1f;
+                delayedBrakePressureRatio = emergencyRatio;
                 brakeLeverDelayRemainingSeconds = 0f;
             }
 
@@ -591,12 +596,6 @@ namespace BVE.Unity.Simulation
             ServiceBrakePressureRatio = Mathf.Clamp01(
                 BrakeCylinderPressurePa / Mathf.Max(1f, vehicle.MaximumBrakePressurePa));
 
-            // The compressor recovers the main reservoir after filling the downstream circuits.
-            if (MainReservoirPressurePa < vehicle.CompressorLowerPressurePa)
-            {
-                MainReservoirPressurePa = Mathf.Min(vehicle.CompressorUpperPressurePa,
-                    MainReservoirPressurePa + vehicle.CompressorCompressionSpeedPaPerSecond * dt);
-            }
         }
 
         private float MovePressureWithReservoir(float currentPa, float targetPa,
