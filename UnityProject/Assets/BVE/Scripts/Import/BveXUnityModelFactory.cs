@@ -129,6 +129,7 @@ public static class BveXUnityModelFactory
         {
             root = new GameObject(string.IsNullOrEmpty(objectName)
                 ? "BVE .x Model" : objectName);
+            result.GameObject = root;
 
             // Parser order is parent-before-child. Frame nodes intentionally
             // remain identity transforms: mesh vertices already include the
@@ -148,7 +149,7 @@ public static class BveXUnityModelFactory
                     if (frameObjects.ContainsKey(framePath))
                     {
                         result.Diagnostics.Add("Frameパスが重複しています: " + framePath);
-                        UnityEngine.Object.Destroy(root);
+                        DestroyResult(result);
                         return result;
                     }
 
@@ -162,7 +163,7 @@ public static class BveXUnityModelFactory
                             result.Diagnostics.Add("親Frameが見つかりません: " +
                                 frame.ParentName);
                             UnityEngine.Object.Destroy(frameObject);
-                            UnityEngine.Object.Destroy(root);
+                            DestroyResult(result);
                             return result;
                         }
                     }
@@ -182,7 +183,7 @@ public static class BveXUnityModelFactory
                             result.Diagnostics.Add("ボーン親Frameが見つかりません: " +
                                 frame.ParentName);
                             UnityEngine.Object.Destroy(boneFrameObject);
-                            UnityEngine.Object.Destroy(root);
+                            DestroyResult(result);
                             return result;
                         }
                         if (!TryApplyDirectXLocalTransform(
@@ -191,7 +192,7 @@ public static class BveXUnityModelFactory
                             result.Diagnostics.Add("ボーンFrameのbind poseをUnity Transformへ変換できません: " +
                                 framePath);
                             UnityEngine.Object.Destroy(boneFrameObject);
-                            UnityEngine.Object.Destroy(root);
+                            DestroyResult(result);
                             return result;
                         }
                         boneFrameObject.transform.SetParent(
@@ -210,7 +211,7 @@ public static class BveXUnityModelFactory
                 if (sourceMesh == null)
                 {
                     result.Diagnostics.Add("Mesh " + i + " がnullです。");
-                    UnityEngine.Object.Destroy(root);
+                    DestroyResult(result);
                     return result;
                 }
 
@@ -222,7 +223,7 @@ public static class BveXUnityModelFactory
                 result.Diagnostics.AddRange(meshObject.Diagnostics);
                 if (!meshObject.IsValid || meshObject.GameObject == null)
                 {
-                    UnityEngine.Object.Destroy(root);
+                    DestroyResult(result);
                     return result;
                 }
 
@@ -232,8 +233,8 @@ public static class BveXUnityModelFactory
                 {
                     result.Diagnostics.Add("Meshの所属Frameが見つかりません: " +
                         sourceMesh.FramePath);
-                    UnityEngine.Object.Destroy(meshObject.GameObject);
-                    UnityEngine.Object.Destroy(root);
+                    DestroyResult(meshObject);
+                    DestroyResult(result);
                     return result;
                 }
 
@@ -252,8 +253,8 @@ public static class BveXUnityModelFactory
                         result.Diagnostics.Add("Mesh '" +
                             (sourceMesh.Name ?? i.ToString()) +
                             "' のスキニングを生成できません: " + skinDiagnostic);
-                        UnityEngine.Object.Destroy(meshObject.GameObject);
-                        UnityEngine.Object.Destroy(root);
+                        DestroyResult(meshObject);
+                        DestroyResult(result);
                         return result;
                     }
 
@@ -290,13 +291,13 @@ public static class BveXUnityModelFactory
             if (!result.IsValid)
             {
                 result.Diagnostics.Add("全MeshをUnityモデルに接続できませんでした。");
-                UnityEngine.Object.Destroy(root);
+                DestroyResult(result);
             }
             return result;
         }
         catch (Exception ex)
         {
-            if (root != null) UnityEngine.Object.Destroy(root);
+            if (root != null) DestroyResult(result);
             result.Diagnostics.Add("複数Meshモデルを生成できません: " + ex.Message);
             return result;
         }
@@ -307,6 +308,41 @@ public static class BveXUnityModelFactory
         string objectName)
     {
         return Create(source, objectName, null);
+    }
+
+    /// <summary>
+    /// Releases a partially or fully built model result. Use before ownership
+    /// of its meshes/materials has been transferred to a scene-level resource
+    /// collection.
+    /// </summary>
+    public static void DestroyResult(BveXUnityModelResult result)
+    {
+        if (result == null) return;
+        if (result.GameObject != null)
+            UnityEngine.Object.Destroy(result.GameObject);
+        if (result.Meshes != null)
+        {
+            for (int i = 0; i < result.Meshes.Count; i++)
+                if (result.Meshes[i] != null)
+                    UnityEngine.Object.Destroy(result.Meshes[i]);
+            result.Meshes.Clear();
+        }
+        if (result.Mesh != null &&
+            (result.Meshes == null || !result.Meshes.Contains(result.Mesh)))
+            UnityEngine.Object.Destroy(result.Mesh);
+        if (result.Materials != null)
+        {
+            for (int i = 0; i < result.Materials.Count; i++)
+                if (result.Materials[i] != null)
+                    UnityEngine.Object.Destroy(result.Materials[i]);
+            result.Materials.Clear();
+        }
+        result.GameObject = null;
+        result.Mesh = null;
+        result.IsValid = false;
+        if (result.FrameTransforms != null) result.FrameTransforms.Clear();
+        if (result.BoneTransforms != null) result.BoneTransforms.Clear();
+        if (result.SkinnedRenderers != null) result.SkinnedRenderers.Clear();
     }
 
     private static bool TryApplyDirectXLocalTransform(
