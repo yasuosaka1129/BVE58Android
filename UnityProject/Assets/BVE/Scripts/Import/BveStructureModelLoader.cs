@@ -557,9 +557,25 @@ public static class BveStructureModelLoader
                     // Structure.Put transform moves the complete model.
                     bool preserveFrameHierarchy =
                         parsed.Frames != null && parsed.Frames.Count > 0;
+                    bool hasSkinnedMeshes = false;
+                    for (int skinMeshIndex = 0;
+                        skinMeshIndex < parsed.Meshes.Count;
+                        skinMeshIndex++)
+                    {
+                        BveXMesh candidate = parsed.Meshes[skinMeshIndex];
+                        if (candidate != null && candidate.SkinWeights != null &&
+                            candidate.SkinWeights.Count > 0)
+                        {
+                            hasSkinnedMeshes = true;
+                            break;
+                        }
+                    }
                     GameObject modelRoot = null;
                     var frameObjects = new Dictionary<string, GameObject>(
-                        StringComparer.Ordinal);
+                        StringComparer.OrdinalIgnoreCase);
+                    var boneFrameTransforms =
+                        new Dictionary<string, Transform>(
+                            StringComparer.OrdinalIgnoreCase);
                     bool frameHierarchyValid = true;
                     var instances = new List<GameObject>();
                     if (preserveFrameHierarchy)
@@ -606,6 +622,17 @@ public static class BveStructureModelLoader
                             UnityEngine.Object.Destroy(modelRoot);
                             continue;
                         }
+
+                        if (hasSkinnedMeshes &&
+                            !BveXUnitySkinningBuilder.TryCreateBoneHierarchy(
+                                parsed, modelRoot.transform,
+                                out boneFrameTransforms, out string boneDiagnostic))
+                        {
+                            result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                                ") のボーン階層を生成できません: " + boneDiagnostic);
+                            UnityEngine.Object.Destroy(modelRoot);
+                            continue;
+                        }
                     }
 
                     bool createdAnyMesh = false;
@@ -635,6 +662,43 @@ public static class BveStructureModelLoader
                         result.Diagnostics.AddRange(model.Diagnostics);
                         if (!model.IsValid || model.GameObject == null)
                             continue;
+
+                        bool isSkinnedMesh = sourceMesh.SkinWeights != null &&
+                            sourceMesh.SkinWeights.Count > 0;
+                        if (isSkinnedMesh)
+                        {
+                            BoneWeight[] skinWeights;
+                            Transform[] skinBones;
+                            Matrix4x4[] bindPoses;
+                            string skinDiagnostic;
+                            if (!preserveFrameHierarchy ||
+                                !BveXUnitySkinningBuilder.TryBuild(
+                                    parsed, sourceMesh, boneFrameTransforms,
+                                    modelRoot.transform, out skinWeights,
+                                    out skinBones, out bindPoses,
+                                    out skinDiagnostic))
+                            {
+                                if (!preserveFrameHierarchy)
+                                    skinDiagnostic = "ボーンを持つFrame階層がありません。";
+                                result.Diagnostics.Add("Structure.Load(" + pair.Key +
+                                    ") Mesh " + meshIndex +
+                                    " のスキニングを生成できません: " + skinDiagnostic);
+                                UnityEngine.Object.Destroy(model.GameObject);
+                                continue;
+                            }
+
+                            model.Mesh.boneWeights = skinWeights;
+                            model.Mesh.bindposes = bindPoses;
+                            MeshRenderer staticRenderer =
+                                model.GameObject.GetComponent<MeshRenderer>();
+                            if (staticRenderer != null) staticRenderer.enabled = false;
+                            SkinnedMeshRenderer skinnedRenderer =
+                                model.GameObject.AddComponent<SkinnedMeshRenderer>();
+                            skinnedRenderer.sharedMesh = model.Mesh;
+                            skinnedRenderer.sharedMaterials = model.Materials.ToArray();
+                            skinnedRenderer.bones = skinBones;
+                            skinnedRenderer.rootBone = modelRoot.transform;
+                        }
 
                         if (model.Mesh != null && ownedMeshes.Add(model.Mesh))
                             result.Meshes.Add(model.Mesh);
@@ -789,7 +853,8 @@ public static class BveStructureModelLoader
                         if (preserveFrameHierarchy)
                         {
                             GameObject meshParent = modelRoot;
-                            if (!string.IsNullOrEmpty(sourceMesh.FramePath) &&
+                            if (!isSkinnedMesh &&
+                                !string.IsNullOrEmpty(sourceMesh.FramePath) &&
                                 !frameObjects.TryGetValue(
                                     sourceMesh.FramePath, out meshParent))
                             {
@@ -800,6 +865,10 @@ public static class BveStructureModelLoader
                                 UnityEngine.Object.Destroy(model.GameObject);
                                 continue;
                             }
+                            // Skinned vertices have already been transformed
+                            // into model-root coordinates by the .x parser.
+                            // Their renderer must therefore remain at the model
+                            // root; static mesh renderers stay under identity Frame nodes.
                             model.GameObject.transform.SetParent(
                                 meshParent.transform, false);
                         }
@@ -832,6 +901,7 @@ public static class BveStructureModelLoader
                             string animationDiagnostic;
                             if (!animationRuntime.Initialize(
                                 parsed, animationBindings,
+                                hasSkinnedMeshes ? boneFrameTransforms : null,
                                 out animationDiagnostic))
                                 result.Diagnostics.Add("Structure.Load(" + pair.Key +
                                     ") の .x AnimationSet を初期化できません: " +
