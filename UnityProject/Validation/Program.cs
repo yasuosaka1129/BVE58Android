@@ -3680,9 +3680,9 @@ internal static class Program
     private static void TestStructureLoadSkinnedModelIntegration()
     {
         var tree = new InMemoryScenarioTree();
-        tree.Add("Scenery/route.map", "BveTs Map 2.02:utf-8\\n");
+        tree.Add("Scenery/route.map", "BveTs Map 2.02:utf-8\n");
         string skinnedModelText =
-            "xof 0303txt 0032\\n" +
+            "xof 0303txt 0032\n" +
             "AnimTicksPerSecond { 60; } " +
             "Frame RootBone { " +
             "FrameTransformMatrix { " +
@@ -3693,9 +3693,9 @@ internal static class Program
             "Mesh SkinnedPart { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
             "1; 3; 0,1,2;; " +
             "XSkinMeshHeader { 2; 2; 2; } " +
-            "SkinWeights { \\"RootBone\\"; 2; 0,2; 0.25,1.0; " +
+            "SkinWeights { \"RootBone\"; 2; 0,2; 0.25,1.0; " +
             "1,0,0,0, 0,1,0,0, 0,0,1,0, 2,0,0,1;; } " +
-            "SkinWeights { \\"SecondBone\\"; 1; 0; 0.75; " +
+            "SkinWeights { \"SecondBone\"; 1; 0; 0.75; " +
             "1,0,0,0, 0,1,0,0, 0,0,1,0, -3,0,0,1;; } } } } " +
             "Frame SecondBone { " +
             "FrameTransformMatrix { " +
@@ -3834,8 +3834,8 @@ internal static class Program
         // does not silently fall back to a static MeshRenderer.
         BveRouteDocument freeObjRoute = BveRouteTextParser.Parse(
             "Scenery/route.map",
-            "BveTs Map 2.02:utf-8\\n" +
-            "0; .Structure.FreeObj(9, \\"Skinned.x\\")\\n");
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Structure.FreeObj(9, \"Skinned.x\")\n");
         BveFreeObjCatalog freeObjCatalog =
             BveFreeObjParser.ParseDocument(freeObjRoute);
         Assert(freeObjCatalog.Declarations.ContainsKey(9),
