@@ -115,7 +115,7 @@ namespace BVE.Unity.Import
                 }
 
                 string[] lines;
-                try { lines = File.ReadAllLines(listPath, DetectEncoding(listPath)); }
+                try { lines = BveTextEncoding.ReadAllLines(listPath); }
                 catch (Exception ex)
                 {
                     route.Diagnostics.Add("Cannot read structure list " + listPath + ": " + ex.Message);
@@ -244,19 +244,6 @@ namespace BVE.Unity.Import
                 else if (c == ',') return i;
             }
             return -1;
-        }
-
-        private static Encoding DetectEncoding(string path)
-        {
-            byte[] bytes = File.ReadAllBytes(path);
-            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
-                return new UTF8Encoding(true);
-            try
-            {
-                new UTF8Encoding(false, true).GetString(bytes);
-                return new UTF8Encoding(false, true);
-            }
-            catch { return BveTextEncoding.GetCp932(); }
         }
 
         private static void ParseStructure(BveRouteDocument route, BveRouteEvent item,
