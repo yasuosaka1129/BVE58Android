@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using UnityEngine.Networking;
 
 namespace UnityEngine.Rendering
@@ -34,7 +35,11 @@ namespace UnityEngine
             if (value != null) value.IsDestroyed = true;
         }
         public static void DontDestroyOnLoad(Object target) { }
-        public static T Instantiate<T>(T original) where T : Object { return original; }
+        public static T Instantiate<T>(T original) where T : Object
+        {
+            GameObject gameObject = original as GameObject;
+            return gameObject == null ? original : (T)(Object)gameObject.CloneHierarchy();
+        }
     }
 
     public class ScriptableObject : Object
@@ -46,7 +51,12 @@ namespace UnityEngine
 
     public class MonoBehaviour : Object
     {
-        public Transform transform { get; } = new Transform();
+        private Transform attachedTransform = new Transform();
+        public Transform transform { get { return attachedTransform; } }
+        internal void AttachTransform(Transform value)
+        {
+            attachedTransform = value ?? new Transform();
+        }
         protected void StopAllCoroutines() { }
         protected void StopCoroutine(Coroutine routine) { }
         protected Coroutine StartCoroutine(IEnumerator routine) { return new Coroutine(); }
@@ -226,6 +236,8 @@ namespace UnityEngine
         {
             T component = new T();
             components[typeof(T)] = component;
+            MonoBehaviour behaviour = component as MonoBehaviour;
+            if (behaviour != null) behaviour.AttachTransform(transform);
             return component;
         }
         public T GetComponent<T>() where T : class
@@ -259,6 +271,117 @@ namespace UnityEngine
                     if (component is T) result.Add((T)component);
             }
             return result.ToArray();
+        }
+
+        internal GameObject CloneHierarchy()
+        {
+            var originals = new List<GameObject>();
+            for (int i = 0; i < CreatedInstances.Count; i++)
+            {
+                GameObject candidate = CreatedInstances[i];
+                if (candidate == null || candidate.IsDestroyed) continue;
+                Transform current = candidate.transform;
+                while (current != null &&
+                    !object.ReferenceEquals(current, transform))
+                    current = current.parent;
+                if (current != null) originals.Add(candidate);
+            }
+
+            var objectMap = new Dictionary<GameObject, GameObject>();
+            var transformMap = new Dictionary<Transform, Transform>();
+            for (int i = 0; i < originals.Count; i++)
+            {
+                GameObject original = originals[i];
+                var clone = new GameObject(original.name);
+                clone.activeSelf = original.activeSelf;
+                clone.transform.position = original.transform.position;
+                clone.transform.localPosition = original.transform.localPosition;
+                clone.transform.localScale = original.transform.localScale;
+                clone.transform.forward = original.transform.forward;
+                clone.transform.rotation = original.transform.rotation;
+                clone.transform.localRotation = original.transform.localRotation;
+                objectMap[original] = clone;
+                transformMap[original.transform] = clone.transform;
+            }
+
+            for (int i = 0; i < originals.Count; i++)
+            {
+                GameObject original = originals[i];
+                GameObject clone = objectMap[original];
+                if (!object.ReferenceEquals(original, this) &&
+                    original.transform.parent != null)
+                {
+                    Transform oldParent = original.transform.parent;
+                    for (int parentIndex = 0; parentIndex < originals.Count; parentIndex++)
+                    {
+                        if (object.ReferenceEquals(
+                            originals[parentIndex].transform, oldParent))
+                        {
+                            clone.transform.SetParent(
+                                objectMap[originals[parentIndex]].transform, false);
+                            break;
+                        }
+                    }
+                }
+
+                foreach (KeyValuePair<Type, object> pair in original.components)
+                {
+                    object componentClone;
+                    try { componentClone = Activator.CreateInstance(pair.Key, true); }
+                    catch { continue; }
+                    MonoBehaviour behaviour = componentClone as MonoBehaviour;
+                    if (behaviour != null) behaviour.AttachTransform(clone.transform);
+                    for (Type currentType = pair.Key;
+                        currentType != null &&
+                        currentType != typeof(MonoBehaviour) &&
+                        currentType != typeof(Object);
+                        currentType = currentType.BaseType)
+                    {
+                        FieldInfo[] fields = currentType.GetFields(
+                            BindingFlags.Instance | BindingFlags.Public |
+                            BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                        for (int fieldIndex = 0; fieldIndex < fields.Length; fieldIndex++)
+                        {
+                            FieldInfo field = fields[fieldIndex];
+                            if (field.IsStatic || field.IsInitOnly) continue;
+                            object value = field.GetValue(pair.Value);
+                            Transform sourceTransform = value as Transform;
+                            if (sourceTransform != null)
+                            {
+                                Transform mappedTransform;
+                                if (transformMap.TryGetValue(sourceTransform, out mappedTransform))
+                                    value = mappedTransform;
+                            }
+                            else
+                            {
+                                Transform[] sourceTransforms = value as Transform[];
+                                if (sourceTransforms != null)
+                                {
+                                    var mappedTransforms = new Transform[sourceTransforms.Length];
+                                    for (int transformIndex = 0;
+                                        transformIndex < sourceTransforms.Length;
+                                        transformIndex++)
+                                    {
+                                        Transform mappedTransform;
+                                        mappedTransforms[transformIndex] =
+                                            sourceTransforms[transformIndex] != null &&
+                                            transformMap.TryGetValue(
+                                                sourceTransforms[transformIndex],
+                                                out mappedTransform)
+                                                ? mappedTransform : sourceTransforms[transformIndex];
+                                    }
+                                    value = mappedTransforms;
+                                }
+                            }
+                            try { field.SetValue(componentClone, value); }
+                            catch { }
+                        }
+                    }
+                    clone.components[pair.Key] = componentClone;
+                }
+            }
+            GameObject result;
+            return objectMap.TryGetValue(this, out result) ? result : null;
         }
     }
 

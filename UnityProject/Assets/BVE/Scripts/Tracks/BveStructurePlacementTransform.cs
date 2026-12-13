@@ -643,9 +643,11 @@ public static class BveStructurePlacementSceneBuilder
             }
         }
         var sharedTemplateFilters =
-            new System.Collections.Generic.Dictionary<GameObject, MeshFilter>();
+            new System.Collections.Generic.Dictionary<GameObject, MeshFilter[]>();
         var sharedTemplateRenderers =
-            new System.Collections.Generic.Dictionary<GameObject, MeshRenderer>();
+            new System.Collections.Generic.Dictionary<GameObject, Renderer[]>();
+        var sharedTemplateRendererEnabled =
+            new System.Collections.Generic.Dictionary<GameObject, bool[]>();
 
         int total = placements.Placements.Count;
         const int batchSize = 32;
@@ -663,6 +665,7 @@ public static class BveStructurePlacementSceneBuilder
                 sharedRailGeometryByIndex,
                 sharedTemplateFilters,
                 sharedTemplateRenderers,
+                sharedTemplateRendererEnabled,
                 first, end,
                 batchIndex == 0,
                 sharedLodManager);
@@ -791,7 +794,8 @@ public static class BveStructurePlacementSceneBuilder
             ? 0 : placements.Placements.Count;
         BveStructureModelLoadResult result = BuildInternal(
             source, placements, railGeometries,
-            null, null, null, 0, placementCount, true, null);
+            null, null, null, null, null, null,
+            0, placementCount, true, null);
         CopySourceResources(source, result);
         return result;
     }
@@ -817,8 +821,9 @@ public static class BveStructurePlacementSceneBuilder
         BveStructurePlacementCatalog placements,
         System.Collections.Generic.IList<BveTrackRailGeometry> railGeometries,
         System.Collections.Generic.Dictionary<int, BveTrackRailGeometry> sharedRailGeometryByIndex,
-        System.Collections.Generic.Dictionary<GameObject, MeshFilter> sharedTemplateFilters,
-        System.Collections.Generic.Dictionary<GameObject, MeshRenderer> sharedTemplateRenderers,
+        System.Collections.Generic.Dictionary<GameObject, MeshFilter[]> sharedTemplateFilters,
+        System.Collections.Generic.Dictionary<GameObject, Renderer[]> sharedTemplateRenderers,
+        System.Collections.Generic.Dictionary<GameObject, bool[]> sharedTemplateRendererEnabled,
         int firstPlacementIndex,
         int endPlacementIndex,
         bool prepareTemplates,
@@ -867,9 +872,11 @@ public static class BveStructurePlacementSceneBuilder
         // Incremental batches share these caches so each imported template is
         // inspected only once, even when thousands of placement commands exist.
         var templateFilters = sharedTemplateFilters ??
-            new System.Collections.Generic.Dictionary<GameObject, MeshFilter>();
+            new System.Collections.Generic.Dictionary<GameObject, MeshFilter[]>();
         var templateRenderers = sharedTemplateRenderers ??
-            new System.Collections.Generic.Dictionary<GameObject, MeshRenderer>();
+            new System.Collections.Generic.Dictionary<GameObject, Renderer[]>();
+        var templateRendererEnabled = sharedTemplateRendererEnabled ??
+            new System.Collections.Generic.Dictionary<GameObject, bool[]>();
 
         GameObject root = null;
         // PutBetween creates a new, deformed Mesh for each placement. Keep
@@ -900,14 +907,27 @@ public static class BveStructurePlacementSceneBuilder
                         GameObject template = pair.Value[templateIndex];
                         if (template == null) continue;
                         template.transform.SetParent(root.transform, false);
-                        MeshFilter templateFilter = template.GetComponent<MeshFilter>();
-                        MeshRenderer templateRenderer = template.GetComponent<MeshRenderer>();
-                        if (templateFilter != null) templateFilters[template] = templateFilter;
-                        if (templateRenderer != null)
+                        // Imported .x Frame roots often have no root renderer:
+                        // their MeshFilters and Renderers live under Frame nodes.
+                        // Cache the complete subtree and preserve each renderer's
+                        // authored enabled flag before hiding the source template.
+                        MeshFilter[] hierarchyFilters =
+                            template.GetComponentsInChildren<MeshFilter>(true);
+                        Renderer[] hierarchyRenderers =
+                            template.GetComponentsInChildren<Renderer>(true);
+                        var originalEnabled = new bool[hierarchyRenderers.Length];
+                        for (int rendererIndex = 0;
+                            rendererIndex < hierarchyRenderers.Length;
+                            rendererIndex++)
                         {
-                            templateRenderers[template] = templateRenderer;
-                            templateRenderer.enabled = false;
+                            Renderer hierarchyRenderer = hierarchyRenderers[rendererIndex];
+                            if (hierarchyRenderer == null) continue;
+                            originalEnabled[rendererIndex] = hierarchyRenderer.enabled;
+                            hierarchyRenderer.enabled = false;
                         }
+                        templateFilters[template] = hierarchyFilters;
+                        templateRenderers[template] = hierarchyRenderers;
+                        templateRendererEnabled[template] = originalEnabled;
                     }
                 }
             }
@@ -992,44 +1012,123 @@ public static class BveStructurePlacementSceneBuilder
                     continue;
                 }
 
-                for (int meshIndex = 0; meshIndex < templates.Count; meshIndex++)
+                for (int templateIndex = 0; templateIndex < templates.Count; templateIndex++)
                 {
-                    GameObject template = templates[meshIndex];
+                    GameObject template = templates[templateIndex];
                     if (template == null) continue;
-                    MeshFilter sourceFilter;
-                    templateFilters.TryGetValue(template, out sourceFilter);
-                    MeshRenderer sourceRenderer;
-                    templateRenderers.TryGetValue(template, out sourceRenderer);
-                    if (sourceFilter == null || sourceFilter.sharedMesh == null)
+
+                    MeshFilter[] sourceFilters;
+                    if (!templateFilters.TryGetValue(template, out sourceFilters) ||
+                        sourceFilters == null)
+                        sourceFilters = template.GetComponentsInChildren<MeshFilter>(true);
+                    Renderer[] sourceRenderers;
+                    if (!templateRenderers.TryGetValue(template, out sourceRenderers) ||
+                        sourceRenderers == null)
+                        sourceRenderers = template.GetComponentsInChildren<Renderer>(true);
+                    bool[] authoredRendererEnabled;
+                    if (!templateRendererEnabled.TryGetValue(
+                        template, out authoredRendererEnabled))
+                        authoredRendererEnabled = null;
+
+                    if (sourceRenderers == null || sourceRenderers.Length == 0)
                     {
                         result.Diagnostics.Add("Structure.Load(" + resolvedStructureIndex +
-                            ") のMeshFilterがありません。");
+                            ") のモデル階層に Renderer がありません。");
                         continue;
                     }
 
-                    Mesh placementMesh = sourceFilter.sharedMesh;
-                    bool worldSpaceMesh = false;
-                    if (placement.IsBetween)
+                    // PutBetween vertices are rewritten into route/world space.
+                    // That operation is currently valid for static MeshFilters.
+                    // A SkinnedMeshRenderer requires bind-pose-aware deformation;
+                    // explicitly reject it rather than displaying it at origin.
+                    if (placement.IsBetween &&
+                        template.GetComponentsInChildren<SkinnedMeshRenderer>(true).Length > 0)
                     {
-                        if (!TryBuildBetweenMesh(sourceFilter.sharedMesh,
-                            referenceRail, betweenRail, placement,
-                            out placementMesh, out diagnostic))
-                        {
-                            result.Diagnostics.Add("Structure.PutBetween(" +
-                                placement.StructureKey + ") @ " +
-                                placement.TrackPosition + "m: " + diagnostic);
-                            continue;
-                        }
-                        worldSpaceMesh = true;
-                        generatedBetweenMeshes.Add(placementMesh);
+                        result.Diagnostics.Add("Structure.PutBetween(" +
+                            (placement.StructureKey ?? resolvedStructureIndex.ToString()) +
+                            ") @ " + placement.TrackPosition +
+                            "m: SkinnedMeshRenderer を含むモデルは現在のPutBetween変形対象外です。");
+                        continue;
                     }
 
-                    GameObject instance = new GameObject(
-                        "Structure " + resolvedStructureIndex + " @ " +
-                        placement.TrackPosition + "m Mesh " + meshIndex);
-                    instance.transform.SetParent(root.transform, false);
-                    if (worldSpaceMesh)
+                    GameObject instance = UnityEngine.Object.Instantiate(template);
+                    if (instance == null)
                     {
+                        result.Diagnostics.Add("Structure.Load(" + resolvedStructureIndex +
+                            ") のモデル階層を複製できませんでした。");
+                        continue;
+                    }
+                    instance.name = "Structure " + resolvedStructureIndex + " @ " +
+                        placement.TrackPosition + "m Model " + templateIndex;
+                    instance.SetActive(true);
+                    instance.transform.SetParent(root.transform, false);
+
+                    int generatedMeshStart = generatedBetweenMeshes.Count;
+                    bool placementFailed = false;
+                    if (placement.IsBetween)
+                    {
+                        MeshFilter[] instanceFilters =
+                            instance.GetComponentsInChildren<MeshFilter>(true);
+                        if (sourceFilters.Length == 0 ||
+                            instanceFilters.Length != sourceFilters.Length)
+                        {
+                            result.Diagnostics.Add("Structure.PutBetween(" +
+                                (placement.StructureKey ?? resolvedStructureIndex.ToString()) +
+                                ") @ " + placement.TrackPosition +
+                                "m: Frame階層内のMeshFilter構成が複製前後で一致しません。");
+                            placementFailed = true;
+                        }
+                        else
+                        {
+                            var deformedMeshes = new List<Mesh>(sourceFilters.Length);
+                            for (int filterIndex = 0;
+                                filterIndex < sourceFilters.Length; filterIndex++)
+                            {
+                                MeshFilter sourceFilter = sourceFilters[filterIndex];
+                                if (sourceFilter == null || sourceFilter.sharedMesh == null)
+                                {
+                                    diagnostic = "Frame階層内のMeshFilterまたはMeshがありません。";
+                                    placementFailed = true;
+                                    break;
+                                }
+
+                                Mesh deformedMesh;
+                                if (!TryBuildBetweenMesh(
+                                    sourceFilter.sharedMesh,
+                                    referenceRail, betweenRail, placement,
+                                    out deformedMesh, out diagnostic))
+                                {
+                                    placementFailed = true;
+                                    break;
+                                }
+                                deformedMeshes.Add(deformedMesh);
+                            }
+
+                            if (placementFailed)
+                            {
+                                for (int generatedIndex = 0;
+                                    generatedIndex < deformedMeshes.Count;
+                                    generatedIndex++)
+                                    if (deformedMeshes[generatedIndex] != null)
+                                        UnityEngine.Object.Destroy(deformedMeshes[generatedIndex]);
+                                result.Diagnostics.Add("Structure.PutBetween(" +
+                                    (placement.StructureKey ?? resolvedStructureIndex.ToString()) +
+                                    ") @ " + placement.TrackPosition + "m: " + diagnostic);
+                            }
+                            else
+                            {
+                                for (int filterIndex = 0;
+                                    filterIndex < instanceFilters.Length; filterIndex++)
+                                {
+                                    instanceFilters[filterIndex].sharedMesh =
+                                        deformedMeshes[filterIndex];
+                                    generatedBetweenMeshes.Add(deformedMeshes[filterIndex]);
+                                }
+                            }
+                        }
+
+                        // Mesh vertices now contain their route/world positions.
+                        // Keep the full Frame subtree but don't apply the rail pose twice.
                         instance.transform.position = new Vector3(0.0f, 0.0f, 0.0f);
                         instance.transform.rotation = Quaternion.identity;
                     }
@@ -1049,20 +1148,56 @@ public static class BveStructurePlacementSceneBuilder
                                     (float)placement.RotationZ);
                         }
                     }
-                    instance.AddComponent<MeshFilter>().sharedMesh = placementMesh;
-                    MeshRenderer renderer = instance.AddComponent<MeshRenderer>();
-                    if (sourceRenderer != null)
-                        renderer.sharedMaterials = sourceRenderer.sharedMaterials;
 
-                    // Register with one shared manager instead of adding an
-                    // Update callback to every individual scenery object.
-                    lodManager.Register(instance.transform, renderer);
+                    if (placementFailed)
+                    {
+                        UnityEngine.Object.Destroy(instance);
+                        continue;
+                    }
+
+                    Renderer[] instanceRenderers =
+                        instance.GetComponentsInChildren<Renderer>(true);
+                    int activeRendererCount = 0;
+                    for (int rendererIndex = 0;
+                        rendererIndex < instanceRenderers.Length;
+                        rendererIndex++)
+                    {
+                        Renderer renderer = instanceRenderers[rendererIndex];
+                        if (renderer == null) continue;
+                        bool shouldBeEnabled =
+                            authoredRendererEnabled != null &&
+                            rendererIndex < authoredRendererEnabled.Length
+                                ? authoredRendererEnabled[rendererIndex]
+                                : renderer.enabled;
+                        renderer.enabled = shouldBeEnabled;
+                        BveShadowRuntime.ConfigureRenderer(renderer);
+                        if (!shouldBeEnabled) continue;
+                        lodManager.Register(renderer.transform, renderer);
+                        activeRendererCount++;
+                    }
+
+                    if (activeRendererCount == 0)
+                    {
+                        UnityEngine.Object.Destroy(instance);
+                        for (int generatedIndex = generatedMeshStart;
+                            generatedIndex < generatedBetweenMeshes.Count;
+                            generatedIndex++)
+                            if (generatedBetweenMeshes[generatedIndex] != null)
+                                UnityEngine.Object.Destroy(generatedBetweenMeshes[generatedIndex]);
+                        if (generatedBetweenMeshes.Count > generatedMeshStart)
+                            generatedBetweenMeshes.RemoveRange(
+                                generatedMeshStart,
+                                generatedBetweenMeshes.Count - generatedMeshStart);
+                        result.Diagnostics.Add("Structure.Load(" + resolvedStructureIndex +
+                            ") の配置先モデルに有効なRendererがありません。");
+                        continue;
+                    }
 
                     if (!result.Models.ContainsKey(resolvedStructureIndex))
                         result.Models[resolvedStructureIndex] =
                             new System.Collections.Generic.List<GameObject>();
                     result.Models[resolvedStructureIndex].Add(instance);
-                    result.CreatedMeshInstanceCount++;
+                    result.CreatedMeshInstanceCount += activeRendererCount;
                 }
             }
 

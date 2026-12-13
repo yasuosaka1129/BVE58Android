@@ -68,6 +68,7 @@ internal static class Program
             TestStructurePlacementParser();
             TestStructurePlacementTransform();
             TestStructurePlacementSceneBuilder();
+            TestStructurePlacementFrameHierarchy();
             TestIncrementalStructurePlacementBuilder();
             TestVehicleSoundConfigParser();
             TestVehicleFileParser();
@@ -7763,6 +7764,189 @@ internal static class Program
         BveStructureModelLoader.DestroyOwnedResources(terminalRepeaterWorld);
         UnityEngine.Object.Destroy(source.Root);
         UnityEngine.Object.Destroy(tiltedSource.Root);
+    }
+
+    private static void TestStructurePlacementFrameHierarchy()
+    {
+        var railStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 100.0 }
+        };
+        var betweenStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, LateralOffset = 6.0 },
+            new BveRailState { TrackPosition = 100.0, LateralOffset = 6.0 }
+        };
+        BveTrackRailGeometry rail, secondRail;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(1, railStates, 10.0, out rail) &&
+            BveTrackGeometryBuilder.TryBuildRail(2, betweenStates, 10.0, out secondRail),
+            "rail geometry for Frame hierarchy Structure placement was rejected");
+
+        var source = new BveStructureModelLoadResult { IsValid = true };
+        source.Root = new UnityEngine.GameObject("Frame hierarchy source");
+        var template = new UnityEngine.GameObject("Frame hierarchy template");
+        template.transform.SetParent(source.Root.transform, false);
+        var frameA = new UnityEngine.GameObject("FrameA");
+        frameA.transform.SetParent(template.transform, false);
+        var frameB = new UnityEngine.GameObject("FrameB");
+        frameB.transform.SetParent(template.transform, false);
+        var bone = new UnityEngine.GameObject("Bone");
+        bone.transform.SetParent(frameA.transform, false);
+
+        var meshAObject = new UnityEngine.GameObject("MeshA");
+        meshAObject.transform.SetParent(frameA.transform, false);
+        var meshA = new UnityEngine.Mesh();
+        meshA.vertices = new[]
+        {
+            new UnityEngine.Vector3(-1f, 0f, 0f),
+            new UnityEngine.Vector3(1f, 0f, 0f),
+            new UnityEngine.Vector3(0f, 1f, 0f)
+        };
+        meshAObject.AddComponent<UnityEngine.MeshFilter>().sharedMesh = meshA;
+        var rendererA = meshAObject.AddComponent<UnityEngine.MeshRenderer>();
+        rendererA.sharedMaterials = new[]
+        {
+            new UnityEngine.Material(UnityEngine.Shader.Find("Standard"))
+        };
+
+        var meshBObject = new UnityEngine.GameObject("MeshB");
+        meshBObject.transform.SetParent(frameB.transform, false);
+        var meshB = new UnityEngine.Mesh();
+        meshB.vertices = new[]
+        {
+            new UnityEngine.Vector3(-2f, 0f, 0f),
+            new UnityEngine.Vector3(2f, 0f, 0f),
+            new UnityEngine.Vector3(0f, 2f, 0f)
+        };
+        meshBObject.AddComponent<UnityEngine.MeshFilter>().sharedMesh = meshB;
+        var rendererB = meshBObject.AddComponent<UnityEngine.MeshRenderer>();
+        rendererB.enabled = false;
+        rendererB.sharedMaterials = rendererA.sharedMaterials;
+
+        var skinObject = new UnityEngine.GameObject("SkinnedMesh");
+        skinObject.transform.SetParent(template.transform, false);
+        var skinMesh = new UnityEngine.Mesh();
+        skinMesh.vertices = new[]
+        {
+            new UnityEngine.Vector3(-0.5f, 0f, 0f),
+            new UnityEngine.Vector3(0.5f, 0f, 0f),
+            new UnityEngine.Vector3(0f, 0.5f, 0f)
+        };
+        var skinRenderer = skinObject.AddComponent<UnityEngine.SkinnedMeshRenderer>();
+        skinRenderer.sharedMesh = skinMesh;
+        skinRenderer.sharedMaterials = rendererA.sharedMaterials;
+        skinRenderer.bones = new[] { bone.transform };
+        skinRenderer.rootBone = template.transform;
+
+        source.Models[31] = new List<UnityEngine.GameObject> { template };
+        source.Meshes.Add(meshA);
+        source.Meshes.Add(meshB);
+        source.Meshes.Add(skinMesh);
+        var placements = new BveStructurePlacementCatalog();
+        placements.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 31, RailIndex = 1, TrackPosition = 25.0
+        });
+
+        BveStructureModelLoadResult placed =
+            BveStructurePlacementSceneBuilder.Build(
+                source, placements, new List<BveTrackRailGeometry> { rail, secondRail });
+        Assert(placed.IsValid && placed.Models.ContainsKey(31) &&
+            placed.Models[31].Count == 1,
+            "Structure.Put did not create one complete Frame-root model instance: " +
+            string.Join(" | ", placed.Diagnostics));
+        UnityEngine.GameObject instance = placed.Models[31][0];
+        UnityEngine.MeshFilter[] clonedFilters =
+            instance.GetComponentsInChildren<UnityEngine.MeshFilter>(true);
+        UnityEngine.Renderer[] clonedRenderers =
+            instance.GetComponentsInChildren<UnityEngine.Renderer>(true);
+        Assert(instance.GetComponent<UnityEngine.MeshFilter>() == null &&
+            clonedFilters.Length == 2 && clonedRenderers.Length == 3,
+            "Frame-root Structure.Put lost child MeshFilters or Renderers");
+        Assert(clonedFilters[0].transform.parent != null &&
+            clonedFilters[1].transform.parent != null &&
+            object.ReferenceEquals(clonedFilters[0].sharedMesh, meshA) &&
+            object.ReferenceEquals(clonedFilters[1].sharedMesh, meshB),
+            "Structure.Put did not preserve child Frame nodes or shared source meshes");
+        Assert(clonedRenderers[0].enabled && !clonedRenderers[1].enabled &&
+            clonedRenderers[2].enabled &&
+            !rendererA.enabled && !rendererB.enabled && !skinRenderer.enabled,
+            "Structure.Put did not preserve authored renderer enabled flags while hiding source templates");
+        UnityEngine.SkinnedMeshRenderer clonedSkin =
+            instance.GetComponentsInChildren<UnityEngine.SkinnedMeshRenderer>(true)[0];
+        Assert(clonedSkin.bones != null && clonedSkin.bones.Length == 1 &&
+            !object.ReferenceEquals(clonedSkin.bones[0], bone.transform) &&
+            object.ReferenceEquals(clonedSkin.rootBone, instance.transform),
+            "Structure.Put did not rebind the cloned SkinnedMeshRenderer bones");
+        BveDistanceLodController hierarchyLod =
+            placed.Root.GetComponent<BveDistanceLodController>();
+        Assert(hierarchyLod != null && hierarchyLod.RegisteredRendererCount == 2,
+            "Frame hierarchy placement did not register all enabled child renderers with LOD");
+        UnityEngine.Object.Destroy(placed.Root);
+        BveStructureModelLoader.DestroyOwnedResources(placed);
+        UnityEngine.Object.Destroy(source.Root);
+
+        var betweenSource = new BveStructureModelLoadResult { IsValid = true };
+        betweenSource.Root = new UnityEngine.GameObject("PutBetween Frame source");
+        var betweenTemplate = new UnityEngine.GameObject("PutBetween Frame template");
+        betweenTemplate.transform.SetParent(betweenSource.Root.transform, false);
+        var betweenFrameA = new UnityEngine.GameObject("PlatformFrameA");
+        betweenFrameA.transform.SetParent(betweenTemplate.transform, false);
+        var betweenFrameB = new UnityEngine.GameObject("PlatformFrameB");
+        betweenFrameB.transform.SetParent(betweenTemplate.transform, false);
+        UnityEngine.Mesh[] betweenMeshes = new UnityEngine.Mesh[2];
+        for (int i = 0; i < betweenMeshes.Length; i++)
+        {
+            var meshObject = new UnityEngine.GameObject("PlatformMesh" + i);
+            meshObject.transform.SetParent(
+                i == 0 ? betweenFrameA.transform : betweenFrameB.transform, false);
+            var mesh = new UnityEngine.Mesh();
+            mesh.vertices = new[]
+            {
+                new UnityEngine.Vector3(-1f - i, 0f, 0f),
+                new UnityEngine.Vector3(1f + i, 0f, 0f),
+                new UnityEngine.Vector3(0f, 1f, 2f)
+            };
+            meshObject.AddComponent<UnityEngine.MeshFilter>().sharedMesh = mesh;
+            meshObject.AddComponent<UnityEngine.MeshRenderer>().sharedMaterials =
+                rendererA.sharedMaterials;
+            betweenMeshes[i] = mesh;
+            betweenSource.Meshes.Add(mesh);
+        }
+        betweenSource.Models[32] =
+            new List<UnityEngine.GameObject> { betweenTemplate };
+        var betweenCatalog = new BveStructurePlacementCatalog();
+        betweenCatalog.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 32, RailIndex = 1, RailKey2 = "2",
+            IsBetween = true, BetweenFlag = 0, TrackPosition = 30.0
+        });
+
+        BveStructureModelLoadResult betweenPlaced =
+            BveStructurePlacementSceneBuilder.Build(
+                betweenSource, betweenCatalog,
+                new List<BveTrackRailGeometry> { rail, secondRail });
+        Assert(betweenPlaced.IsValid && betweenPlaced.Models.ContainsKey(32) &&
+            betweenPlaced.Models[32].Count == 1 &&
+            betweenPlaced.CreatedMeshInstanceCount == 2,
+            "PutBetween did not create all child Frame mesh instances: " +
+            string.Join(" | ", betweenPlaced.Diagnostics));
+        UnityEngine.GameObject betweenInstance = betweenPlaced.Models[32][0];
+        UnityEngine.MeshFilter[] placedBetweenFilters =
+            betweenInstance.GetComponentsInChildren<UnityEngine.MeshFilter>(true);
+        Assert(placedBetweenFilters.Length == 2 &&
+            !object.ReferenceEquals(placedBetweenFilters[0].sharedMesh, betweenMeshes[0]) &&
+            !object.ReferenceEquals(placedBetweenFilters[1].sharedMesh, betweenMeshes[1]) &&
+            placedBetweenFilters[0].transform.parent != null &&
+            placedBetweenFilters[1].transform.parent != null,
+            "PutBetween did not deform each descendant mesh while preserving Frame parents");
+        Assert(betweenPlaced.Meshes.Count == 4 &&
+            betweenPlaced.Root.GetComponent<BveDistanceLodController>().RegisteredRendererCount == 2,
+            "PutBetween child meshes were not registered or their generated meshes were not owned");
+        UnityEngine.Object.Destroy(betweenPlaced.Root);
+        BveStructureModelLoader.DestroyOwnedResources(betweenPlaced);
+        UnityEngine.Object.Destroy(betweenSource.Root);
     }
 
     private static void TestIncrementalStructurePlacementBuilder()
