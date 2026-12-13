@@ -44,6 +44,10 @@ namespace BVE.Unity.Import
         public float BpRapidReleaseSpeed = 1000f;
         public float BcApplySpeed = 500f;
         public float BcReleaseSpeed = 500f;
+        public float BcApplyStartPa = 20000f;
+        public float BcApplyStopPa;
+        public float BcReleaseStartPa = 20000f;
+        public float BcReleaseStopPa;
         public float SapVolumeRatio = 20f;
         public float ErVolumeRatio = 20f;
         public float BpVolumeRatio = 20f;
@@ -391,6 +395,10 @@ namespace BVE.Unity.Import
             {
                 p.BcApplySpeed = ReadFloat(result, bcSection, "ApplySpeed", p.BcApplySpeed);
                 p.BcReleaseSpeed = ReadFloat(result, bcSection, "ReleaseSpeed", p.BcReleaseSpeed);
+                p.BcApplyStartPa = ReadFloat(result, bcSection, "ApplyStart", p.BcApplyStartPa);
+                p.BcApplyStopPa = ReadFloat(result, bcSection, "ApplyStop", p.BcApplyStopPa);
+                p.BcReleaseStartPa = ReadFloat(result, bcSection, "ReleaseStart", p.BcReleaseStartPa);
+                p.BcReleaseStopPa = ReadFloat(result, bcSection, "ReleaseStop", p.BcReleaseStopPa);
                 p.BcVolumeRatio = ReadFloat(result, bcSection, "VolumeRatio", p.BcVolumeRatio);
             }
             p.CompressorLowerPressurePa = ReadFloat(result, "Compressor",
@@ -431,6 +439,14 @@ namespace BVE.Unity.Import
             p.BpRapidReleaseSpeed = ValidateParameter(result, "Bp.RapidReleaseSpeed", p.BpRapidReleaseSpeed, 1000f, 0f, 100000f, false);
             p.BcApplySpeed = ValidateParameter(result, bcSection + ".ApplySpeed", p.BcApplySpeed, 500f, 0f, 100000f, false);
             p.BcReleaseSpeed = ValidateParameter(result, bcSection + ".ReleaseSpeed", p.BcReleaseSpeed, 500f, 0f, 100000f, false);
+            p.BcApplyStartPa = ValidateParameter(result, bcSection + ".ApplyStart", p.BcApplyStartPa, 20000f, 0f, 2000000f, true);
+            p.BcApplyStopPa = ValidateParameter(result, bcSection + ".ApplyStop", p.BcApplyStopPa, 0f, 0f, 2000000f, true);
+            p.BcReleaseStartPa = ValidateParameter(result, bcSection + ".ReleaseStart", p.BcReleaseStartPa, 20000f, 0f, 2000000f, true);
+            p.BcReleaseStopPa = ValidateParameter(result, bcSection + ".ReleaseStop", p.BcReleaseStopPa, 0f, 0f, 2000000f, true);
+            if (p.BcApplyStopPa > p.BcApplyStartPa)
+                p.BcApplyStopPa = p.BcApplyStartPa;
+            if (p.BcReleaseStopPa > p.BcReleaseStartPa)
+                p.BcReleaseStopPa = p.BcReleaseStartPa;
             p.SapVolumeRatio = ValidateParameter(result, "Sap.VolumeRatio", p.SapVolumeRatio, 20f, 0.1f, 10000f, false);
             p.ErVolumeRatio = ValidateParameter(result, "Er.VolumeRatio", p.ErVolumeRatio, 20f, 0.1f, 10000f, false);
             p.BpVolumeRatio = ValidateParameter(result, "Bp.VolumeRatio", p.BpVolumeRatio, 20f, 0.1f, 10000f, false);
@@ -503,6 +519,10 @@ namespace BVE.Unity.Import
             result.FallbackPerformance.BpRapidReleaseSpeed = p.BpRapidReleaseSpeed;
             result.FallbackPerformance.BcApplySpeed = p.BcApplySpeed;
             result.FallbackPerformance.BcReleaseSpeed = p.BcReleaseSpeed;
+            result.FallbackPerformance.BcApplyStartPa = p.BcApplyStartPa;
+            result.FallbackPerformance.BcApplyStopPa = p.BcApplyStopPa;
+            result.FallbackPerformance.BcReleaseStartPa = p.BcReleaseStartPa;
+            result.FallbackPerformance.BcReleaseStopPa = p.BcReleaseStopPa;
             result.FallbackPerformance.SapVolumeRatio = p.SapVolumeRatio;
             result.FallbackPerformance.ErVolumeRatio = p.ErVolumeRatio;
             result.FallbackPerformance.BpVolumeRatio = p.BpVolumeRatio;
