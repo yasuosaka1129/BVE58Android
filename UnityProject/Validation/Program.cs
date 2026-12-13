@@ -8713,9 +8713,16 @@ internal static class Program
             firstCarAnimation.IsInitialized && secondCarAnimation.IsInitialized,
             "per-car .x animation runtimes were not independently initialized: " +
             diagnostic);
-        Assert(animatedVisual.TryPlayCarAnimationSet(0, 0, false, out diagnostic) &&
+        int wheelTravelAnimationIndex;
+        Assert(firstCarAnimation.AnimationSetCount == 1 &&
+            firstCarAnimation.TryGetAnimationSetIndex(
+                "wheeltravel", out wheelTravelAnimationIndex) &&
+            wheelTravelAnimationIndex == 0,
+            "vehicle .x AnimationSet name could not be resolved case-insensitively");
+        Assert(animatedVisual.TryPlayCarAnimationSet(
+            0, "WheelTravel", false, out diagnostic) &&
             firstCarAnimation.IsPlaying,
-            "consist visual could not start a car's .x AnimationSet: " + diagnostic);
+            "consist visual could not start a named car .x AnimationSet: " + diagnostic);
         Assert(animatedVisual.TryStopCarAnimation(0, out diagnostic) &&
             !firstCarAnimation.IsPlaying,
             "consist visual could not stop a car's .x AnimationSet: " + diagnostic);
