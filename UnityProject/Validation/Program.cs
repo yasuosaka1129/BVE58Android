@@ -2602,7 +2602,10 @@ internal static class Program
         Assert(info.Kind == BveAssetKind.Model &&
             info.SupportLevel == BveAssetSupportLevel.RuntimePartial &&
             info.Limitation.Contains("MSZIP") &&
-            info.Limitation.Contains("AnimationSet"),
+            info.Limitation.Contains("AnimationSet") &&
+            info.Limitation.Contains("AnimTicksPerSecond") &&
+            info.Limitation.Contains("スキニング") &&
+            info.Limitation.Contains("CompressedAnimationSet"),
             "text .x partial runtime support or limitations were not reported accurately");
 
         Assert(BveAssetFormatRegistry.TryGet("Textures/Platform.TGA", out info) &&
