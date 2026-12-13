@@ -175,6 +175,41 @@ namespace BVE.Unity
             if (loadOnStart) LoadRoutePreview();
         }
 
+        private void LateUpdate()
+        {
+            UpdateCabCamera();
+        }
+
+        private void UpdateCabCamera()
+        {
+            if (loadedTrackGeometry == null || trainDynamics == null) return;
+            Camera camera = Camera.main;
+            if (camera == null) return;
+
+            BveTrackGeometry.TrackSample sample;
+            try
+            {
+                sample = loadedTrackGeometry.SampleAt(
+                    Math.Max(0.0, trainDynamics.DistanceMeters));
+            }
+            catch (Exception)
+            {
+                return;
+            }
+
+            // Keep the view at a driver's eye point on the active route. A pre-existing
+            // MainCamera must not remain at the Unity scene origin while the route is elsewhere.
+            Vector3 forward = new Vector3(
+                Mathf.Sin(sample.HeadingRadians), 0f,
+                Mathf.Cos(sample.HeadingRadians));
+            if (forward.sqrMagnitude < 1e-6f) forward = Vector3.forward;
+            camera.transform.position = sample.Position + Vector3.up * 2.45f;
+            camera.transform.rotation = Quaternion.LookRotation(
+                Quaternion.Euler(4.0f, 0f, 0f) * forward.normalized, Vector3.up);
+            camera.nearClipPlane = Mathf.Max(0.05f, camera.nearClipPlane);
+            camera.farClipPlane = Mathf.Max(camera.farClipPlane, 2500f);
+        }
+
         private void Update()
         {
             UpdateHeadlightRig();
@@ -571,6 +606,7 @@ namespace BVE.Unity
                 if (routeImporter != null) routeImporter.HideImporter();
                 BuildTrackPreview(geometry, route.LengthMeters);
                 if (createPreviewCameraIfMissing) EnsurePreviewCamera();
+                UpdateCabCamera();
                 if (createGround) EnsureGround(route.LengthMeters);
                 BveStructureSceneRenderer structureRenderer =
                     GetComponent<BveStructureSceneRenderer>();
