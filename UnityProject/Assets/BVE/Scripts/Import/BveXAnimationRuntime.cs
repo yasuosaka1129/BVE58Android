@@ -91,6 +91,12 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
         IsPlaying = false;
         LastDiagnostic = string.Empty;
         model = null;
+        if (frameTransforms == null)
+            frameTransforms = new Dictionary<string, Transform>(
+                StringComparer.OrdinalIgnoreCase);
+        if (boneFrameTransforms == null)
+            boneFrameTransforms = new Dictionary<string, Transform>(
+                StringComparer.OrdinalIgnoreCase);
         frameTransforms.Clear();
         boneFrameTransforms.Clear();
 
@@ -159,6 +165,142 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
         boneFrameTransforms = validatedBones;
         model = source;
         IsInitialized = true;
+        return true;
+    }
+
+    /// <summary>
+    /// Rebinds an instantiated model copy to its own visual Frame and bone
+    /// Transforms. The parsed model data is shared, but the scene bindings and
+    /// playback state are independent for every placed instance.
+    /// </summary>
+    public bool RebindFromClone(
+        BveXAnimationRuntime sourceRuntime,
+        Transform clonedModelRoot,
+        out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        if (sourceRuntime == null || !sourceRuntime.IsInitialized ||
+            sourceRuntime.model == null || clonedModelRoot == null)
+        {
+            diagnostic = "複製元のXアニメーションまたは複製先モデルルートがありません。";
+            return false;
+        }
+
+        Transform[] cloneTransforms =
+            clonedModelRoot.GetComponentsInChildren<Transform>(true);
+        var cloneTransformsByPath = new Dictionary<string, Transform>(
+            StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < cloneTransforms.Length; i++)
+        {
+            string relativePath;
+            if (!TryBuildRelativeTransformPath(
+                clonedModelRoot, cloneTransforms[i], out relativePath))
+                continue;
+            if (cloneTransformsByPath.ContainsKey(relativePath))
+            {
+                diagnostic = "複製先モデルのTransformパスが重複しています: " +
+                    relativePath;
+                return false;
+            }
+            cloneTransformsByPath.Add(relativePath, cloneTransforms[i]);
+        }
+
+        var clonedFrames = new Dictionary<string, Transform>(
+            StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, Transform> pair in sourceRuntime.frameTransforms)
+        {
+            string relativePath;
+            Transform clonedFrame;
+            if (pair.Value == null ||
+                !TryBuildRelativeTransformPath(
+                    sourceRuntime.transform, pair.Value, out relativePath) ||
+                !cloneTransformsByPath.TryGetValue(
+                    relativePath, out clonedFrame))
+            {
+                diagnostic = "複製先にFrame '" + pair.Key +
+                    "' の対応Transformがありません。";
+                return false;
+            }
+            clonedFrames.Add(pair.Key, clonedFrame);
+        }
+
+        var clonedBones = new Dictionary<string, Transform>(
+            StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, Transform> pair
+            in sourceRuntime.boneFrameTransforms)
+        {
+            string relativePath;
+            Transform clonedBone;
+            if (pair.Value == null ||
+                !TryBuildRelativeTransformPath(
+                    sourceRuntime.transform, pair.Value, out relativePath) ||
+                !cloneTransformsByPath.TryGetValue(
+                    relativePath, out clonedBone))
+            {
+                diagnostic = "複製先にボーンFrame '" + pair.Key +
+                    "' の対応Transformがありません。";
+                return false;
+            }
+            clonedBones.Add(pair.Key, clonedBone);
+        }
+
+        if (!Initialize(
+            sourceRuntime.model, clonedFrames,
+            clonedBones.Count > 0 ? clonedBones : null,
+            out diagnostic))
+            return false;
+
+        // Keep the template's visible pose at the moment of instantiation.
+        foreach (KeyValuePair<string, Transform> pair in frameTransforms)
+        {
+            Transform sourceFrame;
+            if (!sourceRuntime.frameTransforms.TryGetValue(
+                pair.Key, out sourceFrame) || sourceFrame == null)
+                continue;
+            pair.Value.localPosition = sourceFrame.localPosition;
+            pair.Value.localRotation = sourceFrame.localRotation;
+            pair.Value.localScale = sourceFrame.localScale;
+        }
+        foreach (KeyValuePair<string, Transform> pair in boneFrameTransforms)
+        {
+            Transform sourceBone;
+            if (!sourceRuntime.boneFrameTransforms.TryGetValue(
+                pair.Key, out sourceBone) || sourceBone == null)
+                continue;
+            pair.Value.localPosition = sourceBone.localPosition;
+            pair.Value.localRotation = sourceBone.localRotation;
+            pair.Value.localScale = sourceBone.localScale;
+        }
+
+        playingAnimationSetIndex = sourceRuntime.playingAnimationSetIndex;
+        playbackStartTicks = sourceRuntime.playbackStartTicks;
+        playbackEndTicks = sourceRuntime.playbackEndTicks;
+        playbackTimeTicks = sourceRuntime.playbackTimeTicks;
+        loopPlayback = sourceRuntime.loopPlayback;
+        IsPlaying = sourceRuntime.IsPlaying;
+        LastDiagnostic = sourceRuntime.LastDiagnostic;
+        return true;
+    }
+
+    private static bool TryBuildRelativeTransformPath(
+        Transform root, Transform target, out string relativePath)
+    {
+        relativePath = string.Empty;
+        if (root == null || target == null) return false;
+        if (object.ReferenceEquals(root, target)) return true;
+
+        var segments = new List<string>();
+        Transform current = target;
+        while (current != null && !object.ReferenceEquals(current, root))
+        {
+            if (string.IsNullOrEmpty(current.name)) return false;
+            segments.Add(current.name);
+            current = current.parent;
+        }
+        if (!object.ReferenceEquals(current, root)) return false;
+
+        segments.Reverse();
+        relativePath = string.Join("/", segments.ToArray());
         return true;
     }
 
