@@ -721,19 +721,7 @@ namespace BVE.Unity.Import
 
         private static string[] ReadLines(string path)
         {
-            byte[] bytes = File.ReadAllBytes(path);
-            string text;
-            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
-                text = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
-            else
-            {
-                try { text = new UTF8Encoding(false, true).GetString(bytes); }
-                catch
-                {
-                    text = BveTextEncoding.GetCp932().GetString(bytes);
-                }
-            }
-            return text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            return BveTextEncoding.ReadAllLines(path);
         }
 
         private static string FirstMeaningfulLine(string[] lines)
