@@ -33,6 +33,21 @@ public sealed class BveXAnimationRuntime : MonoBehaviour
     public string LastDiagnostic { get; private set; }
 
     /// <summary>
+    /// Resolves a source Frame path to the identity Transform used by this
+    /// runtime. Exposes the binding for cab/vehicle systems that need to
+    /// coordinate model-specific animation channels.
+    /// </summary>
+    public bool TryGetFrameTransform(string framePath, out Transform frameTransform)
+    {
+        frameTransform = null;
+        if (!IsInitialized || string.IsNullOrWhiteSpace(framePath))
+            return false;
+
+        return frameTransforms.TryGetValue(framePath.Trim(), out frameTransform) &&
+            frameTransform != null;
+    }
+
+    /// <summary>
     /// Connects parsed Frame paths to the corresponding identity GameObjects.
     /// All paths are validated before the runtime becomes available.
     /// </summary>
