@@ -108,6 +108,7 @@ public sealed class BveXAnimationSet
 public sealed class BveXModel
 {
     public string Header;
+    public int AnimationTicksPerSecond;
     public List<BveXMesh> Meshes = new List<BveXMesh>();
     public List<BveXFrame> Frames = new List<BveXFrame>();
     public List<BveXAnimationSet> AnimationSets = new List<BveXAnimationSet>();
@@ -1340,6 +1341,25 @@ public static class BveXModelParser
                 continue;
             }
 
+            if (Is(tokens[i], "AnimTicksPerSecond"))
+            {
+                int next;
+                int ticksPerSecond;
+                string diagnostic;
+                if (model.AnimationTicksPerSecond != 0 ||
+                    !TryParseAnimTicksPerSecond(tokens, i,
+                        out ticksPerSecond, out next, out diagnostic))
+                {
+                    model.Diagnostics.Add(string.IsNullOrEmpty(diagnostic)
+                        ? At(tokens, i, "AnimTicksPerSecond が重複しています。")
+                        : diagnostic);
+                    return model;
+                }
+                model.AnimationTicksPerSecond = ticksPerSecond;
+                i = next;
+                continue;
+            }
+
             if (Is(tokens[i], "AnimationSet"))
             {
                 BveXAnimationSet animationSet;
@@ -1551,6 +1571,40 @@ public static class BveXModelParser
             diagnostic = At(tokens, start, "AnimationSet に有効なAnimationがありません。");
             return false;
         }
+        return true;
+    }
+
+    private static bool TryParseAnimTicksPerSecond(
+        List<Token> tokens, int start,
+        out int ticksPerSecond, out int next, out string diagnostic)
+    {
+        ticksPerSecond = 0;
+        next = start + 1;
+        diagnostic = string.Empty;
+        int open;
+        if (!TryFindObjectBlock(tokens, start, out open))
+        {
+            diagnostic = At(tokens, start,
+                "AnimTicksPerSecond の開始括弧がありません。");
+            return false;
+        }
+        int after = SkipBlock(tokens, open);
+        if (after < 0)
+        {
+            diagnostic = At(tokens, open,
+                "AnimTicksPerSecond の括弧が閉じていません。");
+            return false;
+        }
+        int p = open + 1;
+        if (!ReadInteger(tokens, ref p, out ticksPerSecond) ||
+            ticksPerSecond < 1 || ticksPerSecond > 1000000 ||
+            p != after - 1)
+        {
+            diagnostic = At(tokens, p,
+                "AnimTicksPerSecond は1～1000000の整数を1個指定してください。");
+            return false;
+        }
+        next = after;
         return true;
     }
 
