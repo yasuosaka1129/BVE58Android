@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// Builds one Unity hierarchy per consist car from already parsed text-.x
-/// vehicle models. The caller supplies the per-car model documents; BVE's
-/// Vehicle.txt does not provide a universal body-model field to infer them from.
+/// Builds one Unity hierarchy per consist car from parsed DirectX .x models.
+/// Frame paths and their identity Unity nodes are preserved so parsed
+/// AnimationSets can animate the already bind-transformed mesh geometry.
 /// </summary>
 public static class BveVehicleConsistModelFactory
 {
@@ -53,44 +53,71 @@ public static class BveVehicleConsistModelFactory
                 return false;
             }
 
-            GameObject root = null;
+            BveXUnityModelResult carModel = null;
             try
             {
-                root = new GameObject("BVE Consist Car " + (carIndex + 1));
-                for (int meshIndex = 0; meshIndex < model.Meshes.Count; meshIndex++)
+                carModel = BveXUnityModelFactory.Create(
+                    model, "BVE Consist Car " + (carIndex + 1),
+                    resolvedTextures);
+                if (carModel.Diagnostics != null)
+                    diagnostics.AddRange(carModel.Diagnostics);
+                if (carModel.Meshes != null)
+                    ownedMeshes.AddRange(carModel.Meshes);
+                if (carModel.Materials != null)
+                    ownedMaterials.AddRange(carModel.Materials);
+
+                if (!carModel.IsValid || carModel.GameObject == null ||
+                    carModel.Meshes == null ||
+                    carModel.Meshes.Count != model.Meshes.Count)
                 {
-                    BveXUnityModelResult meshResult = BveXUnityModelFactory.Create(
-                        model.Meshes[meshIndex],
-                        "Car " + (carIndex + 1) + " Mesh " + (meshIndex + 1),
-                        resolvedTextures);
-                    if (meshResult.Diagnostics != null)
-                        diagnostics.AddRange(meshResult.Diagnostics);
-                    if (!meshResult.IsValid || meshResult.GameObject == null)
+                    if (carModel.GameObject != null)
+                        UnityEngine.Object.Destroy(carModel.GameObject);
+                    DestroyRoots(createdRoots);
+                    DestroyResources(ownedMeshes, ownedMaterials);
+                    diagnostics.Add((carIndex + 1) +
+                        "両目の .x モデル階層をUnityへ変換できません。");
+                    return false;
+                }
+
+                if (model.AnimationSets != null && model.AnimationSets.Count > 0)
+                {
+                    if (carModel.FrameTransforms == null ||
+                        carModel.FrameTransforms.Count != model.Frames.Count)
                     {
-                        if (meshResult.GameObject != null)
-                            UnityEngine.Object.Destroy(meshResult.GameObject);
-                        if (meshResult.Mesh != null)
-                            ownedMeshes.Add(meshResult.Mesh);
-                        if (meshResult.Materials != null)
-                            ownedMaterials.AddRange(meshResult.Materials);
-                        UnityEngine.Object.Destroy(root);
+                        UnityEngine.Object.Destroy(carModel.GameObject);
                         DestroyRoots(createdRoots);
                         DestroyResources(ownedMeshes, ownedMaterials);
                         diagnostics.Add((carIndex + 1) +
-                            "両目のMesh " + (meshIndex + 1) + " をUnityモデルに変換できません。");
+                            "両目のアニメーションFrame階層を解決できません。");
                         return false;
                     }
 
-                    if (meshResult.Mesh != null) ownedMeshes.Add(meshResult.Mesh);
-                    if (meshResult.Materials != null)
-                        ownedMaterials.AddRange(meshResult.Materials);
-                    meshResult.GameObject.transform.SetParent(root.transform, false);
+                    BveXAnimationRuntime animationRuntime =
+                        carModel.GameObject.AddComponent<BveXAnimationRuntime>();
+                    string animationDiagnostic;
+                    if (animationRuntime == null ||
+                        !animationRuntime.Initialize(
+                            model, carModel.FrameTransforms,
+                            out animationDiagnostic))
+                    {
+                        UnityEngine.Object.Destroy(carModel.GameObject);
+                        DestroyRoots(createdRoots);
+                        DestroyResources(ownedMeshes, ownedMaterials);
+                        diagnostics.Add((carIndex + 1) +
+                            "両目の .x AnimationSetを初期化できません: " +
+                            (animationRuntime == null
+                                ? "BveXAnimationRuntimeを追加できません。"
+                                : animationDiagnostic));
+                        return false;
+                    }
                 }
-                createdRoots.Add(root);
+
+                createdRoots.Add(carModel.GameObject);
             }
             catch (Exception ex)
             {
-                if (root != null) UnityEngine.Object.Destroy(root);
+                if (carModel != null && carModel.GameObject != null)
+                    UnityEngine.Object.Destroy(carModel.GameObject);
                 DestroyRoots(createdRoots);
                 DestroyResources(ownedMeshes, ownedMaterials);
                 diagnostics.Add((carIndex + 1) +
