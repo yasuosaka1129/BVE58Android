@@ -3449,7 +3449,10 @@ internal static class Program
         Assert(Math.Abs(transforms[0].LocalDeltaTransform[1] - 1f) < 1e-4f,
             "parent delta did not retain the animated rotation");
         Assert(Math.Abs(transforms[1].LocalTransform[12] - 5f) < 1e-5f &&
-            Math.Abs(transforms[1].WorldTransform[12] - 17f) < 1e-5f &&
+            Math.Abs(transforms[1].WorldTransform[12] - 12f) < 1e-5f &&
+            Math.Abs(transforms[1].WorldTransform[13] - 5f) < 1e-5f &&
+            Math.Abs(transforms[1].WorldDeltaTransform[12] - 12f) < 1e-4f &&
+            Math.Abs(transforms[1].WorldDeltaTransform[13] + 7f) < 1e-4f &&
             Math.Abs(transforms[1].LocalDeltaTransform[12] - 3f) < 1e-4f &&
             Math.Abs(transforms[1].LocalDeltaTransform[13]) < 1e-4f &&
             Math.Abs(transforms[1].LocalDeltaTransform[1]) < 1e-4f,
