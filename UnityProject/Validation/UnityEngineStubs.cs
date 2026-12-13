@@ -285,6 +285,15 @@ namespace UnityEngine
         public Material[] sharedMaterials;
     }
 
+    public sealed class SkinnedMeshRenderer : Renderer
+    {
+        public Mesh sharedMesh;
+        public Material[] sharedMaterials;
+        public Transform[] bones;
+        public Transform rootBone;
+        public bool updateWhenOffscreen;
+    }
+
     public sealed class Shader : Object
     {
         public static Shader Find(string name)
@@ -496,9 +505,28 @@ namespace UnityEngine
         }
     }
 
+    public struct BoneWeight
+    {
+        public int boneIndex0, boneIndex1, boneIndex2, boneIndex3;
+        public float weight0, weight1, weight2, weight3;
+    }
+
     public struct Matrix4x4
     {
-        public static Matrix4x4 identity { get { return new Matrix4x4(); } }
+        public float m00, m01, m02, m03;
+        public float m10, m11, m12, m13;
+        public float m20, m21, m22, m23;
+        public float m30, m31, m32, m33;
+        public static Matrix4x4 identity
+        {
+            get
+            {
+                return new Matrix4x4
+                {
+                    m00 = 1f, m11 = 1f, m22 = 1f, m33 = 1f
+                };
+            }
+        }
     }
 
     public struct Quaternion
@@ -533,6 +561,8 @@ namespace UnityEngine
         public string name;
         public int subMeshCount;
         public UnityEngine.Rendering.IndexFormat indexFormat;
+        public BoneWeight[] boneWeights = new BoneWeight[0];
+        public Matrix4x4[] bindposes = new Matrix4x4[0];
         public List<Vector3> Vertices = new List<Vector3>();
         public List<Vector2> Uvs = new List<Vector2>();
         public List<Vector3> Normals = new List<Vector3>();
