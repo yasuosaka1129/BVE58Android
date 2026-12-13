@@ -166,6 +166,10 @@ namespace BVE.Unity.Simulation
         public float BpRapidReleaseSpeed = 1000f;
         public float BcApplySpeed = 500f;
         public float BcReleaseSpeed = 500f;
+        public float BcApplyStartPa = 20000f;
+        public float BcApplyStopPa;
+        public float BcReleaseStartPa = 20000f;
+        public float BcReleaseStopPa;
         public float SapVolumeRatio = 20f;
         public float ErVolumeRatio = 20f;
         public float BpVolumeRatio = 20f;
@@ -223,6 +227,8 @@ namespace BVE.Unity.Simulation
         private float delayedBrakePressureRatio;
         private float brakeLeverDelayRemainingSeconds;
         private bool previousEmergencyBrakeApplied;
+        private bool brakeCylinderApplying;
+        private bool brakeCylinderReleasing;
 
         public BveTrainDynamics(BveVehiclePerformance performance)
         {
@@ -258,6 +264,14 @@ namespace BVE.Unity.Simulation
             vehicle.BpRapidReleaseSpeed = SanitizePositive(vehicle.BpRapidReleaseSpeed, 1000f, 100000f);
             vehicle.BcApplySpeed = SanitizePositive(vehicle.BcApplySpeed, 500f, 100000f);
             vehicle.BcReleaseSpeed = SanitizePositive(vehicle.BcReleaseSpeed, 500f, 100000f);
+            vehicle.BcApplyStartPa = SanitizeNonNegative(vehicle.BcApplyStartPa, 20000f, 2000000f);
+            vehicle.BcApplyStopPa = SanitizeNonNegative(vehicle.BcApplyStopPa, 0f, 2000000f);
+            vehicle.BcReleaseStartPa = SanitizeNonNegative(vehicle.BcReleaseStartPa, 20000f, 2000000f);
+            vehicle.BcReleaseStopPa = SanitizeNonNegative(vehicle.BcReleaseStopPa, 0f, 2000000f);
+            if (vehicle.BcApplyStopPa > vehicle.BcApplyStartPa)
+                vehicle.BcApplyStopPa = vehicle.BcApplyStartPa;
+            if (vehicle.BcReleaseStopPa > vehicle.BcReleaseStartPa)
+                vehicle.BcReleaseStopPa = vehicle.BcReleaseStartPa;
             vehicle.SapVolumeRatio = SanitizePositive(vehicle.SapVolumeRatio, 20f, 10000f);
             vehicle.ErVolumeRatio = SanitizePositive(vehicle.ErVolumeRatio, 20f, 10000f);
             vehicle.BpVolumeRatio = SanitizePositive(vehicle.BpVolumeRatio, 20f, 10000f);
@@ -559,9 +573,8 @@ namespace BVE.Unity.Simulation
                 float cylinderTarget = Mathf.Clamp(
                     (StraightAirPipePressurePa - vehicle.SapBcOffsetPa) * vehicle.SapBcRatio,
                     0f, vehicle.MaximumBrakePressurePa * 1.5f);
-                BrakeCylinderPressurePa = MovePressureWithReservoir(
-                    BrakeCylinderPressurePa, cylinderTarget,
-                    vehicle.BcApplySpeed, vehicle.BcReleaseSpeed, vehicle.BcVolumeRatio, dt);
+                BrakeCylinderPressurePa = MoveBrakeCylinderPressure(
+                    BrakeCylinderPressurePa, cylinderTarget, dt);
                 BrakePipePressurePa = MovePressureWithReservoir(BrakePipePressurePa,
                     vehicle.BpInitialPressurePa, vehicle.BpApplySpeed,
                     vehicle.BpReleaseSpeed, vehicle.BpVolumeRatio, dt);
@@ -584,9 +597,8 @@ namespace BVE.Unity.Simulation
                 float cylinderTarget = Mathf.Clamp(
                     vehicle.BpInitialPressurePa - BrakePipePressurePa,
                     0f, vehicle.MaximumBrakePressurePa * 1.5f);
-                BrakeCylinderPressurePa = MovePressureWithReservoir(
-                    BrakeCylinderPressurePa, cylinderTarget,
-                    vehicle.BcApplySpeed, vehicle.BcReleaseSpeed, vehicle.BcVolumeRatio, dt);
+                BrakeCylinderPressurePa = MoveBrakeCylinderPressure(
+                    BrakeCylinderPressurePa, cylinderTarget, dt);
                 StraightAirPipePressurePa = 0f;
             }
             else
@@ -595,9 +607,8 @@ namespace BVE.Unity.Simulation
                 // charged while the electric command directly controls brake-cylinder pressure.
                 float cylinderTarget = Mathf.Clamp(command * vehicle.MaximumBrakePressurePa,
                     0f, vehicle.MaximumBrakePressurePa * 1.5f);
-                BrakeCylinderPressurePa = MovePressureWithReservoir(
-                    BrakeCylinderPressurePa, cylinderTarget,
-                    vehicle.BcApplySpeed, vehicle.BcReleaseSpeed, vehicle.BcVolumeRatio, dt);
+                BrakeCylinderPressurePa = MoveBrakeCylinderPressure(
+                    BrakeCylinderPressurePa, cylinderTarget, dt);
                 BrakePipePressurePa = MovePressureWithReservoir(BrakePipePressurePa,
                     vehicle.BpInitialPressurePa, vehicle.BpApplySpeed,
                     vehicle.BpReleaseSpeed, vehicle.BpVolumeRatio, dt);
@@ -610,6 +621,39 @@ namespace BVE.Unity.Simulation
             ServiceBrakePressureRatio = Mathf.Clamp(
                 BrakeCylinderPressurePa / Mathf.Max(1f, vehicle.MaximumBrakePressurePa), 0f, 1.5f);
 
+        }
+
+        private float MoveBrakeCylinderPressure(float currentPa, float targetPa, float dt)
+        {
+            float difference = targetPa - currentPa;
+            if (difference > 0f)
+            {
+                brakeCylinderReleasing = false;
+                if (!brakeCylinderApplying && difference > vehicle.BcApplyStartPa)
+                    brakeCylinderApplying = true;
+                if (brakeCylinderApplying && difference <= vehicle.BcApplyStopPa)
+                    brakeCylinderApplying = false;
+                if (!brakeCylinderApplying) return currentPa;
+                return MovePressureWithReservoir(currentPa, targetPa,
+                    vehicle.BcApplySpeed, vehicle.BcReleaseSpeed, vehicle.BcVolumeRatio, dt);
+            }
+
+            if (difference < 0f)
+            {
+                brakeCylinderApplying = false;
+                float releaseDifference = -difference;
+                if (!brakeCylinderReleasing && releaseDifference > vehicle.BcReleaseStartPa)
+                    brakeCylinderReleasing = true;
+                if (brakeCylinderReleasing && releaseDifference <= vehicle.BcReleaseStopPa)
+                    brakeCylinderReleasing = false;
+                if (!brakeCylinderReleasing) return currentPa;
+                return MovePressureWithReservoir(currentPa, targetPa,
+                    vehicle.BcApplySpeed, vehicle.BcReleaseSpeed, vehicle.BcVolumeRatio, dt);
+            }
+
+            brakeCylinderApplying = false;
+            brakeCylinderReleasing = false;
+            return currentPa;
         }
 
         private float MovePressureWithReservoir(float currentPa, float targetPa,
