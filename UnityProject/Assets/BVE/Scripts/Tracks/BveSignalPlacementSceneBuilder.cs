@@ -128,19 +128,33 @@ public static class BveSignalPlacementSceneBuilder
                     {
                         GameObject template = templates[templateIndex];
                         if (template == null) continue;
-                        MeshFilter sourceFilter = template.GetComponent<MeshFilter>();
-                        MeshRenderer sourceRenderer = template.GetComponent<MeshRenderer>();
-                        if (sourceFilter == null || sourceFilter.sharedMesh == null)
+                        // Structure.Load may return a Frame root with no renderer
+                        // on the root itself. All static and skinned meshes live
+                        // below its Frame nodes, so validate and clone the complete
+                        // hierarchy instead of flattening only a root MeshFilter.
+                        Renderer[] sourceRenderers =
+                            template.GetComponentsInChildren<Renderer>(true);
+                        if (sourceRenderers == null || sourceRenderers.Length == 0)
                         {
                             Add(diagnostics, Source(placement) +
-                                " 信号機モデルに MeshFilter がありません: " + modelIndices[modelIndex]);
+                                " 信号機モデル階層に Renderer がありません: " +
+                                modelIndices[modelIndex]);
                             continue;
                         }
 
-                        var instance = new GameObject(
+                        GameObject instance = UnityEngine.Object.Instantiate(template);
+                        if (instance == null)
+                        {
+                            Add(diagnostics, Source(placement) +
+                                " 信号機モデル階層を複製できません: " +
+                                modelIndices[modelIndex]);
+                            continue;
+                        }
+                        instance.name =
                             "Signal " + binding.Aspect.Key + " Structure " +
-                            modelIndices[modelIndex] + " Mesh " + templateIndex +
-                            " @" + placement.TrackPosition + "m");
+                            modelIndices[modelIndex] + " Model @" +
+                            placement.TrackPosition + "m";
+                        instance.SetActive(true);
                         instance.transform.SetParent(aspectRoot.transform, false);
                         instance.transform.position = new Vector3(
                             (float)position.X, (float)position.Y, (float)position.Z);
@@ -154,11 +168,20 @@ public static class BveSignalPlacementSceneBuilder
                                     (float)placement.RotationY,
                                     (float)placement.RotationZ);
 
-                        instance.AddComponent<MeshFilter>().sharedMesh = sourceFilter.sharedMesh;
-                        MeshRenderer renderer = instance.AddComponent<MeshRenderer>();
-                        if (sourceRenderer != null)
-                            renderer.sharedMaterials = sourceRenderer.sharedMaterials;
-                        BveShadowRuntime.ConfigureRenderer(renderer);
+                        Renderer[] instanceRenderers =
+                            instance.GetComponentsInChildren<Renderer>(true);
+                        for (int rendererIndex = 0;
+                            rendererIndex < instanceRenderers.Length;
+                            rendererIndex++)
+                        {
+                            Renderer renderer = instanceRenderers[rendererIndex];
+                            if (renderer == null) continue;
+                            // Structure templates are hidden after their route
+                            // instances are built. Signal aspect clones need their
+                            // own enabled renderers or the selected aspect stays blank.
+                            renderer.enabled = true;
+                            BveShadowRuntime.ConfigureRenderer(renderer);
+                        }
                         createdCount++;
                     }
                 }

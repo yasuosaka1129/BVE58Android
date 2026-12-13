@@ -237,8 +237,27 @@ namespace UnityEngine
         public T[] GetComponentsInChildren<T>(bool includeInactive) where T : class
         {
             var result = new List<T>();
-            foreach (object component in components.Values)
-                if (component is T) result.Add((T)component);
+            for (int objectIndex = 0; objectIndex < CreatedInstances.Count; objectIndex++)
+            {
+                GameObject candidate = CreatedInstances[objectIndex];
+                if (candidate == null || candidate.IsDestroyed ||
+                    (!includeInactive && !candidate.activeSelf))
+                    continue;
+                Transform current = candidate.transform;
+                bool isChild = false;
+                while (current != null)
+                {
+                    if (object.ReferenceEquals(current, transform))
+                    {
+                        isChild = true;
+                        break;
+                    }
+                    current = current.parent;
+                }
+                if (!isChild) continue;
+                foreach (object component in candidate.components.Values)
+                    if (component is T) result.Add((T)component);
+            }
             return result.ToArray();
         }
     }

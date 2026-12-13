@@ -98,6 +98,7 @@ internal static class Program
             TestRouteSafetyEventParser();
             TestRouteSignalRuntime();
             TestSignalSceneController();
+            TestSignalPlacementSceneBuilder();
             TestSignalAspectListParser();
             TestSignalPlacementParser();
             TestScenarioVehicleRuntimeInitialization();
@@ -8565,6 +8566,98 @@ internal static class Program
         controller.ApplyStates(null);
         Assert(!stop.activeSelf && !caution.activeSelf && !clear.activeSelf,
             "signal scene did not hide aspects when no runtime state exists");
+    }
+
+    private static void TestSignalPlacementSceneBuilder()
+    {
+        var modelResult = new BveStructureModelLoadResult { IsValid = true };
+        var frameRoot = new UnityEngine.GameObject("signal-frame-model");
+        var frame = new UnityEngine.GameObject("signal-frame");
+        frame.transform.SetParent(frameRoot.transform, false);
+
+        // A valid Frame-based .x structure has no MeshFilter on its model root.
+        // Its geometry is attached to descendants, including possible skinned
+        // meshes, and those renderers must survive Signal.Put instantiation.
+        var firstMesh = new UnityEngine.GameObject("signal-head-mesh");
+        firstMesh.transform.SetParent(frame.transform, false);
+        var firstFilter = firstMesh.AddComponent<UnityEngine.MeshFilter>();
+        firstFilter.sharedMesh = new UnityEngine.Mesh();
+        var firstRenderer = firstMesh.AddComponent<UnityEngine.MeshRenderer>();
+        firstRenderer.enabled = false;
+        firstRenderer.sharedMaterials = new[]
+        {
+            new UnityEngine.Material(UnityEngine.Shader.Find("Standard"))
+        };
+
+        var secondFrame = new UnityEngine.GameObject("signal-lamp-frame");
+        secondFrame.transform.SetParent(frameRoot.transform, false);
+        var skinnedMesh = new UnityEngine.GameObject("signal-skinned-lamp");
+        skinnedMesh.transform.SetParent(secondFrame.transform, false);
+        var skinnedRenderer =
+            skinnedMesh.AddComponent<UnityEngine.SkinnedMeshRenderer>();
+        skinnedRenderer.sharedMesh = new UnityEngine.Mesh();
+        skinnedRenderer.enabled = false;
+
+        modelResult.Models[7] = new List<UnityEngine.GameObject> { frameRoot };
+        var placement = new BveSignalPlacement
+        {
+            SignalAspectKey = "Clear",
+            SectionIndex = 0,
+            TrackKey = "0",
+            TrackPosition = 50.0,
+            X = 1.0,
+            Y = 2.0,
+            SourcePath = "Signals/route.map",
+            LineNumber = 12
+        };
+        var binding = new BveSignalStructureBinding
+        {
+            Placement = placement,
+            Aspect = new BveSignalAspectEntry { Key = "Clear", Index = 0 },
+            HasRenderableStructure = true,
+            HasResolvedSection = true,
+            ResolvedSectionIndex = 0
+        };
+        binding.StructureModelIndices.Add(7);
+
+        var routeStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 100.0 }
+        };
+        BveTrackRailGeometry rail;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, routeStates, 10.0, out rail),
+            "signal hierarchy fixture rail was rejected");
+
+        var diagnostics = new List<string>();
+        UnityEngine.GameObject built = BveSignalPlacementSceneBuilder.Build(
+            modelResult,
+            new List<BveSignalStructureBinding> { binding },
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
+            new List<BveTrackRailGeometry> { rail },
+            null,
+            diagnostics);
+        Assert(built != null &&
+            built.GetComponent<BveSignalSceneController>() != null,
+            "Signal.Put did not create a scene for a Frame-root model with descendant renderers: " +
+            string.Join(" | ", diagnostics.ToArray()));
+
+        UnityEngine.Renderer[] rendered =
+            built.GetComponentsInChildren<UnityEngine.Renderer>(true);
+        Assert(rendered.Length == 2,
+            "Signal.Put did not preserve all descendant MeshRenderer and SkinnedMeshRenderer nodes");
+        for (int i = 0; i < rendered.Length; i++)
+            Assert(rendered[i].enabled &&
+                rendered[i].receiveShadows &&
+                rendered[i].shadowCastingMode ==
+                    UnityEngine.Rendering.ShadowCastingMode.On,
+                "Signal.Put left a cloned descendant renderer disabled or without shadow settings");
+        Assert(firstFilter.sharedMesh != null &&
+            skinnedRenderer.sharedMesh != null,
+            "signal hierarchy fixture lost its source meshes");
+
+        UnityEngine.Object.Destroy(built);
     }
 
     private static void TestSignalAspectListParser()
