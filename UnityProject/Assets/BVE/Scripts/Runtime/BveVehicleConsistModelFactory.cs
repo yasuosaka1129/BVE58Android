@@ -82,7 +82,11 @@ public static class BveVehicleConsistModelFactory
                 if (model.AnimationSets != null && model.AnimationSets.Count > 0)
                 {
                     if (carModel.FrameTransforms == null ||
-                        carModel.FrameTransforms.Count != model.Frames.Count)
+                        carModel.FrameTransforms.Count != model.Frames.Count ||
+                        (carModel.SkinnedRenderers != null &&
+                         carModel.SkinnedRenderers.Count > 0 &&
+                         (carModel.BoneTransforms == null ||
+                          carModel.BoneTransforms.Count != model.Frames.Count)))
                     {
                         UnityEngine.Object.Destroy(carModel.GameObject);
                         DestroyRoots(createdRoots);
@@ -98,6 +102,7 @@ public static class BveVehicleConsistModelFactory
                     if (animationRuntime == null ||
                         !animationRuntime.Initialize(
                             model, carModel.FrameTransforms,
+                            carModel.BoneTransforms,
                             out animationDiagnostic))
                     {
                         UnityEngine.Object.Destroy(carModel.GameObject);
