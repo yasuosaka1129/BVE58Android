@@ -3411,6 +3411,7 @@ internal static class Program
 
         string fixture =
             "xof 0303txt 0032\n" +
+            "AnimTicksPerSecond { 60; } " +
             "Frame Parent { " +
             "FrameTransformMatrix { " +
             "1;0;0;0; 0;1;0;0; 0;0;1;0; 10;0;0;1;; } " +
@@ -3425,11 +3426,12 @@ internal static class Program
             "Animation { { Parent } " +
             "AnimationKey { 2; 1; 0; 3; 12,0,0;;; } } " +
             "Animation { { Parent/Child } " +
-            "AnimationKey { 2; 1; 0; 3; 5,0,0;;; } } }";
+            "AnimationKey { 2; 2; 0; 3; 5,0,0;; 60; 3; 7,0,0;;; } } }";
         BveXModel model = BveXModelParser.Parse(fixture);
         Assert(model.IsValid && model.Frames.Count == 2 &&
-            model.AnimationSets.Count == 1,
-            "bind-aware hierarchy fixture did not parse: " +
+            model.AnimationSets.Count == 1 &&
+            model.AnimationTicksPerSecond == 60,
+            "bind-aware hierarchy fixture or AnimTicksPerSecond did not parse: " +
             string.Join(" | ", model.Diagnostics.ToArray()));
 
         List<BveXAnimationFrameTransform> transforms;
@@ -3484,10 +3486,23 @@ internal static class Program
             Math.Abs(frameBindings["Parent/Child"].localPosition.y) < 1e-4f &&
             Math.Abs(frameBindings["Parent/Child"].localScale.x - 1f) < 1e-4f,
             "Unity runtime did not apply child-local animation delta");
+
         int durationTicks;
         Assert(animationRuntime.TryGetDurationTicks(0, out durationTicks) &&
-            durationTicks == 0,
+            durationTicks == 60,
             "Unity runtime returned an incorrect AnimationSet duration");
+        Assert(animationRuntime.Play(0, false, out diagnostic),
+            "Unity runtime could not start tick-rate driven playback: " + diagnostic);
+        Assert(animationRuntime.IsPlaying,
+            "Unity runtime did not enter the playing state");
+        Assert(animationRuntime.Advance(0.5, out diagnostic),
+            "Unity runtime could not advance its source tick clock: " + diagnostic);
+        Assert(Math.Abs(frameBindings["Parent/Child"].localPosition.x - 4f) < 1e-4f,
+            "Unity runtime did not interpolate child animation at 30 source ticks");
+        Assert(animationRuntime.Advance(0.5, out diagnostic) &&
+            !animationRuntime.IsPlaying &&
+            Math.Abs(frameBindings["Parent/Child"].localPosition.x - 5f) < 1e-4f,
+            "non-looping animation did not stop at the final key");
     }
 
     private static void TestStructureLoadTgaTextureIntegration()
