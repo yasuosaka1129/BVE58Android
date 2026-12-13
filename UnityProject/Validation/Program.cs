@@ -9193,8 +9193,9 @@ internal static class Program
             textureAssets.Models[0].Meshes[0], textureAssets.Textures,
             out texturedMaterials, out materialDiagnostics) &&
             texturedMaterials.Count == 1 &&
-            texturedMaterials[0].mainTexture != null,
-            "resolved vehicle texture was not assigned through the Built-in shader's mainTexture");
+            texturedMaterials[0].mainTexture != null &&
+            texturedMaterials[0].renderQueue != 3000,
+            "vehicle texture was not assigned or an image without decoded alpha was forced transparent in the Built-in shader");
         for (int materialIndex = 0; materialIndex < texturedMaterials.Count; materialIndex++)
             UnityEngine.Object.Destroy(texturedMaterials[materialIndex]);
 
@@ -9215,8 +9216,8 @@ internal static class Program
                     urpVehicleMaterials[0].GetTexture("_BaseMap"),
                     textureAssets.Textures[
                         textureAssets.Models[0].Meshes[0].Materials[0]]) &&
-                Math.Abs(urpVehicleMaterials[0].GetFloat("_Surface") - 1f) < 1e-6,
-                "resolved vehicle texture or alpha state was not assigned through the URP material path");
+                Math.Abs(urpVehicleMaterials[0].GetFloat("_Surface")) < 1e-6,
+                "vehicle texture was not bound through URP or an image without decoded alpha was forced transparent");
             for (int materialIndex = 0;
                 materialIndex < urpVehicleMaterials.Count; materialIndex++)
                 UnityEngine.Object.Destroy(urpVehicleMaterials[materialIndex]);
