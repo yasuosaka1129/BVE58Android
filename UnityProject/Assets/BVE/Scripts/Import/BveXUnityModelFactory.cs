@@ -108,6 +108,18 @@ public static class BveXUnityModelFactory
             return result;
         }
 
+        bool hasSkinning = false;
+        for (int meshIndex = 0; meshIndex < source.Meshes.Count; meshIndex++)
+        {
+            BveXMesh candidate = source.Meshes[meshIndex];
+            if (candidate != null && candidate.SkinWeights != null &&
+                candidate.SkinWeights.Count > 0)
+            {
+                hasSkinning = true;
+                break;
+            }
+        }
+
         GameObject root = null;
         var frameObjects = new Dictionary<string, GameObject>(
             StringComparer.OrdinalIgnoreCase);
@@ -159,32 +171,36 @@ public static class BveXUnityModelFactory
                     frameObjects.Add(framePath, frameObject);
                     result.FrameTransforms.Add(framePath, frameObject.transform);
 
+                    if (hasSkinning)
+                    {
                     GameObject boneFrameObject = new GameObject(frame.Name + " Bone");
-                    GameObject boneParentObject = root;
-                    if (!string.IsNullOrEmpty(frame.ParentName) &&
-                        !boneFrameObjects.TryGetValue(
-                            frame.ParentName, out boneParentObject))
-                    {
-                        result.Diagnostics.Add("ボーン親Frameが見つかりません: " +
-                            frame.ParentName);
-                        UnityEngine.Object.Destroy(boneFrameObject);
-                        UnityEngine.Object.Destroy(root);
-                        return result;
+                        GameObject boneParentObject = root;
+                        if (!string.IsNullOrEmpty(frame.ParentName) &&
+                            !boneFrameObjects.TryGetValue(
+                                frame.ParentName, out boneParentObject))
+                        {
+                            result.Diagnostics.Add("ボーン親Frameが見つかりません: " +
+                                frame.ParentName);
+                            UnityEngine.Object.Destroy(boneFrameObject);
+                            UnityEngine.Object.Destroy(root);
+                            return result;
+                        }
+                        if (!TryApplyDirectXLocalTransform(
+                            boneFrameObject.transform, frame.LocalTransform))
+                        {
+                            result.Diagnostics.Add("ボーンFrameのbind poseをUnity Transformへ変換できません: " +
+                                framePath);
+                            UnityEngine.Object.Destroy(boneFrameObject);
+                            UnityEngine.Object.Destroy(root);
+                            return result;
+                        }
+                        boneFrameObject.transform.SetParent(
+                            boneParentObject.transform, false);
+                        boneFrameObjects.Add(framePath, boneFrameObject);
+                        result.BoneTransforms.Add(
+                            framePath, boneFrameObject.transform);
+    
                     }
-                    if (!TryApplyDirectXLocalTransform(
-                        boneFrameObject.transform, frame.LocalTransform))
-                    {
-                        result.Diagnostics.Add("ボーンFrameのbind poseをUnity Transformへ変換できません: " +
-                            framePath);
-                        UnityEngine.Object.Destroy(boneFrameObject);
-                        UnityEngine.Object.Destroy(root);
-                        return result;
-                    }
-                    boneFrameObject.transform.SetParent(
-                        boneParentObject.transform, false);
-                    boneFrameObjects.Add(framePath, boneFrameObject);
-                    result.BoneTransforms.Add(
-                        framePath, boneFrameObject.transform);
                 }
             }
 
