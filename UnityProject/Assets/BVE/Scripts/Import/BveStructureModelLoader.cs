@@ -671,7 +671,7 @@ public static class BveStructureModelLoader
                             BoneWeight[] skinWeights;
                             Transform[] skinBones;
                             Matrix4x4[] bindPoses;
-                            string skinDiagnostic;
+                            string skinDiagnostic = string.Empty;
                             if (!preserveFrameHierarchy ||
                                 !BveXUnitySkinningBuilder.TryBuild(
                                     parsed, sourceMesh, boneFrameTransforms,
