@@ -71,13 +71,17 @@ namespace BVE.Unity
         private BveRouteRuntimeProfile routeRuntimeProfile;
         private BveRouteTrafficRuntime routeTrafficRuntime;
         private string importedPackageRoot = String.Empty;
+        private BveRouteDocument loadedRouteDocument;
+        private BveStructureSceneRenderer structureSceneRenderer;
         private BveTrackGeometry loadedTrackGeometry;
         private SortedDictionary<string, BveTrackGeometry> loadedTrackGeometries;
         private readonly List<BveTrackMeshRenderer> generatedTrackRenderers =
             new List<BveTrackMeshRenderer>();
         private double loadedRouteLengthMeters;
         private double lastTrackWindowStartMeters = Double.NaN;
+        private double lastStructureWindowStartMeters = Double.NaN;
         private const double TrackWindowRebuildThresholdMeters = 25.0;
+        private const double StructureWindowRebuildThresholdMeters = 100.0;
         private bool settingsVisible;
         private bool controllerSettingsVisible;
         private Vector2 controllerSettingsScroll;
@@ -253,6 +257,7 @@ namespace BVE.Unity
                     trainDynamics.SpeedMps, trainDynamics.PowerNotch,
                     trainDynamics.BrakeNotch, trainDynamics.BrakeNotches);
             UpdateVisibleTrackWindow();
+            UpdateVisibleStructureWindow();
         }
 
         private float CalculateAutomaticSpeedLimitBrakeRatio(float currentLimitKmh)
@@ -484,6 +489,12 @@ namespace BVE.Unity
             }
 
             statusMessage = "路線を解析しています...";
+            if (structureSceneRenderer == null)
+                structureSceneRenderer = GetComponent<BveStructureSceneRenderer>();
+            if (structureSceneRenderer != null)
+                structureSceneRenderer.ClearInstances();
+            loadedRouteDocument = null;
+            lastStructureWindowStartMeters = Double.NaN;
             loadedTrackGeometries = null;
             generatedTrackRenderers.Clear();
             try
@@ -509,6 +520,7 @@ namespace BVE.Unity
                 BveRouteDocument route = isScenario
                     ? parser.LoadScenario(resolvedMapPath, importedPackageRoot)
                     : parser.LoadMapFile(resolvedMapPath, importedPackageRoot);
+                loadedRouteDocument = route;
 
                 vehicleSummary = String.Empty;
                 trainDynamics = null;
@@ -614,18 +626,25 @@ namespace BVE.Unity
                 if (createPreviewCameraIfMissing) EnsurePreviewCamera();
                 UpdateCabCamera();
                 if (createGround) EnsureGround(route.LengthMeters);
-                BveStructureSceneRenderer structureRenderer =
-                    GetComponent<BveStructureSceneRenderer>();
-                if (structureRenderer == null)
-                    structureRenderer = gameObject.AddComponent<BveStructureSceneRenderer>();
+                if (structureSceneRenderer == null)
+                    structureSceneRenderer = GetComponent<BveStructureSceneRenderer>();
+                if (structureSceneRenderer == null)
+                    structureSceneRenderer = gameObject.AddComponent<BveStructureSceneRenderer>();
 
-                structureRenderer.Build(route, geometry, loadedTrackGeometries,
-                    Math.Max(0.0, visibleStartMeters),
-                    Math.Max(visibleStartMeters, visibleEndMeters));
+                double initialStructureStart = Math.Max(0.0,
+                    Math.Min(loadedRouteLengthMeters, visibleStartMeters));
+                double initialStructureEnd = Math.Max(initialStructureStart,
+                    Math.Min(loadedRouteLengthMeters,
+                        Math.Max(visibleEndMeters, visibleStartMeters + 10.0)));
+                if (initialStructureEnd - initialStructureStart < 10.0)
+                    initialStructureStart = Math.Max(0.0,
+                        initialStructureEnd - Math.Min(10.0, loadedRouteLengthMeters));
+                structureSceneRenderer.Build(route, geometry, loadedTrackGeometries,
+                    initialStructureStart, initialStructureEnd);
                 if (routeRuntimeProfile != null)
-                    structureRenderer.BuildSignals(route, routeRuntimeProfile, geometry,
-                        loadedTrackGeometries, Math.Max(0.0, visibleStartMeters),
-                        Math.Max(visibleStartMeters, visibleEndMeters));
+                    structureSceneRenderer.BuildSignals(route, routeRuntimeProfile, geometry,
+                        loadedTrackGeometries, initialStructureStart, initialStructureEnd);
+                lastStructureWindowStartMeters = initialStructureStart;
                 ApplyShadowCastingToGeneratedRenderers();
 
                 int trackVertexCount = 0;
@@ -641,7 +660,7 @@ namespace BVE.Unity
                 Debug.Log("[BVE Render Diagnostics] trackMeshes=" + generatedTrackRenderers.Count +
                     " / trackVertices=" + trackVertexCount +
                     " / sleeperVertices=" + sleeperVertexCount +
-                    " / loadedModels=" + structureRenderer.LoadedModelInstanceCount +
+                    " / loadedModels=" + structureSceneRenderer.LoadedModelInstanceCount +
                     " / structurePlacements=" + route.StructurePlacements.Count +
                     " / camera=" + (activeCamera != null
                         ? activeCamera.transform.position.ToString("F1") : "missing"), this);
@@ -649,7 +668,7 @@ namespace BVE.Unity
                     Debug.LogError("[BVE Render Diagnostics] Track mesh contains no vertices. " +
                         "Check parsed Curve/Gradient and track geometry data.", this);
 
-                foreach (string diagnostic in structureRenderer.Diagnostics)
+                foreach (string diagnostic in structureSceneRenderer.Diagnostics)
                     Debug.LogWarning("[BVE Structure Preview] " + diagnostic, this);
 
                 Debug.Log("BVE preview loaded: " + route.Title +
@@ -2170,6 +2189,39 @@ namespace BVE.Unity
                 track.Rebuild();
             }
             lastTrackWindowStartMeters = start;
+        }
+
+        // Rebuild scenery and signal models around the moving cab. Track meshes already
+        // stream their own window; without this companion window, every Structure.Put and
+        // Repeater instance beyond the initial preview range disappears while driving.
+        private void UpdateVisibleStructureWindow()
+        {
+            if (!operationStarted || trainDynamics == null || loadedRouteDocument == null ||
+                loadedTrackGeometry == null || structureSceneRenderer == null)
+                return;
+
+            double start = Math.Max(0.0, Math.Min(loadedRouteLengthMeters,
+                trainDynamics.DistanceMeters + Math.Max(0.0, visibleStartMeters)));
+            double end = Math.Max(start, Math.Min(loadedRouteLengthMeters,
+                trainDynamics.DistanceMeters + Math.Max(visibleEndMeters, visibleStartMeters + 10.0)));
+            if (end - start < 10.0)
+                start = Math.Max(0.0, end - Math.Min(10.0, loadedRouteLengthMeters));
+
+            if (!Double.IsNaN(lastStructureWindowStartMeters) &&
+                Math.Abs(start - lastStructureWindowStartMeters) <
+                    StructureWindowRebuildThresholdMeters)
+                return;
+
+            structureSceneRenderer.Build(loadedRouteDocument, loadedTrackGeometry,
+                loadedTrackGeometries, start, end);
+            if (routeRuntimeProfile != null)
+                structureSceneRenderer.BuildSignals(loadedRouteDocument, routeRuntimeProfile,
+                    loadedTrackGeometry, loadedTrackGeometries, start, end);
+            lastStructureWindowStartMeters = start;
+
+            foreach (string diagnostic in structureSceneRenderer.Diagnostics)
+                Debug.LogWarning("[BVE Scene Stream] " + diagnostic, this);
+            ApplyShadowCastingToGeneratedRenderers();
         }
 
         private Material CreatePreviewMaterial(string materialName, Color color)
