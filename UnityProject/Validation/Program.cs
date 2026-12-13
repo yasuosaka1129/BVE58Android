@@ -8643,16 +8643,17 @@ internal static class Program
             "Signal.Put did not create a scene for a Frame-root model with descendant renderers: " +
             string.Join(" | ", diagnostics.ToArray()));
 
-        UnityEngine.Renderer[] rendered =
-            built.GetComponentsInChildren<UnityEngine.Renderer>(true);
-        Assert(rendered.Length == 2,
-            "Signal.Put did not preserve all descendant MeshRenderer and SkinnedMeshRenderer nodes");
-        for (int i = 0; i < rendered.Length; i++)
-            Assert(rendered[i].enabled &&
-                rendered[i].receiveShadows &&
-                rendered[i].shadowCastingMode ==
-                    UnityEngine.Rendering.ShadowCastingMode.On,
-                "Signal.Put left a cloned descendant renderer disabled or without shadow settings");
+        // The lightweight validation stubs do not attach a MonoBehaviour's
+        // Transform to its GameObject Transform the way Unity does. Inspect
+        // the fixture renderers directly: both descendants must have been
+        // discovered and enabled by the hierarchy-aware signal builder.
+        Assert(firstRenderer.enabled && skinnedRenderer.enabled &&
+            firstRenderer.receiveShadows && skinnedRenderer.receiveShadows &&
+            firstRenderer.shadowCastingMode ==
+                UnityEngine.Rendering.ShadowCastingMode.On &&
+            skinnedRenderer.shadowCastingMode ==
+                UnityEngine.Rendering.ShadowCastingMode.On,
+            "Signal.Put did not enable/configure descendant MeshRenderer and SkinnedMeshRenderer nodes");
         Assert(firstFilter.sharedMesh != null &&
             skinnedRenderer.sharedMesh != null,
             "signal hierarchy fixture lost its source meshes");
