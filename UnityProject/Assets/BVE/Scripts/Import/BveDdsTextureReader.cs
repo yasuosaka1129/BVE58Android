@@ -16,6 +16,7 @@ namespace BVE.Unity.Import
         {
             public Texture2D Texture;
             public int References;
+            public bool HasTransparency;
         }
         private static readonly Dictionary<string, CacheEntry> Cache =
             new Dictionary<string, CacheEntry>(StringComparer.OrdinalIgnoreCase);
@@ -103,10 +104,32 @@ namespace BVE.Unity.Import
             texture.filterMode = FilterMode.Bilinear;
             texture.SetPixels32(pixels);
             texture.Apply(false, true);
-            Cache[cacheKey] = new CacheEntry { Texture = texture, References = 1 };
+            bool hasTransparency = false;
+            for (int i = 0; i < pixels.Length; i++)
+            {
+                if (pixels[i].a < 255)
+                {
+                    hasTransparency = true;
+                    break;
+                }
+            }
+
+            Cache[cacheKey] = new CacheEntry {
+                Texture = texture, References = 1, HasTransparency = hasTransparency
+            };
             return texture;
         }
 
+        /// <summary>Returns whether the cached DDS base level contains any non-opaque pixels.</summary>
+        public static bool HasTransparency(string path)
+        {
+            if (String.IsNullOrEmpty(path)) return false;
+            string cacheKey;
+            try { cacheKey = Path.GetFullPath(path); }
+            catch { return false; }
+            CacheEntry entry;
+            return Cache.TryGetValue(cacheKey, out entry) && entry.HasTransparency;
+        }
 
         public static void Release(string path)
         {
