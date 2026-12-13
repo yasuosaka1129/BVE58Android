@@ -2605,7 +2605,9 @@ internal static class Program
             info.Limitation.Contains("MSZIP") &&
             info.Limitation.Contains("AnimationSet") &&
             info.Limitation.Contains("AnimTicksPerSecond") &&
-            info.Limitation.Contains("スキニング") &&
+            info.Limitation.Contains("SkinWeights") &&
+            info.Limitation.Contains("SkinnedMeshRenderer") &&
+            info.Limitation.Contains("4影響") &&
             info.Limitation.Contains("CompressedAnimationSet"),
             "text .x partial runtime support or limitations were not reported accurately");
 
