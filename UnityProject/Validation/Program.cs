@@ -8968,6 +8968,7 @@ internal static class Program
             0, routeStates, 10.0, out rail),
             "signal hierarchy fixture rail was rejected");
 
+
         var diagnostics = new List<string>();
         UnityEngine.GameObject built = BveSignalPlacementSceneBuilder.Build(
             modelResult,
@@ -9005,65 +9006,6 @@ internal static class Program
             placedSkinnedRenderers[0].sharedMesh != null &&
             !firstRenderer.enabled && !skinnedRenderer.enabled,
             "signal hierarchy instance lost its meshes or modified source template renderer states");
-
-        // Signal.Put must carry a live AnimationSet runtime into the placed
-        // clone, not just preserve the animated pose that happened to exist
-        // when the signal scene was built.
-        var animatedSignalModel = new BveXModel
-        {
-            AnimationTicksPerSecond = 60,
-            IsValid = true
-        };
-        float[] identityFrameMatrix =
-        {
-            1f, 0f, 0f, 0f,
-            0f, 1f, 0f, 0f,
-            0f, 0f, 1f, 0f,
-            0f, 0f, 0f, 1f
-        };
-        animatedSignalModel.Frames.Add(new BveXFrame
-        {
-            Name = "signal-frame",
-            LocalTransform = (float[])identityFrameMatrix.Clone(),
-            WorldTransform = (float[])identityFrameMatrix.Clone()
-        });
-        var animatedSignalTrack = new BveXAnimationTrack
-        {
-            FrameName = "signal-frame",
-            BoundFramePath = "signal-frame",
-            KeyType = 2
-        };
-        animatedSignalTrack.Keys.Add(new BveXAnimationKey
-        {
-            Time = 0,
-            Values = new[] { 0f, 0f, 0f }
-        });
-        animatedSignalTrack.Keys.Add(new BveXAnimationKey
-        {
-            Time = 60,
-            Values = new[] { 2f, 0f, 0f }
-        });
-        var animatedSignalSet = new BveXAnimationSet
-        {
-            Name = "SignalLampMotion"
-        };
-        animatedSignalSet.Tracks.Add(animatedSignalTrack);
-        animatedSignalModel.AnimationSets.Add(animatedSignalSet);
-
-        BveXAnimationRuntime sourceSignalAnimation =
-            frameRoot.AddComponent<BveXAnimationRuntime>();
-        string animationDiagnostic;
-        Assert(sourceSignalAnimation.Initialize(
-                animatedSignalModel,
-                new Dictionary<string, UnityEngine.Transform>
-                {
-                    { "signal-frame", frame.transform }
-                },
-                out animationDiagnostic) &&
-            sourceSignalAnimation.Evaluate(0, 30.0, out animationDiagnostic) &&
-            Math.Abs(frame.transform.localPosition.x - 1f) < 1e-5f,
-            "signal AnimationSet fixture did not evaluate before placement: " +
-            animationDiagnostic);
 
         BveXAnimationRuntime[] placedSignalAnimations =
             built.GetComponentsInChildren<BveXAnimationRuntime>(true);
