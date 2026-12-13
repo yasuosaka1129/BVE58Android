@@ -162,6 +162,9 @@ else:
         "new Vector2(-footHalfWidth, 0f)",
         "new Vector2(-headHalfWidth, totalHeight)",
         "int sectionCount = profile.Length",
+        "triangles.Add(a); triangles.Add(b); triangles.Add(c);",
+        "triangles.Add(b); triangles.Add(d); triangles.Add(c);",
+        "triangles.Add(firstCenter); triangles.Add(start + next); triangles.Add(start + p);",
     ):
         if required not in renderer_text:
             errors.append("Procedural rail head/web/foot cross-section is incomplete: " + required)
@@ -501,6 +504,56 @@ else:
     ):
         if required not in x_reader_text:
             errors.append("DirectX .x Frame hierarchy support is incomplete: " + required)
+
+# Structures, station/platform assets and repeaters stream around the moving train.
+structure_scene_file = PROJECT / "Assets/BVE/Scripts/Rendering/BveStructureSceneRenderer.cs"
+x_renderer_file = PROJECT / "Assets/BVE/Scripts/Rendering/BveXModelRenderer.cs"
+x_reader_file = PROJECT / "Assets/BVE/Scripts/Import/BveXTextModelReader.cs"
+if structure_scene_file.is_file():
+    scene_text = structure_scene_file.read_text(encoding="utf-8")
+    for required in (
+        "LoadedStructureInstanceCount",
+        "LoadedSignalModelInstanceCount",
+        "structureInstances",
+        "GetPlacementIdentity(",
+        "RemoveStaleStructureInstances(visibleStructureIds)",
+        "ClearSignalInstances()",
+        "visibleStructureIds.Add(identity)",
+        "structureInstances[identity] = instance",
+    ):
+        if required not in scene_text:
+            errors.append("Incremental BVE structure-instance streaming is incomplete: " + required)
+
+if map_bootstrap.is_file():
+    scene_bootstrap_text = map_bootstrap.read_text(encoding="utf-8")
+    for required in (
+        "private void UpdateVisibleStructureWindow()",
+        "UpdateVisibleStructureWindow();",
+        "StructureWindowRebuildThresholdMeters",
+        "structureSceneRenderer.Build(loadedRouteDocument, loadedTrackGeometry,",
+        "structureSceneRenderer.BuildSignals(loadedRouteDocument, routeRuntimeProfile,",
+        "lastStructureWindowStartMeters = initialStructureStart;",
+        "LoadedStructureInstanceCount",
+        "LoadedSignalModelInstanceCount",
+        "System.Globalization;",
+    ):
+        if required not in scene_bootstrap_text:
+            errors.append("Moving BVE scenery window is incomplete: " + required)
+
+if x_reader_file.is_file() and x_renderer_file.is_file():
+    cache_text = x_reader_file.read_text(encoding="utf-8")
+    model_renderer_text = x_renderer_file.read_text(encoding="utf-8")
+    for required in (
+        "public static BveXModelData LoadCached(string path)",
+        "MaximumCachedModels",
+        "MaximumCachedVertices",
+        "TrimModelCache()",
+        "LastWriteTimeUtc.Ticks",
+    ):
+        if required not in cache_text:
+            errors.append("Repeated .x model parse cache is incomplete: " + required)
+    if "BveXTextModelReader.LoadCached(modelPath)" not in model_renderer_text:
+        errors.append("BVE .x renderer does not use the bounded model parse cache.")
 
 # Structure.PutBetween is parsed and deforms the model across two named track samples.
 structure_builder = PROJECT / "Assets/BVE/Scripts/Import/BveStructureCommandBuilder.cs"
