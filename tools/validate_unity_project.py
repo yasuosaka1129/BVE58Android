@@ -474,6 +474,24 @@ if geometry_file.is_file():
         if required not in geometry_text:
             errors.append("Secondary-track offset tangent calculation is incomplete: " + required)
 
+# Text .x import must preserve standard nested FrameTransformMatrix hierarchies.
+x_reader = PROJECT / "Assets/BVE/Scripts/Import/BveXTextModelReader.cs"
+if not x_reader.is_file():
+    errors.append("Text DirectX .x model reader is missing.")
+else:
+    x_reader_text = x_reader.read_text(encoding="utf-8")
+    for required in (
+        "ReadScope(tokens, 0, tokens.Count, Matrix4x4.identity",
+        "FrameTransformMatrix",
+        "parentTransform * local",
+        "directXMatrix.transpose",
+        "transform.inverse.transpose",
+        "transform.determinant",
+        "ApplyFrameTransform(built, accumulatedTransform",
+    ):
+        if required not in x_reader_text:
+            errors.append("DirectX .x Frame hierarchy support is incomplete: " + required)
+
 # Structure.PutBetween is parsed and deforms the model across two named track samples.
 structure_builder = PROJECT / "Assets/BVE/Scripts/Import/BveStructureCommandBuilder.cs"
 structure_data = PROJECT / "Assets/BVE/Scripts/Core/BveRouteData.cs"
