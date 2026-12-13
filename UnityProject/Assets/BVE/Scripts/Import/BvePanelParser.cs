@@ -71,7 +71,7 @@ namespace BVE.Unity.Import
             result.TextEncodingName = detectedEncodingName;
             int first = FirstMeaningfulLine(lines);
             string header = first >= 0
-                ? lines[first].TrimStart('\uFEFF').Trim()
+                ? StripComment(lines[first]).TrimStart('\uFEFF').Trim()
                 : String.Empty;
             result.Header = header;
 
