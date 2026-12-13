@@ -181,6 +181,7 @@ namespace BVE.Unity.Import
 
             if (String.IsNullOrEmpty(result.DaytimeImagePath))
                 result.Diagnostics.Add("WARNING: パネルのベース DaytimeImage が指定されていません。");
+            result.Diagnostics.Add("INFO: パネル文字コード=" + result.TextEncodingName + "。");
             result.Diagnostics.Add("INFO: 運転台パネル設定を読み込みました。計器要素=" +
                 result.Elements.Count + " 件。");
             return result;
@@ -331,7 +332,11 @@ namespace BVE.Unity.Import
                 normalized.Equals("ms_kanji", StringComparison.OrdinalIgnoreCase))
                 return BveTextEncoding.GetCp932();
 
-            return Encoding.GetEncoding(normalized);
+            // BVE header examples also use underscore-separated encoding names
+            // such as ISO_8859-1; .NET commonly registers the hyphenated IANA label.
+            string lookupName = normalized.Replace('_', '-');
+            try { return Encoding.GetEncoding(lookupName); }
+            catch { return Encoding.GetEncoding(normalized); }
         }
 
         private static string StripComment(string line)
