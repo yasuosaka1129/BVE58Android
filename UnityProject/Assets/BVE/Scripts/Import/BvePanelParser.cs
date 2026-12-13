@@ -61,7 +61,7 @@ namespace BVE.Unity.Import
 
             string[] lines;
             string detectedEncodingName;
-            try { lines = ReadLines(fullPath, out detectedEncodingName); }
+            try { lines = BveTextEncoding.ReadAllLines(fullPath, out detectedEncodingName); }
             catch (Exception ex)
             {
                 result.Diagnostics.Add("ERROR: パネルファイルを読み込めません: " + ex.Message);
@@ -245,98 +245,6 @@ namespace BVE.Unity.Import
             for (int i = 0; i < lines.Length; i++)
                 if (StripComment(lines[i]).Trim().Length > 0) return i;
             return -1;
-        }
-
-        private static string[] ReadLines(string path, out string detectedEncodingName)
-        {
-            byte[] bytes = File.ReadAllBytes(path);
-            int offset = 0;
-            bool isUtf16Bom = false;
-            Encoding bomEncoding = null;
-            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
-            {
-                bomEncoding = new UTF8Encoding(false, true);
-                offset = 3;
-            }
-            else if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
-            {
-                bomEncoding = Encoding.Unicode;
-                isUtf16Bom = true;
-                offset = 2;
-            }
-            else if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
-            {
-                bomEncoding = Encoding.BigEndianUnicode;
-                isUtf16Bom = true;
-                offset = 2;
-            }
-
-            string rawHeader;
-            if (isUtf16Bom)
-            {
-                string preliminary = bomEncoding.GetString(bytes, offset, bytes.Length - offset);
-                int newline = preliminary.IndexOfAny(new[] { '\r', '\n' });
-                rawHeader = newline >= 0 ? preliminary.Substring(0, newline) : preliminary;
-            }
-            else
-            {
-                int end = offset;
-                while (end < bytes.Length && bytes[end] != 0x0A && bytes[end] != 0x0D) end++;
-                rawHeader = Encoding.ASCII.GetString(bytes, offset, end - offset);
-            }
-            rawHeader = rawHeader.TrimStart('\uFEFF').Trim();
-
-            string declaredEncoding = null;
-            int colon = rawHeader.IndexOf(':');
-            if (colon >= 0)
-                declaredEncoding = rawHeader.Substring(colon + 1).Trim();
-
-            Encoding selectedEncoding;
-            if (!String.IsNullOrEmpty(declaredEncoding))
-            {
-                selectedEncoding = ResolveDeclaredEncoding(declaredEncoding);
-                detectedEncodingName = declaredEncoding;
-            }
-            else if (bomEncoding != null)
-            {
-                selectedEncoding = bomEncoding;
-                detectedEncodingName = bomEncoding.WebName;
-            }
-            else
-            {
-                try
-                {
-                    new UTF8Encoding(false, true).GetString(bytes);
-                    selectedEncoding = new UTF8Encoding(false, true);
-                    detectedEncodingName = "UTF-8";
-                }
-                catch
-                {
-                    selectedEncoding = BveTextEncoding.GetCp932();
-                    detectedEncodingName = "Shift-JIS (CP932 fallback)";
-                }
-            }
-
-            string value = selectedEncoding.GetString(bytes, offset, bytes.Length - offset);
-            return value.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
-        }
-
-        private static Encoding ResolveDeclaredEncoding(string encodingName)
-        {
-            string normalized = (encodingName ?? String.Empty).Trim();
-            if (normalized.Equals("shift_jis", StringComparison.OrdinalIgnoreCase) ||
-                normalized.Equals("shift-jis", StringComparison.OrdinalIgnoreCase) ||
-                normalized.Equals("sjis", StringComparison.OrdinalIgnoreCase) ||
-                normalized.Equals("cp932", StringComparison.OrdinalIgnoreCase) ||
-                normalized.Equals("windows-31j", StringComparison.OrdinalIgnoreCase) ||
-                normalized.Equals("ms_kanji", StringComparison.OrdinalIgnoreCase))
-                return BveTextEncoding.GetCp932();
-
-            // BVE header examples also use underscore-separated encoding names
-            // such as ISO_8859-1; .NET commonly registers the hyphenated IANA label.
-            string lookupName = normalized.Replace('_', '-');
-            try { return BveTextEncoding.GetEncoding(lookupName); }
-            catch { return BveTextEncoding.GetEncoding(normalized); }
         }
 
         private static string StripComment(string line)
