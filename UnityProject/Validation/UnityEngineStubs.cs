@@ -54,7 +54,25 @@ namespace UnityEngine
 
     public static class Resources
     {
-        public static T Load<T>(string path) where T : Object { return null; }
+        private static readonly Dictionary<string, Object> ValidationResources =
+            new Dictionary<string, Object>();
+
+        public static T Load<T>(string path) where T : Object
+        {
+            Object resource;
+            return !string.IsNullOrEmpty(path) &&
+                ValidationResources.TryGetValue(path, out resource)
+                    ? resource as T : null;
+        }
+
+        public static void SetForValidation(string path, Object resource)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            if (resource == null)
+                ValidationResources.Remove(path);
+            else
+                ValidationResources[path] = resource;
+        }
     }
 
     public static class Application

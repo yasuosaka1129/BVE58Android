@@ -29,6 +29,7 @@ internal static class Program
             TestStructureAssetPathIndexReuse();
             TestDdsTextureHeader();
             TestXUnityTextureLoader();
+            TestBveRuntimeMaterialShaderResource();
             TestVertexColorShaderSelection();
             TestAssetFormatRegistry();
             TestTextXModelParser();
@@ -4472,6 +4473,35 @@ internal static class Program
             writer.Write((ushort)11); // }
             writer.Flush();
             return stream.ToArray();
+        }
+    }
+
+    private static void TestBveRuntimeMaterialShaderResource()
+    {
+        UnityEngine.Rendering.RenderPipelineAsset previousPipeline =
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+        var bundledShader = new UnityEngine.Shader
+        {
+            name = "BVE/VertexColorStandard"
+        };
+        try
+        {
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline = null;
+            UnityEngine.Resources.SetForValidation(
+                "BVE/BveVertexColorStandard", bundledShader);
+            string diagnostic;
+            UnityEngine.Shader selected =
+                BveRuntimeMaterialUtility.FindCompatibleShader(out diagnostic);
+            Assert(object.ReferenceEquals(selected, bundledShader) &&
+                diagnostic.Contains("(Resources)"),
+                "Built-in .x rendering did not prefer the bundled Resources shader");
+        }
+        finally
+        {
+            UnityEngine.Resources.SetForValidation(
+                "BVE/BveVertexColorStandard", null);
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline =
+                previousPipeline;
         }
     }
 

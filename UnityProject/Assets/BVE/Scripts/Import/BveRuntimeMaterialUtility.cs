@@ -41,6 +41,21 @@ public static class BveRuntimeMaterialUtility
             ? UniversalRenderPipelineShaderCandidates
             : BuiltInShaderCandidates;
 
+        // Shader.Find alone does not keep a shader in a Player build. The
+        // Resources copy is included in Android builds and is preferred for
+        // the Built-in pipeline; retain Shader.Find as an Editor/legacy fallback.
+        if (!scriptablePipelineActive)
+        {
+            Shader bundledVertexColorShader =
+                Resources.Load<Shader>("BVE/BveVertexColorStandard");
+            if (bundledVertexColorShader != null)
+            {
+                diagnostic =
+                    "描画シェーダー: BVE/VertexColorStandard (Resources)";
+                return bundledVertexColorShader;
+            }
+        }
+
         for (int i = 0; i < candidates.Length; i++)
         {
             Shader shader = Shader.Find(candidates[i]);
