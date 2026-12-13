@@ -203,7 +203,8 @@ namespace BVE.Unity
             // Keep the view at a driver's eye point on the active route. A pre-existing
             // MainCamera must not remain at the Unity scene origin while the route is elsewhere.
             Vector3 forward = new Vector3(
-                Mathf.Sin(sample.HeadingRadians), 0f,
+                Mathf.Sin(sample.HeadingRadians),
+                Mathf.Clamp((float)(sample.GradePermille / 1000.0), -0.25f, 0.25f),
                 Mathf.Cos(sample.HeadingRadians));
             if (forward.sqrMagnitude < 1e-6f) forward = Vector3.forward;
             camera.transform.position = sample.Position +
