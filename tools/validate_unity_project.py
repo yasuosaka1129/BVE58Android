@@ -155,6 +155,16 @@ else:
         errors.append("Procedural track does not explicitly cast realtime shadows.")
     if "trackRenderer.receiveShadows = true;" not in renderer_text:
         errors.append("Procedural track does not explicitly receive realtime shadows.")
+    for required in (
+        "float footHalfWidth",
+        "float webHalfWidth",
+        "float headHalfWidth",
+        "new Vector2(-footHalfWidth, 0f)",
+        "new Vector2(-headHalfWidth, totalHeight)",
+        "int sectionCount = profile.Length",
+    ):
+        if required not in renderer_text:
+            errors.append("Procedural rail head/web/foot cross-section is incomplete: " + required)
 
     if ("List<Vector3> vertices = trackVertices;" not in renderer_text or
             "List<int> triangles = trackTriangles;" not in renderer_text or
@@ -527,7 +537,7 @@ if structure_renderer.is_file():
     for required in (
         "IDictionary<string, BveTrackGeometry> trackGeometries",
         "trackGeometries.TryGetValue(trackKey, out geometry)",
-        "structureRenderer.Build(route, geometry, loadedTrackGeometries",
+        "structureSceneRenderer.Build(route, geometry, loadedTrackGeometries",
     ):
         source = structure_text if required.startswith("IDictionary") or required.startswith("trackGeometries") else ""
         if required.startswith("structureRenderer.Build"):
@@ -634,8 +644,18 @@ else:
             errors.append("Ground signal scene preview is incomplete: " + required)
 if preview_bootstrap.is_file():
     preview_bootstrap_text = preview_bootstrap.read_text(encoding="utf-8")
-    if "structureRenderer.BuildSignals(route, routeRuntimeProfile, geometry" not in preview_bootstrap_text:
+    if "structureSceneRenderer.BuildSignals(route, routeRuntimeProfile, geometry" not in preview_bootstrap_text:
         errors.append("Route loading does not invoke the ground signal scene preview.")
+    for required in (
+        "UpdateVisibleStructureWindow();",
+        "private void UpdateVisibleStructureWindow()",
+        "StructureWindowRebuildThresholdMeters",
+        "structureSceneRenderer.Build(loadedRouteDocument, loadedTrackGeometry,",
+        "structureSceneRenderer.BuildSignals(loadedRouteDocument, routeRuntimeProfile,",
+        "lastStructureWindowStartMeters = initialStructureStart;",
+    ):
+        if required not in preview_bootstrap_text:
+            errors.append("Moving structure/station scenery window is incomplete: " + required)
     for required in (
         "SetSignalAspectForOccupiedSections(int placementSourceOrder",
         "section.GetSignalIndexForPrecedingTrain(occupiedSectionsAhead)",
