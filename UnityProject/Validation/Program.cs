@@ -35,6 +35,7 @@ internal static class Program
             TestBveXUnitySkinning();
             TestBveXAnimationHierarchySampler();
             TestStructureLoadAnimationRuntimeIntegration();
+            TestStructureLoadSkinnedModelIntegration();
             TestStructureLoadTgaTextureIntegration();
             TestXModelUnityMeshBuilder();
             TestTrackRibbonMeshBuilder();
@@ -3674,6 +3675,182 @@ internal static class Program
             "Structure.Load animation runtime could not evaluate: " + diagnostic);
         UnityEngine.Object.Destroy(loaded.Root);
         BveStructureModelLoader.DestroyOwnedResources(loaded);
+    }
+
+    private static void TestStructureLoadSkinnedModelIntegration()
+    {
+        var tree = new InMemoryScenarioTree();
+        tree.Add("Scenery/route.map", "BveTs Map 2.02:utf-8\\n");
+        string skinnedModelText =
+            "xof 0303txt 0032\\n" +
+            "AnimTicksPerSecond { 60; } " +
+            "Frame RootBone { " +
+            "FrameTransformMatrix { " +
+            "1;0;0;0; 0;1;0;0; 0;0;1;0; 5;0;0;1;; } " +
+            "Frame MeshFrame { " +
+            "FrameTransformMatrix { " +
+            "1;0;0;0; 0;1;0;0; 0;0;1;0; 2;0;0;1;; } " +
+            "Mesh SkinnedPart { 3; 0;0;0;, 1;0;0;, 0;1;0;; " +
+            "1; 3; 0,1,2;; " +
+            "XSkinMeshHeader { 2; 2; 2; } " +
+            "SkinWeights { \\"RootBone\\"; 2; 0,2; 0.25,1.0; " +
+            "1,0,0,0, 0,1,0,0, 0,0,1,0, 2,0,0,1;; } " +
+            "SkinWeights { \\"SecondBone\\"; 1; 0; 0.75; " +
+            "1,0,0,0, 0,1,0,0, 0,0,1,0, -3,0,0,1;; } } } } " +
+            "Frame SecondBone { " +
+            "FrameTransformMatrix { " +
+            "1;0;0;0; 0;1;0;0; 0;0;1;0; 10;0;0;1;; } } " +
+            "AnimationSet MoveBone { Animation { { RootBone } " +
+            "AnimationKey { 2; 2; 0; 3; 5,0,0;; 60; 3; 6,0,0;;; } } }";
+        tree.Add("Scenery/Skinned.x", skinnedModelText);
+
+        var structureCatalog = new BveStructureLoadCatalog();
+        structureCatalog.Declarations[7] = new BveStructureLoadDeclaration
+        {
+            Index = 7,
+            ModelPath = "Skinned.x",
+            SourcePath = "Scenery/route.map"
+        };
+
+        int createdBefore = UnityEngine.GameObject.CreatedInstances.Count;
+        BveStructureModelLoadResult synchronous =
+            BveStructureModelLoader.Load(structureCatalog, tree);
+        Assert(synchronous != null && synchronous.IsValid &&
+            synchronous.Models.ContainsKey(7) &&
+            synchronous.Models[7].Count == 1,
+            "Structure.Load did not import the skinned .x hierarchy: " +
+            (synchronous == null ? "no result" :
+                string.Join(" | ", synchronous.Diagnostics.ToArray())));
+
+        UnityEngine.SkinnedMeshRenderer synchronousRenderer = null;
+        for (int i = createdBefore;
+            i < UnityEngine.GameObject.CreatedInstances.Count; i++)
+        {
+            UnityEngine.GameObject candidate =
+                UnityEngine.GameObject.CreatedInstances[i];
+            if (candidate == null || candidate.name != "Structure 7 Mesh 0")
+                continue;
+            synchronousRenderer =
+                candidate.GetComponent<UnityEngine.SkinnedMeshRenderer>();
+            if (synchronousRenderer != null) break;
+        }
+        UnityEngine.GameObject synchronousRoot = synchronous.Models[7][0];
+        BveXAnimationRuntime synchronousAnimation =
+            synchronousRoot.GetComponent<BveXAnimationRuntime>();
+        UnityEngine.Transform synchronousRootBone;
+        Assert(synchronousRenderer != null &&
+            synchronousRenderer.sharedMesh != null &&
+            synchronousRenderer.sharedMesh.boneWeights.Length == 3 &&
+            synchronousRenderer.bones.Length == 3 &&
+            synchronousRenderer.rootBone == synchronousRoot.transform &&
+            synchronousRenderer.GetComponent<MeshRenderer>() == null,
+            "Structure.Load did not create a root-relative SkinnedMeshRenderer");
+        Assert(synchronousAnimation != null &&
+            synchronousAnimation.IsInitialized &&
+            synchronousAnimation.TryGetBoneTransform(
+                "RootBone", out synchronousRootBone) &&
+            synchronousAnimation.Evaluate(0, 30.0, out string syncDiagnostic) &&
+            Math.Abs(synchronousRootBone.localPosition.x - 5.5f) < 1e-4f,
+            "Structure.Load did not animate its skinning bone hierarchy: " +
+            (synchronousAnimation == null
+                ? "animation runtime missing" : synchronousAnimation.LastDiagnostic));
+        UnityEngine.Object.Destroy(synchronous.Root);
+        BveStructureModelLoader.DestroyOwnedResources(synchronous);
+
+        // Incremental import must keep the skinned source Mesh as one chunk,
+        // otherwise the bone array and per-vertex weights would be fragmented.
+        BveStructureModelLoadResult incremental = null;
+        int progress = 0, total = 0;
+        System.Collections.IEnumerator incrementalOperation =
+            BveStructureModelLoader.LoadIncrementally(
+                structureCatalog, tree,
+                delegate(int done, int maximum)
+                {
+                    progress = done;
+                    total = maximum;
+                },
+                delegate(BveStructureModelLoadResult loaded)
+                {
+                    incremental = loaded;
+                });
+        int yields = 0;
+        while (incrementalOperation.MoveNext()) yields++;
+        Assert(incremental != null && incremental.IsValid &&
+            incremental.Models.ContainsKey(7) &&
+            incremental.Models[7].Count == 1 &&
+            incremental.Meshes.Count == 1 &&
+            yields >= 1 && progress == total && total == 1000,
+            "incremental Structure.Load lost the skinned model or split its mesh: " +
+            (incremental == null ? "no result" :
+                string.Join(" | ", incremental.Diagnostics.ToArray())));
+
+        UnityEngine.SkinnedMeshRenderer incrementalRenderer = null;
+        int incrementalStart = Math.Max(0,
+            UnityEngine.GameObject.CreatedInstances.Count - 64);
+        for (int i = incrementalStart;
+            i < UnityEngine.GameObject.CreatedInstances.Count; i++)
+        {
+            UnityEngine.GameObject candidate =
+                UnityEngine.GameObject.CreatedInstances[i];
+            if (candidate == null || candidate.name != "Structure 7 Mesh 0")
+                continue;
+            UnityEngine.SkinnedMeshRenderer renderer =
+                candidate.GetComponent<UnityEngine.SkinnedMeshRenderer>();
+            if (renderer != null) incrementalRenderer = renderer;
+        }
+        BveXAnimationRuntime incrementalAnimation =
+            incremental.Models[7][0].GetComponent<BveXAnimationRuntime>();
+        UnityEngine.Transform incrementalRootBone;
+        Assert(incrementalRenderer != null &&
+            incrementalRenderer.sharedMesh != null &&
+            incrementalRenderer.sharedMesh.boneWeights.Length == 3 &&
+            incrementalAnimation != null &&
+            incrementalAnimation.TryGetBoneTransform(
+                "RootBone", out incrementalRootBone) &&
+            incrementalAnimation.Evaluate(0, 30.0, out string incrementalDiagnostic) &&
+            Math.Abs(incrementalRootBone.localPosition.x - 5.5f) < 1e-4f,
+            "incremental Structure.Load did not preserve skin weights or animate its bones: " +
+            (incrementalAnimation == null
+                ? "animation runtime missing" : incrementalAnimation.LastDiagnostic));
+        UnityEngine.Object.Destroy(incremental.Root);
+        BveStructureModelLoader.DestroyOwnedResources(incremental);
+
+        // FreeObj uses the same model loader; verify that its conversion path
+        // does not silently fall back to a static MeshRenderer.
+        BveRouteDocument freeObjRoute = BveRouteTextParser.Parse(
+            "Scenery/route.map",
+            "BveTs Map 2.02:utf-8\\n" +
+            "0; .Structure.FreeObj(9, \\"Skinned.x\\")\\n");
+        BveFreeObjCatalog freeObjCatalog =
+            BveFreeObjParser.ParseDocument(freeObjRoute);
+        Assert(freeObjCatalog.Declarations.ContainsKey(9),
+            "FreeObj fixture declaration could not be parsed");
+        BveStructureModelLoadResult freeObjLoaded =
+            BveStructureModelLoader.Load(freeObjCatalog, tree);
+        Assert(freeObjLoaded.IsValid &&
+            freeObjLoaded.Models.ContainsKey(9) &&
+            freeObjLoaded.Models[9].Count == 1,
+            "FreeObj did not import the skinned .x model: " +
+            string.Join(" | ", freeObjLoaded.Diagnostics.ToArray()));
+        UnityEngine.SkinnedMeshRenderer freeObjRenderer = null;
+        int freeObjStart = Math.Max(0,
+            UnityEngine.GameObject.CreatedInstances.Count - 64);
+        for (int i = freeObjStart;
+            i < UnityEngine.GameObject.CreatedInstances.Count; i++)
+        {
+            UnityEngine.GameObject candidate =
+                UnityEngine.GameObject.CreatedInstances[i];
+            if (candidate == null || candidate.name != "Structure 9 Mesh 0")
+                continue;
+            freeObjRenderer =
+                candidate.GetComponent<UnityEngine.SkinnedMeshRenderer>();
+            if (freeObjRenderer != null) break;
+        }
+        Assert(freeObjRenderer != null &&
+            freeObjRenderer.sharedMesh.boneWeights.Length == 3,
+            "FreeObj did not use the skinned Structure model import path");
+        UnityEngine.Object.Destroy(freeObjLoaded.Root);
+        BveStructureModelLoader.DestroyOwnedResources(freeObjLoaded);
     }
 
     private static void TestStructureLoadTgaTextureIntegration()
