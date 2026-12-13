@@ -159,9 +159,11 @@ namespace BVE.Unity.Rendering
             material.name = source != null && !String.IsNullOrEmpty(source.Name)
                 ? source.Name : "BVE X Default";
 
+            bool textureHasTransparency = false;
             if (source != null && !String.IsNullOrEmpty(source.TextureFile))
             {
-                Texture2D texture = LoadReferencedTexture(modelDirectory, source.TextureFile);
+                Texture2D texture = LoadReferencedTexture(
+                    modelDirectory, source.TextureFile, out textureHasTransparency);
                 if (texture != null)
                 {
                     material.mainTexture = texture;
@@ -170,10 +172,9 @@ namespace BVE.Unity.Rendering
                 }
             }
 
-            // DirectX .x Material stores opacity in the fourth diffuse component.
-            // Configure both URP and the Built-in Standard shader explicitly; setting
-            // Color.a alone does not enable alpha blending in either shader.
-            ConfigureMaterialAlphaMode(material, diffuse.a < 0.999f);
+            // Diffuse opacity and decoded DDS pixel alpha both affect blending.
+            ConfigureMaterialAlphaMode(material,
+                diffuse.a < 0.999f || textureHasTransparency);
             return material;
         }
 
@@ -215,8 +216,10 @@ namespace BVE.Unity.Rendering
         }
 
 
-        private Texture2D LoadReferencedTexture(string modelDirectory, string textureReference)
+        private Texture2D LoadReferencedTexture(string modelDirectory, string textureReference,
+            out bool hasTransparency)
         {
+            hasTransparency = false;
             string path = ResolveTexturePath(modelDirectory, textureReference);
             if (String.IsNullOrEmpty(path) || !File.Exists(path))
             {
@@ -233,6 +236,7 @@ namespace BVE.Unity.Rendering
                 return null;
             }
             acquiredTexturePaths.Add(path);
+            hasTransparency = BveDdsTextureReader.HasTransparency(path);
             return texture;
         }
 
