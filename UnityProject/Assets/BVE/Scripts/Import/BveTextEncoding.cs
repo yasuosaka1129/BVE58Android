@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.IO;
 using System.Text;
 
 namespace BVE.Unity.Import
@@ -11,6 +12,123 @@ namespace BVE.Unity.Import
     public static class BveTextEncoding
     {
         private static bool providerRegistrationAttempted;
+
+        /// <summary>
+        /// Reads a BVE text asset using a BOM or the optional encoding suffix on its
+        /// first-line format header. Without either, UTF-8 is preferred and CP932 is
+        /// retained as a compatibility fallback for older Japanese route packages.
+        /// </summary>
+        public static string ReadAllText(string path)
+        {
+            string encodingName;
+            return ReadAllText(path, out encodingName);
+        }
+
+        public static string ReadAllText(string path, out string detectedEncodingName)
+        {
+            if (String.IsNullOrWhiteSpace(path))
+                throw new ArgumentException("File path is required.", nameof(path));
+
+            byte[] bytes = File.ReadAllBytes(path);
+            int offset = 0;
+            Encoding bomEncoding = null;
+            bool utf16Bom = false;
+
+            if (bytes.Length >= 4 && bytes[0] == 0xFF && bytes[1] == 0xFE &&
+                bytes[2] == 0x00 && bytes[3] == 0x00)
+            {
+                bomEncoding = Encoding.UTF32;
+                offset = 4;
+            }
+            else if (bytes.Length >= 4 && bytes[0] == 0x00 && bytes[1] == 0x00 &&
+                bytes[2] == 0xFE && bytes[3] == 0xFF)
+            {
+                bomEncoding = new UTF32Encoding(true, true);
+                offset = 4;
+            }
+            else if (bytes.Length >= 3 && bytes[0] == 0xEF &&
+                bytes[1] == 0xBB && bytes[2] == 0xBF)
+            {
+                bomEncoding = new UTF8Encoding(false, true);
+                offset = 3;
+            }
+            else if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+            {
+                bomEncoding = Encoding.Unicode;
+                utf16Bom = true;
+                offset = 2;
+            }
+            else if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+            {
+                bomEncoding = Encoding.BigEndianUnicode;
+                utf16Bom = true;
+                offset = 2;
+            }
+
+            string header;
+            if (utf16Bom || (offset == 4 && bomEncoding != null))
+            {
+                string preliminary = bomEncoding.GetString(bytes, offset, bytes.Length - offset);
+                int newline = preliminary.IndexOfAny(new[] { '\r', '\n' });
+                header = newline >= 0 ? preliminary.Substring(0, newline) : preliminary;
+            }
+            else
+            {
+                int end = offset;
+                while (end < bytes.Length && bytes[end] != 0x0A && bytes[end] != 0x0D)
+                    end++;
+                header = Encoding.ASCII.GetString(bytes, offset, end - offset);
+            }
+            header = header.TrimStart('\uFEFF').Trim();
+
+            string declaredEncoding = null;
+            if (header.StartsWith("BveTs ", StringComparison.OrdinalIgnoreCase))
+            {
+                int colon = header.IndexOf(':');
+                if (colon >= 0)
+                    declaredEncoding = header.Substring(colon + 1).Trim();
+            }
+
+            Encoding selected;
+            if (!String.IsNullOrEmpty(declaredEncoding))
+            {
+                selected = GetEncoding(declaredEncoding);
+                detectedEncodingName = declaredEncoding;
+            }
+            else if (bomEncoding != null)
+            {
+                selected = bomEncoding;
+                detectedEncodingName = bomEncoding.WebName;
+            }
+            else
+            {
+                try
+                {
+                    new UTF8Encoding(false, true).GetString(bytes);
+                    selected = new UTF8Encoding(false, true);
+                    detectedEncodingName = "UTF-8";
+                }
+                catch
+                {
+                    selected = GetCp932();
+                    detectedEncodingName = "Shift-JIS (CP932 fallback)";
+                }
+            }
+
+            return selected.GetString(bytes, offset, bytes.Length - offset);
+        }
+
+        public static string[] ReadAllLines(string path)
+        {
+            string encodingName;
+            return ReadAllLines(path, out encodingName);
+        }
+
+        public static string[] ReadAllLines(string path, out string detectedEncodingName)
+        {
+            string text = ReadAllText(path, out detectedEncodingName);
+            return text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        }
 
         public static Encoding GetEncoding(string name)
         {
