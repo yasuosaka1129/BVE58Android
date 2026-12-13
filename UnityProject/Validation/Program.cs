@@ -8723,6 +8723,16 @@ internal static class Program
             0, "WheelTravel", false, out diagnostic) &&
             firstCarAnimation.IsPlaying,
             "consist visual could not start a named car .x AnimationSet: " + diagnostic);
+        UnityEngine.Transform animatedWheelTransform;
+        Assert(firstCarAnimation.TryGetFrameTransform(
+            "CarRoot/Wheel", out animatedWheelTransform) &&
+            Math.Abs(animatedWheelTransform.localPosition.x) < 0.001,
+            "vehicle animation Frame path did not resolve to its Unity Transform");
+        Assert(firstCarAnimation.Advance(0.5, out diagnostic) &&
+            firstCarAnimation.IsPlaying &&
+            Math.Abs(animatedWheelTransform.localPosition.x - 0.5) < 0.001,
+            "loaded vehicle .x animation did not advance its Wheel Frame to the interpolated position: " +
+            diagnostic);
         Assert(animatedVisual.TryStopCarAnimation(0, out diagnostic) &&
             !firstCarAnimation.IsPlaying,
             "consist visual could not stop a car's .x AnimationSet: " + diagnostic);
