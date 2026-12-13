@@ -14,6 +14,11 @@ namespace BVE.Unity.Import
         public double SpeedKmph;
         public int PowerNotch;
         public int BrakeNotch;
+        public double BrakeCylinderPressureKpa;
+        public double BrakePipePressureKpa;
+        public double MainReservoirPressureKpa;
+        public double StraightAirPipePressureKpa;
+        public double EqualizingReservoirPressureKpa;
         public bool AllDoorsClosed = true;
         public double ElapsedSeconds;
 
@@ -25,6 +30,11 @@ namespace BVE.Unity.Import
                 SpeedKmph = dynamics.SpeedMps * 3.6,
                 PowerNotch = dynamics.PowerNotch,
                 BrakeNotch = dynamics.BrakeNotch,
+                BrakeCylinderPressureKpa = dynamics.BrakeCylinderPressurePa / 1000.0,
+                BrakePipePressureKpa = dynamics.BrakePipePressurePa / 1000.0,
+                MainReservoirPressureKpa = dynamics.MainReservoirPressurePa / 1000.0,
+                StraightAirPipePressureKpa = dynamics.StraightAirPipePressurePa / 1000.0,
+                EqualizingReservoirPressureKpa = dynamics.EqualizingReservoirPressurePa / 1000.0,
                 AllDoorsClosed = dynamics.DoorsClosed,
                 ElapsedSeconds = elapsedSeconds
             };
@@ -49,6 +59,11 @@ namespace BVE.Unity.Import
             else if (key == "power") value = state.PowerNotch;
             else if (key == "brake") value = state.BrakeNotch;
             else if (key == "door") value = state.AllDoorsClosed ? 1.0 : 0.0;
+            else if (key == "bc") value = state.BrakeCylinderPressureKpa;
+            else if (key == "bp") value = state.BrakePipePressureKpa;
+            else if (key == "mr") value = state.MainReservoirPressureKpa;
+            else if (key == "sap") value = state.StraightAirPipePressureKpa;
+            else if (key == "er") value = state.EqualizingReservoirPressureKpa;
             else if (key == "hour") value = PositiveModulo(state.ElapsedSeconds / 3600.0, 24.0);
             else if (key == "min") value = PositiveModulo(Math.Floor(state.ElapsedSeconds / 60.0), 60.0);
             else if (key == "sec") value = PositiveModulo(Math.Floor(state.ElapsedSeconds), 60.0);
