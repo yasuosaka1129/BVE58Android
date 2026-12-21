@@ -255,6 +255,44 @@ internal static class Program
             standardResolution.Height == 0 &&
             !standardResolution.HasExplicitResolutionHeight,
             "BVE standard single-value horizontal Panel2 resolution was rejected");
+
+        // Real BVE 5.4-5.6 era vehicles (for example every panel in the
+        // Osaka Monorail pack) use the 2.00 header with the same layout.
+        // Rejecting it discarded the whole cab panel on device.
+        BvePanel2ConfigDocument panel200 = BvePanel2ConfigParser.Parse(
+            "Train/Panel/Panel.txt",
+            config.Replace("BveTs Instrument Panel 2.01:utf-8",
+                "BveTs Instrument Panel 2.00:shift_jis"));
+        Assert(panel200.IsValid && panel200.Elements.Count == 3 &&
+            panel200.Header == "BveTs Instrument Panel 2.00",
+            "Panel2 2.00 header used by real vehicles was rejected: " +
+            string.Join(" | ", panel200.Diagnostics.ToArray()));
+
+        BvePanel2ConfigDocument panelVersion10 = BvePanel2ConfigParser.Parse(
+            "Train/Panel/Panel.txt",
+            config.Replace("BveTs Instrument Panel 2.01:utf-8", "Version 1.0"));
+        Assert(panelVersion10.IsValid && panelVersion10.Elements.Count == 3,
+            "legacy Version 1.0 panel header was rejected");
+
+        BvePanel2ConfigDocument unknownHeader = BvePanel2ConfigParser.Parse(
+            "Train/Panel/Panel.txt",
+            config.Replace("BveTs Instrument Panel 2.01:utf-8",
+                "BveTs Instrument Panel 9.99:utf-8"));
+        Assert(!unknownHeader.IsValid &&
+            unknownHeader.Diagnostics.Exists(delegate(string item)
+            { return item.Contains("9.99"); }),
+            "unknown Panel2 header was accepted or not reported verbatim");
+
+        // Unsupported standard sections (LinearGauge/Timetable) are skipped
+        // with a warning instead of discarding the whole panel.
+        BvePanel2ConfigDocument unsupportedSection = BvePanel2ConfigParser.Parse(
+            "Train/Panel/Panel.txt",
+            config + "[LinearGauge]\nSubject = kmph\nLocation = 10, 10\n" +
+            "[Timetable]\nLocation = 20, 20\n");
+        Assert(unsupportedSection.IsValid &&
+            unsupportedSection.Elements.Count == 3 &&
+            unsupportedSection.Warnings.Count == 2,
+            "unsupported Panel2 section invalidated the whole panel");
         Assert(parsed.Elements.Count == 3, "Panel2 elements were not parsed");
         Assert(parsed.Elements[0].HasOrigin,
             "Panel2 explicitly configured needle Origin was not recorded");
@@ -802,6 +840,79 @@ internal static class Program
         Assert(invalid.Diagnostics.Count == 1 &&
             invalid.Diagnostics[0].Contains("数式を評価できません"),
             "division by zero in a BVE map variable was not reported");
+
+        // Patterns measured in the Osaka Monorail pack: numeric variable
+        // names for station distances, expression distance statements,
+        // '#' comments, and rand/pow inside command arguments.
+        BveRouteDocument realWorld = BveRouteTextParser.Parse(
+            "Routes/real-world-variables.map",
+            "BveTs Map 2.02:shift_jis\n" +
+            "$a=42240; #11:44:00\n" +
+            "$15 = 9981;\n" +
+            "$Cab16 = 11950;\n" +
+            "$15; Station['15'].Put(1,-0.5,0.5);\n" +
+            "16765-66; Curve.Begin(120);\n" +
+            "$Cab16+7; Curve.End();\n" +
+            "15760+rand(150); Train['x'].Enable($a+45+rand(10));\n" +
+            "17000; Train['y'].Stop(0,1,0,pow(10,10));\n");
+        Assert(realWorld.Commands.Count == 5 &&
+            Math.Abs(realWorld.Commands[0].TrackPosition - 9981.0) < 1e-9 &&
+            Math.Abs(realWorld.Commands[1].TrackPosition - 16699.0) < 1e-9 &&
+            Math.Abs(realWorld.Commands[2].TrackPosition - 11957.0) < 1e-9 &&
+            realWorld.Commands[3].TrackPosition >= 15760.0 &&
+            realWorld.Commands[3].TrackPosition < 15910.0 &&
+            Math.Abs(realWorld.Commands[4].TrackPosition - 17000.0) < 1e-9,
+            "numeric variable names or expression distances were not applied: " +
+            string.Join(", ", realWorld.Commands.ConvertAll(
+                c => c.TrackPosition.ToString()).ToArray()) +
+            " diagnostics=" +
+            string.Join(" | ", realWorld.Diagnostics.ToArray()));
+        double enableArgument;
+        Assert(realWorld.Commands[3].Arguments.Count == 1 &&
+            double.TryParse(realWorld.Commands[3].Arguments[0],
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out enableArgument) &&
+            enableArgument >= 42285.0 && enableArgument < 42295.0,
+            "rand() inside a command argument was not evaluated: " +
+            (realWorld.Commands[3].Arguments.Count == 0
+                ? "<none>" : realWorld.Commands[3].Arguments[0]));
+        double stopArgument;
+        Assert(realWorld.Commands[4].Arguments.Count == 4 &&
+            double.TryParse(realWorld.Commands[4].Arguments[3],
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out stopArgument) &&
+            Math.Abs(stopArgument - 10000000000.0) < 1e-3,
+            "pow() inside a command argument was not evaluated");
+        Assert(realWorld.Diagnostics.Count == 0,
+            "'#' comment or real-world variable syntax produced diagnostics: " +
+            string.Join(" | ", realWorld.Diagnostics.ToArray()));
+
+        // Wrapper maps define variables for the files they include.
+        var sharedTree = new InMemoryScenarioTree();
+        sharedTree.Add("Routes/wrapper.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "$a=42240; #11:44:00\n" +
+            "$15=9981;\n" +
+            "include'parts/main.map';\n");
+        sharedTree.Add("Routes/parts/main.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "$15; Station['15'].Put(1,-0.5,0.5);\n" +
+            "10000; Train['x'].Enable($a+45);\n");
+        BveRouteLoadResult sharedLoaded = BveRouteLoader.Load(
+            new BveScenarioLaunchPlan { RoutePath = "Routes/wrapper.map" },
+            sharedTree);
+        Assert(sharedLoaded.Success &&
+            sharedLoaded.Document.Commands.Count == 2 &&
+            Math.Abs(sharedLoaded.Document.Commands[0].TrackPosition -
+                9981.0) < 1e-9 &&
+            sharedLoaded.Document.Commands[1].Arguments.Count == 1 &&
+            sharedLoaded.Document.Commands[1].Arguments[0] == "42285",
+            "wrapper variables were not visible inside included maps: " +
+            (sharedLoaded.Document == null ? "<null>" :
+                string.Join(" || ", sharedLoaded.Document.Commands.ConvertAll(
+                    c => c.TrackPosition + ":" + c.RawStatement).ToArray())));
     }
 
     private static void TestScenarioReferenceSafety()
@@ -5616,6 +5727,43 @@ internal static class Program
         Assert(BveDistanceLodController.SpatialCellSearchRadiusInCells == 3,
             "spatial LOD neighbourhood search radius changed without a matching coverage test");
 
+        // The far cull follows the graphics draw distance (default level 10
+        // is 1500 m; the Osaka Monorail map requests 1230 m). Scenery at
+        // 500 m must not be culled by the historical fixed 180 m threshold.
+        Assert(BveDistanceLodController.EvaluateLevel(500f, 1230f) ==
+            BveDistanceLodController.LodLevel.Middle &&
+            BveDistanceLodController.EvaluateLevel(1229.9f, 1230f) ==
+            BveDistanceLodController.LodLevel.Middle &&
+            BveDistanceLodController.EvaluateLevel(1230f, 1230f) ==
+            BveDistanceLodController.LodLevel.Far &&
+            BveDistanceLodController.EvaluateLevel(500f, float.NaN) ==
+            BveDistanceLodController.LodLevel.Far,
+            "distance LOD ignored the configured draw distance");
+        Assert(BveDistanceLodController.ShouldProcessSpatialCell(
+                cellRadius + 1219f, false, false, 1230f) &&
+            !BveDistanceLodController.ShouldProcessSpatialCell(
+                cellRadius + 1221f, false, false, 1230f) &&
+            BveDistanceLodController.IsSpatialCellActiveAtDistance(
+                cellRadius + 1239f, 1230f) &&
+            !BveDistanceLodController.IsSpatialCellActiveAtDistance(
+                cellRadius + 1241f, 1230f),
+            "spatial LOD cell shell did not follow the configured draw distance");
+        Assert(BveDistanceLodController
+                .SpatialCellSearchRadiusForDistance(180f) == 3 &&
+            BveDistanceLodController
+                .SpatialCellSearchRadiusForDistance(1500f) >= 12,
+            "spatial LOD search radius did not cover the draw distance");
+        BveDistanceLodController.SetDrawDistanceMeters(1230f);
+        Assert(BveDistanceLodController.DrawDistanceMeters == 1230f,
+            "distance LOD draw distance was not stored");
+        BveDistanceLodController.SetDrawDistanceMeters(float.NaN);
+        Assert(BveDistanceLodController.DrawDistanceMeters ==
+            BveDistanceLodController.DefaultFarDistance,
+            "invalid distance LOD draw distance did not fall back to default");
+        Assert(BveGraphicsSettingsRuntime.DrawDistanceMeters(10) == 1500f &&
+            BveGraphicsSettingsRuntime.DrawDistanceMeters(1) == 120f,
+            "graphics draw-distance levels changed unexpectedly");
+
         var manager = new BveDistanceLodController();
         var target = new UnityEngine.Transform();
         var renderer = new UnityEngine.MeshRenderer
@@ -5676,6 +5824,43 @@ internal static class Program
             Math.Abs(timetable.FirstDepartureTimeHours -
                 (8f + 15f / 60f + 30f / 3600f)) < 1e-5,
             "route timetable parser did not select the earliest departure time");
+
+        // Real maps start the first station far into the distance scale
+        // (Osaka Monorail: 9981 m, no scenery before 9506 m). The player
+        // train must start at that stop, not at distance zero.
+        string startReason;
+        var monorailStops = new List<BveRouteTimetableStop>
+        {
+            new BveRouteTimetableStop
+            {
+                StationName = "千里中央", TrackPosition = 9981.0
+            },
+            new BveRouteTimetableStop
+            {
+                StationName = "万博記念公園", TrackPosition = 13365.0
+            },
+            new BveRouteTimetableStop
+            {
+                StationName = "通過駅", TrackPosition = 5000.0,
+                IsPassThrough = true
+            }
+        };
+        double startPosition = BveTrainStartPositionSelector.Select(
+            0.0, 18000.0, null, monorailStops, out startReason);
+        Assert(Math.Abs(startPosition - 9981.0) < 1e-9 &&
+            startReason.Contains("千里中央"),
+            "train start position did not select the first station stop: " +
+            startPosition + " (" + startReason + ")");
+
+        double fallbackStart = BveTrainStartPositionSelector.Select(
+            250.0, 18000.0, null, null, out startReason);
+        Assert(Math.Abs(fallbackStart - 250.0) < 1e-9,
+            "train start position without stops did not fall back to route start");
+
+        double outOfRangeStart = BveTrainStartPositionSelector.Select(
+            0.0, 9000.0, null, monorailStops, out startReason);
+        Assert(Math.Abs(outOfRangeStart - 0.0) < 1e-9,
+            "train start position accepted a stop beyond the sampled rail");
 
         BveRouteDocument stationTimes = BveRouteTextParser.Parse(
             "timetable-stations.map",
@@ -7101,6 +7286,30 @@ internal static class Program
             "bad,../../../outside.x\n");
         Assert(invalid.Entries.Count == 1 && invalid.Diagnostics.Count >= 2,
             "duplicate keys or paths escaping the Scenarios tree were accepted");
+
+        // Measured in the Hankyu pack: every one of the 27 structure lists
+        // uses the 1.00 header with CSV padding commas, and rows carry
+        // trailing empty fields. Rejecting either made every Structure key
+        // unresolvable, so no track/scenery model could be placed.
+        BveStructureListDocument hankyu = BveStructureListParser.Parse(
+            "Routes/Structures/List.csv",
+            "BveTs Structure List 1.00:shift_jis,,,,,,\n" +
+            "ballast,Structures\\Default\\Ballast.x,,,,,\n" +
+            "rail,Structures\\Default\\Rail.x,,\n" +
+            "platform,Structures\\Station\\Platform.x\n");
+        Assert(hankyu.Entries.Count == 3 && hankyu.Diagnostics.Count == 0 &&
+            hankyu.Entries["ballast"].ModelPath ==
+                "Structures/Default/Ballast.x" &&
+            hankyu.Entries["RAIL"].Index == 1,
+            "Hankyu 1.00 structure list with padding commas was rejected: " +
+            string.Join(" | ", hankyu.Diagnostics.ToArray()));
+        Assert(BveStructureListParser.IsSupportedHeader(
+                "BveTs Structure List 1.00:shift_jis,,,,,,") &&
+            BveStructureListParser.IsSupportedHeader(
+                "BveTs Structure List 2.00:utf-8") &&
+            !BveStructureListParser.IsSupportedHeader(
+                "BveTs Structure List 9.99:utf-8"),
+            "structure list header set is wrong");
     }
 
     private static void TestStructurePlacementParser()
@@ -7600,6 +7809,23 @@ internal static class Program
             BetweenFlag = 1,
             TrackPosition = 50.0
         });
+        // Real BVE5 routes use numeric track keys (Track['7'] etc.). The
+        // named-track map must win over parsing "7" as legacy Rail(7),
+        // which has no geometry here; the named geometry is RailIndex 2
+        // at lateral offset 4.
+        placements.TrackKeyToRailIndex["7"] = 2;
+        placements.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 3,
+            RailKey = "7",
+            TrackPosition = 50.0,
+            X = 0.0,
+            Y = 0.0,
+            Z = 0.0,
+            HasBveOrientation = true,
+            Tilt = 3,
+            Span = 1.0
+        });
         // A missing rail must be diagnosed without preventing valid placements.
         placements.Placements.Add(new BveStructurePlacement
         {
@@ -7612,9 +7838,9 @@ internal static class Program
             BveStructurePlacementSceneBuilder.Build(source, placements,
                 new List<BveTrackRailGeometry> { geometry, betweenGeometry });
         Assert(placed.IsValid && placed.Root != null &&
-            placed.Models.ContainsKey(3) && placed.Models[3].Count == 4 &&
-            placed.TotalPlacementCommandCount == 5 &&
-            placed.CreatedMeshInstanceCount == 4 &&
+            placed.Models.ContainsKey(3) && placed.Models[3].Count == 5 &&
+            placed.TotalPlacementCommandCount == 6 &&
+            placed.CreatedMeshInstanceCount == 5 &&
             placed.Diagnostics.Count > 0,
             "Structure.Put scene builder did not create valid placements, count rendered instances, deform PutBetween meshes or report the missing rail");
         UnityEngine.GameObject instance = placed.Models[3][0];
@@ -7630,6 +7856,13 @@ internal static class Program
             Math.Abs(secondInstance.transform.position.y - 0.5f) < 1e-6 &&
             Math.Abs(secondInstance.transform.position.z - 75.0f) < 1e-6,
             "second Structure.Put placement was not independently positioned");
+
+        UnityEngine.GameObject numericKeyInstance = placed.Models[3][4];
+        Assert(Math.Abs(numericKeyInstance.transform.position.x - 4.0f) < 1e-6 &&
+            Math.Abs(numericKeyInstance.transform.position.y - 2.0f) < 1e-6 &&
+            Math.Abs(numericKeyInstance.transform.position.z - 50.0f) < 1e-6,
+            "numeric track key placement did not resolve through the named-track map: " +
+            numericKeyInstance.transform.position);
 
         UnityEngine.MeshFilter betweenFlag0 =
             placed.Models[3][2].GetComponent<UnityEngine.MeshFilter>();
@@ -11435,6 +11668,32 @@ internal static class Program
                 "0,100\n50,90\n40,80\n100,NaN\n");
         Assert(invalid.Diagnostics.Count >= 2,
             "descending speeds or non-finite table values were not rejected");
+
+        // Measured in the Osaka Monorail pack: 1.00 tables with CSV padding
+        // commas after the encoding declaration.
+        BveVehiclePerformanceTable legacy =
+            BveVehiclePerformanceTableParser.Parse(
+                "Vehicle/legacy.csv",
+                "BveTs Vehicle Performance Table 1.00:Shift_JIS,,,,,,,,\n" +
+                "0,100\n50,90\n100,80\n");
+        Assert(legacy.Rows.Count == 3 && legacy.Diagnostics.Count == 0 &&
+            legacy.EncodingName == "Shift_JIS",
+            "legacy 1.00 performance table was rejected: " +
+            string.Join(" | ", legacy.Diagnostics.ToArray()));
+        BveVehiclePerformanceTable unknown =
+            BveVehiclePerformanceTableParser.Parse(
+                "Vehicle/unknown.csv",
+                "BveTs Vehicle Performance Table 9.99:utf-8\n0,100\n");
+        Assert(unknown.Rows.Count == 0 && unknown.Diagnostics.Count == 1 &&
+            unknown.Diagnostics[0].Contains("9.99"),
+            "unknown performance table header was not reported verbatim");
+        Assert(BveVehicleParametersParser.IsSupportedHeader(
+                "BveTs Vehicle Parameters 2.00") &&
+            BveVehicleParametersParser.IsSupportedHeader(
+                "BveTs Vehicle Parameters 2.01") &&
+            !BveVehicleParametersParser.IsSupportedHeader(
+                "BveTs Vehicle Parameters 9.99"),
+            "vehicle parameters header set is wrong");
     }
 
     private static void TestVehicleStepParameterTableParser()

@@ -719,6 +719,10 @@ public static class BveStructurePlacementSceneBuilder
             result.Diagnostics.Add("ストラクチャ配置結果: " +
                 result.CreatedMeshInstanceCount + " Mesh instances / " +
                 total + " placement commands。");
+        if (total > 0 && result.CreatedMeshInstanceCount == 0)
+            result.Diagnostics.Add("警告: ストラクチャ配置コマンド " + total +
+                " 件すべてが失敗しました。線路・景色は表示されません。" +
+                "直前の診断でキー解決・Rail解決・モデル読込の失敗を確認してください。");
         result.Root = root;
         result.IsValid = result.Templates.Count > 0 || result.Models.Count > 0;
         if (!result.IsValid)
@@ -946,12 +950,21 @@ public static class BveStructurePlacementSceneBuilder
                 int placementRailIndex = placement.RailIndex;
                 if (!string.IsNullOrEmpty(placement.RailKey))
                 {
-                    int numericRail;
-                    if (int.TryParse(placement.RailKey, out numericRail))
-                        placementRailIndex = numericRail;
-                    else if (placements.TrackKeyToRailIndex.TryGetValue(
-                        placement.RailKey, out numericRail))
-                        placementRailIndex = numericRail;
+                    // BVE5 track keys are arbitrary strings and real routes
+                    // routinely use numeric keys (Track['1'], Track['7'],
+                    // ...). The named-track map must win over parsing the
+                    // key as a legacy Rail(index); otherwise Put(7, ...)
+                    // looks for a non-existent Rail 7 geometry and the
+                    // structure is silently dropped. Key "0" is the own
+                    // track and is not in the named map, so it still falls
+                    // through to the numeric parse.
+                    int resolvedRail;
+                    if (placements.TrackKeyToRailIndex.TryGetValue(
+                        placement.RailKey, out resolvedRail))
+                        placementRailIndex = resolvedRail;
+                    else if (int.TryParse(placement.RailKey, out resolvedRail) &&
+                        resolvedRail >= 0)
+                        placementRailIndex = resolvedRail;
                     else
                     {
                         result.Diagnostics.Add("Structure[key].Put: Track List に trackKey '" +
@@ -1238,6 +1251,12 @@ public static class BveStructurePlacementSceneBuilder
                 result.Diagnostics.Add("ストラクチャ配置結果: " +
                     result.CreatedMeshInstanceCount + " Mesh instances / " +
                     result.TotalPlacementCommandCount + " placement commands。");
+            if (result.TotalPlacementCommandCount > 0 &&
+                result.CreatedMeshInstanceCount == 0)
+                result.Diagnostics.Add("警告: ストラクチャ配置コマンド " +
+                    result.TotalPlacementCommandCount +
+                    " 件すべてが失敗しました。線路・景色は表示されません。" +
+                    "直前の診断でキー解決・Rail解決・モデル読込の失敗を確認してください。");
 
             result.IsValid = result.Templates.Count > 0 || result.Models.Count > 0;
             if (!result.IsValid)
@@ -1276,8 +1295,11 @@ public static class BveStructurePlacementSceneBuilder
     {
         railIndex = 0;
         if (string.IsNullOrWhiteSpace(key)) return false;
-        if (int.TryParse(key, out railIndex)) return railIndex >= 0;
-        return namedTracks != null && namedTracks.TryGetValue(key, out railIndex);
+        // Named tracks win over the numeric parse: real BVE5 routes use
+        // numeric track keys such as Track['7'].
+        if (namedTracks != null && namedTracks.TryGetValue(key, out railIndex))
+            return true;
+        return int.TryParse(key, out railIndex) && railIndex >= 0;
     }
 
     private static bool TryGetModelMeshXBounds(

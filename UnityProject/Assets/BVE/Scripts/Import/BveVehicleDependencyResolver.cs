@@ -273,10 +273,10 @@ public static class BveVehicleDependencyResolver
                 result.Parameters =
                     BveVehicleParametersParser.Parse(reference.ResolvedPath, text);
                 result.Diagnostics.AddRange(result.Parameters.Diagnostics);
-                if (!string.Equals(result.Parameters.Header,
-                    "BveTs Vehicle Parameters 2.01", StringComparison.OrdinalIgnoreCase))
+                if (!BveVehicleParametersParser.IsSupportedHeader(
+                    result.Parameters.Header))
                     result.Diagnostics.Add(reference.ResolvedPath +
-                        " は BveTs Vehicle Parameters 2.01 形式ではありません。");
+                        " は BveTs Vehicle Parameters 形式ではありません。");
             }
             else
             {

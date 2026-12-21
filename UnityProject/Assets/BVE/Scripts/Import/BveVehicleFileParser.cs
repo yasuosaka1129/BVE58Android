@@ -91,7 +91,8 @@ public static class BveVehicleFileParser
             return result;
         }
         result.Header = format.Trim();
-        result.EncodingName = colon < 0 ? "utf-8" : headerText.Substring(colon + 1);
+        result.EncodingName = colon < 0 ? "utf-8" :
+            headerText.Substring(colon + 1).Trim().TrimEnd(',').Trim();
         if (string.IsNullOrWhiteSpace(result.EncodingName) ||
             result.EncodingName.IndexOfAny(new[] { ' ', '\t' }) >= 0)
         {

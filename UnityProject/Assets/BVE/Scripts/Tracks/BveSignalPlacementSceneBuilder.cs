@@ -240,8 +240,11 @@ public static class BveSignalPlacementSceneBuilder
     {
         railIndex = 0;
         if (string.IsNullOrWhiteSpace(trackKey)) return false;
-        if (int.TryParse(trackKey, out railIndex)) return railIndex >= 0;
-        return namedTracks != null && namedTracks.TryGetValue(trackKey, out railIndex);
+        // Named tracks win over the numeric parse: real BVE5 routes use
+        // numeric track keys such as Track['7'].
+        if (namedTracks != null && namedTracks.TryGetValue(trackKey, out railIndex))
+            return true;
+        return int.TryParse(trackKey, out railIndex) && railIndex >= 0;
     }
 
     private static BveTrackRailGeometry FindRail(

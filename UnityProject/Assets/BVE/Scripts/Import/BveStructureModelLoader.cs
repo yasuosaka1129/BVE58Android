@@ -31,6 +31,17 @@ public sealed class BveStructureModelLoadResult
     public int TotalPlacementCommandCount;
     public int CreatedMeshInstanceCount;
     public bool IsValid;
+
+    /// <summary>
+    /// True only when at least one placement actually produced a mesh.
+    /// IsValid alone can be true from unplaced templates (kept for
+    /// Signal.Put / Background.Change) even when every scenery placement
+    /// failed, which is exactly the "empty world" failure mode.
+    /// </summary>
+    public bool HasPlacedScenery
+    {
+        get { return CreatedMeshInstanceCount > 0; }
+    }
 }
 
 public static class BveStructureModelLoader

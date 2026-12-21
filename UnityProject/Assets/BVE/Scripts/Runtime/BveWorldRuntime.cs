@@ -789,6 +789,54 @@ public sealed class BveWorldRuntime : MonoBehaviour
         get { return activeInstance; }
     }
 
+    /// <summary>
+    /// One-line summary of what actually reached the scene, for the driving
+    /// HUD and log. When scenery is missing this distinguishes "nothing was
+    /// placed" from "placed but culled by LOD" from "placed far away".
+    /// </summary>
+    public string BuildRenderDiagnosticsSummary()
+    {
+        int structureInstances = StructureModels == null
+            ? 0 : StructureModels.CreatedMeshInstanceCount;
+        int structureCommands = StructureModels == null
+            ? 0 : StructureModels.TotalPlacementCommandCount;
+        int structureTemplates = StructureModels == null ||
+            StructureModels.Templates == null
+            ? 0 : StructureModels.Templates.Count;
+        int freeObjInstances = FreeObjModels == null
+            ? 0 : FreeObjModels.CreatedMeshInstanceCount;
+
+        int lodRegistered = 0;
+        int lodVisible = 0;
+        BveDistanceLodController[] lodControllers = gameObject == null
+            ? new BveDistanceLodController[0]
+            : gameObject.GetComponentsInChildren<BveDistanceLodController>(true);
+        for (int i = 0; i < lodControllers.Length; i++)
+        {
+            if (lodControllers[i] == null) continue;
+            lodRegistered += lodControllers[i].RegisteredRendererCount;
+            lodVisible += lodControllers[i].VisibleRendererCount;
+        }
+
+        string cameraText = "カメラなし";
+        Camera camera = Camera.main;
+        if (camera != null)
+        {
+            Vector3 p = camera.transform.position;
+            cameraText = "カメラ(" + p.x.ToString("0") + "," +
+                p.y.ToString("0") + "," + p.z.ToString("0") + ") far=" +
+                camera.farClipPlane.ToString("0");
+        }
+
+        return "描画診断: Structure " + structureInstances + "/" +
+            structureCommands + " 配置, テンプレート " + structureTemplates +
+            ", FreeObj " + freeObjInstances +
+            ", LOD表示 " + lodVisible + "/" + lodRegistered +
+            " (距離 " +
+            BveDistanceLodController.DrawDistanceMeters.ToString("0") + "m)" +
+            ", Rail " + routeGeometries.Count + " 本, " + cameraText;
+    }
+
     /// <summary>Stops the current preview train and returns to the scenario picker.</summary>
     public void ReturnToSelection()
     {
@@ -1612,13 +1660,33 @@ public sealed class BveWorldRuntime : MonoBehaviour
         double routeStartTrackPosition = drivingRail.Samples[0].TrackPosition;
         double routeEndTrackPosition =
             drivingRail.Samples[drivingRail.Samples.Count - 1].TrackPosition;
-        double trainStartTrackPosition = routeStartTrackPosition;
+
+        // BVE scenarios start at the first scheduled station stop, not at
+        // distance zero. Real maps often place the first station many
+        // kilometres into the distance scale with no structures before it,
+        // so starting at the first rail sample showed only sky and ground.
+        string startReason;
+        double trainStartTrackPosition = BveTrainStartPositionSelector.Select(
+            routeStartTrackPosition, routeEndTrackPosition,
+            Timetable, loadResult.StationStops, out startReason);
+        bool startsAtStation =
+            trainStartTrackPosition > routeStartTrackPosition + 1e-6;
+        loadResult.Diagnostics.Add(
+            "列車開始位置: " + trainStartTrackPosition.ToString("0.0") +
+            " m（" + startReason + "、路線範囲 " +
+            routeStartTrackPosition.ToString("0.0") + "～" +
+            routeEndTrackPosition.ToString("0.0") + " m）。");
+
         BveVehicleConsistLayout launchLayout;
         string layoutDiagnostic;
-        if (loadResult.VehicleParameters != null &&
+        if (!startsAtStation &&
+            loadResult.VehicleParameters != null &&
             BveVehicleConsistLayout.TryCreate(
                 loadResult.VehicleParameters, out launchLayout, out layoutDiagnostic))
         {
+            // No station stop to start from: keep the complete estimated
+            // consist inside the sampled rail instead of placing its rear
+            // cars before the first available sample.
             trainStartTrackPosition +=
                 launchLayout.CarLengthM * (launchLayout.Cars.Count - 1) * 0.5;
             // Very short routes may not contain the estimated full consist
@@ -1802,18 +1870,28 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
             BveDrivingInputRuntime input =
                 train.AddComponent<BveDrivingInputRuntime>();
-            input.Initialize(controller, loadResult.Panel2Config, scenarioTree);
-            input.SetPlaceholderTrainVisible(!loadResult.VehicleModelLoaded);
             playerTrain = train;
+            Camera camera = Camera.main;
+            if (camera != null)
+                input.SetCamera(camera);
+
+            // Surface what actually reached the scene. Previously a
+            // successful launch discarded every diagnostic, so missing
+            // scenery gave the player no clue which stage had failed.
+            string renderSummary = BuildRenderDiagnosticsSummary();
+            loadResult.Diagnostics.Add(renderSummary);
+            Debug.Log("[BVE58Android] " + renderSummary);
+            for (int i = 0; i < loadResult.Diagnostics.Count; i++)
+                Debug.Log("[BVE58Android] " + loadResult.Diagnostics[i]);
+
+            input.Initialize(controller, loadResult.Panel2Config, scenarioTree,
+                renderSummary);
+            input.SetPlaceholderTrainVisible(!loadResult.VehicleModelLoaded);
             BveDayNightLightingRuntime drivingClock =
                 BveDayNightLightingRuntime.Active;
             if (drivingClock != null)
                 drivingClock.BeginDrivingSession(
                     hasRouteDepartureTime, routeDepartureTimeHours);
-
-            Camera camera = Camera.main;
-            if (camera != null)
-                input.SetCamera(camera);
 
             return true;
         }

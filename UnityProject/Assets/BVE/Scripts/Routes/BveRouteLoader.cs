@@ -68,7 +68,8 @@ public static class BveRouteLoader
             includeContext.ActivePaths.Add(rootPath);
             includeContext.TotalBytes = bytes.Length;
             BveRouteDocument rootDocument =
-                BveRouteTextParser.ParseBytes(rootPath, bytes);
+                BveRouteTextParser.ParseBytes(
+                    rootPath, bytes, includeContext.Variables);
             result.Document = ExpandIncludes(
                 rootDocument, tree, includeContext, 0);
             if (result.Document == null)
@@ -97,6 +98,11 @@ public static class BveRouteLoader
     {
         public readonly HashSet<string> ActivePaths =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // BVE include is textual: variables defined by a wrapper map
+        // ($a, $car, ...) are visible inside included files, and variables
+        // defined by an included file are visible to later includes.
+        public readonly Dictionary<string, string> Variables =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public int IncludedFileCount;
         public long TotalBytes;
     }
@@ -194,7 +200,8 @@ public static class BveRouteLoader
                 context.IncludedFileCount++;
                 context.ActivePaths.Add(resolvedPath);
                 BveRouteDocument includedDocument =
-                    BveRouteTextParser.ParseBytes(resolvedPath, includedBytes);
+                    BveRouteTextParser.ParseBytes(
+                        resolvedPath, includedBytes, context.Variables);
                 if (includedDocument == null ||
                     includedDocument.Diagnostics.Exists(
                         diagnostic => diagnostic.Contains("ヘッダーが見つかりません")))

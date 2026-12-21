@@ -230,6 +230,19 @@ public static class BveVehiclePerformanceTableParser
     private const int MaximumRows = 200000;
     private const int MaximumColumns = 129;
 
+    public static bool IsSupportedHeader(string header)
+    {
+        return string.Equals(header,
+                "BveTs Vehicle Performance Table 2.01",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(header,
+                "BveTs Vehicle Performance Table 2.00",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(header,
+                "BveTs Vehicle Performance Table 1.00",
+                StringComparison.OrdinalIgnoreCase);
+    }
+
     public static BveVehiclePerformanceTable Parse(string sourcePath, string text)
     {
         var result = new BveVehiclePerformanceTable
@@ -257,17 +270,20 @@ public static class BveVehiclePerformanceTableParser
             break;
         }
 
-        const string expected = "BveTs Vehicle Performance Table 2.01";
         int colon = headerText.IndexOf(':');
-        string format = colon < 0 ? headerText : headerText.Substring(0, colon);
-        if (headerLine < 0 || !string.Equals(format, expected,
-            StringComparison.OrdinalIgnoreCase))
+        string format = (colon < 0 ? headerText :
+            headerText.Substring(0, colon)).Trim().TrimEnd(',');
+        // Real packs still ship 1.00 tables (measured in the Osaka
+        // Monorail data) alongside 2.01; the row layout is the same.
+        if (headerLine < 0 || !IsSupportedHeader(format))
         {
-            result.Diagnostics.Add("性能テーブルのヘッダーが不正です。");
+            result.Diagnostics.Add("性能テーブルのヘッダーが不正です: " +
+                headerText);
             return result;
         }
         result.Header = format;
-        result.EncodingName = colon < 0 ? "utf-8" : headerText.Substring(colon + 1);
+        result.EncodingName = colon < 0 ? "utf-8" :
+            headerText.Substring(colon + 1).Trim().TrimEnd(',').Trim();
         if (string.IsNullOrWhiteSpace(result.EncodingName) ||
             result.EncodingName.IndexOfAny(new[] { ' ', '\t' }) >= 0)
         {

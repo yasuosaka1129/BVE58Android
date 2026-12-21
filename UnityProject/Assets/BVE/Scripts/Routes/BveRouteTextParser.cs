@@ -44,6 +44,20 @@ public static class BveRouteTextParser
 {
     public static BveRouteDocument Parse(string sourcePath, string text)
     {
+        return Parse(sourcePath, text, null);
+    }
+
+    /// <summary>
+    /// Parses one map file. When sharedVariables is supplied, variable
+    /// assignments are read from and written to that dictionary so a wrapper
+    /// map can define $a/$car for the files it includes (and included files
+    /// can define variables for later includes), matching BVE's textual
+    /// include semantics for the common wrapper pattern.
+    /// </summary>
+    public static BveRouteDocument Parse(
+        string sourcePath, string text,
+        IDictionary<string, string> sharedVariables)
+    {
         var document = new BveRouteDocument
         {
             SourcePath = sourcePath ?? string.Empty
@@ -58,7 +72,8 @@ public static class BveRouteTextParser
         string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         bool headerFound = false;
         double currentPosition = 0.0;
-        var routeVariables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        IDictionary<string, string> routeVariables = sharedVariables ??
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         for (int lineIndex = 0; lineIndex < lines.Length; lineIndex++)
         {
@@ -101,8 +116,13 @@ public static class BveRouteTextParser
                 statement = BveRouteVariableProcessor.ExpandNumericVariables(
                     statement, routeVariables);
 
+                // Distance statements are numeric expressions in real maps:
+                // "9981;", "16765-66;", "$Cab16+7;", "15760+rand(150);".
+                // Treating only plain numbers as distances left the current
+                // position stale and misplaced every following structure.
                 double distance;
-                if (TryParseDistance(statement, out distance))
+                if (BveRouteVariableProcessor.TryEvaluateNumericExpression(
+                    statement, out distance))
                 {
                     if (distance < 0.0 || double.IsNaN(distance) || double.IsInfinity(distance))
                     {
@@ -158,7 +178,23 @@ public static class BveRouteTextParser
                         CommandSuffix = parsed.Suffix,
                         HasParentheses = parsed.HasParentheses
                     };
-                    command.Arguments.AddRange(parsed.Values);
+                    // Arguments are numeric expressions in real maps
+                    // (Enable($a+45), Put(0,-3,-1.3,-2,...) after variable
+                    // expansion). Evaluate complete numeric expressions so
+                    // downstream parsers see plain numbers; string keys,
+                    // paths and times do not evaluate and pass through.
+                    for (int argumentIndex = 0;
+                        argumentIndex < parsed.Values.Count; argumentIndex++)
+                    {
+                        string argument = parsed.Values[argumentIndex];
+                        double numericArgument;
+                        if (BveRouteVariableProcessor
+                            .TryEvaluateNumericExpression(
+                                argument, out numericArgument))
+                            argument = numericArgument.ToString(
+                                "R", CultureInfo.InvariantCulture);
+                        command.Arguments.Add(argument);
+                    }
                     parsedCommands.Add(command);
                 }
 
@@ -191,6 +227,13 @@ public static class BveRouteTextParser
     /// </summary>
     public static BveRouteDocument ParseBytes(string sourcePath, byte[] bytes)
     {
+        return ParseBytes(sourcePath, bytes, null);
+    }
+
+    public static BveRouteDocument ParseBytes(
+        string sourcePath, byte[] bytes,
+        IDictionary<string, string> sharedVariables)
+    {
         if (bytes == null)
         {
             var failed = new BveRouteDocument { SourcePath = sourcePath ?? string.Empty };
@@ -213,7 +256,8 @@ public static class BveRouteTextParser
             if (!hasUtf8Bom && !hasUtf16Bom &&
                 BveTextEncodingDecoder.IsLikelyUtf16(bytes))
                 return Parse(sourcePath,
-                    BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j"));
+                    BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j"),
+                    sharedVariables);
             if (hasUtf8Bom || hasUtf16Bom)
             {
                 // ASCII decoding corrupts UTF-16 headers with embedded NULs.
@@ -234,7 +278,7 @@ public static class BveRouteTextParser
             string decoded = hasUtf8Bom || hasUtf16Bom
                 ? BveTextEncodingDecoder.DecodeAuto(bytes, encodingName)
                 : BveTextEncodingDecoder.Decode(bytes, encodingName);
-            return Parse(sourcePath, decoded);
+            return Parse(sourcePath, decoded, sharedVariables);
         }
         catch (Exception ex)
         {
@@ -301,18 +345,12 @@ public static class BveRouteTextParser
         return result.ToArray();
     }
 
-    private static bool TryParseDistance(string value, out double distance)
-    {
-        return double.TryParse(value, NumberStyles.Float,
-            CultureInfo.InvariantCulture, out distance);
-    }
-
     private static string StripInlineComment(string line)
     {
         if (string.IsNullOrEmpty(line)) return string.Empty;
         char quote = '\0';
 
-        for (int i = 0; i + 1 < line.Length; i++)
+        for (int i = 0; i < line.Length; i++)
         {
             char c = line[i];
             if (c == '"' || c == '\'')
@@ -328,7 +366,14 @@ public static class BveRouteTextParser
                 continue;
             }
 
-            if (quote == '\0' && c == '/' && line[i + 1] == '/')
+            // BVE map comments start with '#' or '//' and run to end of
+            // line. Without '#' handling, comment text after a statement
+            // (for example "$a=42240; #11:44:00") was tokenized as a
+            // bogus command.
+            if (quote == '\0' && c == '#')
+                return line.Substring(0, i);
+            if (quote == '\0' && c == '/' &&
+                i + 1 < line.Length && line[i + 1] == '/')
                 return line.Substring(0, i);
         }
         return line;

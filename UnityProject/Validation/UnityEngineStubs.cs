@@ -53,6 +53,7 @@ namespace UnityEngine
     {
         private Transform attachedTransform = new Transform();
         public Transform transform { get { return attachedTransform; } }
+        public GameObject gameObject { get; internal set; }
         internal void AttachTransform(Transform value)
         {
             attachedTransform = value ?? new Transform();
@@ -227,6 +228,7 @@ namespace UnityEngine
             new List<GameObject>();
         public string tag;
         public bool activeSelf { get; private set; } = true;
+        public bool activeInHierarchy { get { return activeSelf; } }
         public GameObject(string name)
         {
             this.name = name;
@@ -239,7 +241,11 @@ namespace UnityEngine
             T component = new T();
             components[typeof(T)] = component;
             MonoBehaviour behaviour = component as MonoBehaviour;
-            if (behaviour != null) behaviour.AttachTransform(transform);
+            if (behaviour != null)
+            {
+                behaviour.AttachTransform(transform);
+                behaviour.gameObject = this;
+            }
             return component;
         }
         public T GetComponent<T>() where T : class

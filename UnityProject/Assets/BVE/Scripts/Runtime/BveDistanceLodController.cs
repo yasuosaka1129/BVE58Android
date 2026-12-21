@@ -6,8 +6,11 @@ using UnityEngine.Rendering;
 /// <summary>
 /// Centralized distance-based visibility and shadow LOD for placed scenery.
 /// One shared manager services all renderers. After a one-time initialization
-/// pass, only active cells and a small camera-neighbourhood grid are queried;
-/// the whole route is not scanned every LOD tick.
+/// pass, only active cells and a camera-neighbourhood grid sized from the
+/// configured draw distance are queried; the whole route is not scanned
+/// every LOD tick. The far cull distance follows the graphics draw-distance
+/// setting (and therefore the camera far plane) instead of a fixed 180 m,
+/// which previously hid all scenery beyond 190 m even at maximum quality.
 /// </summary>
 public sealed class BveDistanceLodController : MonoBehaviour
 {
@@ -22,13 +25,59 @@ public sealed class BveDistanceLodController : MonoBehaviour
     public const float DefaultFarDistance = 180f;
     private const float NearEnterDistance = 58f;
     private const float NearExitDistance = 72f;
-    private const float FarEnterDistance = 190f;
-    private const float FarExitDistance = 170f;
+    private const float FarHysteresisMeters = 10f;
+    private const float MinimumDrawDistance = 90f;
+    private const float MaximumDrawDistance = 4000f;
     private const float UpdateInterval = 0.2f;
     private const float SpatialCellSize = 128f;
     internal const int SpatialCellSearchRadiusInCells = 3;
     internal const float SpatialCellHalfDiagonalMeters = 110.852f;
     private const float StaleEntrySweepInterval = 5f;
+
+    private static float drawDistanceMeters = DefaultFarDistance;
+
+    /// <summary>
+    /// Far cull distance in metres. Driven by the graphics draw-distance
+    /// setting so scenery remains visible out to the camera far plane.
+    /// Defaults to the historical 180 m until settings are applied.
+    /// </summary>
+    public static float DrawDistanceMeters
+    {
+        get { return drawDistanceMeters; }
+    }
+
+    public static void SetDrawDistanceMeters(float meters)
+    {
+        if (float.IsNaN(meters) || float.IsInfinity(meters) || meters <= 0f)
+        {
+            drawDistanceMeters = DefaultFarDistance;
+            return;
+        }
+        drawDistanceMeters = meters < MinimumDrawDistance
+            ? MinimumDrawDistance
+            : (meters > MaximumDrawDistance ? MaximumDrawDistance : meters);
+    }
+
+    internal static float FarEnterDistanceFor(float farDistance)
+    {
+        return farDistance + FarHysteresisMeters;
+    }
+
+    internal static float FarExitDistanceFor(float farDistance)
+    {
+        float exit = farDistance - FarHysteresisMeters;
+        return exit > NearExitDistance ? exit : NearExitDistance + 1f;
+    }
+
+    internal static int SpatialCellSearchRadiusForDistance(float farDistance)
+    {
+        float threshold = FarExitDistanceFor(farDistance) +
+            SpatialCellHalfDiagonalMeters;
+        int radius = (int)Math.Ceiling(
+            (threshold - SpatialCellSize * 0.5f) / SpatialCellSize);
+        return radius < SpatialCellSearchRadiusInCells
+            ? SpatialCellSearchRadiusInCells : radius;
+    }
 
     private sealed class Entry
     {
@@ -99,8 +148,26 @@ public sealed class BveDistanceLodController : MonoBehaviour
     private float elapsed;
     private float staleEntrySweepElapsed;
     private bool entryListNeedsCompaction;
+    private float lastAppliedDrawDistanceMeters = DefaultFarDistance;
 
     public int RegisteredRendererCount { get { return registeredRenderers.Count; } }
+
+    /// <summary>Renderers currently enabled and active in the hierarchy.
+    /// Used by the on-screen render diagnostics; not called per frame.</summary>
+    public int VisibleRendererCount
+    {
+        get
+        {
+            int count = 0;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                Renderer renderer = entries[i].Renderer;
+                if (renderer != null && renderer.enabled)
+                    count++;
+            }
+            return count;
+        }
+    }
     internal int SpatialCellCount { get { return cells.Count; } }
     internal int ActiveSpatialCellCount { get { return activeCellKeys.Count; } }
     internal int PendingInitialSpatialCellCount { get { return pendingInitialCellKeys.Count; } }
@@ -243,6 +310,19 @@ public sealed class BveDistanceLodController : MonoBehaviour
         emptyCellKeys.Clear();
         processedCellKeys.Clear();
 
+        // A draw-distance change invalidates every previous far-cull
+        // decision, including cells that are currently inactive.
+        if (lastAppliedDrawDistanceMeters != drawDistanceMeters)
+        {
+            lastAppliedDrawDistanceMeters = drawDistanceMeters;
+            foreach (KeyValuePair<SpatialCellKey, SpatialCell> pair in cells)
+            {
+                if (pair.Value == null) continue;
+                pair.Value.NeedsInitialUpdate = true;
+                pendingInitialCellKeys.Add(pair.Key);
+            }
+        }
+
         // Every cell is initialized once (or once after a new registration).
         // Route world creation is incremental, so this set normally contains
         // only the cells registered since the previous update.
@@ -274,26 +354,25 @@ public sealed class BveDistanceLodController : MonoBehaviour
                 ProcessCell(key, cell, cameraPosition);
         }
 
-        // Reactivate nearby culled cells by looking up a fixed 7x7x7 grid around
-        // the camera. The cell-centre distance test below removes corner cells
-        // which cannot cross the renderer's FarExitDistance threshold.
+        // Reactivate nearby culled cells by looking up a grid around the
+        // camera sized from the configured draw distance. The cell-centre
+        // distance test in ProcessCell removes corner cells which cannot
+        // cross the renderer's far-exit threshold.
+        int searchRadius = SpatialCellSearchRadiusForDistance(drawDistanceMeters);
         int cameraCellX, cameraCellY, cameraCellZ;
         if (TryGetSpatialCellCoordinates(
             cameraPosition.x, cameraPosition.y, cameraPosition.z,
             out cameraCellX, out cameraCellY, out cameraCellZ))
         {
-            for (int x = -SpatialCellSearchRadiusInCells;
-                x <= SpatialCellSearchRadiusInCells; x++)
+            for (int x = -searchRadius; x <= searchRadius; x++)
             {
                 long candidateX = (long)cameraCellX + x;
                 if (candidateX < int.MinValue || candidateX > int.MaxValue) continue;
-                for (int y = -SpatialCellSearchRadiusInCells;
-                    y <= SpatialCellSearchRadiusInCells; y++)
+                for (int y = -searchRadius; y <= searchRadius; y++)
                 {
                     long candidateY = (long)cameraCellY + y;
                     if (candidateY < int.MinValue || candidateY > int.MaxValue) continue;
-                    for (int z = -SpatialCellSearchRadiusInCells;
-                        z <= SpatialCellSearchRadiusInCells; z++)
+                    for (int z = -searchRadius; z <= searchRadius; z++)
                     {
                         long candidateZ = (long)cameraCellZ + z;
                         if (candidateZ < int.MinValue || candidateZ > int.MaxValue) continue;
@@ -344,7 +423,8 @@ public sealed class BveDistanceLodController : MonoBehaviour
             ? float.NaN : (float)Math.Sqrt(distanceSquared);
 
         if (!ShouldProcessSpatialCell(
-            centerDistance, cell.IsActive, cell.NeedsInitialUpdate))
+            centerDistance, cell.IsActive, cell.NeedsInitialUpdate,
+            drawDistanceMeters))
             return;
 
         for (int i = cell.Entries.Count - 1; i >= 0; i--)
@@ -374,7 +454,7 @@ public sealed class BveDistanceLodController : MonoBehaviour
                 continue;
 
             LodLevel next = EvaluateWithHysteresis(
-                entry.CurrentLevel, objectDistanceSquared);
+                entry.CurrentLevel, objectDistanceSquared, drawDistanceMeters);
             if (next == entry.CurrentLevel) continue;
             entry.CurrentLevel = next;
             ApplyLevel(entry, next);
@@ -382,7 +462,8 @@ public sealed class BveDistanceLodController : MonoBehaviour
 
         cell.NeedsInitialUpdate = false;
         pendingInitialCellKeys.Remove(key);
-        cell.IsActive = IsSpatialCellActiveAtDistance(centerDistance);
+        cell.IsActive = IsSpatialCellActiveAtDistance(
+            centerDistance, drawDistanceMeters);
         if (cell.IsActive)
             activeCellKeys.Add(key);
         else
@@ -470,22 +551,39 @@ public sealed class BveDistanceLodController : MonoBehaviour
     internal static bool ShouldProcessSpatialCell(
         float centerDistance, bool currentlyActive, bool needsInitialUpdate)
     {
+        return ShouldProcessSpatialCell(
+            centerDistance, currentlyActive, needsInitialUpdate,
+            DefaultFarDistance);
+    }
+
+    internal static bool ShouldProcessSpatialCell(
+        float centerDistance, bool currentlyActive, bool needsInitialUpdate,
+        float farDistance)
+    {
         if (needsInitialUpdate || currentlyActive) return true;
         if (float.IsNaN(centerDistance) || float.IsInfinity(centerDistance) ||
             centerDistance < 0f)
             return false;
 
         // A previously culled cell is revisited only when one of its renderer
-        // pivots could have crossed the existing FarExitDistance threshold.
-        return centerDistance <= FarExitDistance + SpatialCellHalfDiagonalMeters;
+        // pivots could have crossed the far-exit threshold.
+        return centerDistance <= FarExitDistanceFor(farDistance) +
+            SpatialCellHalfDiagonalMeters;
     }
 
     internal static bool IsSpatialCellActiveAtDistance(float centerDistance)
     {
+        return IsSpatialCellActiveAtDistance(centerDistance, DefaultFarDistance);
+    }
+
+    internal static bool IsSpatialCellActiveAtDistance(
+        float centerDistance, float farDistance)
+    {
         return !float.IsNaN(centerDistance) &&
             !float.IsInfinity(centerDistance) &&
             centerDistance >= 0f &&
-            centerDistance <= FarEnterDistance + SpatialCellHalfDiagonalMeters;
+            centerDistance <= FarEnterDistanceFor(farDistance) +
+                SpatialCellHalfDiagonalMeters;
     }
 
     private static Vector3 GetSpatialCellCenter(SpatialCellKey key)
@@ -498,19 +596,30 @@ public sealed class BveDistanceLodController : MonoBehaviour
 
     public static LodLevel EvaluateLevel(float distance)
     {
+        return EvaluateLevel(distance, DefaultFarDistance);
+    }
+
+    public static LodLevel EvaluateLevel(float distance, float farDistance)
+    {
         if (float.IsNaN(distance) || float.IsInfinity(distance) || distance < 0f)
             return LodLevel.Near;
-        if (distance >= DefaultFarDistance) return LodLevel.Far;
+        float far = float.IsNaN(farDistance) ||
+            float.IsInfinity(farDistance) || farDistance <= DefaultNearDistance
+            ? DefaultFarDistance : farDistance;
+        if (distance >= far) return LodLevel.Far;
         if (distance >= DefaultNearDistance) return LodLevel.Middle;
         return LodLevel.Near;
     }
 
-    private static LodLevel EvaluateWithHysteresis(LodLevel current, float distanceSquared)
+    private static LodLevel EvaluateWithHysteresis(
+        LodLevel current, float distanceSquared, float farDistance)
     {
         float nearEnterSquared = NearEnterDistance * NearEnterDistance;
         float nearExitSquared = NearExitDistance * NearExitDistance;
-        float farEnterSquared = FarEnterDistance * FarEnterDistance;
-        float farExitSquared = FarExitDistance * FarExitDistance;
+        float farEnter = FarEnterDistanceFor(farDistance);
+        float farExit = FarExitDistanceFor(farDistance);
+        float farEnterSquared = farEnter * farEnter;
+        float farExitSquared = farExit * farExit;
 
         if (current == LodLevel.Near)
         {

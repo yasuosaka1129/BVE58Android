@@ -331,8 +331,10 @@ public static class BveScenarioWorldLauncher
                 if (result.Panel2Config != null)
                 {
                     result.Diagnostics.AddRange(result.Panel2Config.Diagnostics);
+                    result.Diagnostics.AddRange(result.Panel2Config.Warnings);
                     if (result.Panel2Config.IsValid)
-                        result.Diagnostics.Add("Panel2.cfg を読み込みました。計器要素: " +
+                        result.Diagnostics.Add("Panel2.cfg を読み込みました（" +
+                            result.Panel2Config.Header + "）。計器要素: " +
                             result.Panel2Config.Elements.Count);
                 }
             }

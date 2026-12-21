@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 
 /// <summary>
-/// One named entry from a BveTs Structure List 2.00 file.
+/// One named entry from a BveTs Structure List 1.00/2.00 file.
 /// </summary>
 public sealed class BveStructureListEntry
 {
@@ -28,7 +28,26 @@ public sealed class BveStructureListDocument
 
 public static class BveStructureListParser
 {
-    private const string HeaderPrefix = "BveTs Structure List 2.00";
+    // Hankyu pack lists are all "BveTs Structure List 1.00:shift_jis,,,,,,"
+    // (27 files measured); Osaka Monorail uses 2.00. Both share the
+    // key,path row layout, with CSV padding commas after the encoding and
+    // after each row.
+    private static readonly string[] SupportedHeaderPrefixes =
+    {
+        "BveTs Structure List 2.00",
+        "BveTs Structure List 1.00"
+    };
+
+    public static bool IsSupportedHeader(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line)) return false;
+        string candidate = line.Trim();
+        for (int i = 0; i < SupportedHeaderPrefixes.Length; i++)
+            if (candidate.StartsWith(SupportedHeaderPrefixes[i],
+                StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
 
     public static BveStructureListDocument Parse(string sourcePath, string text)
     {
@@ -49,10 +68,11 @@ public static class BveStructureListParser
 
             if (!headerFound)
             {
-                if (!line.StartsWith(HeaderPrefix, StringComparison.OrdinalIgnoreCase))
+                if (!IsSupportedHeader(line))
                 {
                     result.Diagnostics.Add("[" + sourcePath + ":" + (i + 1) +
-                        "] BveTs Structure List 2.00 ヘッダーがありません。");
+                        "] BveTs Structure List 1.00/2.00 ヘッダーがありません: " +
+                        line);
                     return result;
                 }
                 result.Header = line;
@@ -62,7 +82,15 @@ public static class BveStructureListParser
 
             List<string> fields;
             string diagnostic;
-            if (!TrySplitCsv(line, out fields, out diagnostic) || fields.Count != 2)
+            bool splitOk = TrySplitCsv(line, out fields, out diagnostic);
+            if (splitOk && fields != null)
+            {
+                // Real rows carry CSV padding: "ballast,Structures\\Default\\Ballast.x,,,,,"
+                while (fields.Count > 2 &&
+                    string.IsNullOrWhiteSpace(fields[fields.Count - 1]))
+                    fields.RemoveAt(fields.Count - 1);
+            }
+            if (!splitOk || fields == null || fields.Count != 2)
             {
                 result.Diagnostics.Add("[" + sourcePath + ":" + (i + 1) +
                     "] Structure List の行は key,path の2項目が必要です。" +
@@ -109,7 +137,7 @@ public static class BveStructureListParser
         }
 
         if (!headerFound)
-            result.Diagnostics.Add("BveTs Structure List 2.00 ヘッダーが見つかりません。");
+            result.Diagnostics.Add("BveTs Structure List 1.00/2.00 ヘッダーが見つかりません。");
         if (result.Entries.Count == 0)
             result.Diagnostics.Add("有効な Structure List エントリーがありません。");
         return result;

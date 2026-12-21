@@ -20,6 +20,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private int brakeNotch;
     private int direction = 1;
     private string lastDiagnostic = string.Empty;
+    private string renderDiagnosticsSummary = string.Empty;
     private bool cabView = true;
     private bool placeholderTrainVisible = true;
     private Renderer placeholderTrainRenderer;
@@ -187,9 +188,11 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     public void Initialize(BveVehicleRuntimeController vehicleController,
         BvePanel2ConfigDocument panelConfig = null,
-        IBveScenarioTree scenarioTree = null)
+        IBveScenarioTree scenarioTree = null,
+        string renderDiagnostics = null)
     {
         controller = vehicleController;
+        renderDiagnosticsSummary = renderDiagnostics ?? string.Empty;
         placeholderTrainRenderer = controller == null ||
             controller.VehicleObject == null
             ? null : controller.VehicleObject.GetComponent<Renderer>();
@@ -1608,6 +1611,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             string atsStatus = controller.AtsRuntime != null
                 ? controller.AtsRuntime.Status : "ATS: --";
             toolkitStatusLabel.text = atsStatus +
+                (string.IsNullOrEmpty(renderDiagnosticsSummary)
+                    ? string.Empty : "\n" + renderDiagnosticsSummary) +
                 (string.IsNullOrEmpty(lastDiagnostic) ? string.Empty :
                     "\n" + lastDiagnostic);
         }
@@ -1679,8 +1684,11 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (cabView)
             DrawCabInstrumentPanel();
 
+        if (!string.IsNullOrEmpty(renderDiagnosticsSummary))
+            GUI.Label(new Rect(8f, 108f, viewportWidth - 16f, 20f),
+                renderDiagnosticsSummary);
         if (!string.IsNullOrEmpty(lastDiagnostic))
-            GUI.Label(new Rect(8f, 108f, viewportWidth - 16f, 36f), lastDiagnostic);
+            GUI.Label(new Rect(8f, 128f, viewportWidth - 16f, 36f), lastDiagnostic);
         GUI.EndGroup();
 
         if (wideLayout)

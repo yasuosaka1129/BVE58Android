@@ -75,6 +75,93 @@ public sealed class BveRouteTimetableStop
 }
 
 /// <summary>
+/// Chooses where the player train starts. BVE scenarios begin at the first
+/// scheduled station stop, which is often many kilometres into the map's
+/// distance scale (the Osaka Monorail pack starts at 9981 m with no scenery
+/// before 9506 m). Starting at the first sampled rail position instead
+/// leaves the player driving through empty space with no track or scenery,
+/// even though every structure was placed correctly.
+/// </summary>
+public static class BveTrainStartPositionSelector
+{
+    public static double Select(
+        double routeStartTrackPosition,
+        double routeEndTrackPosition,
+        BveRouteTimetable timetable,
+        System.Collections.Generic.IList<BveRouteTimetableStop> stationStops,
+        out string reason)
+    {
+        reason = string.Empty;
+        if (double.IsNaN(routeStartTrackPosition) ||
+            double.IsInfinity(routeStartTrackPosition))
+            return 0.0;
+        if (double.IsNaN(routeEndTrackPosition) ||
+            double.IsInfinity(routeEndTrackPosition) ||
+            routeEndTrackPosition < routeStartTrackPosition)
+            routeEndTrackPosition = routeStartTrackPosition;
+
+        double best = double.PositiveInfinity;
+        string bestReason = string.Empty;
+
+        if (timetable != null && timetable.HasFirstDepartureTime &&
+            IsUsable(timetable.FirstDepartureTrackPosition,
+                routeStartTrackPosition, routeEndTrackPosition))
+        {
+            best = timetable.FirstDepartureTrackPosition;
+            bestReason = "最初の発車駅";
+        }
+
+        best = ConsiderStops(stationStops, routeStartTrackPosition,
+            routeEndTrackPosition, best, ref bestReason);
+        if (timetable != null)
+            best = ConsiderStops(timetable.Stops, routeStartTrackPosition,
+                routeEndTrackPosition, best, ref bestReason);
+
+        if (double.IsPositiveInfinity(best))
+        {
+            reason = "停車駅情報がないため路線開始位置";
+            return routeStartTrackPosition;
+        }
+
+        reason = bestReason;
+        return best;
+    }
+
+    private static double ConsiderStops(
+        System.Collections.Generic.IList<BveRouteTimetableStop> stops,
+        double routeStartTrackPosition,
+        double routeEndTrackPosition,
+        double best,
+        ref string bestReason)
+    {
+        if (stops == null) return best;
+        for (int i = 0; i < stops.Count; i++)
+        {
+            BveRouteTimetableStop stop = stops[i];
+            if (stop == null || stop.IsPassThrough) continue;
+            if (!IsUsable(stop.TrackPosition,
+                routeStartTrackPosition, routeEndTrackPosition))
+                continue;
+            if (stop.TrackPosition < best)
+            {
+                best = stop.TrackPosition;
+                bestReason = string.IsNullOrEmpty(stop.StationName)
+                    ? "最初の停車駅"
+                    : "最初の停車駅（" + stop.StationName + "）";
+            }
+        }
+        return best;
+    }
+
+    private static bool IsUsable(
+        double position, double routeStart, double routeEnd)
+    {
+        return !double.IsNaN(position) && !double.IsInfinity(position) &&
+            position >= routeStart && position <= routeEnd;
+    }
+}
+
+/// <summary>
 /// Timetable information extracted from Station, ArrivalTime and
 /// DepartureTime route commands. Missing fields remain explicitly unavailable.
 /// </summary>

@@ -41,6 +41,11 @@ public static class BveVehicleStepParameterTableParser
             "CurrentLimitingValue_Empty", "CurrentLimitingValue_Full"
         };
 
+    public static bool IsSupportedHeader(string header)
+    {
+        return BveVehiclePerformanceTableParser.IsSupportedHeader(header);
+    }
+
     public static BveVehicleStepParameterTable Parse(string sourcePath, string text)
     {
         var result = new BveVehicleStepParameterTable
@@ -67,17 +72,18 @@ public static class BveVehicleStepParameterTableParser
             break;
         }
 
-        const string expected = "BveTs Vehicle Performance Table 2.01";
         int colon = headerText.IndexOf(':');
-        string format = colon < 0 ? headerText : headerText.Substring(0, colon);
-        if (headerLine < 0 || !string.Equals(format, expected,
-            StringComparison.OrdinalIgnoreCase))
+        string format = (colon < 0 ? headerText :
+            headerText.Substring(0, colon)).Trim().TrimEnd(',');
+        if (headerLine < 0 || !IsSupportedHeader(format))
         {
-            result.Diagnostics.Add("進段パラメーターテーブルのヘッダーが不正です。");
+            result.Diagnostics.Add(
+                "進段パラメーターテーブルのヘッダーが不正です: " + headerText);
             return result;
         }
         result.Header = format;
-        result.EncodingName = colon < 0 ? "utf-8" : headerText.Substring(colon + 1);
+        result.EncodingName = colon < 0 ? "utf-8" :
+            headerText.Substring(colon + 1).Trim().TrimEnd(',').Trim();
         if (string.IsNullOrWhiteSpace(result.EncodingName) ||
             result.EncodingName.IndexOfAny(new[] { ' ', '\t' }) >= 0)
         {

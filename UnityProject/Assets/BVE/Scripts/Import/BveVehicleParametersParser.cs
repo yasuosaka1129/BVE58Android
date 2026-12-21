@@ -93,6 +93,14 @@ public static class BveVehicleParametersParser
             "Door", "ViewPoint"
         };
 
+    public static bool IsSupportedHeader(string header)
+    {
+        return string.Equals(header, "BveTs Vehicle Parameters 2.01",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(header, "BveTs Vehicle Parameters 2.00",
+                StringComparison.OrdinalIgnoreCase);
+    }
+
     public static BveVehicleParametersDocument Parse(string sourcePath, string text)
     {
         var result = new BveVehicleParametersDocument
@@ -129,15 +137,16 @@ public static class BveVehicleParametersParser
         }
 
         int colon = headerText.IndexOf(':');
-        string format = colon < 0 ? headerText : headerText.Substring(0, colon);
-        if (!string.Equals(format, "BveTs Vehicle Parameters 2.01",
-            StringComparison.OrdinalIgnoreCase))
+        string format = (colon < 0 ? headerText :
+            headerText.Substring(0, colon)).Trim().TrimEnd(',');
+        if (!IsSupportedHeader(format))
         {
             result.Diagnostics.Add("未対応のParametersヘッダーです: " + headerText);
             return result;
         }
         result.Header = format;
-        result.EncodingName = colon < 0 ? "utf-8" : headerText.Substring(colon + 1);
+        result.EncodingName = colon < 0 ? "utf-8" :
+            headerText.Substring(colon + 1).Trim().TrimEnd(',').Trim();
         if (string.IsNullOrWhiteSpace(result.EncodingName) ||
             result.EncodingName.IndexOfAny(new[] { ' ', '\t' }) >= 0)
         {

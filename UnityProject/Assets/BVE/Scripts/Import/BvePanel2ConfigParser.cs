@@ -65,6 +65,14 @@ public sealed class BvePanel2ConfigDocument
     public string NighttimeBackgroundPath = string.Empty;
     public readonly List<BvePanel2Element> Elements = new List<BvePanel2Element>();
     public readonly List<string> Diagnostics = new List<string>();
+    /// <summary>
+    /// Non-fatal problems (for example an unsupported section that was
+    /// skipped). Warnings never invalidate an otherwise usable panel.
+    /// </summary>
+    public readonly List<string> Warnings = new List<string>();
+    /// <summary>The accepted format header, for example
+    /// "BveTs Instrument Panel 2.00". Empty when no header was accepted.</summary>
+    public string Header = string.Empty;
     public bool IsValid;
 }
 
@@ -72,8 +80,28 @@ public static class BvePanel2ConfigParser
 {
     private const int MaximumTextLength = 1024 * 1024;
     private const int MaximumElements = 512;
-    private const string Header = "BveTs Instrument Panel 2.01";
-    private const string LegacyHeader = "BveTs Panel 2.0";
+
+    // Panel format headers seen in real BVE 5.x vehicle data. BVE 5.8/6 use
+    // Instrument Panel 2.01, but the far more common 2.00 header (BVE
+    // 5.4-5.6 era vehicles) describes the same section/key layout and must
+    // not be rejected. "Version 1.0" is the BVE 5.3-era panel header and
+    // "BveTs Panel 2.0" is a legacy spelling kept for existing fixtures.
+    private static readonly string[] AcceptedHeaders =
+    {
+        "BveTs Instrument Panel 2.01",
+        "BveTs Instrument Panel 2.00",
+        "BveTs Panel 2.0",
+        "Version 1.0"
+    };
+
+    private static bool IsAcceptedHeader(string format)
+    {
+        for (int i = 0; i < AcceptedHeaders.Length; i++)
+            if (string.Equals(format, AcceptedHeaders[i],
+                StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
 
     public static BvePanel2ConfigDocument Parse(string sourcePath, string text)
     {
@@ -105,12 +133,13 @@ public static class BvePanel2ConfigParser
             {
                 int colon = line.IndexOf(':');
                 string format = colon < 0 ? line : line.Substring(0, colon).Trim();
-                if (!string.Equals(format, Header, StringComparison.OrdinalIgnoreCase) &&
-                    !string.Equals(format, LegacyHeader, StringComparison.OrdinalIgnoreCase))
+                if (!IsAcceptedHeader(format))
                 {
-                    result.Diagnostics.Add("Panel2.cfg の形式ヘッダーが正しくありません。");
+                    result.Diagnostics.Add(
+                        "Panel2.cfg の形式ヘッダーが正しくありません: " + format);
                     return result;
                 }
+                result.Header = format;
                 headerSeen = true;
                 continue;
             }
@@ -136,7 +165,10 @@ public static class BvePanel2ConfigParser
                 }
                 else if (!string.Equals(section, "This", StringComparison.OrdinalIgnoreCase))
                 {
-                    result.Diagnostics.Add((i + 1) + "行目: 未対応セクションを無視しました: " + section);
+                    // Standard Panel2 sections this parser does not render
+                    // yet (LinearGauge, Timetable, ...) must not discard the
+                    // whole panel; skip the section and warn instead.
+                    result.Warnings.Add((i + 1) + "行目: 未対応セクションを無視しました: " + section);
                 }
                 continue;
             }

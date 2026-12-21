@@ -275,9 +275,14 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
 
     public void Apply()
     {
+        float drawDistance = DrawDistanceMeters(DrawDistanceLevel);
         Camera camera = Camera.main;
         if (camera != null)
-            camera.farClipPlane = DrawDistanceMeters(DrawDistanceLevel);
+            camera.farClipPlane = drawDistance;
+
+        // Scenery LOD must use the same distance; otherwise everything past
+        // the old fixed 190 m cull disappeared regardless of this setting.
+        BveDistanceLodController.SetDrawDistanceMeters(drawDistance);
 
         BveShadowRuntime.ConfigureShadowLevel(ShadowQualityLevel);
 
