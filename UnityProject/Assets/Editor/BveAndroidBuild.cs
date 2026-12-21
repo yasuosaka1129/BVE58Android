@@ -19,6 +19,13 @@ public static class BveAndroidBuild
 
     public static void BuildAndroidFromCommandLine()
     {
+        // The runtime PanelSettings asset is generated, not committed.
+        // In a fresh CI checkout the InitializeOnLoad delayCall may not
+        // run before the build, which shipped an APK whose UI Toolkit
+        // panels had no theme and rendered no text. Generate it (and the
+        // world scene) explicitly before collecting build assets.
+        BveRuntimeUiToolkitAssetSetup.EnsurePanelSettingsAsset();
+        AssetDatabase.Refresh();
         BveWorldSceneInstaller.EnsureWorldScene();
         var enabledScenes = new System.Collections.Generic.List<string>();
         foreach (EditorBuildSettingsScene scene in EditorBuildSettings.scenes)

@@ -154,6 +154,13 @@ namespace UnityEngine
     }
     public enum TextAnchor { UpperLeft, MiddleCenter, MiddleLeft }
     public enum FontStyle { Normal, Bold }
+    public sealed class Font : Object
+    {
+        public static Font CreateDynamicFontFromOSFont(string fontName, int size)
+        {
+            return string.IsNullOrEmpty(fontName) ? null : new Font { name = fontName };
+        }
+    }
     public enum ScaleMode { StretchToFill, ScaleAndCrop, ScaleToFit }
     public sealed class GUIStyleState { public Color textColor; }
     public sealed class GUIStyle
@@ -168,6 +175,7 @@ namespace UnityEngine
     }
     public sealed class GUISkin : ScriptableObject
     {
+        public Font font;
         public GUIStyle label = new GUIStyle();
         public GUIStyle box = new GUIStyle();
         public GUIStyle button = new GUIStyle();
@@ -903,8 +911,20 @@ namespace UnityEngine.UIElements
         }
     }
 
+    public sealed class ThemeStyleSheet : ScriptableObject { }
+
+    public struct FontDefinition
+    {
+        public Font font;
+        public static FontDefinition FromFont(Font font)
+        {
+            return new FontDefinition { font = font };
+        }
+    }
+
     public sealed class PanelSettings : ScriptableObject
     {
+        public ThemeStyleSheet themeStyleSheet;
         public PanelScaleMode scaleMode;
         public Vector2Int referenceResolution;
         public PanelScreenMatchMode screenMatchMode;
@@ -919,7 +939,7 @@ namespace UnityEngine.UIElements
         public object backgroundColor, color, paddingLeft, paddingRight;
         public object paddingTop, paddingBottom, marginLeft, marginRight;
         public object marginTop, marginBottom, alignItems, justifyContent;
-        public object fontSize, unityFontStyleAndWeight, unityTextAlign;
+        public object fontSize, unityFontStyleAndWeight, unityTextAlign, unityFontDefinition;
         public object flexShrink;
     }
 

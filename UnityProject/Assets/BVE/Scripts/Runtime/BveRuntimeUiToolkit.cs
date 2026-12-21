@@ -9,6 +9,92 @@ using UnityEngine.UIElements;
 /// </summary>
 public static class BveRuntimeUiToolkit
 {
+    private static Font japaneseFont;
+    private static bool japaneseFontResolved;
+
+    // Android system fonts that contain Japanese glyphs, in preference order.
+    // The built-in UI Toolkit theme font has no Japanese coverage, so on a
+    // build where the PanelSettings theme asset was missing (fresh CI
+    // checkout) every label rendered without any text at all.
+    private static readonly string[] JapaneseOsFontNames =
+    {
+        "Noto Sans CJK JP",
+        "NotoSansCJKjp-Regular",
+        "Noto Sans JP",
+        "Droid Sans Fallback",
+        "sans-serif"
+    };
+
+    public static Font JapaneseFont
+    {
+        get
+        {
+            if (!japaneseFontResolved)
+            {
+                japaneseFontResolved = true;
+                for (int i = 0; i < JapaneseOsFontNames.Length; i++)
+                {
+                    try
+                    {
+                        Font candidate = Font.CreateDynamicFontFromOSFont(
+                            JapaneseOsFontNames[i], 16);
+                        if (candidate != null)
+                        {
+                            japaneseFont = candidate;
+                            break;
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // Try the next candidate name.
+                    }
+                }
+                if (japaneseFont == null)
+                    Debug.LogWarning(
+                        "BVE: no Japanese OS font was found; " +
+                        "falling back to the UI Toolkit theme font.");
+            }
+            return japaneseFont;
+        }
+    }
+
+    public static void ApplyJapaneseFont(VisualElement element)
+    {
+        if (element == null) return;
+        Font font = JapaneseFont;
+        if (font != null)
+            element.style.unityFontDefinition = FontDefinition.FromFont(font);
+    }
+
+    // IMGUI fallback surfaces (HUD, settings) use the default skin font,
+    // which also lacks Japanese glyphs on its own.
+    public static void ApplyImguiJapaneseFont()
+    {
+        Font font = JapaneseFont;
+        if (font == null || GUI.skin == null) return;
+        if (GUI.skin.font != font)
+            GUI.skin.font = font;
+    }
+
+    private static void EnsureTheme(PanelSettings panelSettings)
+    {
+        if (panelSettings == null || panelSettings.themeStyleSheet != null)
+            return;
+        ThemeStyleSheet theme =
+            Resources.Load<ThemeStyleSheet>("BVE/UnityDefaultTheme");
+        if (theme != null)
+        {
+            panelSettings.themeStyleSheet = theme;
+        }
+        else
+        {
+            Debug.LogError(
+                "BVE UI theme was not found at " +
+                "Assets/Resources/BVE/UnityDefaultTheme.tss. " +
+                "UI Toolkit text will not render without a theme.");
+        }
+    }
+
     public static UIDocument CreateDocument(
         Transform parent, string objectName, int sortingOrder,
         out PanelSettings panelSettings)
@@ -23,16 +109,21 @@ public static class BveRuntimeUiToolkit
             Resources.Load<PanelSettings>("BVE/RuntimePanelSettings");
         if (template == null)
         {
-            Debug.LogError(
+            // The asset is generated in the Editor and is not in the
+            // repository, so a fresh CI checkout does not have it. A
+            // PanelSettings without a theme renders no text at all, so
+            // assign the theme from Resources instead of only logging.
+            Debug.LogWarning(
                 "BVE runtime PanelSettings asset was not found at " +
                 "Assets/Resources/BVE/RuntimePanelSettings.asset. " +
-                "Run the BVE > Generate Runtime UI Panel Settings menu in the Unity Editor.");
+                "Creating one at runtime with the bundled theme.");
             panelSettings = ScriptableObject.CreateInstance<PanelSettings>();
         }
         else
         {
             panelSettings = UnityEngine.Object.Instantiate(template);
         }
+        EnsureTheme(panelSettings);
 
         panelSettings.name = objectName + " Panel";
         panelSettings.scaleMode = PanelScaleMode.ScaleWithScreenSize;
@@ -50,6 +141,7 @@ public static class BveRuntimeUiToolkit
         document.sortingOrder = sortingOrder;
 
         host.SetActive(true);
+        ApplyJapaneseFont(document.rootVisualElement);
         return document;
     }
 
@@ -84,6 +176,7 @@ public static class BveRuntimeUiToolkit
         button.style.paddingRight = 12;
         button.style.backgroundColor = new Color(0.12f, 0.24f, 0.34f, 1f);
         button.style.color = Color.white;
+        ApplyJapaneseFont(button);
         return button;
     }
 
@@ -98,6 +191,7 @@ public static class BveRuntimeUiToolkit
         label.style.marginBottom = 3;
         if (bold)
             label.style.unityFontStyleAndWeight = FontStyle.Bold;
+        ApplyJapaneseFont(label);
         return label;
     }
 

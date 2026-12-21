@@ -109,6 +109,7 @@ internal static class Program
             TestDrivingSwipeDirectionMapping();
             TestCabInstrumentFormatting();
             TestPanel2ConfigParser();
+            TestRuntimeUiToolkitThemeFallback();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -12028,6 +12029,46 @@ internal static class Program
         private readonly double sample;
         public FixedSampleRandom(double value) { sample = value; }
         public override double NextDouble() { return sample; }
+    }
+
+    private static void TestRuntimeUiToolkitThemeFallback()
+    {
+        // Fresh CI checkouts have no generated RuntimePanelSettings asset.
+        // The runtime must still assign the bundled theme (otherwise UI
+        // Toolkit renders no text) and a Japanese OS font.
+        var theme = new UnityEngine.UIElements.ThemeStyleSheet
+        {
+            name = "UnityDefaultTheme"
+        };
+        try
+        {
+            UnityEngine.Resources.SetForValidation(
+                "BVE/RuntimePanelSettings", null);
+            UnityEngine.Resources.SetForValidation(
+                "BVE/UnityDefaultTheme", theme);
+            var parent = new UnityEngine.GameObject("UI Parent");
+            UnityEngine.UIElements.PanelSettings panelSettings;
+            UnityEngine.UIElements.UIDocument document =
+                BveRuntimeUiToolkit.CreateDocument(
+                    parent.transform, "Test UI", 10, out panelSettings);
+            Assert(document != null && panelSettings != null,
+                "runtime UI document was not created without the asset");
+            Assert(object.ReferenceEquals(
+                    panelSettings.themeStyleSheet, theme),
+                "bundled theme was not assigned when the " +
+                "PanelSettings asset was missing");
+            Assert(BveRuntimeUiToolkit.JapaneseFont != null,
+                "Japanese OS font was not resolved");
+            UnityEngine.UIElements.Label label =
+                BveRuntimeUiToolkit.CreateLabel("シナリオ一覧", 18, true);
+            Assert(label.style.unityFontDefinition != null,
+                "Japanese font was not applied to labels");
+        }
+        finally
+        {
+            UnityEngine.Resources.SetForValidation(
+                "BVE/UnityDefaultTheme", null);
+        }
     }
 
     private static void Assert(bool condition, string message)
