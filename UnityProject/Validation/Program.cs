@@ -55,6 +55,7 @@ internal static class Program
             TestStationPlacementParser();
             TestWorldRuntimeRoutePipeline();
             TestRouteIncludeExpansion();
+            TestRouteIncludeCaseFallbackAndDiagnostics();
             TestScenarioToWorldLaunch();
             TestSceneryStreaming();
             TestScenarioScanSkipsOversizedText();
@@ -815,6 +816,81 @@ internal static class Program
                 p => p.StructureKey ?? "<null>").ToArray()) +
             ", raw commands=" + string.Join(" || ",
                 loaded.Document.Commands.ConvertAll(c => c.RawStatement).ToArray()));
+    }
+
+
+    private static void TestRouteIncludeCaseFallbackAndDiagnostics()
+    {
+        // Hankyu wrapper pattern measured on device: the wrapper map only
+        // includes the real map (with different filename casing) and
+        // declares other-train stops. A case-sensitive tree must still
+        // expand the include or the route has no geometry and driving
+        // cannot start.
+        var tree = new CaseSensitiveScenarioTree();
+        tree.Add("L53/hankyu_new/202212_Map1130_Param0j.txt",
+            "BveTs Map 2.02\n" +
+            "Include'202212_Map1130-finej.txt';\n" +
+            "14015; Train['1107'].Stop(1.5, 0, 0, 0);\n" +
+            "24300; PreTrain.Pass('11:31:30');\n");
+        tree.Add("L53/hankyu_new/202212_Map1130-Finej.txt",
+            "BveTs Map 2.02\n" +
+            "Structure.Load('Structures.csv');\n" +
+            "Sound.Load('Sounds.csv');\n" +
+            "0; Curve.Begin(0);\n" +
+            "100; Structure['platform'].Put('1',0,0,0,0,0,0,0,0);\n");
+        BveRouteLoadResult loaded = BveRouteLoader.Load(
+            new BveScenarioLaunchPlan
+            {
+                RoutePath = "L53/hankyu_new/202212_Map1130_Param0j.txt"
+            }, tree);
+        Assert(loaded.Success && loaded.Document.Commands.Count >= 5,
+            "case-differing Include was not expanded on a case-sensitive tree: success=" +
+            loaded.Success + ", error=" + loaded.Error + ", commands=" +
+            (loaded.Document == null ? -1 : loaded.Document.Commands.Count));
+        BveRouteTrackStateResult interpreted =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(loaded.Document));
+        Assert(interpreted.RailStates.Count > 0 &&
+            interpreted.TrainStopEvents.Count == 1,
+            "expanded wrapper route produced no geometry or lost Train.Stop");
+        Assert(!interpreted.Diagnostics.Exists(d =>
+                d.Contains("Include") || d.Contains("Train['1107']") ||
+                d.Contains("PreTrain") || d.Contains("Sound.Load") ||
+                d.Contains("Structure['platform']")),
+            "non-geometry commands were reported as geometry failures: " +
+            string.Join(" | ", interpreted.Diagnostics.ToArray()));
+
+        // A wrapper whose Include target is truly missing must fail with
+        // a clear reason instead of starting with an empty route.
+        var missingTree = new CaseSensitiveScenarioTree();
+        missingTree.Add("Routes/wrapper.map",
+            "BveTs Map 2.02\n" +
+            "Include'missing-fine.txt';\n" +
+            "100; Train['1'].Stop(1, 0, 1, 60);\n");
+        BveRouteLoadResult missing = BveRouteLoader.Load(
+            new BveScenarioLaunchPlan { RoutePath = "Routes/wrapper.map" },
+            missingTree);
+        Assert(!missing.Success && missing.Error != null &&
+            missing.Error.Contains("Include"),
+            "missing wrapper Include did not fail with a clear error: success=" +
+            missing.Success + ", error=" + missing.Error);
+
+        // Repeated unsupported commands are reported once per family.
+        BveRouteDocument repeated = BveRouteTextParser.Parse(
+            "Routes/repeated.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; Curve.Begin(0); Foo.Bar(1);\n" +
+            "100; Foo.Bar(2);\n" +
+            "200; Foo.Bar(3);\n");
+        BveRouteTrackStateResult repeatedResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(repeated));
+        int fooWarnings = repeatedResult.Diagnostics.FindAll(
+            d => d.Contains("Foo.Bar")).Count;
+        Assert(fooWarnings == 1 &&
+            repeatedResult.Diagnostics.Exists(d => d.Contains("省略")),
+            "repeated unsupported commands were not deduplicated: " +
+            string.Join(" | ", repeatedResult.Diagnostics.ToArray()));
     }
 
     private static void TestBveRouteNumericVariables()
@@ -7007,6 +7083,32 @@ internal static class Program
             byte[] bytes;
             if (!files.TryGetValue(relativePath, out bytes))
                 throw new FileNotFoundException(relativePath);
+            return bytes;
+        }
+    }
+
+
+    private sealed class CaseSensitiveScenarioTree : IBveScenarioTree
+    {
+        private readonly Dictionary<string, byte[]> files =
+            new Dictionary<string, byte[]>(StringComparer.Ordinal);
+
+        public void Add(string path, string text)
+        {
+            files[path] = System.Text.Encoding.UTF8.GetBytes(text);
+        }
+
+        public IEnumerable<string> EnumerateFilesRecursively()
+        {
+            return files.Keys;
+        }
+
+        public byte[] ReadAllBytes(string relativePath)
+        {
+            byte[] bytes;
+            if (!files.TryGetValue(relativePath, out bytes))
+                throw new InvalidOperationException(
+                    "Missing test file: " + relativePath);
             return bytes;
         }
     }

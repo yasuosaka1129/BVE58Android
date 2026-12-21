@@ -36,6 +36,7 @@ public sealed class BveRouteTrackStateResult
     public List<string> Diagnostics = new List<string>();
     public List<BveRouteTrainStopEvent> TrainStopEvents =
         new List<BveRouteTrainStopEvent>();
+    public int SuppressedDiagnosticCount;
 }
 
 /// <summary>
@@ -60,6 +61,8 @@ public static class BveRouteTrackStateInterpreter
         }
 
         int selectedRail = 0;
+        var unsupportedCommandCounts =
+            new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var activeStates = new Dictionary<int, BveRailState>();
         var namedTrackIndexes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         // Reserve every explicit legacy Rail(index) before assigning internal
@@ -716,10 +719,38 @@ public static class BveRouteTrackStateInterpreter
                 if (IsHandledByDedicatedRouteParser(name))
                     continue;
 
+                // Real routes contain tens of thousands of commands this
+                // interpreter does not own. Reporting every occurrence
+                // floods the diagnostic list (13k entries on the Hankyu
+                // route) and buries the actual start-failure reason, so
+                // report each unsupported command family once and count
+                // the suppressed repeats.
+                string family = UnsupportedCommandFamily(name);
+                int suppressed;
+                if (unsupportedCommandCounts.TryGetValue(family, out suppressed))
+                {
+                    unsupportedCommandCounts[family] = suppressed + 1;
+                    continue;
+                }
+                unsupportedCommandCounts[family] = 0;
                 AddDiagnostic(result, command,
                     "路線コマンド '" + name + "' は geometry interpreter で未対応のため実行していません。");
             }
         }
+
+        if (result.SuppressedDiagnosticCount > 0)
+            result.Diagnostics.Add(
+                "geometry interpreter の診断 " +
+                result.SuppressedDiagnosticCount + " 件を省略しました。");
+
+        int suppressedUnsupportedTotal = 0;
+        foreach (KeyValuePair<string, int> pair in unsupportedCommandCounts)
+            suppressedUnsupportedTotal += pair.Value;
+        if (suppressedUnsupportedTotal > 0)
+            result.Diagnostics.Add(
+                "geometry interpreter 未対応コマンドの重複警告 " +
+                suppressedUnsupportedTotal + " 件を省略しました（" +
+                unsupportedCommandCounts.Count + " 種類）。");
 
         if (!railWasExplicitlySelected && result.RailStates.Count == 0)
             result.Diagnostics.Add("Rail/Curve/Gradient の有効な geometry 指定がありません。");
@@ -733,36 +764,74 @@ public static class BveRouteTrackStateInterpreter
     private static bool IsHandledByDedicatedRouteParser(string commandName)
     {
         if (string.IsNullOrEmpty(commandName)) return false;
-        if (commandName.StartsWith("Station[",
-            StringComparison.OrdinalIgnoreCase))
+
+        // Include is expanded by BveRouteLoader before interpretation.
+        // If an Include statement ever reaches this interpreter (for
+        // example a route document built without the loader), it is not
+        // a geometry failure and must not be reported as one; the loader
+        // owns include resolution and its diagnostics.
+        if (commandName.StartsWith("Include", StringComparison.OrdinalIgnoreCase))
             return true;
 
-        if (string.Equals(commandName, "Structure.Load",
+        // Selector commands owned by other subsystems: structure and
+        // repeater placement, station placement, other-train definitions
+        // and stopping events, and signal placement.
+        if (commandName.StartsWith("Structure[",
                 StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(commandName, "Structure", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(commandName, "Put", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(commandName, "FreeObj", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(commandName, "Structure.FreeObj",
+            commandName.StartsWith("Repeater[",
                 StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(commandName, "Signal.Load",
+            commandName.StartsWith("Station[",
                 StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(commandName, "Background.Change",
+            commandName.StartsWith("Train[",
                 StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(commandName, "Station.Load",
-                StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(commandName, "Beacon.Put",
-                StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(commandName, "Section.Begin",
-                StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(commandName, "Section.BeginNew",
-                StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(commandName, "Section.SetSpeedLimit",
-                StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(commandName, "Signal.SpeedLimit",
+            commandName.StartsWith("Signal[",
                 StringComparison.OrdinalIgnoreCase))
             return true;
 
+        // Non-geometry BVE command families. Some are implemented by
+        // dedicated parsers/runtimes (signals, sections, beacons,
+        // backgrounds, sounds, other trains); the rest only affect
+        // presentation or other-train behaviour and must never block
+        // route geometry or be reported as geometry failures.
+        string[] handledPrefixes =
+        {
+            "Structure.", "FreeObj", "Signal.", "Section.", "Beacon.",
+            "Background.", "Station.", "Sound.", "Sound3D.",
+            "Train.", "PreTrain.", "JointNoise.", "CabIlluminance.",
+            "DrawDistance", "Fog.", "Light.", "Weather.", "Time.",
+            "Repeater.", "Legacy.", "With", "Distance",
+            "Irregularity.", "Adhesion.", "RollingNoise.",
+            "FlangeNoise.", "SpeedLimit."
+        };
+        for (int i = 0; i < handledPrefixes.Length; i++)
+            if (commandName.StartsWith(handledPrefixes[i],
+                    StringComparison.OrdinalIgnoreCase))
+                return true;
+
+        if (string.Equals(commandName, "Structure",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(commandName, "Put", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(commandName, "Put0", StringComparison.OrdinalIgnoreCase))
+            return true;
+
         return false;
+    }
+
+    // Groups unsupported commands by family so repeated occurrences
+    // (Structure['key'].Put with thousands of distinct keys, etc.) are
+    // reported once. Selector keys are stripped.
+    private static string UnsupportedCommandFamily(string commandName)
+    {
+        if (string.IsNullOrEmpty(commandName)) return string.Empty;
+        int bracket = commandName.IndexOf('[');
+        if (bracket > 0)
+        {
+            int close = commandName.IndexOf(']', bracket);
+            if (close > bracket)
+                return commandName.Substring(0, bracket) + "[]" +
+                    commandName.Substring(close + 1);
+        }
+        return commandName;
     }
 
     private static bool TryParseTrainStop(
@@ -1133,6 +1202,13 @@ public static class BveRouteTrackStateInterpreter
         BveRouteCommand command,
         string message)
     {
+        // Cap retained diagnostics so a large route cannot flood the
+        // launch failure display or memory with repetitive warnings.
+        if (result.Diagnostics.Count >= 300)
+        {
+            result.SuppressedDiagnosticCount++;
+            return;
+        }
         string sourcePath = string.IsNullOrWhiteSpace(command.SourcePath)
             ? result.SourcePath
             : command.SourcePath;

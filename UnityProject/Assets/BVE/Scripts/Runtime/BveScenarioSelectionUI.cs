@@ -1678,8 +1678,14 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
 
         if (loaded == null || !loaded.Success)
         {
-            statusMessage = loaded == null ? "シナリオを読み込めませんでした。" :
-                JoinDiagnostics(loaded.Diagnostics);
+            statusMessage = loaded == null
+                ? "運転開始できませんでした: シナリオを読み込めませんでした。"
+                : "運転開始できませんでした: " +
+                    JoinDiagnostics(loaded.Diagnostics);
+            if (loaded != null && loaded.Diagnostics != null)
+                Debug.LogWarning("[BVE58Android] 運転開始に失敗しました。診断 " +
+                    loaded.Diagnostics.Count + " 件:\n" +
+                    string.Join("\n", loaded.Diagnostics.ToArray()));
             launchPhase = "読み込み失敗";
             RefreshToolkitUI();
             yield break;
@@ -1738,14 +1744,48 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         return session.AttachedTree;
     }
 
+    // Picks the diagnostics that explain a launch failure instead of
+    // blindly showing the first three entries, which on real routes are
+    // usually unrelated warnings and hide the actual reason.
     private static string JoinDiagnostics(IList<string> diagnostics)
     {
         if (diagnostics == null || diagnostics.Count == 0)
             return "路線を読み込めませんでした。";
-        int count = Math.Min(diagnostics.Count, 3);
-        string result = string.Empty;
-        for (int i = 0; i < count; i++)
-            result += (i == 0 ? "" : " / ") + diagnostics[i];
+
+        string[] failureMarkers =
+        {
+            "読み込めません", "生成できません", "開始できません",
+            "失敗", "エラー", "ありません", "見つかりません",
+            "include", "Include", "例外", "exception"
+        };
+        var picked = new List<string>();
+        for (int i = 0; i < diagnostics.Count && picked.Count < 3; i++)
+        {
+            string diagnostic = diagnostics[i];
+            if (string.IsNullOrWhiteSpace(diagnostic)) continue;
+            for (int m = 0; m < failureMarkers.Length; m++)
+            {
+                if (diagnostic.IndexOf(failureMarkers[m],
+                        StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (!picked.Contains(diagnostic))
+                        picked.Add(diagnostic);
+                    break;
+                }
+            }
+        }
+        if (picked.Count == 0)
+        {
+            for (int i = 0; i < diagnostics.Count && picked.Count < 3; i++)
+                if (!string.IsNullOrWhiteSpace(diagnostics[i]) &&
+                    !picked.Contains(diagnostics[i]))
+                    picked.Add(diagnostics[i]);
+        }
+
+        string result = string.Join(" / ", picked.ToArray());
+        if (diagnostics.Count > picked.Count)
+            result += "（ほか診断 " +
+                (diagnostics.Count - picked.Count) + " 件）";
         return result;
     }
 }

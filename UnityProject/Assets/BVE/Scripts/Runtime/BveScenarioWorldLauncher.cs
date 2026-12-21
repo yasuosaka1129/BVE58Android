@@ -245,7 +245,14 @@ public static class BveScenarioWorldLauncher
 
         if (!result.WorldRendered)
         {
-            result.Diagnostics.Add("現在対応しているコマンドから3D線路を生成できませんでした。");
+            // Put the failure reason first so the selection screen shows
+            // it instead of unrelated route warnings.
+            result.Diagnostics.Insert(0,
+                "3D線路を生成できないため運転開始できませんでした。" +
+                "Routeコマンド数: " +
+                (result.Route == null || result.Route.Document == null ||
+                    result.Route.Document.Commands == null
+                    ? 0 : result.Route.Document.Commands.Count) + " 件。");
             completed(result);
                 yield break;
         }

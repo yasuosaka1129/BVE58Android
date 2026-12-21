@@ -57,14 +57,17 @@ public static class BveRouteLoader
                 return result;
             }
 
-            byte[] bytes = ReadMapBytes(tree, rootPath);
+            var includeContext = new IncludeContext();
+            string actualRootPath;
+            byte[] bytes = ReadMapBytesWithCaseFallback(
+                tree, rootPath, includeContext, out actualRootPath);
+            rootPath = actualRootPath;
             if (bytes == null)
             {
                 result.Error = "Route ファイルの読み込み結果が null です。";
                 return result;
             }
 
-            var includeContext = new IncludeContext();
             includeContext.ActivePaths.Add(rootPath);
             includeContext.TotalBytes = bytes.Length;
             BveRouteDocument rootDocument =
@@ -84,6 +87,18 @@ public static class BveRouteLoader
                 result.Document.Commands.Count == 0)
             {
                 result.Error = "Route のコマンドを解析できませんでした。";
+            }
+            else if (includeContext.IncludeFailures.Count > 0 &&
+                !HasGeometryOrStructureCommands(result.Document))
+            {
+                // A wrapper map whose Include target cannot be read has
+                // no track geometry at all. Report that as the start
+                // failure reason instead of letting the launch fail later
+                // with unrelated unsupported-command warnings. Missing
+                // optional includes on an otherwise complete route stay
+                // warnings, matching real route packs.
+                result.Error = "Include先を読み込めないため路線を生成できません: " +
+                    includeContext.IncludeFailures[0];
             }
         }
         catch (Exception ex)
@@ -105,6 +120,14 @@ public static class BveRouteLoader
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public int IncludedFileCount;
         public long TotalBytes;
+        public readonly List<string> IncludeFailures = new List<string>();
+        // Lazily built case-insensitive path index, used only when an
+        // exact-case read fails. BVE route packs are authored on Windows
+        // and routinely reference files with different letter casing
+        // (for example Include'...-finej.txt' for ...-Finej.txt; 294 of
+        // 1995 includes in the Hankyu pack differ only by case).
+        public Dictionary<string, string> CaseInsensitivePaths;
+        public bool CaseInsensitiveIndexBuilt;
     }
 
     private static BveRouteDocument ExpandIncludes(
@@ -141,14 +164,18 @@ public static class BveRouteLoader
 
             if (depth >= MaximumIncludeDepth)
             {
-                document.Diagnostics.Add(FormatIncludeSource(command) +
-                    " include の階層が上限（" + MaximumIncludeDepth + "）を超えました。");
+                string depthFailure = FormatIncludeSource(command) +
+                    " include の階層が上限（" + MaximumIncludeDepth + "）を超えました。";
+                document.Diagnostics.Add(depthFailure);
+                context.IncludeFailures.Add(depthFailure);
                 continue;
             }
             if (context.IncludedFileCount >= MaximumIncludedFiles)
             {
-                document.Diagnostics.Add(FormatIncludeSource(command) +
-                    " include ファイル数が上限（" + MaximumIncludedFiles + "）を超えました。");
+                string countFailure = FormatIncludeSource(command) +
+                    " include ファイル数が上限（" + MaximumIncludedFiles + "）を超えました。";
+                document.Diagnostics.Add(countFailure);
+                context.IncludeFailures.Add(countFailure);
                 continue;
             }
 
@@ -187,9 +214,11 @@ public static class BveRouteLoader
                 continue;
             }
 
+            string actualPath = resolvedPath;
             try
             {
-                byte[] includedBytes = ReadMapBytes(tree, resolvedPath);
+                byte[] includedBytes = ReadMapBytesWithCaseFallback(
+                    tree, resolvedPath, context, out actualPath);
                 if (includedBytes == null)
                     throw new InvalidOperationException("読み込み結果が null です。");
                 if (context.TotalBytes + includedBytes.Length > MaximumTotalMapBytes)
@@ -198,17 +227,19 @@ public static class BveRouteLoader
 
                 context.TotalBytes += includedBytes.Length;
                 context.IncludedFileCount++;
-                context.ActivePaths.Add(resolvedPath);
+                context.ActivePaths.Add(actualPath);
                 BveRouteDocument includedDocument =
                     BveRouteTextParser.ParseBytes(
-                        resolvedPath, includedBytes, context.Variables);
+                        actualPath, includedBytes, context.Variables);
                 if (includedDocument == null ||
                     includedDocument.Diagnostics.Exists(
                         diagnostic => diagnostic.Contains("ヘッダーが見つかりません")))
                 {
-                    document.Diagnostics.Add(FormatIncludeSource(command) +
+                    string failure = FormatIncludeSource(command) +
                         " include 先が有効な BveTs Map ファイルではありません: " +
-                        resolvedPath);
+                        actualPath;
+                    document.Diagnostics.Add(failure);
+                    context.IncludeFailures.Add(failure);
                 }
                 else
                 {
@@ -223,19 +254,104 @@ public static class BveRouteLoader
                         document.Diagnostics.AddRange(expandedInclude.Diagnostics);
                     }
                 }
-                context.ActivePaths.Remove(resolvedPath);
+                context.ActivePaths.Remove(actualPath);
             }
             catch (Exception ex)
             {
-                context.ActivePaths.Remove(resolvedPath);
-                document.Diagnostics.Add(FormatIncludeSource(command) +
+                context.ActivePaths.Remove(actualPath);
+                string failure = FormatIncludeSource(command) +
                     " include ファイルを読み込めません: " + resolvedPath +
-                    " (" + ex.Message + ")");
+                    " (" + ex.Message + ")";
+                document.Diagnostics.Add(failure);
+                context.IncludeFailures.Add(failure);
             }
         }
 
         document.Commands = expanded;
         return document;
+    }
+
+    private static bool HasGeometryOrStructureCommands(
+        BveRouteDocument document)
+    {
+        if (document == null || document.Commands == null) return false;
+        for (int i = 0; i < document.Commands.Count; i++)
+        {
+            string name = document.Commands[i] == null
+                ? null : document.Commands[i].CommandName;
+            if (string.IsNullOrEmpty(name)) continue;
+            if (name.StartsWith("Curve", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("Gradient", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("Rail", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("Track[", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("Structure", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("Repeater[", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    // Reads a map file, retrying with the actual on-disk casing when the
+    // referenced casing does not match. The case-insensitive index is
+    // built at most once per route load and only after an exact read
+    // fails, so the common path costs nothing. Selective trees (the
+    // Android SAF adapter) already resolve paths case-insensitively per
+    // directory, so enumerating the whole tree there would only add a
+    // potentially very slow scan; for them a failed read is final.
+    private static byte[] ReadMapBytesWithCaseFallback(
+        IBveScenarioTree tree, string path, IncludeContext context,
+        out string actualPath)
+    {
+        actualPath = path;
+        try
+        {
+            return ReadMapBytes(tree, path);
+        }
+        catch (Exception)
+        {
+            if (tree is IBveScenarioSelectiveTree)
+                throw;
+            string actual = FindCaseInsensitivePath(tree, path, context);
+            if (string.IsNullOrEmpty(actual) ||
+                string.Equals(actual, path, StringComparison.Ordinal))
+                throw;
+            actualPath = actual;
+            return ReadMapBytes(tree, actual);
+        }
+    }
+
+    private static string FindCaseInsensitivePath(
+        IBveScenarioTree tree, string path, IncludeContext context)
+    {
+        if (!context.CaseInsensitiveIndexBuilt)
+        {
+            context.CaseInsensitiveIndexBuilt = true;
+            context.CaseInsensitivePaths =
+                new Dictionary<string, string>(
+                    StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (string candidate in tree.EnumerateFilesRecursively())
+                {
+                    if (string.IsNullOrWhiteSpace(candidate)) continue;
+                    string normalized;
+                    if (!BveScenarioReferenceResolver.TryNormalizeTreePath(
+                            candidate, out normalized))
+                        continue;
+                    if (!context.CaseInsensitivePaths.ContainsKey(normalized))
+                        context.CaseInsensitivePaths[normalized] = normalized;
+                }
+            }
+            catch (Exception)
+            {
+                // Enumeration is only a fallback; keep the original
+                // read failure as the reported error.
+                context.CaseInsensitivePaths.Clear();
+            }
+        }
+        string actual;
+        return context.CaseInsensitivePaths.TryGetValue(path, out actual)
+            ? actual : null;
     }
 
     private static byte[] ReadMapBytes(IBveScenarioTree tree, string path)
