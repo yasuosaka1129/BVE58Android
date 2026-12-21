@@ -759,6 +759,13 @@ public sealed class BveWorldRuntime : MonoBehaviour
     private HashSet<string> scenarioAssetPathIndex;
     private List<string> scenarioAssetIndexDiagnostics;
     private GameObject signalModelsRoot;
+    private BveSceneryStreamingController structureStreaming;
+    private BveSceneryStreamingController freeObjStreaming;
+    private double streamingInitialTrackPosition;
+    private string cachedLiveDiagnosticsSummary;
+    private readonly System.Diagnostics.Stopwatch liveDiagnosticsClock =
+        System.Diagnostics.Stopwatch.StartNew();
+    private long liveDiagnosticsCachedAtMs = -1000;
     private BveSignalSceneController signalSceneController;
     private BveBackgroundSceneController backgroundSceneController;
     private static BveWorldRuntime activeInstance;
@@ -776,6 +783,16 @@ public sealed class BveWorldRuntime : MonoBehaviour
     public BveStructureModelLoadResult StructureModels { get; private set; }
 
     public BveStructureModelLoadResult FreeObjModels { get; private set; }
+
+    public BveSceneryStreamingController StructureStreaming
+    {
+        get { return structureStreaming; }
+    }
+
+    public BveSceneryStreamingController FreeObjStreaming
+    {
+        get { return freeObjStreaming; }
+    }
 
     public BveBackgroundSceneController BackgroundSceneController
     {
@@ -796,15 +813,22 @@ public sealed class BveWorldRuntime : MonoBehaviour
     /// </summary>
     public string BuildRenderDiagnosticsSummary()
     {
-        int structureInstances = StructureModels == null
-            ? 0 : StructureModels.CreatedMeshInstanceCount;
-        int structureCommands = StructureModels == null
-            ? 0 : StructureModels.TotalPlacementCommandCount;
-        int structureTemplates = StructureModels == null ||
-            StructureModels.Templates == null
-            ? 0 : StructureModels.Templates.Count;
-        int freeObjInstances = FreeObjModels == null
-            ? 0 : FreeObjModels.CreatedMeshInstanceCount;
+        int structureInstances = structureStreaming != null
+            ? structureStreaming.LoadedInstanceCount
+            : (StructureModels == null
+                ? 0 : StructureModels.CreatedMeshInstanceCount);
+        int structureCommands = structureStreaming != null
+            ? structureStreaming.TotalPlacementCount
+            : (StructureModels == null
+                ? 0 : StructureModels.TotalPlacementCommandCount);
+        int structureTemplates = structureStreaming != null
+            ? structureStreaming.LoadedTemplateCount
+            : (StructureModels == null || StructureModels.Templates == null
+                ? 0 : StructureModels.Templates.Count);
+        int freeObjInstances = freeObjStreaming != null
+            ? freeObjStreaming.LoadedInstanceCount
+            : (FreeObjModels == null
+                ? 0 : FreeObjModels.CreatedMeshInstanceCount);
 
         int lodRegistered = 0;
         int lodVisible = 0;
@@ -828,13 +852,21 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 camera.farClipPlane.ToString("0");
         }
 
+        string streamingText = string.Empty;
+        if (structureStreaming != null)
+            streamingText += "\n" + structureStreaming.BuildStatusSummary();
+        if (freeObjStreaming != null &&
+            freeObjStreaming.TotalPlacementCount > 0)
+            streamingText += "\n" + freeObjStreaming.BuildStatusSummary();
+
         return "描画診断: Structure " + structureInstances + "/" +
             structureCommands + " 配置, テンプレート " + structureTemplates +
             ", FreeObj " + freeObjInstances +
             ", LOD表示 " + lodVisible + "/" + lodRegistered +
             " (距離 " +
             BveDistanceLodController.DrawDistanceMeters.ToString("0") + "m)" +
-            ", Rail " + routeGeometries.Count + " 本, " + cameraText;
+            ", Rail " + routeGeometries.Count + " 本, " + cameraText +
+            streamingText;
     }
 
     /// <summary>Stops the current preview train and returns to the scenario picker.</summary>
@@ -853,6 +885,10 @@ public sealed class BveWorldRuntime : MonoBehaviour
         }
         ReleasePlayerTrainResources();
         ClearBackgroundModels();
+        if (structureStreaming != null)
+            structureStreaming.SetTrainProvider(null, null, null);
+        if (freeObjStreaming != null)
+            freeObjStreaming.SetTrainProvider(null, null, null);
         if (SelectionUI != null)
             SelectionUI.ShowSelectionAfterDriving();
     }
@@ -1043,8 +1079,16 @@ public sealed class BveWorldRuntime : MonoBehaviour
 
     private void ApplyPreparedRouteMetadata(PreparedRoute prepared)
     {
-        ReleaseModelResult(StructureModels);
-        ReleaseModelResult(FreeObjModels);
+        bool hadStreaming =
+            structureStreaming != null || freeObjStreaming != null;
+        ShutdownSceneryStreaming();
+        // When streaming was active the snapshots do not own resources;
+        // ShutdownSceneryStreaming already released them.
+        if (!hadStreaming)
+        {
+            ReleaseModelResult(StructureModels);
+            ReleaseModelResult(FreeObjModels);
+        }
         StructureModels = null;
         FreeObjModels = null;
         StructureCatalog = prepared.StructureCatalog;
@@ -1616,6 +1660,230 @@ public sealed class BveWorldRuntime : MonoBehaviour
     }
 
     /// <summary>
+    /// Distance where the train will start, computed before scenery loading
+    /// so streaming can preload only the window around the first station.
+    /// </summary>
+    public double GetInitialTrackPosition(
+        IList<BveRouteTimetableStop> stationStops)
+    {
+        BveTrackRailGeometry drivingRail = null;
+        for (int i = 0; i < routeGeometries.Count; i++)
+        {
+            if (routeGeometries[i] != null &&
+                routeGeometries[i].RailIndex == 0)
+            {
+                drivingRail = routeGeometries[i];
+                break;
+            }
+        }
+        if (drivingRail == null && routeGeometries.Count > 0)
+            drivingRail = routeGeometries[0];
+        if (drivingRail == null || drivingRail.Samples == null ||
+            drivingRail.Samples.Count == 0)
+            return 0.0;
+        string reason;
+        return BveTrainStartPositionSelector.Select(
+            drivingRail.Samples[0].TrackPosition,
+            drivingRail.Samples[drivingRail.Samples.Count - 1].TrackPosition,
+            Timetable, stationStops, out reason);
+    }
+
+    private void ShutdownSceneryStreaming()
+    {
+        if (structureStreaming != null)
+        {
+            structureStreaming.Shutdown();
+            UnityEngine.Object.Destroy(structureStreaming.gameObject);
+            structureStreaming = null;
+        }
+        if (freeObjStreaming != null)
+        {
+            freeObjStreaming.Shutdown();
+            UnityEngine.Object.Destroy(freeObjStreaming.gameObject);
+            freeObjStreaming = null;
+        }
+    }
+
+    /// <summary>
+    /// Starts Structure streaming: expands the structure lists, pins the
+    /// signal/background templates, and loads only the chunks around the
+    /// start position. The remaining route streams in while driving, which
+    /// replaces the previous whole-route import that took tens of minutes
+    /// on large routes.
+    /// </summary>
+    public System.Collections.IEnumerator BeginStructureStreamingIncrementally(
+        IBveScenarioTree scenarioTree,
+        double initialTrackPosition,
+        ICollection<string> pinnedStructureKeys,
+        System.Action<int, int> progress,
+        System.Action<bool, List<string>> completed)
+    {
+        var diagnostics = new List<string>();
+        if (progress == null) progress = delegate { };
+        if (completed == null) completed = delegate { };
+        if (StructureCatalog == null)
+        {
+            diagnostics.Add("先にLoadRouteで路線を読み込んでください。");
+            completed(false, diagnostics);
+            yield break;
+        }
+        streamingInitialTrackPosition = initialTrackPosition;
+
+        HashSet<string> assetPaths = null;
+        yield return GetScenarioAssetPathIndexIncrementally(
+            scenarioTree, diagnostics,
+            delegate(int visited, int total) { progress(visited, 0); },
+            delegate(HashSet<string> value) { assetPaths = value; });
+        if (scenarioAssetIndexDiagnostics != null &&
+            scenarioAssetIndexDiagnostics.Count > 0)
+        {
+            completed(false, diagnostics);
+            yield break;
+        }
+
+        BveStructureLoadCatalog expanded =
+            BveStructureModelLoader.ExpandCatalog(
+                StructureCatalog, scenarioTree, assetPaths, diagnostics);
+
+        if (structureStreaming != null)
+        {
+            structureStreaming.Shutdown();
+            UnityEngine.Object.Destroy(structureStreaming.gameObject);
+            structureStreaming = null;
+        }
+        var host = new GameObject("BVE Structure Streaming Host");
+        host.transform.SetParent(transform, false);
+        structureStreaming =
+            host.AddComponent<BveSceneryStreamingController>();
+        structureStreaming.Initialize(
+            "Structure", scenarioTree, assetPaths, expanded,
+            StructurePlacementCatalog == null
+                ? null : StructurePlacementCatalog.Placements,
+            StructurePlacementCatalog == null
+                ? null : StructurePlacementCatalog.TrackKeyToRailIndex,
+            routeGeometries, transform);
+
+        yield return structureStreaming.LoadPinnedTemplates(
+            pinnedStructureKeys, delegate(bool value) { });
+        yield return structureStreaming.LoadInitialWindow(
+            initialTrackPosition, progress, delegate(bool value) { });
+
+        diagnostics.AddRange(structureStreaming.Diagnostics);
+        if (structureStreaming.SuppressedDiagnosticCount > 0)
+            diagnostics.Add("ほかストラクチャ診断 " +
+                structureStreaming.SuppressedDiagnosticCount +
+                " 件を省略しました。");
+        diagnostics.Add("ストラクチャは走行中ストリーミングで読み込みます: " +
+            structureStreaming.BuildStatusSummary());
+        StructureModels = structureStreaming.CreateTemplateSnapshot();
+        completed(structureStreaming.LoadedInstanceCount > 0 ||
+            structureStreaming.LoadedTemplateCount > 0, diagnostics);
+    }
+
+    /// <summary>FreeObj counterpart of BeginStructureStreamingIncrementally.</summary>
+    public System.Collections.IEnumerator BeginFreeObjStreamingIncrementally(
+        IBveScenarioTree scenarioTree,
+        System.Action<int, int> progress,
+        System.Action<bool, List<string>> completed)
+    {
+        var diagnostics = new List<string>();
+        if (progress == null) progress = delegate { };
+        if (completed == null) completed = delegate { };
+        if (FreeObjCatalog == null)
+        {
+            diagnostics.Add("先にLoadRouteでFreeObj定義を読み込んでください。");
+            completed(false, diagnostics);
+            yield break;
+        }
+
+        HashSet<string> assetPaths = null;
+        yield return GetScenarioAssetPathIndexIncrementally(
+            scenarioTree, diagnostics,
+            delegate(int visited, int total) { progress(visited, 0); },
+            delegate(HashSet<string> value) { assetPaths = value; });
+        if (scenarioAssetIndexDiagnostics != null &&
+            scenarioAssetIndexDiagnostics.Count > 0)
+        {
+            completed(false, diagnostics);
+            yield break;
+        }
+
+        var expanded = new BveStructureLoadCatalog();
+        foreach (KeyValuePair<int, BveFreeObjDeclaration> pair
+            in FreeObjCatalog.Declarations)
+        {
+            BveFreeObjDeclaration item = pair.Value;
+            if (item == null) continue;
+            expanded.Declarations[pair.Key] = new BveStructureLoadDeclaration
+            {
+                Index = item.Index, ModelPath = item.ModelPath,
+                SourcePath = item.SourcePath, LineNumber = item.LineNumber
+            };
+        }
+        var placements = new List<BveStructurePlacement>();
+        if (FreeObjCatalog.Placements != null)
+        {
+            for (int i = 0; i < FreeObjCatalog.Placements.Count; i++)
+            {
+                BveFreeObjPlacement item = FreeObjCatalog.Placements[i];
+                if (item == null) continue;
+                placements.Add(new BveStructurePlacement
+                {
+                    StructureIndex = item.Index,
+                    RailIndex = item.RailIndex,
+                    X = item.X, Y = item.Y, Z = item.Z,
+                    TrackPosition = item.TrackPosition,
+                    SourcePath = item.SourcePath,
+                    LineNumber = item.LineNumber
+                });
+            }
+        }
+
+        if (freeObjStreaming != null)
+        {
+            freeObjStreaming.Shutdown();
+            UnityEngine.Object.Destroy(freeObjStreaming.gameObject);
+            freeObjStreaming = null;
+        }
+        var host = new GameObject("BVE FreeObj Streaming Host");
+        host.transform.SetParent(transform, false);
+        freeObjStreaming = host.AddComponent<BveSceneryStreamingController>();
+        freeObjStreaming.Initialize(
+            "FreeObj", scenarioTree, assetPaths, expanded, placements,
+            null, routeGeometries, transform);
+        yield return freeObjStreaming.LoadInitialWindow(
+            streamingInitialTrackPosition, progress,
+            delegate(bool value) { });
+
+        diagnostics.AddRange(freeObjStreaming.Diagnostics);
+        if (freeObjStreaming.SuppressedDiagnosticCount > 0)
+            diagnostics.Add("ほかFreeObj診断 " +
+                freeObjStreaming.SuppressedDiagnosticCount +
+                " 件を省略しました。");
+        diagnostics.Add("FreeObjは走行中ストリーミングで読み込みます: " +
+            freeObjStreaming.BuildStatusSummary());
+        FreeObjModels = freeObjStreaming.CreateTemplateSnapshot();
+        completed(freeObjStreaming.LoadedInstanceCount > 0 ||
+            freeObjStreaming.LoadedTemplateCount > 0, diagnostics);
+    }
+
+    /// <summary>
+    /// Render diagnostics for the driving HUD, refreshed at most twice a
+    /// second so the streaming status stays live without per-frame scans.
+    /// </summary>
+    public string BuildLiveDiagnosticsSummary()
+    {
+        long nowMs = liveDiagnosticsClock.ElapsedMilliseconds;
+        if (cachedLiveDiagnosticsSummary == null ||
+            nowMs - liveDiagnosticsCachedAtMs >= 500)
+        {
+            liveDiagnosticsCachedAtMs = nowMs;
+            cachedLiveDiagnosticsSummary = BuildRenderDiagnosticsSummary();
+        }
+        return cachedLiveDiagnosticsSummary;
+    }
+
+    /// <summary>
     /// Creates a clearly marked placeholder train and connects the selected
     /// scenario's motion/performance data to the live controller. This is a
     /// playable driving scaffold; it is not a substitute for the BVE vehicle model.
@@ -1884,8 +2152,21 @@ public sealed class BveWorldRuntime : MonoBehaviour
             for (int i = 0; i < loadResult.Diagnostics.Count; i++)
                 Debug.Log("[BVE58Android] " + loadResult.Diagnostics[i]);
 
+            // Scenery streams around the moving train from here on.
+            if (structureStreaming != null)
+                structureStreaming.SetTrainProvider(
+                    delegate { return controller.CurrentPose.TrackPosition; },
+                    delegate { return controller.MotionState.SpeedMps; },
+                    delegate { return controller.LastTravelDirection; });
+            if (freeObjStreaming != null)
+                freeObjStreaming.SetTrainProvider(
+                    delegate { return controller.CurrentPose.TrackPosition; },
+                    delegate { return controller.MotionState.SpeedMps; },
+                    delegate { return controller.LastTravelDirection; });
+
             input.Initialize(controller, loadResult.Panel2Config, scenarioTree,
                 renderSummary);
+            input.SetRenderDiagnosticsProvider(BuildLiveDiagnosticsSummary);
             input.SetPlaceholderTrainVisible(!loadResult.VehicleModelLoaded);
             BveDayNightLightingRuntime drivingClock =
                 BveDayNightLightingRuntime.Active;
@@ -2629,8 +2910,14 @@ public sealed class BveWorldRuntime : MonoBehaviour
         ReleasePlayerTrainResources();
 
         ClearSignalModels();
-        ReleaseModelResult(StructureModels);
-        ReleaseModelResult(FreeObjModels);
+        bool hadStreaming =
+            structureStreaming != null || freeObjStreaming != null;
+        ShutdownSceneryStreaming();
+        if (!hadStreaming)
+        {
+            ReleaseModelResult(StructureModels);
+            ReleaseModelResult(FreeObjModels);
+        }
         StructureModels = null;
         FreeObjModels = null;
         DestroyOwnedTrackResources(ownedTrackMeshes, ownedTrackMaterials);

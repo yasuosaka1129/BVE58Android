@@ -165,6 +165,18 @@ public static class BveStructureModelLoader
         }
     }
 
+    // Successful lazy (SAF) resolutions are cached per scenario tree. The
+    // same texture reference is otherwise resolved several times per model
+    // (preload collection, transparency pass, material construction), and
+    // each SAF FileExists call crosses JNI and rebuilds Java objects even
+    // when the directory listing itself is cached. Misses are not cached so
+    // a file that appears later can still be found.
+    private static IBveScenarioTree resolutionCacheTree;
+    private static readonly Dictionary<string, BveAssetReferenceResult>
+        resolutionCache =
+            new Dictionary<string, BveAssetReferenceResult>(
+                StringComparer.OrdinalIgnoreCase);
+
     private static BveAssetReferenceResult ResolveAssetReference(
         string sourcePath,
         string assetPath,
@@ -176,11 +188,161 @@ public static class BveStructureModelLoader
         {
             IBveScenarioSelectiveTree selectiveTree =
                 scenarioTree as IBveScenarioSelectiveTree;
-            return BveAssetReferenceResolver.Resolve(
-                sourcePath, assetPath, selectiveTree);
+            if (!object.ReferenceEquals(resolutionCacheTree, scenarioTree))
+            {
+                resolutionCacheTree = scenarioTree;
+                resolutionCache.Clear();
+            }
+            string cacheKey = (sourcePath ?? string.Empty) + "\n" +
+                (assetPath ?? string.Empty);
+            BveAssetReferenceResult cached;
+            if (resolutionCache.TryGetValue(cacheKey, out cached))
+                return cached;
+            BveAssetReferenceResult resolved =
+                BveAssetReferenceResolver.Resolve(
+                    sourcePath, assetPath, selectiveTree);
+            if (resolved != null && resolved.Exists)
+                resolutionCache[cacheKey] = resolved;
+            return resolved;
         }
         return BveAssetReferenceResolver.Resolve(
             sourcePath, assetPath, availablePaths);
+    }
+
+    /// <summary>
+    /// Expands Structure List references into concrete declarations without
+    /// loading any model. Streaming scenery uses this to know every
+    /// declaration/key up front while importing models only for the distance
+    /// chunks that are actually near the train.
+    /// </summary>
+    public static BveStructureLoadCatalog ExpandCatalog(
+        BveStructureLoadCatalog sourceCatalog,
+        IBveScenarioTree scenarioTree,
+        ISet<string> indexedPaths,
+        List<string> diagnostics)
+    {
+        if (diagnostics == null) diagnostics = new List<string>();
+        var expanded = new BveStructureLoadCatalog();
+        if (sourceCatalog == null || scenarioTree == null)
+        {
+            diagnostics.Add(sourceCatalog == null
+                ? "Structure.Load カタログがありません。"
+                : "Scenarios フォルダーが接続されていません。");
+            return expanded;
+        }
+
+        bool resolveAssetsLazily =
+            indexedPaths == null && scenarioTree is IBveScenarioSelectiveTree;
+        HashSet<string> availablePaths;
+        HashSet<string> indexedHashSet = indexedPaths as HashSet<string>;
+        if (indexedHashSet != null &&
+            indexedHashSet.Comparer.Equals(StringComparer.OrdinalIgnoreCase))
+            availablePaths = indexedHashSet;
+        else if (indexedPaths != null)
+            availablePaths = new HashSet<string>(
+                indexedPaths, StringComparer.OrdinalIgnoreCase);
+        else if (resolveAssetsLazily)
+            availablePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        else
+            availablePaths = BuildAssetPathIndex(scenarioTree, diagnostics);
+
+        foreach (KeyValuePair<int, BveStructureLoadDeclaration> pair
+            in sourceCatalog.Declarations)
+        {
+            BveStructureLoadDeclaration item = pair.Value;
+            expanded.Declarations[pair.Key] = item == null ? null :
+                new BveStructureLoadDeclaration
+                {
+                    Index = item.Index, ModelPath = item.ModelPath,
+                    SourcePath = item.SourcePath, LineNumber = item.LineNumber,
+                    TrackPosition = item.TrackPosition
+                };
+        }
+        foreach (KeyValuePair<string, int> pair in sourceCatalog.KeyToIndex)
+            expanded.KeyToIndex[pair.Key] = pair.Value;
+        diagnostics.AddRange(sourceCatalog.Diagnostics);
+
+        if (sourceCatalog.StructureLists != null)
+        {
+            for (int listIndex = 0;
+                listIndex < sourceCatalog.StructureLists.Count; listIndex++)
+            {
+                BveStructureListReference listReference =
+                    sourceCatalog.StructureLists[listIndex];
+                if (listReference == null) continue;
+                BveAssetReferenceResult listAsset = ResolveAssetReference(
+                    listReference.SourcePath, listReference.ListPath,
+                    availablePaths, scenarioTree, resolveAssetsLazily);
+                if (listAsset == null || !listAsset.Exists)
+                {
+                    diagnostics.Add("Structure List を見つけられません: " +
+                        listReference.ListPath);
+                    continue;
+                }
+                try
+                {
+                    IBveScenarioFileSizeProvider sizeProvider =
+                        scenarioTree as IBveScenarioFileSizeProvider;
+                    long size;
+                    if (sizeProvider != null &&
+                        sizeProvider.TryGetFileSize(
+                            listAsset.ResolvedPath, out size) &&
+                        (size <= 0 || size > MaxStructureListFileBytes))
+                    {
+                        diagnostics.Add(
+                            "Structure List のサイズが対応範囲外です（1 byte～16 MB）: " +
+                            listAsset.ResolvedPath);
+                        continue;
+                    }
+                    byte[] bytes =
+                        scenarioTree.ReadAllBytes(listAsset.ResolvedPath);
+                    if (bytes == null || bytes.Length == 0 ||
+                        bytes.Length > MaxStructureListFileBytes)
+                    {
+                        diagnostics.Add(
+                            "Structure List のサイズが対応範囲外です（1 byte～16 MB）: " +
+                            listAsset.ResolvedPath);
+                        continue;
+                    }
+                    string text =
+                        BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
+                    BveStructureListDocument document =
+                        BveStructureListParser.Parse(
+                            listAsset.ResolvedPath, text);
+                    diagnostics.AddRange(document.Diagnostics);
+                    foreach (KeyValuePair<string, BveStructureListEntry> entryPair
+                        in document.Entries)
+                    {
+                        BveStructureListEntry entry = entryPair.Value;
+                        if (entry == null) continue;
+                        if (expanded.KeyToIndex.ContainsKey(entry.Key))
+                        {
+                            diagnostics.Add(
+                                "Structure List の key が複数のリストで重複しています: " +
+                                entry.Key);
+                            continue;
+                        }
+                        int index = entry.Index;
+                        while (expanded.Declarations.ContainsKey(index))
+                            index++;
+                        expanded.KeyToIndex.Add(entry.Key, index);
+                        expanded.Declarations[index] =
+                            new BveStructureLoadDeclaration
+                            {
+                                Index = index, ModelPath = entry.ModelPath,
+                                SourcePath = listAsset.ResolvedPath,
+                                LineNumber = entry.LineNumber
+                            };
+                    }
+                }
+                catch (Exception ex)
+                {
+                    diagnostics.Add("Structure List の読み込みに失敗しました: " +
+                        listAsset.ResolvedPath + " (" + ex.Message + ")");
+                }
+            }
+        }
+        return expanded;
     }
 
     public static HashSet<string> BuildAssetPathIndex(
@@ -1085,94 +1247,9 @@ public static class BveStructureModelLoader
 
         // Build a private expanded snapshot. The caller's parsed route catalog
         // remains unchanged and can safely be reused for retries.
-        var expanded = new BveStructureLoadCatalog();
-        foreach (KeyValuePair<int, BveStructureLoadDeclaration> pair
-            in sourceCatalog.Declarations)
-        {
-            BveStructureLoadDeclaration item = pair.Value;
-            expanded.Declarations[pair.Key] = item == null ? null :
-                new BveStructureLoadDeclaration
-                {
-                    Index = item.Index, ModelPath = item.ModelPath,
-                    SourcePath = item.SourcePath, LineNumber = item.LineNumber,
-                    TrackPosition = item.TrackPosition
-                };
-        }
-        foreach (KeyValuePair<string, int> pair in sourceCatalog.KeyToIndex)
-            expanded.KeyToIndex[pair.Key] = pair.Value;
-        result.Diagnostics.AddRange(sourceCatalog.Diagnostics);
-
-        if (sourceCatalog.StructureLists != null)
-        {
-            for (int listIndex = 0; listIndex < sourceCatalog.StructureLists.Count; listIndex++)
-            {
-                BveStructureListReference listReference = sourceCatalog.StructureLists[listIndex];
-                if (listReference == null) continue;
-                BveAssetReferenceResult listAsset = ResolveAssetReference(
-                    listReference.SourcePath, listReference.ListPath,
-                    availablePaths, scenarioTree, resolveAssetsLazily);
-                if (listAsset == null || !listAsset.Exists)
-                {
-                    result.Diagnostics.Add("Structure List を見つけられません: " +
-                        listReference.ListPath);
-                    continue;
-                }
-                try
-                {
-                    IBveScenarioFileSizeProvider sizeProvider =
-                        scenarioTree as IBveScenarioFileSizeProvider;
-                    long size;
-                    if (sizeProvider != null &&
-                        sizeProvider.TryGetFileSize(listAsset.ResolvedPath, out size) &&
-                        (size <= 0 || size > MaxStructureListFileBytes))
-                    {
-                        result.Diagnostics.Add("Structure List のサイズが対応範囲外です（1 byte～16 MB）: " +
-                            listAsset.ResolvedPath);
-                        continue;
-                    }
-                    byte[] bytes = scenarioTree.ReadAllBytes(listAsset.ResolvedPath);
-                    if (bytes == null || bytes.Length == 0 ||
-                        bytes.Length > MaxStructureListFileBytes)
-                    {
-                        result.Diagnostics.Add("Structure List のサイズが対応範囲外です（1 byte～16 MB）: " +
-                            listAsset.ResolvedPath);
-                        continue;
-                    }
-                    string text = BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
-                    BveStructureListDocument document =
-                        BveStructureListParser.Parse(listAsset.ResolvedPath, text);
-                    result.Diagnostics.AddRange(document.Diagnostics);
-                    foreach (KeyValuePair<string, BveStructureListEntry> entryPair
-                        in document.Entries)
-                    {
-                        BveStructureListEntry entry = entryPair.Value;
-                        if (entry == null) continue;
-                        if (expanded.KeyToIndex.ContainsKey(entry.Key))
-                        {
-                            result.Diagnostics.Add("Structure List の key が複数のリストで重複しています: " +
-                                entry.Key);
-                            continue;
-                        }
-                        int index = entry.Index;
-                        while (expanded.Declarations.ContainsKey(index))
-                            index++;
-                        expanded.KeyToIndex.Add(entry.Key, index);
-                        expanded.Declarations[index] = new BveStructureLoadDeclaration
-                        {
-                            Index = index, ModelPath = entry.ModelPath,
-                            SourcePath = listAsset.ResolvedPath,
-                            LineNumber = entry.LineNumber
-                        };
-                    }
-                }
-                catch (Exception ex)
-                {
-                    result.Diagnostics.Add("Structure List の読み込みに失敗しました: " +
-                        listAsset.ResolvedPath + " (" + ex.Message + ")");
-                }
-            }
-        }
-
+        BveStructureLoadCatalog expanded = ExpandCatalog(
+            sourceCatalog, scenarioTree,
+            resolveAssetsLazily ? null : availablePaths, result.Diagnostics);
         foreach (KeyValuePair<string, int> pair in expanded.KeyToIndex)
             result.StructureKeyToIndex[pair.Key] = pair.Value;
 

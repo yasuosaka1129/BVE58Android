@@ -21,6 +21,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private int direction = 1;
     private string lastDiagnostic = string.Empty;
     private string renderDiagnosticsSummary = string.Empty;
+    private Func<string> renderDiagnosticsProvider;
+    private int renderDiagnosticsFrameCounter;
     private bool cabView = true;
     private bool placeholderTrainVisible = true;
     private Renderer placeholderTrainRenderer;
@@ -184,6 +186,16 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Supplies live render/streaming diagnostics for the HUD. The summary
+    /// is refreshed periodically instead of staying at its launch-time value.
+    /// </summary>
+    public void SetRenderDiagnosticsProvider(Func<string> provider)
+    {
+        renderDiagnosticsProvider = provider;
+        renderDiagnosticsFrameCounter = 0;
     }
 
     public void Initialize(BveVehicleRuntimeController vehicleController,
@@ -1606,6 +1618,14 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (toolkitPauseLabel != null)
             toolkitPauseLabel.style.display = simulationPaused
                 ? DisplayStyle.Flex : DisplayStyle.None;
+        if (renderDiagnosticsProvider != null &&
+            ++renderDiagnosticsFrameCounter >= 30)
+        {
+            renderDiagnosticsFrameCounter = 0;
+            string liveSummary = renderDiagnosticsProvider();
+            if (!string.IsNullOrEmpty(liveSummary))
+                renderDiagnosticsSummary = liveSummary;
+        }
         if (toolkitStatusLabel != null)
         {
             string atsStatus = controller.AtsRuntime != null

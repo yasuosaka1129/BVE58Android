@@ -762,6 +762,143 @@ public static class BveStructurePlacementSceneBuilder
         }
     }
 
+    /// <summary>
+    /// Builds one distance chunk of placements for streaming scenery. Unlike
+    /// BuildIncrementally this never reparents or deactivates the source
+    /// templates: they stay in the caller's template cache so later chunks
+    /// can clone them again after this chunk is evicted. The returned result
+    /// owns only the chunk root and any PutBetween meshes generated for it.
+    /// Diagnostics are capped because a chunk can contain thousands of
+    /// placements failing for the same reason.
+    /// </summary>
+    public static System.Collections.IEnumerator BuildChunkIncrementally(
+        BveStructureModelLoadResult source,
+        System.Collections.Generic.IList<BveStructurePlacement> placements,
+        System.Collections.Generic.Dictionary<string, int> trackKeyToRailIndex,
+        System.Collections.Generic.IList<BveTrackRailGeometry> railGeometries,
+        BveDistanceLodController sharedLodManager,
+        System.Collections.Generic.Dictionary<GameObject, MeshFilter[]> sharedTemplateFilters,
+        System.Collections.Generic.Dictionary<GameObject, Renderer[]> sharedTemplateRenderers,
+        System.Action<int, int> progress,
+        System.Action<BveStructureModelLoadResult> completed)
+    {
+        if (progress == null) progress = delegate { };
+        if (completed == null) completed = delegate { };
+        var result = new BveStructureModelLoadResult();
+        if (source == null || source.Models == null)
+        {
+            result.Diagnostics.Add("配置元のStructureモデルがありません。");
+            completed(result);
+            yield break;
+        }
+
+        var catalog = new BveStructurePlacementCatalog();
+        if (placements != null)
+            catalog.Placements.AddRange(placements);
+        if (trackKeyToRailIndex != null)
+        {
+            foreach (System.Collections.Generic.KeyValuePair<string, int> pair
+                in trackKeyToRailIndex)
+                catalog.TrackKeyToRailIndex[pair.Key] = pair.Value;
+        }
+        foreach (System.Collections.Generic.KeyValuePair<string, int> pair
+            in source.StructureKeyToIndex)
+            result.StructureKeyToIndex[pair.Key] = pair.Value;
+
+        GameObject root = new GameObject("BVE Scenery Chunk");
+        var generatedMeshes = new System.Collections.Generic.List<Mesh>();
+        var ownedMeshSet = new System.Collections.Generic.HashSet<Mesh>();
+        bool ownershipTransferred = false;
+        const int MaxChunkDiagnostics = 100;
+        int suppressedDiagnostics = 0;
+        try
+        {
+            var railGeometryByIndex =
+                new System.Collections.Generic.Dictionary<int, BveTrackRailGeometry>();
+            if (railGeometries != null)
+            {
+                for (int i = 0; i < railGeometries.Count; i++)
+                {
+                    BveTrackRailGeometry geometry = railGeometries[i];
+                    if (geometry == null ||
+                        railGeometryByIndex.ContainsKey(geometry.RailIndex))
+                        continue;
+                    railGeometryByIndex.Add(geometry.RailIndex, geometry);
+                }
+            }
+
+            int total = catalog.Placements.Count;
+            result.TotalPlacementCommandCount = total;
+            const int batchSize = 32;
+            int batchCount = Math.Max(1, (total + batchSize - 1) / batchSize);
+            for (int batchIndex = 0; batchIndex < batchCount; batchIndex++)
+            {
+                int first = batchIndex * batchSize;
+                int end = Math.Min(total, first + batchSize);
+                BveStructureModelLoadResult part = BuildInternal(
+                    source, catalog, railGeometries,
+                    railGeometryByIndex,
+                    sharedTemplateFilters,
+                    sharedTemplateRenderers,
+                    first, end,
+                    false,
+                    sharedLodManager,
+                    true);
+                if (part != null)
+                {
+                    if (part.Diagnostics != null)
+                    {
+                        for (int i = 0; i < part.Diagnostics.Count; i++)
+                        {
+                            if (result.Diagnostics.Count < MaxChunkDiagnostics)
+                                result.Diagnostics.Add(part.Diagnostics[i]);
+                            else
+                                suppressedDiagnostics++;
+                        }
+                    }
+                    if (part.Root != null)
+                        part.Root.transform.SetParent(root.transform, false);
+                    if (part.Meshes != null)
+                    {
+                        for (int i = 0; i < part.Meshes.Count; i++)
+                        {
+                            Mesh mesh = part.Meshes[i];
+                            if (mesh != null && ownedMeshSet.Add(mesh))
+                            {
+                                result.Meshes.Add(mesh);
+                                generatedMeshes.Add(mesh);
+                            }
+                        }
+                    }
+                    result.CreatedMeshInstanceCount +=
+                        part.CreatedMeshInstanceCount;
+                }
+                progress(end, total);
+                yield return null;
+            }
+
+            if (suppressedDiagnostics > 0)
+                result.Diagnostics.Add("ほか配置診断 " +
+                    suppressedDiagnostics + " 件を省略しました。");
+            result.Root = root;
+            result.IsValid = true;
+            ownershipTransferred = true;
+            completed(result);
+        }
+        finally
+        {
+            if (!ownershipTransferred)
+            {
+                if (root != null)
+                    UnityEngine.Object.Destroy(root);
+                for (int i = 0; i < generatedMeshes.Count; i++)
+                    if (generatedMeshes[i] != null)
+                        UnityEngine.Object.Destroy(generatedMeshes[i]);
+                generatedMeshes.Clear();
+            }
+        }
+    }
+
     public static BveStructureModelLoadResult BuildFreeObj(
         BveStructureModelLoadResult source,
         BveFreeObjCatalog freeObjects,
@@ -828,7 +965,8 @@ public static class BveStructurePlacementSceneBuilder
         int firstPlacementIndex,
         int endPlacementIndex,
         bool prepareTemplates,
-        BveDistanceLodController sharedLodManager)
+        BveDistanceLodController sharedLodManager,
+        bool suppressSummaryDiagnostics = false)
     {
         var result = new BveStructureModelLoadResult();
         if (source == null || !source.IsValid || source.Models == null)
@@ -1247,11 +1385,13 @@ public static class BveStructurePlacementSceneBuilder
                 }
             }
 
-            if (result.TotalPlacementCommandCount > 0)
+            if (!suppressSummaryDiagnostics &&
+                result.TotalPlacementCommandCount > 0)
                 result.Diagnostics.Add("ストラクチャ配置結果: " +
                     result.CreatedMeshInstanceCount + " Mesh instances / " +
                     result.TotalPlacementCommandCount + " placement commands。");
-            if (result.TotalPlacementCommandCount > 0 &&
+            if (!suppressSummaryDiagnostics &&
+                result.TotalPlacementCommandCount > 0 &&
                 result.CreatedMeshInstanceCount == 0)
                 result.Diagnostics.Add("警告: ストラクチャ配置コマンド " +
                     result.TotalPlacementCommandCount +

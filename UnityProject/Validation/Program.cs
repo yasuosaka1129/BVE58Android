@@ -56,6 +56,7 @@ internal static class Program
             TestWorldRuntimeRoutePipeline();
             TestRouteIncludeExpansion();
             TestScenarioToWorldLaunch();
+            TestSceneryStreaming();
             TestScenarioScanSkipsOversizedText();
             TestScenarioSessionWorkflow();
             TestManualVehicleCatalogSelection();
@@ -6719,37 +6720,229 @@ internal static class Program
             world.BackgroundSceneController.ActiveStructureKey == "Rail" &&
             world.BackgroundSceneController.HasActiveBackground,
             "scenario launch did not load and activate the Structure List background model");
-        Assert(world.StructureModels != null && world.StructureModels.IsValid &&
-            world.StructureModels.Root != null &&
-            world.StructureModels.Models.ContainsKey(7) &&
-            world.StructureModels.Models[7].Count == 1,
-            "scenario launch did not automatically load and place Structure.Load .x scenery");
-        UnityEngine.GameObject placedStructure = world.StructureModels.Models[7][0];
-        Assert(Math.Abs(placedStructure.transform.position.z) < 1e-6,
-            "scenario-launched Structure.Put model was not placed at its declared track position");
+        // Scenery now streams in distance chunks: the snapshot exposes
+        // templates for signal/background use, and placed instances live
+        // under the loaded chunk roots near the start position.
+        Assert(world.StructureStreaming != null &&
+            world.StructureStreaming.LoadedChunkCount > 0 &&
+            world.StructureStreaming.LoadedInstanceCount > 0 &&
+            world.StructureModels != null && world.StructureModels.IsValid &&
+            world.StructureModels.Templates.ContainsKey(7),
+            "scenario launch did not stream Structure.Load .x scenery near the start: " +
+            string.Join(" | ", opened.Diagnostics));
+        List<UnityEngine.GameObject> placedObjects =
+            CollectChunkObjects(world.StructureStreaming);
+        List<UnityEngine.GameObject> placedStructure =
+            placedObjects.FindAll(
+                t => t.name != null && t.name.StartsWith("Structure 7 @"));
+        Assert(placedStructure.Count == 1 &&
+            Math.Abs(placedStructure[0].transform.position.z) < 1e-6,
+            "scenario-launched Structure.Put model was not placed at its declared track position: count=" +
+            placedStructure.Count + " names=" +
+            string.Join(",", placedObjects.ConvertAll(
+                t => t.name + "@" + t.transform.position.z)) + " diag=" +
+            string.Join(" | ", opened.Diagnostics));
 
-        Assert(world.StructureModels.StructureKeyToIndex.ContainsKey("Rail") &&
-            world.StructureModels.Models.ContainsKey(
-                world.StructureModels.StructureKeyToIndex["Rail"]) &&
-            world.StructureModels.Models[
-                world.StructureModels.StructureKeyToIndex["Rail"]].Count == 4,
-            "BVE 5.8 Structure List .x rail was not loaded and placed by named Put and Repeater commands");
+        int railIndex = world.StructureModels.StructureKeyToIndex["Rail"];
         List<UnityEngine.GameObject> placedRailObjects =
-            world.StructureModels.Models[
-                world.StructureModels.StructureKeyToIndex["Rail"]];
-        Assert(Math.Abs(placedRailObjects[0].transform.position.z) < 1e-5 &&
+            placedObjects.FindAll(
+                t => t.name != null &&
+                    t.name.StartsWith("Structure " + railIndex + " @"));
+        placedRailObjects.Sort(
+            (a, b) => a.transform.position.z.CompareTo(
+                b.transform.position.z));
+        Assert(world.StructureModels.Templates.ContainsKey(railIndex) &&
+            placedRailObjects.Count == 4 &&
+            Math.Abs(placedRailObjects[0].transform.position.z) < 1e-5 &&
             Math.Abs(placedRailObjects[1].transform.position.z) < 1e-5 &&
             Math.Abs(placedRailObjects[2].transform.position.z - 50.0f) < 1e-5 &&
             Math.Abs(placedRailObjects[3].transform.position.z - 100.0f) < 1e-5,
             "BVE named rail Put and Repeater instances did not follow their declared route positions");
-        Assert(world.FreeObjModels != null && world.FreeObjModels.IsValid &&
-            world.FreeObjModels.Root != null &&
-            world.FreeObjModels.Models.ContainsKey(3) &&
-            world.FreeObjModels.Models[3].Count == 1,
-            "scenario launch did not automatically load and place Structure.FreeObj scenery");
-        UnityEngine.GameObject placedFreeObj = world.FreeObjModels.Models[3][0];
-        Assert(Math.Abs(placedFreeObj.transform.position.z - 35.0) < 1e-4,
+        Assert(world.FreeObjStreaming != null &&
+            world.FreeObjStreaming.LoadedInstanceCount > 0 &&
+            world.FreeObjModels != null && world.FreeObjModels.IsValid &&
+            world.FreeObjModels.Templates.ContainsKey(3),
+            "scenario launch did not stream Structure.FreeObj scenery");
+        List<UnityEngine.GameObject> placedFreeObj =
+            CollectChunkObjects(world.FreeObjStreaming).FindAll(
+                t => t.name != null && t.name.StartsWith("Structure 3 @"));
+        Assert(placedFreeObj.Count == 1 &&
+            Math.Abs(placedFreeObj[0].transform.position.z - 35.0) < 1e-4,
             "scenario-launched FreeObj was not positioned using track distance and longitudinal offset");
+    }
+
+    private static List<UnityEngine.GameObject> CollectChunkObjects(
+        BveSceneryStreamingController streaming)
+    {
+        var objects = new List<UnityEngine.GameObject>();
+        if (streaming == null) return objects;
+        var roots = new HashSet<UnityEngine.Transform>();
+        foreach (UnityEngine.GameObject root in
+            streaming.GetLoadedChunkRoots())
+            roots.Add(root.transform);
+        foreach (UnityEngine.GameObject candidate in
+            UnityEngine.GameObject.CreatedInstances)
+        {
+            if (candidate == null || candidate.IsDestroyed) continue;
+            UnityEngine.Transform current = candidate.transform;
+            while (current != null)
+            {
+                if (roots.Contains(current))
+                {
+                    objects.Add(candidate);
+                    break;
+                }
+                current = current.parent;
+            }
+        }
+        return objects;
+    }
+
+
+    private static void RunCoroutineSynchronously(
+        System.Collections.IEnumerator operation)
+    {
+        var stack = new Stack<System.Collections.IEnumerator>();
+        stack.Push(operation);
+        int guard = 0;
+        while (stack.Count > 0)
+        {
+            Assert(++guard < 1000000, "coroutine did not terminate");
+            System.Collections.IEnumerator current = stack.Peek();
+            if (!current.MoveNext())
+            {
+                stack.Pop();
+                IDisposable disposable = current as IDisposable;
+                if (disposable != null) disposable.Dispose();
+                continue;
+            }
+            System.Collections.IEnumerator nested =
+                current.Current as System.Collections.IEnumerator;
+            if (nested != null)
+                stack.Push(nested);
+        }
+    }
+
+    private static void TestSceneryStreaming()
+    {
+        // Chunk planner math: window follows draw distance, speed and
+        // direction; the evict window is strictly wider (hysteresis).
+        Assert(BveSceneryChunkPlanner.ChunkIndexFor(0.0) == 0 &&
+            BveSceneryChunkPlanner.ChunkIndexFor(249.9) == 0 &&
+            BveSceneryChunkPlanner.ChunkIndexFor(250.0) == 1 &&
+            BveSceneryChunkPlanner.ChunkIndexFor(-1.0) == -1,
+            "scenery chunk index mapping is wrong");
+        double min, max;
+        BveSceneryChunkPlanner.ComputeLoadWindow(
+            10000.0, 1500.0, 0.0, 1, out min, out max);
+        Assert(Math.Abs(max - 12250.0) < 1e-9 &&
+            Math.Abs(min - 9250.0) < 1e-9,
+            "streaming load window does not cover draw distance plus margin");
+        double fastMin, fastMax;
+        BveSceneryChunkPlanner.ComputeLoadWindow(
+            10000.0, 1500.0, 30.0, 1, out fastMin, out fastMax);
+        Assert(fastMax > max, "speed lookahead did not extend the window");
+        double reverseMin, reverseMax;
+        BveSceneryChunkPlanner.ComputeLoadWindow(
+            10000.0, 1500.0, 0.0, -1, out reverseMin, out reverseMax);
+        Assert(reverseMin < min && reverseMax < max,
+            "reverse direction did not flip the streaming window");
+        double evictMin, evictMax;
+        BveSceneryChunkPlanner.ComputeEvictWindow(
+            10000.0, 1500.0, 0.0, 1, out evictMin, out evictMax);
+        Assert(evictMin < min && evictMax > max,
+            "evict window is not wider than the load window");
+
+        // Integration: placements spread over 30 km must not all load at
+        // start; chunks load as the train approaches, evict behind it, and
+        // rebuild when revisited.
+        BveDistanceLodController.SetDrawDistanceMeters(1500f);
+        try
+        {
+            BveRouteDocument route = BveRouteTextParser.Parse(
+                "Sample/route.map",
+                "BveTs Map 2.02:utf-8\n" +
+                "0; .Structure.Load(7, \"Structures/Platform.x\")\n" +
+                "0; .Rail(0).Curve(0)\n" +
+                "0; .Structure(7).Put(0, 0, 0)\n" +
+                "5000; .Structure(7).Put(0, 0, 0)\n" +
+                "20000; .Structure(7).Put(0, 0, 0)\n" +
+                "30000; .Curve(0)\n");
+            var tree = new InMemoryScenarioTree();
+            tree.Add("Sample/Structures/Platform.x",
+                "xof 0303txt 0032\n" +
+                "Mesh Platform {\n" +
+                "4; 0;0;0;, 1;0;0;, 1;1;0;, 0;1;0;;\n" +
+                "1; 4; 0,1,2,3;;\n" +
+                " MeshNormals { 4; 0;0;1;, 0;0;1;, 0;0;1;, 0;0;1;; " +
+                "1; 4; 0,1,2,3;; }\n" +
+                " MeshTextureCoords { 4; 0;0;, 1;0;, 1;1;, 0;1;; }\n" +
+                " MeshMaterialList { 1; 1; 0;; " +
+                "Material PlatformMat { 1;1;1;1;; 16; 0;0;0;; 0;0;0;; } }\n" +
+                "}\n");
+
+            var world = new BveWorldRuntime();
+            List<string> diagnostics;
+            Assert(world.LoadRoute(route, out diagnostics),
+                "streaming test route did not load: " +
+                string.Join(" | ", diagnostics));
+            bool started = false;
+            List<string> streamDiagnostics = null;
+            RunCoroutineSynchronously(
+                world.BeginStructureStreamingIncrementally(
+                    tree, 0.0, null,
+                    delegate(int done, int total) { },
+                    delegate(bool success, List<string> messages)
+                    {
+                        started = success;
+                        streamDiagnostics = messages;
+                    }));
+            BveSceneryStreamingController streaming =
+                world.StructureStreaming;
+            Assert(started && streaming != null &&
+                streaming.TotalPlacementCount == 3 &&
+                streaming.TotalChunkCount == 3 &&
+                streaming.LoadedChunkCount == 1 &&
+                streaming.LoadedInstanceCount == 1,
+                "initial streaming window loaded more than the start area: " +
+                (streaming == null ? "no controller"
+                    : streaming.BuildStatusSummary()) + " / " +
+                string.Join(" | ", streamDiagnostics ?? new List<string>()));
+
+            // Moving to 5000 m streams that chunk in and evicts the start
+            // chunk behind the train, so counts stay at one loaded chunk.
+            for (int i = 0; i < 50; i++)
+                streaming.Tick(5000.0, 25.0, 1, 1000.0);
+            Assert(streaming.LoadedChunkCount == 1 &&
+                streaming.LoadedInstanceCount == 1 &&
+                streaming.GetLoadedChunkRoots().Count == 1 &&
+                streaming.GetLoadedChunkRoots()[0].name.Contains("(5000m)") &&
+                streaming.LoadedAheadMeters > 0.0,
+                "chunk ahead of the train did not stream in: " +
+                streaming.BuildStatusSummary());
+
+            for (int i = 0; i < 50; i++)
+                streaming.Tick(20000.0, 25.0, 1, 1000.0);
+            Assert(streaming.LoadedInstanceCount == 1 &&
+                streaming.LoadedChunkCount == 1 &&
+                streaming.GetLoadedChunkRoots()[0].name.Contains("(20000m)"),
+                "far-behind chunks were not evicted: " +
+                streaming.BuildStatusSummary());
+
+            for (int i = 0; i < 50; i++)
+                streaming.Tick(0.0, 0.0, 1, 1000.0);
+            Assert(streaming.LoadedInstanceCount == 1 &&
+                streaming.LoadedTemplateCount >= 1 &&
+                streaming.GetLoadedChunkRoots()[0].name.Contains("(0m)"),
+                "revisited chunk did not rebuild: " +
+                streaming.BuildStatusSummary());
+            Assert(streaming.BuildStatusSummary().Contains("チャンク"),
+                "streaming status summary is missing chunk counts");
+        }
+        finally
+        {
+            BveDistanceLodController.SetDrawDistanceMeters(float.NaN);
+        }
     }
 
     private sealed class SizedInMemoryScenarioTree : IBveScenarioSelectiveTree, IBveScenarioFileSizeProvider

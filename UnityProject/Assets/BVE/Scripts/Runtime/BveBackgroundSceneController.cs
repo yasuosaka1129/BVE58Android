@@ -109,6 +109,9 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
                     }
 
                     GameObject instance = UnityEngine.Object.Instantiate(template);
+                    // Templates are kept inactive in the streaming cache;
+                    // the clone must be active for the group toggle to show it.
+                    instance.SetActive(true);
                     instance.name = "Background " + change.StructureKey +
                         " Mesh " + templateIndex;
                     instance.transform.SetParent(group.transform, false);

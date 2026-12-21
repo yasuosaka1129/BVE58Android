@@ -355,18 +355,67 @@ public static class BveScenarioWorldLauncher
         progress("ストラクチャを配置", 72f);
         yield return null;
 
-        // Route loading and scenery loading share the same attached Scenarios
-        // tree. Both model families are loaded only after route geometry is
-        // available, because placement needs the interpreted rail alignments.
+        // Scenery streams in distance chunks around the train. Only the
+        // window around the first station (plus pinned signal/background
+        // templates) is imported before driving starts; importing the whole
+        // route up front took tens of minutes on large routes.
         if (world.StructureCatalog != null &&
             ((world.StructureCatalog.Declarations != null &&
               world.StructureCatalog.Declarations.Count > 0) ||
              (world.StructureCatalog.StructureLists != null &&
               world.StructureCatalog.StructureLists.Count > 0)))
         {
+            var pinnedKeys = new System.Collections.Generic.HashSet<string>(
+                System.StringComparer.OrdinalIgnoreCase);
+            if (result.BackgroundChanges != null &&
+                result.BackgroundChanges.Changes != null)
+            {
+                for (int i = 0; i < result.BackgroundChanges.Changes.Count; i++)
+                {
+                    BveBackgroundChange change =
+                        result.BackgroundChanges.Changes[i];
+                    if (change != null &&
+                        !string.IsNullOrWhiteSpace(change.StructureKey))
+                        pinnedKeys.Add(change.StructureKey.Trim());
+                }
+            }
+            if (result.SignalAspects != null &&
+                result.SignalAspects.Lists != null)
+            {
+                for (int i = 0; i < result.SignalAspects.Lists.Count; i++)
+                {
+                    BveSignalAspectListDocument list =
+                        result.SignalAspects.Lists[i];
+                    if (list == null || list.ByKey == null) continue;
+                    foreach (System.Collections.Generic.KeyValuePair<
+                        string, BveSignalAspectEntry> pair in list.ByKey)
+                    {
+                        BveSignalAspectEntry entry = pair.Value;
+                        if (entry == null) continue;
+                        if (entry.StructureKeys != null)
+                            for (int k = 0; k < entry.StructureKeys.Count; k++)
+                                if (!string.IsNullOrWhiteSpace(
+                                    entry.StructureKeys[k]))
+                                    pinnedKeys.Add(
+                                        entry.StructureKeys[k].Trim());
+                        if (entry.GlareStructureKeys != null)
+                            for (int k = 0;
+                                k < entry.GlareStructureKeys.Count; k++)
+                                if (!string.IsNullOrWhiteSpace(
+                                    entry.GlareStructureKeys[k]))
+                                    pinnedKeys.Add(
+                                        entry.GlareStructureKeys[k].Trim());
+                    }
+                }
+            }
+
+            double initialTrackPosition =
+                world.GetInitialTrackPosition(result.StationStops);
             bool structuresLoaded = false;
-            yield return world.LoadStructureModelsIncrementally(
+            yield return world.BeginStructureStreamingIncrementally(
                 scenarioTree,
+                initialTrackPosition,
+                pinnedKeys,
                 delegate(int done, int total)
                 {
                     if (total <= 0)
@@ -376,8 +425,8 @@ public static class BveScenarioWorldLauncher
                     }
                     float fraction = (float)done / total;
                     int percent = (int)(fraction * 100f);
-                    progress("ストラクチャ配置中 (" + percent + "%)",
-                        72f + fraction * 8f);
+                    progress("開始地点周辺のストラクチャ配置中 (" +
+                        percent + "%)", 72f + fraction * 8f);
                 },
                 delegate(bool success, List<string> structureDiagnostics)
                 {
@@ -459,7 +508,7 @@ public static class BveScenarioWorldLauncher
             world.FreeObjCatalog.Declarations.Count > 0)
         {
             bool freeObjLoaded = false;
-            yield return world.LoadFreeObjModelsIncrementally(
+            yield return world.BeginFreeObjStreamingIncrementally(
                 scenarioTree,
                 delegate(int done, int total)
                 {
@@ -470,7 +519,7 @@ public static class BveScenarioWorldLauncher
                     }
                     float fraction = (float)done / total;
                     int percent = (int)(fraction * 100f);
-                    progress("FreeObj配置中 (" + percent + "%)",
+                    progress("開始地点周辺のFreeObj配置中 (" + percent + "%)",
                         91f + fraction * 3f);
                 },
                 delegate(bool success, List<string> freeObjDiagnostics)
