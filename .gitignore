@@ -1,0 +1,8 @@
+# Unity generated directories. The Library cache restored in CI must not
+# make the working tree dirty, or GameCI refuses to build.
+UnityProject/Library/
+UnityProject/Temp/
+UnityProject/Obj/
+UnityProject/Builds/
+UnityProject/Logs/
+UnityProject/UserSettings/
