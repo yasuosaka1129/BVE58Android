@@ -23,6 +23,8 @@ public sealed class BveRouteLoadResult
 /// <summary>
 /// Connects the scenario launch plan to the route text parser through the
 /// platform-neutral Scenarios tree interface. No Unity APIs are required.
+/// Include targets are resolved case-insensitively, matching Windows
+/// authoring semantics of BVE route packs.
 /// </summary>
 public static class BveRouteLoader
 {
