@@ -967,12 +967,20 @@ public static class BveStructureModelLoader
                                                 textureReference.ResolvedPath, scenarioTree);
                                         sourceMaterial.TextureTransparencyKnown = true;
                                     }
+                                    if (sourceMaterial.TextureHasTransparency)
+                                    {
+                                        BveXUnityMaterialBuilder.ConfigureTransparentMaterial(
+                                            model.Materials[materialIndex], materialIndex,
+                                            result.Diagnostics);
+                                        // Re-bind after the shader swap.
+                                        BveXUnityMaterialBuilder.ApplyResolvedTexture(
+                                            model.Materials[materialIndex], preloadedTexture);
+                                    }
+                                    continue;
                                 }
-                                if (sourceMaterial.TextureHasTransparency)
-                                    BveXUnityMaterialBuilder.ConfigureTransparentMaterial(
-                                        model.Materials[materialIndex], materialIndex,
-                                        result.Diagnostics);
-                                continue;
+                                // Preload missed/failed: fall through to the
+                                // normal decode below instead of leaving a
+                                // white untextured material.
                             }
 
                             try
@@ -1050,9 +1058,13 @@ public static class BveStructureModelLoader
                                 BveXUnityMaterialBuilder.ApplyResolvedTexture(
                                     model.Materials[materialIndex], texture);
                                 if (sourceMaterial.TextureHasTransparency)
+                                {
                                     BveXUnityMaterialBuilder.ConfigureTransparentMaterial(
                                         model.Materials[materialIndex], materialIndex,
                                         result.Diagnostics);
+                                    BveXUnityMaterialBuilder.ApplyResolvedTexture(
+                                        model.Materials[materialIndex], texture);
+                                }
                             }
                             catch (Exception textureException)
                             {
@@ -1495,7 +1507,11 @@ public static class BveStructureModelLoader
                                 textureError = "テクスチャ読み込みに失敗しました: " +
                                     texturePath + " (" + textureException.Message + ")";
                             }
-                            sharedTextures[texturePath] = texture;
+                            // Never cache a failed (null) texture: a later
+                            // chunk must be able to retry instead of
+                            // inheriting a permanently white material.
+                            if (texture != null)
+                                sharedTextures[texturePath] = texture;
                             if (!string.IsNullOrEmpty(textureError))
                                 result.Diagnostics.Add(textureError);
                         }
