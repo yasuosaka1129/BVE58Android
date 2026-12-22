@@ -180,6 +180,31 @@ public static class BveRuntimeUiToolkit
         return button;
     }
 
+    /// <summary>
+    /// Large touch target for settings panels. The plain CreateButton is
+    /// sized for the HUD top bar; at reference resolution its 42-unit height
+    /// is far below a comfortable finger target on high-density phones.
+    /// </summary>
+    public static Button CreateSettingsButton(string text, Action onClick)
+    {
+        Button button = CreateButton(text, onClick);
+        button.style.minHeight = 76;
+        button.style.fontSize = 23;
+        button.style.marginLeft = 8;
+        button.style.marginRight = 8;
+        button.style.marginTop = 8;
+        button.style.marginBottom = 8;
+        button.style.paddingLeft = 20;
+        button.style.paddingRight = 20;
+        button.style.paddingTop = 14;
+        button.style.paddingBottom = 14;
+        button.style.borderTopLeftRadius = 10;
+        button.style.borderTopRightRadius = 10;
+        button.style.borderBottomLeftRadius = 10;
+        button.style.borderBottomRightRadius = 10;
+        return button;
+    }
+
     public static Label CreateLabel(string text, int fontSize = 16, bool bold = false)
     {
         var label = new Label(text ?? string.Empty);

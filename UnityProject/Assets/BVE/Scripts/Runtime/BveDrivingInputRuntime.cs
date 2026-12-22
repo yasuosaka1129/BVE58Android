@@ -387,7 +387,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             return;
         }
 
-        HandleSideSlideInput();
+#if UNITY_2021_3_OR_NEWER
+        if (!settingsVisible)
+#endif
+            HandleSideSlideInput();
         if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.UpArrow))
             ChangePower(1);
         if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.DownArrow))
@@ -459,16 +462,34 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (followCamera == null || controller == null ||
             controller.CurrentPose == null)
             return;
+        BveCabDisplaySettingsRuntime cabSettings =
+            BveCabDisplaySettingsRuntime.Active;
+        int shakePercent = cabSettings == null
+            ? BveCabDisplaySettingsRuntime.DefaultCameraShakePercent
+            : cabSettings.CameraShakePercent;
+        Vector3 shakeOffset;
+        float shakeRoll, shakePitch;
+        ComputeCameraShake(
+            controller.CurrentPose.TrackPosition,
+            controller.MotionState == null ? 0.0 : controller.MotionState.SpeedMps,
+            shakePercent, out shakeOffset, out shakeRoll, out shakePitch);
         if (cabView)
         {
-            followCamera.transform.localPosition = new Vector3(0f, 2.15f, 2.8f);
+            followCamera.transform.localPosition =
+                new Vector3(0f, 2.15f, 2.8f) + shakeOffset;
             followCamera.transform.LookAt(transform.position + transform.forward * 35f + new Vector3(0f, 2.0f, 0f));
         }
         else
         {
-            followCamera.transform.localPosition = new Vector3(0f, 8f, -17f);
+            followCamera.transform.localPosition =
+                new Vector3(0f, 8f, -17f) + shakeOffset * 0.3f;
             followCamera.transform.LookAt(transform.position + transform.forward * 10f + new Vector3(0f, 1.5f, 0f));
+            shakeRoll *= 0.3f;
+            shakePitch *= 0.3f;
         }
+        if (shakeRoll != 0f || shakePitch != 0f)
+            followCamera.transform.localRotation *=
+                Quaternion.Euler(shakePitch, 0f, shakeRoll);
     }
 
     private void DrawTimetableNextStop(float viewportWidth)
@@ -674,11 +695,18 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 ? background.height : Math.Max(1, (int)Math.Round(aspectHeight));
         }
         float scale, left, top;
-        if (!TryCalculatePanel2ImageLayout(
+        BveCabDisplaySettingsRuntime cabSettings =
+            BveCabDisplaySettingsRuntime.Active;
+        float userScale = cabSettings == null ? 1f
+            : cabSettings.PanelScalePercent / 100f;
+        float offsetX = cabSettings == null ? 0f
+            : cabSettings.PanelOffsetXPercent / 100f * GameplayViewportWidth;
+        float offsetY = cabSettings == null ? 0f
+            : cabSettings.PanelOffsetYPercent / 100f * Screen.height;
+        if (!TryCalculatePanel2FullscreenLayout(
             GameplayViewportWidth, Screen.height,
-            imageWidth, imageHeight,
             panel2Config.Width, resolutionHeight,
-            panel2Config.CenterX, panel2Config.CenterY,
+            userScale, offsetX, offsetY,
             out scale, out left, out top))
             return;
         if (background != null)
@@ -908,6 +936,94 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         left = (float)calculatedLeft;
         top = (float)calculatedTop;
         return true;
+    }
+
+    /// <summary>
+    /// Fullscreen Panel2 layout: cover the viewport (no letterbox margins),
+    /// anchored to the bottom edge like a real cab desk, then apply the
+    /// user's size/position preferences. Overflow is cropped symmetrically
+    /// left/right and at the top; the size setting can shrink it back.
+    /// </summary>
+    internal static bool TryCalculatePanel2FullscreenLayout(
+        float viewportWidth, float viewportHeight,
+        double resolutionWidth, double resolutionHeight,
+        float userScale, float offsetX, float offsetY,
+        out float scale, out float left, out float top)
+    {
+        scale = left = top = 0f;
+        if (viewportWidth <= 0f || viewportHeight <= 0f ||
+            !IsFinitePanelValue(resolutionWidth) ||
+            !IsFinitePanelValue(resolutionHeight) ||
+            resolutionWidth <= 0.0 || resolutionHeight <= 0.0 ||
+            float.IsNaN(userScale) || float.IsInfinity(userScale) ||
+            userScale <= 0f ||
+            float.IsNaN(offsetX) || float.IsInfinity(offsetX) ||
+            float.IsNaN(offsetY) || float.IsInfinity(offsetY))
+            return false;
+        double coverScale = Math.Max(
+            viewportWidth / resolutionWidth,
+            viewportHeight / resolutionHeight) * userScale;
+        double calculatedLeft =
+            (viewportWidth - resolutionWidth * coverScale) * 0.5 + offsetX;
+        double calculatedTop =
+            viewportHeight - resolutionHeight * coverScale + offsetY;
+        if (!IsFinitePanelValue(coverScale) || coverScale <= 0.0 ||
+            coverScale > float.MaxValue ||
+            !IsFinitePanelValue(calculatedLeft) ||
+            !IsFinitePanelValue(calculatedTop))
+            return false;
+        scale = (float)coverScale;
+        left = (float)calculatedLeft;
+        top = (float)calculatedTop;
+        return true;
+    }
+
+    /// <summary>
+    /// Distance-based cab shake: rail-joint thumps every 25 m plus layered
+    /// vibration, scaled by speed and the user's strength setting.
+    /// Strength 0 (or standstill) returns exactly zero.
+    /// </summary>
+    internal static void ComputeCameraShake(
+        double trackPositionMeters, double speedMps, int strengthPercent,
+        out Vector3 offset, out float rollDegrees, out float pitchDegrees)
+    {
+        offset = Vector3.zero;
+        rollDegrees = 0f;
+        pitchDegrees = 0f;
+        if (strengthPercent <= 0 || speedMps <= 0.05 ||
+            double.IsNaN(trackPositionMeters) ||
+            double.IsInfinity(trackPositionMeters))
+            return;
+        double strength = Math.Min(100, strengthPercent) / 100.0;
+        double speedFactor = Math.Min(1.0, Math.Abs(speedMps) / 22.0);
+        double amount = strength * speedFactor;
+        double pos = trackPositionMeters;
+        double vertical =
+            Math.Sin(pos * 2.0 * Math.PI / 12.5) * 0.012 +
+            Math.Sin(pos * 2.0 * Math.PI / 6.3 + 1.7) * 0.008 +
+            Math.Sin(pos * 2.0 * Math.PI / 3.1 + 0.6) * 0.004;
+        // Joint thump: decaying dip after each 25 m rail joint, with a
+        // second smaller dip for the trailing bogie about 14 m later.
+        double phase = pos - Math.Floor(pos / 25.0) * 25.0;
+        vertical -= JointDip(phase) * 0.02 + JointDip(phase - 14.0) * 0.014;
+        double lateral =
+            Math.Sin(pos * 2.0 * Math.PI / 17.0 + 0.9) * 0.010 +
+            Math.Sin(pos * 2.0 * Math.PI / 7.7 + 2.4) * 0.005;
+        offset = new Vector3(
+            (float)(lateral * amount),
+            (float)(vertical * amount), 0f);
+        rollDegrees = (float)((
+            Math.Sin(pos * 2.0 * Math.PI / 21.0 + 0.4) * 0.35 +
+            Math.Sin(pos * 2.0 * Math.PI / 9.0 + 2.0) * 0.18) * amount);
+        pitchDegrees = (float)((
+            Math.Sin(pos * 2.0 * Math.PI / 12.5 + 1.2) * 0.12) * amount);
+    }
+
+    private static double JointDip(double phaseMeters)
+    {
+        if (phaseMeters < 0.0 || phaseMeters > 6.0) return 0.0;
+        return Math.Exp(-phaseMeters * 1.1) *
+            Math.Sin(phaseMeters * Math.PI / 1.5);
     }
 
     // Compatibility overload for older callers that only supplied a width.
@@ -1473,8 +1589,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             toolkitSettingsPanel = BveRuntimeUiToolkit.CreatePanel(
                 new Color(0.025f, 0.045f, 0.07f, 0.94f));
             toolkitSettingsPanel.style.position = Position.Absolute;
-            toolkitSettingsPanel.style.left = new Length(20, LengthUnit.Percent);
-            toolkitSettingsPanel.style.right = new Length(20, LengthUnit.Percent);
+            toolkitSettingsPanel.style.left = new Length(10, LengthUnit.Percent);
+            toolkitSettingsPanel.style.right = new Length(10, LengthUnit.Percent);
             toolkitSettingsPanel.style.top = 64;
             toolkitSettingsPanel.style.height = new Length(78, LengthUnit.Percent);
             toolkitSettingsPanel.style.display = DisplayStyle.None;
@@ -1488,15 +1604,19 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             else
                 settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel(
                     "グラフィック設定を利用できません。", 16));
+            BveCabDisplaySettingsRuntime cabSettings =
+                BveCabDisplaySettingsRuntime.Active;
+            if (cabSettings != null)
+                cabSettings.AddSettingsControls(settingsScroll);
             settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel(
                 "ATS保安装置", 18, true));
-            settingsScroll.Add(BveRuntimeUiToolkit.CreateButton(
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateSettingsButton(
                 "ATS OFF", () => SetAtsMode(BveAtsMode.Disabled)));
-            settingsScroll.Add(BveRuntimeUiToolkit.CreateButton(
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateSettingsButton(
                 "ATS-Sx", () => SetAtsMode(BveAtsMode.AtsSx)));
-            settingsScroll.Add(BveRuntimeUiToolkit.CreateButton(
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateSettingsButton(
                 "ATS-P", () => SetAtsMode(BveAtsMode.AtsP)));
-            settingsScroll.Add(BveRuntimeUiToolkit.CreateButton(
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateSettingsButton(
                 "ATSリセット (停止・信号確認後)", () =>
                 {
                     if (controller != null && !controller.ResetAts())
@@ -1505,7 +1625,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 }));
             settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel(
                 "ATS-Sxは停止信号ビーコン通知、ATS-Pは速度パターン情報が必要です。", 13));
-            settingsScroll.Add(BveRuntimeUiToolkit.CreateButton(
+            settingsScroll.Add(BveRuntimeUiToolkit.CreateSettingsButton(
                 "閉じる", ToggleDrivingSettings));
             toolkitSettingsPanel.Add(settingsScroll);
             toolkitHudRoot.Add(toolkitSettingsPanel);

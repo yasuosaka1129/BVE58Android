@@ -528,6 +528,61 @@ internal static class Program
             Math.Abs(panelLeft - 240f) < 1e-6 &&
             Math.Abs(panelTop) < 1e-6,
             "Panel2 layout ignored the configured Resolution height when fitting the viewport");
+        // Fullscreen (cover) panel layout: no margins, bottom anchored.
+        Assert(BveDrivingInputRuntime.TryCalculatePanel2FullscreenLayout(
+            1920f, 1080f, 1600.0, 1200.0, 1f, 0f, 0f,
+            out panelScale, out panelLeft, out panelTop) &&
+            Math.Abs(panelScale - 1.2f) < 1e-6 &&
+            Math.Abs(panelLeft) < 1e-6 &&
+            Math.Abs(panelTop - (1080f - 1440f)) < 1e-6,
+            "Fullscreen Panel2 layout did not cover the viewport width");
+        Assert(BveDrivingInputRuntime.TryCalculatePanel2FullscreenLayout(
+            1920f, 1080f, 1600.0, 800.0, 1f, 0f, 0f,
+            out panelScale, out panelLeft, out panelTop) &&
+            Math.Abs(panelScale - 1.35f) < 1e-6 &&
+            Math.Abs(panelTop) < 1e-6 && panelLeft < 0f,
+            "Fullscreen Panel2 layout did not cover the viewport height");
+        Assert(BveDrivingInputRuntime.TryCalculatePanel2FullscreenLayout(
+            1920f, 1080f, 1600.0, 1200.0, 0.5f, 10f, -20f,
+            out panelScale, out panelLeft, out panelTop) &&
+            Math.Abs(panelScale - 0.6f) < 1e-6 &&
+            Math.Abs(panelLeft - (1920f - 960f) / 2f - 10f) < 1e-6 &&
+            Math.Abs(panelTop - (1080f - 720f - 20f)) < 1e-6,
+            "Fullscreen Panel2 layout ignored user scale/offset");
+        Assert(!BveDrivingInputRuntime.TryCalculatePanel2FullscreenLayout(
+            1920f, 1080f, 1600.0, 1200.0, 0f, 0f, 0f,
+            out panelScale, out panelLeft, out panelTop),
+            "Fullscreen Panel2 layout accepted a zero user scale");
+        // Camera shake: zero strength / standstill is exactly still,
+        // moving at full strength stays within a few centimetres.
+        BveDrivingInputRuntime.ComputeCameraShake(
+            1234.5, 20.0, 0, out UnityEngine.Vector3 shakeOffset,
+            out float shakeRoll, out float shakePitch);
+        Assert(shakeOffset == UnityEngine.Vector3.zero &&
+            shakeRoll == 0f && shakePitch == 0f,
+            "Camera shake was not disabled at strength 0");
+        BveDrivingInputRuntime.ComputeCameraShake(
+            1234.5, 0.0, 100, out shakeOffset, out shakeRoll, out shakePitch);
+        Assert(shakeOffset == UnityEngine.Vector3.zero,
+            "Camera shake moved while stopped");
+        bool shakeMoved = false;
+        for (double pos = 0.0; pos < 200.0; pos += 0.7)
+        {
+            BveDrivingInputRuntime.ComputeCameraShake(
+                pos, 25.0, 100, out shakeOffset, out shakeRoll, out shakePitch);
+            Assert(Math.Abs(shakeOffset.y) < 0.06f &&
+                Math.Abs(shakeOffset.x) < 0.03f &&
+                Math.Abs(shakeRoll) < 0.8f,
+                "Camera shake exceeded sane bounds at " + pos + " m");
+            if (shakeOffset.y != 0f) shakeMoved = true;
+        }
+        Assert(shakeMoved, "Camera shake never moved at full strength");
+        Assert(BveCabDisplaySettingsRuntime.ClampPanelScalePercent(10) == 70 &&
+            BveCabDisplaySettingsRuntime.ClampPanelScalePercent(999) == 150 &&
+            BveCabDisplaySettingsRuntime.ClampPanelOffsetPercent(-99) == -25 &&
+            BveCabDisplaySettingsRuntime.ClampCameraShakePercent(999) == 100 &&
+            BveCabDisplaySettingsRuntime.ClampCameraShakePercent(-1) == 0,
+            "Cab display settings were not clamped");
         Assert(BveDrivingInputRuntime.FormatInstrumentValue(72f, "km/h", 160f) == "72 / 160 km/h",
             "cab speedometer value formatting failed");
         Assert(BveDrivingInputRuntime.BuildInstrumentBar(80f, 160f) == "[######------]",
@@ -5123,9 +5178,9 @@ internal static class Program
                 urpMaterials[0].IsKeywordEnabled("_SURFACE_TYPE_TRANSPARENT") &&
                 Math.Abs(urpMaterials[0].GetFloat("_WorkflowMode")) < 1e-6 &&
                 urpMaterials[0].IsKeywordEnabled("_SPECULAR_SETUP") &&
-                Math.Abs(urpMaterials[0].GetColor("_SpecColor").r - 0.2f) < 1e-6 &&
-                Math.Abs(urpMaterials[0].GetColor("_SpecColor").g - 0.3f) < 1e-6 &&
-                Math.Abs(urpMaterials[0].GetColor("_SpecColor").b - 0.4f) < 1e-6 &&
+                Math.Abs(urpMaterials[0].GetColor("_SpecColor").r - 0.05f) < 1e-6 &&
+                Math.Abs(urpMaterials[0].GetColor("_SpecColor").g - 0.075f) < 1e-6 &&
+                Math.Abs(urpMaterials[0].GetColor("_SpecColor").b - 0.1f) < 1e-6 &&
                 Math.Abs(urpMaterials[0].GetFloat("_Smoothness") -
                     BveXUnityMaterialBuilder.ConvertSpecularPowerToSmoothness(
                         urpSourceMaterial.Power)) < 1e-6 &&
@@ -5305,7 +5360,7 @@ internal static class Program
         parsed.Meshes[0].Materials[0].EmissiveBlue = 0.3f;
         Assert(BveXUnityMaterialBuilder.TryBuild(
             parsed.Meshes[0], out materials, out materialDiagnostics) &&
-            Math.Abs(materials[0].GetColor("_SpecColor").g - 0.5f) < 1e-6 &&
+            Math.Abs(materials[0].GetColor("_SpecColor").g - 0.125f) < 1e-6 &&
             Math.Abs(materials[0].GetColor("_EmissionColor").b - 0.3f) < 1e-6 &&
             materials[0].IsKeywordEnabled("_EMISSION"),
             "DirectX specular color or emissive color was not applied to Unity material");
@@ -6261,7 +6316,7 @@ internal static class Program
 
         runtime.SetMorning();
         Assert(Math.Abs(runtime.TimeOfDayHours - 7.5f) < 1e-6 &&
-            light.intensity > 0.4f && light.shadowStrength > 0.5f &&
+            light.intensity > 0.3f && light.shadowStrength > 0.5f &&
             light.enabled,
             "morning preset did not apply warm daylight and shadows");
 
@@ -12580,6 +12635,31 @@ internal static class Program
             loaded.Entries[3].ResolvedPath ==
                 "Sample/Vehicle/Sound/run.wav",
             "running sound path was not resolved");
+
+        // MotorMaster: motor noise defined in the ATS plugin folder's
+        // MParameter.txt (Hankyu 6000F style), not in Sound.cfg.
+        var motorTree = new SelectiveInMemoryScenarioTree();
+        motorTree.Add("Vehicle/Ats/6000F/MParameter.txt",
+            "Bvets MotorMasterPlugin Ver 1.1.0\n\n[Power]\n" +
+            "Volume = ..\\..\\MotorNoise\\powervol.csv\n\n[Motor]\n" +
+            "0 = ..\\..\\..\\Common\\Sound\\Motor0.wav\n" +
+            "1 = ..\\..\\..\\Common\\Sound\\Motor1.wav\n" +
+            "[WN]\nWavPath = ..\\..\\..\\Common\\Sound\\WN.wav\n");
+        motorTree.Add("Common/Sound/Motor0.wav", "test");
+        motorTree.Add("Common/Sound/Motor1.wav", "test");
+        BveVehicleSoundConfigLoader.Result motorLoaded =
+            BveVehicleSoundConfigLoader.LoadMotorMaster(
+                motorTree, "Vehicle/Ats/6000F/DetailManager.dll");
+        Assert(motorLoaded.Entries.Count == 2 &&
+            motorLoaded.Entries[0].Section == "Motor" &&
+            motorLoaded.Entries[0].Exists &&
+            motorLoaded.Entries[0].ResolvedPath == "Common/Sound/Motor0.wav" &&
+            motorLoaded.Entries[1].Exists,
+            "MotorMaster MParameter motor entries were not loaded");
+        Assert(BveVehicleSoundConfigLoader.LoadMotorMaster(
+                motorTree, "Vehicle/Ats/None/DetailManager.dll")
+                .Entries.Count == 0,
+            "missing MParameter.txt should yield no motor entries");
 
         BveVehicleSoundConfigLoader.Result missing =
             BveVehicleSoundConfigLoader.Load(tree, "Sample/Vehicle/Missing.cfg");

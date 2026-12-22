@@ -119,10 +119,13 @@ public static class BveXUnityMaterialBuilder
                 if (material.HasProperty("_Smoothness"))
                     material.SetFloat("_Smoothness", smoothness);
                 if (material.HasProperty("_SpecColor"))
+                    // DirectX specular values in BVE packs are often full
+                    // white; at Unity strength that adds a broad white sheen
+                    // over whole structures. Scale it down.
                     material.SetColor("_SpecColor", new Color(
-                        Mathf.Clamp01(sourceMaterial.SpecularRed),
-                        Mathf.Clamp01(sourceMaterial.SpecularGreen),
-                        Mathf.Clamp01(sourceMaterial.SpecularBlue), 1f));
+                        Mathf.Clamp01(sourceMaterial.SpecularRed) * 0.25f,
+                        Mathf.Clamp01(sourceMaterial.SpecularGreen) * 0.25f,
+                        Mathf.Clamp01(sourceMaterial.SpecularBlue) * 0.25f, 1f));
                 if (material.HasProperty("_EmissionColor"))
                     material.SetColor("_EmissionColor", new Color(
                         Mathf.Clamp01(sourceMaterial.EmissiveRed),

@@ -1977,8 +1977,19 @@ public sealed class BveWorldRuntime : MonoBehaviour
             audioDiagnostics);
         loadResult.Diagnostics.AddRange(audioDiagnostics);
         controller.AudioRuntime.Configure(playable);
+        int hornCount = 0, motorCount = 0, runCount = 0;
+        for (int i = 0; i < playable.Count; i++)
+        {
+            if (string.Equals(playable[i].Section, "Horn",
+                    StringComparison.OrdinalIgnoreCase)) hornCount++;
+            else if (string.Equals(playable[i].Section, "Motor",
+                    StringComparison.OrdinalIgnoreCase)) motorCount++;
+            else if (string.Equals(playable[i].Section, "Run",
+                    StringComparison.OrdinalIgnoreCase)) runCount++;
+        }
         loadResult.Diagnostics.Add(
-            "車両サウンド: " + playable.Count + " 件を再生対象に設定しました。");
+            "車両サウンド: 警笛" + hornCount + "件・モーター" + motorCount +
+            "件・走行音" + runCount + "件を再生対象に設定しました。");
     }
 
     public bool TryStartDriving(
@@ -3063,6 +3074,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             worldObject.AddComponent<BveDayNightLightingRuntime>();
         dayNight.ConfigureLight(light);
         worldObject.AddComponent<BveGraphicsSettingsRuntime>();
+        worldObject.AddComponent<BveCabDisplaySettingsRuntime>();
 
         activeInstance.SelectionUI = worldObject.AddComponent<BveScenarioSelectionUI>();
         // Do not draw a fabricated track before a BVE scenario is selected.

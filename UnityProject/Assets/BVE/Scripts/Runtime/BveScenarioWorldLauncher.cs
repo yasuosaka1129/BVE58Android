@@ -373,6 +373,39 @@ public static class BveScenarioWorldLauncher
                 if (result.VehicleSound != null)
                     result.Diagnostics.AddRange(result.VehicleSound.Diagnostics);
             }
+            // Motor noise often lives in the ATS plugin's MParameter.txt
+            // rather than Sound.cfg; merge it when Sound.cfg has no [Motor].
+            bool hasMotor = false;
+            if (result.VehicleSound != null)
+                for (int i = 0; i < result.VehicleSound.Entries.Count; i++)
+                    if (string.Equals(result.VehicleSound.Entries[i].Section,
+                            "Motor", System.StringComparison.OrdinalIgnoreCase))
+                        hasMotor = true;
+            if (!hasMotor && result.Vehicle != null)
+            {
+                string[] atsKeys = { "Ats", "Ats64", "Ats32" };
+                for (int i = 0; i < atsKeys.Length; i++)
+                {
+                    BveVehicleFileReference atsReference =
+                        result.Vehicle.Get(atsKeys[i]);
+                    if (atsReference == null ||
+                        string.IsNullOrEmpty(atsReference.ResolvedPath))
+                        continue;
+                    BveVehicleSoundConfigLoader.Result motor =
+                        BveVehicleSoundConfigLoader.LoadMotorMaster(
+                            scenarioTree, atsReference.ResolvedPath);
+                    if (motor.Entries.Count == 0) continue;
+                    if (result.VehicleSound == null)
+                        result.VehicleSound = motor;
+                    else
+                    {
+                        result.VehicleSound.Entries.AddRange(motor.Entries);
+                        result.VehicleSound.Diagnostics.AddRange(motor.Diagnostics);
+                    }
+                    result.Diagnostics.AddRange(motor.Diagnostics);
+                    break;
+                }
+            }
         }
 
         progress("ストラクチャを配置", 72f);

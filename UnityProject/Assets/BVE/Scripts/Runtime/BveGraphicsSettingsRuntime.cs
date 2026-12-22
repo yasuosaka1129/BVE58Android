@@ -188,8 +188,12 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
     {
         var slider = new Slider(title, 1f, 10f);
         slider.value = initialValue;
+        slider.style.minHeight = 64;
+        slider.style.fontSize = 20;
         slider.style.marginLeft = 8;
         slider.style.marginRight = 8;
+        slider.style.marginTop = 4;
+        slider.style.marginBottom = 10;
         slider.RegisterValueChangedCallback(evt =>
         {
             int next = Mathf.RoundToInt(evt.newValue);

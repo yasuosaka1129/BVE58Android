@@ -748,6 +748,11 @@ namespace UnityEngine
     {
         public float x, y, z;
         public Vector3(float x, float y, float z) { this.x = x; this.y = y; this.z = z; }
+        public static Vector3 zero { get { return new Vector3(0f, 0f, 0f); } }
+        public static bool operator ==(Vector3 a, Vector3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
+        public static bool operator !=(Vector3 a, Vector3 b) { return !(a == b); }
+        public override bool Equals(object obj) { return obj is Vector3 && this == (Vector3)obj; }
+        public override int GetHashCode() { return x.GetHashCode() ^ y.GetHashCode() ^ z.GetHashCode(); }
         public static Vector3 operator *(Vector3 value, float scale) { return new Vector3(value.x * scale, value.y * scale, value.z * scale); }
         public static Vector3 operator +(Vector3 a, Vector3 b) { return new Vector3(a.x + b.x, a.y + b.y, a.z + b.z); }
     }
@@ -1004,6 +1009,8 @@ namespace UnityEngine.UIElements
         public object marginTop, marginBottom, alignItems, justifyContent;
         public object fontSize, unityFontStyleAndWeight, unityTextAlign, unityFontDefinition;
         public object flexShrink;
+        public object borderTopLeftRadius, borderTopRightRadius;
+        public object borderBottomLeftRadius, borderBottomRightRadius;
     }
 
     public class VisualElement

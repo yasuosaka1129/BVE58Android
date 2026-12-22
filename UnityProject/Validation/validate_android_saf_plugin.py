@@ -99,7 +99,7 @@ def main():
             "toolkitSettingsPanel.BringToFront()" in ui and
             "toolkitSettingsButton.BringToFront()" in ui,
             "Home settings overlay must be brought above other runtime UI layers")
-    require('CreateButton("時間"' in ui and
+    require('CreateSettingsButton("時間"' in ui and
             'ShowSettingsTab(settingsScroll, "time")' in ui and
             'dayNightSettings.AddSettingsControls(timePage)' in ui,
             "Time-of-day controls must be hosted in the Settings > Time tab")

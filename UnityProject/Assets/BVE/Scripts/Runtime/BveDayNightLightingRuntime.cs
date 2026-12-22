@@ -215,7 +215,10 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
         Color dayDirect = new Color(1f, 0.96f, 0.86f, 1f);
         Color nightAmbient = new Color(0.035f, 0.055f, 0.11f, 1f);
         Color dawnAmbient = new Color(0.28f, 0.22f, 0.22f, 1f);
-        Color dayAmbient = new Color(0.62f, 0.66f, 0.72f, 1f);
+        // BVE textures are authored near-final brightness; ambient plus a
+        // strong sun on top washed light scenery (ballast, catenary poles,
+        // ground) out to white on device. Keep the total near 1.0.
+        Color dayAmbient = new Color(0.34f, 0.37f, 0.42f, 1f);
 
         if (hour < 6f)
         {
@@ -230,7 +233,7 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
         {
             float t = (hour - 6f) / 6f;
             elevation = 5f + 60f * t;
-            intensity = 0.4f + 0.9f * t;
+            intensity = 0.25f + 0.45f * t;
             shadowStrength = 0.5f + 0.35f * t;
             directColor = Lerp(dawnDirect, dayDirect, t);
             ambientColor = Lerp(dawnAmbient, dayAmbient, t);
@@ -239,7 +242,7 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
         {
             float t = (hour - 12f) / 6f;
             elevation = 65f - 60f * t;
-            intensity = 1.3f - 0.9f * t;
+            intensity = 0.7f - 0.45f * t;
             shadowStrength = 0.85f - 0.35f * t;
             directColor = Lerp(dayDirect, dawnDirect, t);
             ambientColor = Lerp(dayAmbient, dawnAmbient, t);
@@ -269,7 +272,7 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
             "現在時刻: " + FormatTime(TimeOfDayHours), 18, true);
         parent.Add(settingsTimeLabel);
 
-        settingsModeButton = BveRuntimeUiToolkit.CreateButton(
+        settingsModeButton = BveRuntimeUiToolkit.CreateSettingsButton(
             ScheduleLinked ? "ダイヤ連動（運転時間に合わせて進行）" : "手動設定（時刻を固定）",
             () =>
             {
@@ -277,17 +280,16 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
                 SyncSettingsTimeSlider();
                 RefreshSettingsTimeControls();
             });
-        settingsModeButton.style.minHeight = 48;
-        parent.Add(settingsModeButton);
+                parent.Add(settingsModeButton);
 
         parent.Add(BveRuntimeUiToolkit.CreateLabel(
             "時間帯プリセット", 16, true));
         var presets = new VisualElement();
         presets.style.flexDirection = FlexDirection.Row;
-        Button morning = BveRuntimeUiToolkit.CreateButton("朝", () => SetPresetFromSettings(7.5f));
-        Button noon = BveRuntimeUiToolkit.CreateButton("昼", () => SetPresetFromSettings(12f));
-        Button evening = BveRuntimeUiToolkit.CreateButton("夕方", () => SetPresetFromSettings(17.5f));
-        Button night = BveRuntimeUiToolkit.CreateButton("夜", () => SetPresetFromSettings(22f));
+        Button morning = BveRuntimeUiToolkit.CreateSettingsButton("朝", () => SetPresetFromSettings(7.5f));
+        Button noon = BveRuntimeUiToolkit.CreateSettingsButton("昼", () => SetPresetFromSettings(12f));
+        Button evening = BveRuntimeUiToolkit.CreateSettingsButton("夕方", () => SetPresetFromSettings(17.5f));
+        Button night = BveRuntimeUiToolkit.CreateSettingsButton("夜", () => SetPresetFromSettings(22f));
         morning.style.flexGrow = 1;
         noon.style.flexGrow = 1;
         evening.style.flexGrow = 1;
@@ -302,8 +304,11 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
             "手動モードでは現在時刻、ダイヤ連動モードでは発車時刻を指定します。", 14));
         settingsTimeSlider = new Slider("時刻", 0f, 24f);
         settingsTimeSlider.value = ScheduleLinked ? ScheduleStartHours : TimeOfDayHours;
+        settingsTimeSlider.style.minHeight = 64;
+        settingsTimeSlider.style.fontSize = 20;
         settingsTimeSlider.style.marginLeft = 8;
         settingsTimeSlider.style.marginRight = 8;
+        settingsTimeSlider.style.marginBottom = 10;
         settingsTimeSlider.RegisterValueChangedCallback(evt =>
         {
             if (ScheduleLinked) SetScheduleStartTime(evt.newValue);

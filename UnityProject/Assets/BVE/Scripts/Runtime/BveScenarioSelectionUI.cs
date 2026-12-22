@@ -631,8 +631,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             toolkitSettingsPanel = BveRuntimeUiToolkit.CreatePanel(
                 new Color(0.025f, 0.045f, 0.07f, 0.94f));
             toolkitSettingsPanel.style.position = Position.Absolute;
-            toolkitSettingsPanel.style.left = new Length(20, LengthUnit.Percent);
-            toolkitSettingsPanel.style.right = new Length(20, LengthUnit.Percent);
+            toolkitSettingsPanel.style.left = new Length(10, LengthUnit.Percent);
+            toolkitSettingsPanel.style.right = new Length(10, LengthUnit.Percent);
             toolkitSettingsPanel.style.top = 62;
             toolkitSettingsPanel.style.height = new Length(78, LengthUnit.Percent);
             toolkitSettingsPanel.style.display = DisplayStyle.None;
@@ -646,32 +646,32 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             settingsTabs.style.flexDirection = FlexDirection.Row;
             settingsTabs.style.flexShrink = 0;
             settingsTabs.style.marginBottom = 8;
-            var folderTab = BveRuntimeUiToolkit.CreateButton("フォルダー", () =>
+            var folderTab = BveRuntimeUiToolkit.CreateSettingsButton("フォルダー", () =>
                 ShowSettingsTab(settingsScroll, "folder"));
-            var graphicsTab = BveRuntimeUiToolkit.CreateButton("グラフィック", () =>
+            var graphicsTab = BveRuntimeUiToolkit.CreateSettingsButton("グラフィック", () =>
                 ShowSettingsTab(settingsScroll, "graphics"));
-            var timeTab = BveRuntimeUiToolkit.CreateButton("時間", () =>
+            var cabTab = BveRuntimeUiToolkit.CreateSettingsButton("運転台", () =>
+                ShowSettingsTab(settingsScroll, "cab"));
+            var timeTab = BveRuntimeUiToolkit.CreateSettingsButton("時間", () =>
                 ShowSettingsTab(settingsScroll, "time"));
             folderTab.style.flexGrow = 1;
             graphicsTab.style.flexGrow = 1;
+            cabTab.style.flexGrow = 1;
             timeTab.style.flexGrow = 1;
             settingsTabs.Add(folderTab);
             settingsTabs.Add(graphicsTab);
+            settingsTabs.Add(cabTab);
             settingsTabs.Add(timeTab);
             settingsScroll.Add(settingsTabs);
 
             var folderPage = new VisualElement();
             folderPage.name = "settings-folder-page";
             folderPage.Add(BveRuntimeUiToolkit.CreateLabel("フォルダー・シナリオ", 19, true));
-            Button chooseFolderButton = BveRuntimeUiToolkit.CreateButton(
+            Button chooseFolderButton = BveRuntimeUiToolkit.CreateSettingsButton(
                 "Scenarios フォルダーを選択 / 変更", OpenScenariosFolderPicker);
-            chooseFolderButton.style.minHeight = 50;
-            chooseFolderButton.style.fontSize = 18;
             folderPage.Add(chooseFolderButton);
-            Button refreshButton = BveRuntimeUiToolkit.CreateButton(
+            Button refreshButton = BveRuntimeUiToolkit.CreateSettingsButton(
                 "シナリオ一覧を再読み込み", RefreshCatalog);
-            refreshButton.style.minHeight = 50;
-            refreshButton.style.fontSize = 18;
             folderPage.Add(refreshButton);
             folderPage.Add(BveRuntimeUiToolkit.CreateLabel(
                 "設定は変更時に端末へ保存されます。", 14, false));
@@ -698,15 +698,26 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
                 timePage.Add(BveRuntimeUiToolkit.CreateLabel(
                     "時間設定を初期化できませんでした。", 16));
 
+            var cabPage = new VisualElement();
+            cabPage.name = "settings-cab-page";
+            cabPage.Add(BveRuntimeUiToolkit.CreateLabel("運転台", 19, true));
+            BveCabDisplaySettingsRuntime cabSettings =
+                BveCabDisplaySettingsRuntime.Active;
+            if (cabSettings != null)
+                cabSettings.AddSettingsControls(cabPage);
+            else
+                cabPage.Add(BveRuntimeUiToolkit.CreateLabel(
+                    "運転台設定を初期化できませんでした。", 16));
+
             settingsScroll.Add(folderPage);
             settingsScroll.Add(graphicsPage);
+            settingsScroll.Add(cabPage);
             settingsScroll.Add(timePage);
             toolkitSettingsPanel.Add(settingsScroll);
             ShowSettingsTab(settingsScroll, "folder");
 
-            Button closeSettingsButton = BveRuntimeUiToolkit.CreateButton(
+            Button closeSettingsButton = BveRuntimeUiToolkit.CreateSettingsButton(
                 "閉じる", ToggleSettingsPanel);
-            closeSettingsButton.style.minHeight = 46;
             toolkitSettingsPanel.Add(closeSettingsButton);
             toolkitRoot.Add(toolkitSettingsPanel);
 
@@ -854,10 +865,13 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         if (settingsScroll == null) return;
         VisualElement folder = settingsScroll.Q<VisualElement>("settings-folder-page");
         VisualElement graphics = settingsScroll.Q<VisualElement>("settings-graphics-page");
+        VisualElement cab = settingsScroll.Q<VisualElement>("settings-cab-page");
         VisualElement time = settingsScroll.Q<VisualElement>("settings-time-page");
         if (folder != null) folder.style.display = tab == "folder"
             ? DisplayStyle.Flex : DisplayStyle.None;
         if (graphics != null) graphics.style.display = tab == "graphics"
+            ? DisplayStyle.Flex : DisplayStyle.None;
+        if (cab != null) cab.style.display = tab == "cab"
             ? DisplayStyle.Flex : DisplayStyle.None;
         if (time != null) time.style.display = tab == "time"
             ? DisplayStyle.Flex : DisplayStyle.None;

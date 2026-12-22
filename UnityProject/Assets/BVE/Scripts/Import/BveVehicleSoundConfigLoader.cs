@@ -22,6 +22,37 @@ public static class BveVehicleSoundConfigLoader
 
     public static Result Load(IBveScenarioTree tree, string soundConfigPath)
     {
+        return LoadInternal(tree, soundConfigPath, null);
+    }
+
+    /// <summary>
+    /// Many Hankyu vehicles define motor noise not in Sound.cfg but in the
+    /// ATS plugin's MParameter.txt (DetailManager/MotorMaster) next to the
+    /// plugin DLL, as a [Motor] section of numbered WAV files. Without this
+    /// the motor is silent even though horn/run work.
+    /// </summary>
+    public static Result LoadMotorMaster(IBveScenarioTree tree, string atsPluginPath)
+    {
+        var empty = new Result();
+        if (tree == null || string.IsNullOrEmpty(atsPluginPath))
+            return empty;
+        string normalized;
+        if (!BveScenarioReferenceResolver.TryNormalizeTreePath(
+                atsPluginPath.Replace('\\', '/'), out normalized))
+            return empty;
+        int slash = normalized.LastIndexOf('/');
+        string directory = slash >= 0 ? normalized.Substring(0, slash + 1) : string.Empty;
+        Result loaded = LoadInternal(tree, directory + "MParameter.txt", "Motor");
+        if (loaded.Entries.Count > 0)
+            loaded.Diagnostics.Add(
+                "モーター音をATSプラグインのMParameter.txtから読み込みました: " +
+                loaded.Entries.Count + " 件");
+        return loaded;
+    }
+
+    private static Result LoadInternal(
+        IBveScenarioTree tree, string soundConfigPath, string sectionFilter)
+    {
         var result = new Result();
         if (tree == null)
         {
@@ -61,7 +92,11 @@ public static class BveVehicleSoundConfigLoader
 
         BveVehicleSoundConfigParser.Result parsed =
             BveVehicleSoundConfigParser.Parse(text, normalizedConfigPath);
-        result.Diagnostics.AddRange(parsed.Diagnostics);
+        if (sectionFilter == null)
+            result.Diagnostics.AddRange(parsed.Diagnostics);
+        else
+            parsed.Entries.RemoveAll(entry => !string.Equals(
+                entry.Section, sectionFilter, StringComparison.OrdinalIgnoreCase));
 
         var references = new List<BveScenarioReference>();
         for (int i = 0; i < parsed.Entries.Count; i++)
