@@ -462,7 +462,11 @@ public static class BveRouteTrackStateInterpreter
                     continue;
                 }
 
+                // Curve.BeginCircular is the legacy name of Curve.Begin
+                // (same radius/cant arguments); real routes still use it
+                // for the circular part between two transitions.
                 if (IsCommand(name, "Curve", "Curve.Begin", "Curve.Change",
+                    "Curve.BeginCircular",
                     "Curve.Interpolate", "Legacy.Curve"))
                 {
                     bool isInterpolate = string.Equals(
@@ -1042,7 +1046,7 @@ public static class BveRouteTrackStateInterpreter
             VerticalOffset = 0.0,
             HasTrackPosition = false,
             TrackPositionTransitionToNext = false,
-            TrackPositionInterpolationFunction = 0
+            TrackPositionInterpolationFunction = 1
         };
     }
 

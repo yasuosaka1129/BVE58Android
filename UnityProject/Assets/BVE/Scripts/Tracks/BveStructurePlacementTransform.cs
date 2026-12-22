@@ -183,184 +183,24 @@ public static class BveStructurePlacementTransform
 
         double backwardAvailable = centerDistance - minDistance;
         double forwardAvailable = maxDistance - centerDistance;
-        double symmetricAvailable = Math.Min(
-            backwardAvailable, forwardAvailable);
 
-        // Prefer the centered chord because it gives the structure a stable
-        // orientation around its placement point. At the beginning/end of a
-        // route, however, a centered chord may extend outside the sampled rail.
-        // In that case use a one-sided chord while keeping the structure origin
-        // at the requested route distance. This is essential for repeaters
-        // starting at 0m and for structures near the route terminus.
-        if (symmetricAvailable > 1e-6)
-        {
-            double low = 0.0;
-            double high = Math.Min(chordLength, symmetricAvailable);
-            double measuredChord;
-            if (TryMeasureCenteredChord(
-                    geometry, centerDistance, high, out measuredChord) &&
-                measuredChord >= chordLength - 1e-5)
-            {
-                return TrySolveCenteredChord(
-                    geometry, centerDistance, chordLength,
-                    low, high, out tangent);
-            }
-
-            // On a very tight curve, the chord distance can reach its maximum
-            // before the requested span and then shrink again. Testing only at
-            // halfArc == span misses a valid symmetric chord (for example, a
-            // span equal to the diameter of a tight circular curve). Search
-            // for the local maximum before falling back to a one-sided chord.
-            double bracketLow;
-            double bracketHigh;
-            if (TryFindCenteredChordBracket(
-                    geometry, centerDistance, high,
-                    chordLength, out bracketLow, out bracketHigh))
-            {
-                return TrySolveCenteredChord(
-                    geometry, centerDistance, chordLength,
-                    bracketLow, bracketHigh, out tangent);
-            }
-        }
-
-        // Use the side with more remaining route geometry first. For a
-        // backward chord, reverse the vector so the result still points in
-        // increasing route-distance direction.
-        if (forwardAvailable >= backwardAvailable)
-        {
-            if (TrySampleOneSidedChord(
-                geometry, centerDistance, chordLength, true,
-                forwardAvailable, out tangent))
-                return true;
-            if (TrySampleOneSidedChord(
-                geometry, centerDistance, chordLength, false,
-                backwardAvailable, out tangent))
-                return true;
-        }
-        else
-        {
-            if (TrySampleOneSidedChord(
-                geometry, centerDistance, chordLength, false,
-                backwardAvailable, out tangent))
-                return true;
-            if (TrySampleOneSidedChord(
-                geometry, centerDistance, chordLength, true,
-                forwardAvailable, out tangent))
-                return true;
-        }
-        return false;
-    }
-
-    private static bool TryMeasureCenteredChord(
-        BveTrackRailGeometry geometry,
-        double centerDistance,
-        double halfArc,
-        out double chordDistance)
-    {
-        chordDistance = 0.0;
-        BveRouteVector3 start, end;
-        if (!IsFinite(halfArc) || halfArc < 0.0 ||
-            !TrySampleCenterPosition(
-                geometry, centerDistance - halfArc, out start) ||
-            !TrySampleCenterPosition(
-                geometry, centerDistance + halfArc, out end))
-            return false;
-        chordDistance = (end - start).Magnitude;
-        return IsFinite(chordDistance);
-    }
-
-    private static bool TrySolveCenteredChord(
-        BveTrackRailGeometry geometry,
-        double centerDistance,
-        double requestedChord,
-        double low,
-        double high,
-        out BveRouteVector3 tangent)
-    {
-        tangent = new BveRouteVector3();
-        if (!IsFinite(low) || !IsFinite(high) ||
-            low < 0.0 || high < low)
-            return false;
-
-        for (int i = 0; i < 40; i++)
-        {
-            double middle = (low + high) * 0.5;
-            double measuredChord;
-            if (!TryMeasureCenteredChord(
-                    geometry, centerDistance, middle, out measuredChord))
-                return false;
-            if (measuredChord < requestedChord)
-                low = middle;
-            else
-                high = middle;
-        }
-
-        double halfArc = (low + high) * 0.5;
-        BveRouteVector3 start, end;
-        if (!TrySampleCenterPosition(
-                geometry, centerDistance - halfArc, out start) ||
-            !TrySampleCenterPosition(
-                geometry, centerDistance + halfArc, out end))
-            return false;
-        tangent = (end - start).Normalized;
-        return IsFiniteVector(tangent) && tangent.Magnitude > 0.5;
-    }
-
-    private static bool TryFindCenteredChordBracket(
-        BveTrackRailGeometry geometry,
-        double centerDistance,
-        double maximumHalfArc,
-        double requestedChord,
-        out double bracketLow,
-        out double bracketHigh)
-    {
-        bracketLow = 0.0;
-        bracketHigh = 0.0;
-        if (geometry == null || geometry.Samples == null ||
-            !IsFinite(centerDistance) || !IsFinite(maximumHalfArc) ||
-            !IsFinite(requestedChord) || maximumHalfArc <= 1e-6 ||
-            requestedChord <= 0.0)
-            return false;
-
-        // The rail centreline is piecewise linear between generated samples.
-        // Between the half-arc values where either endpoint crosses a sample,
-        // the centered chord vector is linear; its magnitude is convex, so it
-        // cannot exceed both endpoint measurements. Checking all breakpoints
-        // therefore finds the first valid symmetric chord without assuming a
-        // globally unimodal curve (an S-curve can have several local maxima).
-        var breakpoints = new System.Collections.Generic.List<double>();
-        breakpoints.Add(0.0);
-        breakpoints.Add(maximumHalfArc);
-        for (int i = 0; i < geometry.Samples.Count; i++)
-        {
-            BveRailSample sample = geometry.Samples[i];
-            if (sample == null || !IsFinite(sample.TrackPosition))
-                return false;
-            double halfArc = Math.Abs(sample.TrackPosition - centerDistance);
-            if (halfArc > 1e-6 && halfArc < maximumHalfArc - 1e-6)
-                breakpoints.Add(halfArc);
-        }
-        breakpoints.Sort();
-
-        double previousHalfArc = 0.0;
-        for (int i = 1; i < breakpoints.Count; i++)
-        {
-            double halfArc = breakpoints[i];
-            if (halfArc - previousHalfArc <= 1e-8)
-                continue;
-
-            double measuredChord;
-            if (!TryMeasureCenteredChord(
-                    geometry, centerDistance, halfArc, out measuredChord))
-                return false;
-            if (measuredChord >= requestedChord - 1e-5)
-            {
-                bracketLow = previousHalfArc;
-                bracketHigh = halfArc;
-                return true;
-            }
-            previousHalfArc = halfArc;
-        }
+        // BVE span is the chord from the placement distance to the point
+        // span metres ahead: structure models are authored with their
+        // origin at the rear end and extend forward (typically the 25 m
+        // repeater interval), so the chord must start at the placement
+        // point, not be centred on it. A centred chord leaves the front
+        // end of a 25 m part off the track centreline on curves and
+        // produces steps/overlaps at every joint. Only near the route
+        // terminus, where no forward geometry remains, fall back to the
+        // backward chord (reversed so it still points forward).
+        if (TrySampleOneSidedChord(
+            geometry, centerDistance, chordLength, true,
+            forwardAvailable, out tangent))
+            return true;
+        if (TrySampleOneSidedChord(
+            geometry, centerDistance, chordLength, false,
+            backwardAvailable, out tangent))
+            return true;
         return false;
     }
 

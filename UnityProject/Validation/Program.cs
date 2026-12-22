@@ -1285,9 +1285,11 @@ internal static class Program
         };
         Assert(BveTrackGeometryBuilder.TryBuildRail(6, bankedStates, 5.0, out geometry),
             "valid banked rail geometry was rejected");
-        Assert(geometry.Samples[0].Normal.X < 0.0 &&
-            geometry.Samples[0].Binormal.Y > 0.0,
-            "positive cant did not roll the track frame");
+        // Positive cant rolls right: up tilts toward +X and the right
+        // side (binormal) drops below horizontal.
+        Assert(geometry.Samples[0].Normal.X > 0.0 &&
+            geometry.Samples[0].Binormal.Y < 0.0,
+            "positive cant did not roll the track frame to the right");
         Assert(Math.Abs(geometry.Samples[0].Normal.Magnitude - 1.0) < 1e-6 &&
             Math.Abs(geometry.Samples[0].Binormal.Magnitude - 1.0) < 1e-6,
             "banked rail frame axes are not normalized");
@@ -1326,7 +1328,7 @@ internal static class Program
             Math.Abs(geometry.Samples[1].Binormal.Y) <
                 Math.Abs(geometry.Samples[4].Binormal.Y),
             "cant transition did not gradually increase the bank angle");
-        Assert(Math.Abs(geometry.Samples[4].Binormal.Y -
+        Assert(Math.Abs(geometry.Samples[4].Binormal.Y +
             Math.Sin(Math.Atan(0.20))) < 1e-5,
             "cant transition did not reach the target cant");
 
@@ -1513,9 +1515,33 @@ internal static class Program
             "Curve.BeginTransition/Begin did not create a transition interval");
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             0, transitionRail, 25.0, out geometry) &&
-            geometry.Samples[1].Binormal.Y > 0.0 &&
-            geometry.Samples[4].Binormal.Y > geometry.Samples[1].Binormal.Y,
+            geometry.Samples[1].Binormal.Y < 0.0 &&
+            geometry.Samples[4].Binormal.Y < geometry.Samples[1].Binormal.Y,
             "parsed curve transition did not produce gradually increasing cant");
+
+        // Curve.BeginCircular is the legacy name of Curve.Begin; real
+        // routes use it for the circular section between transitions.
+        // Dropping it left whole curve sections straight.
+        BveRouteDocument circularDocument = BveRouteTextParser.Parse(
+            "curve-circular.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Curve.BeginTransition()\n" +
+            "100; .Curve.BeginCircular(200; 0.10)\n" +
+            "300; .Curve.BeginTransition()\n" +
+            "400; .Curve.End()\n");
+        BveRouteTrackStateResult circularResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(circularDocument));
+        List<BveRailState> circularRail = circularResult.RailStates[0];
+        bool circularApplied = false;
+        for (int i = 0; i < circularRail.Count; i++)
+            if (Math.Abs(circularRail[i].TrackPosition - 100.0) < 1e-9 &&
+                Math.Abs(circularRail[i].CurveRadius - 200.0) < 1e-9 &&
+                Math.Abs(circularRail[i].Cant - 0.10) < 1e-9)
+                circularApplied = true;
+        Assert(circularApplied &&
+            circularResult.Diagnostics.Count == 0,
+            "Curve.BeginCircular was not interpreted as Curve.Begin");
 
         BveRouteDocument linearFunctionDocument = BveRouteTextParser.Parse(
             "curve-function.map",
@@ -1545,8 +1571,8 @@ internal static class Program
             "Curve.Interpolate did not mark the preceding state and retain its target");
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             0, interpolateRail, 25.0, out geometry) &&
-            geometry.Samples[1].Binormal.Y > 0.0 &&
-            geometry.Samples[4].Binormal.Y > geometry.Samples[1].Binormal.Y,
+            geometry.Samples[1].Binormal.Y < 0.0 &&
+            geometry.Samples[4].Binormal.Y < geometry.Samples[1].Binormal.Y,
             "Curve.Interpolate did not produce gradual cant geometry");
 
         BveRouteDocument gradientTransitionDocument = BveRouteTextParser.Parse(
@@ -2026,8 +2052,8 @@ internal static class Program
         double expectedLinearCantBank = Math.Sin(Math.Atan(0.05 / 1.067));
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             1, namedTrackCantStates, 25.0, out geometry) &&
-            Math.Abs(geometry.Samples[2].Binormal.Y - expectedLinearCantBank) < 1e-6 &&
-            Math.Abs(geometry.Samples[2].Position.Y - expectedLinearCantBank) < 1e-6,
+            Math.Abs(geometry.Samples[2].Binormal.Y + expectedLinearCantBank) < 1e-6 &&
+            Math.Abs(geometry.Samples[2].Position.Y + expectedLinearCantBank) < 1e-6,
             "named-track linear cant transition or rotation-center offset was not reflected in geometry");
 
         BveRouteDocument namedTrackCantInterpolateDocument = BveRouteTextParser.Parse(
@@ -2050,7 +2076,7 @@ internal static class Program
             (0.06 - 0.02) * Math.Sin(Math.PI * 0.25);
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             1, namedTrackCantInterpolateStates, 25.0, out geometry) &&
-            Math.Abs(geometry.Samples[2].Binormal.Y -
+            Math.Abs(geometry.Samples[2].Binormal.Y +
                 Math.Sin(Math.Atan(halfSineCantAtMidpoint / 1.435))) < 1e-6,
             "default half-sine named-track cant interpolation did not produce the expected midpoint bank");
 
@@ -2910,6 +2936,34 @@ internal static class Program
                 decodedPixels[0].a > 0.99f,
                 supportedDdsFormats[i] + " DDS block color or alpha was decoded incorrectly");
         }
+
+        // Orientation: DDS rows are stored top-first. A DXT1 block whose
+        // top half is red (index 0) and bottom half green (index 1) must
+        // decode to Unity bottom-first pixels with green at index 0 and
+        // red in the top row; left/right halves must not mirror either.
+        byte[] dxtOrientation = CreateDdsFixture("DXT1");
+        dxtOrientation[132] = 0x00; // file row 0 (top): all red
+        dxtOrientation[133] = 0x00; // file row 1: all red
+        dxtOrientation[134] = 0x55; // file row 2: all green
+        dxtOrientation[135] = 0x55; // file row 3 (bottom): all green
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/orientation.dds", dxtOrientation,
+            out texture, out diagnostic),
+            "DXT1 orientation fixture failed: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels[0].g > 0.99f && decodedPixels[0].r < 0.01f &&
+            decodedPixels[12].r > 0.99f && decodedPixels[12].g < 0.01f,
+            "DXT1 rows were not flipped from top-first storage to Unity bottom-first");
+        byte[] dxtMirror = CreateDdsFixture("DXT1");
+        for (int i = 132; i < 136; i++) dxtMirror[i] = 0x50; // left red, right green
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/mirror.dds", dxtMirror,
+            out texture, out diagnostic),
+            "DXT1 mirror fixture failed: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels[0].r > 0.99f && decodedPixels[3].g > 0.99f &&
+            decodedPixels[12].r > 0.99f && decodedPixels[15].g > 0.99f,
+            "DXT1 columns were mirrored during decode");
 
         // DXT1 uses its transparent fourth color when color0 <= color1.
         byte[] transparentDxt1 = CreateDdsFixture("DXT1");
@@ -5933,7 +5987,10 @@ internal static class Program
         Assert(mesh.subMeshCount == 1 &&
             mesh.SubmeshTriangles[0].Count == (geometry.Samples.Count - 1) * 6,
             "route ground strip was not triangulated between adjacent samples");
-        Assert(mesh.Vertices[0].y < (float)geometry.Samples[0].Position.Y,
+        // With positive cant the ground plane rolls right, so its left
+        // edge rises; the centre must still sit below the rail.
+        Assert((mesh.Vertices[0].y + mesh.Vertices[1].y) * 0.5f <
+            (float)geometry.Samples[0].Position.Y,
             "route ground surface was not placed below the rail alignment");
         BveRailSample firstGroundSample = geometry.Samples[0];
         float groundCenterX = (mesh.Vertices[0].x + mesh.Vertices[1].x) * 0.5f;
@@ -8226,7 +8283,7 @@ internal static class Program
         Assert(BveStructurePlacementTransform.TryEvaluate(
             bankedGeometry, placement, out position, out forward, out up, out diagnostic),
             "banked Structure.Put pose failed: " + diagnostic);
-        Assert(up.X < -0.01 && up.Y > 0.99 &&
+        Assert(up.X > 0.01 && up.Y > 0.99 &&
             Math.Abs(forward.X * up.X + forward.Y * up.Y +
                 forward.Z * up.Z) < 1e-6,
             "Structure.Put did not inherit the rail cant orientation");
@@ -8255,12 +8312,12 @@ internal static class Program
         placement.Tilt = 2;
         Assert(BveStructurePlacementTransform.TryEvaluate(
             bankedGeometry, placement, out position, out forward, out up, out diagnostic) &&
-            Math.Abs(forward.Y) < 1e-6 && up.X < -0.01,
+            Math.Abs(forward.Y) < 1e-6 && up.X > 0.01,
             "BVE Structure tilt=2 did not inherit cant only");
         placement.Tilt = 3;
         Assert(BveStructurePlacementTransform.TryEvaluate(
             bankedGeometry, placement, out position, out forward, out up, out diagnostic) &&
-            forward.Y > 0.01 && up.X < -0.01,
+            forward.Y > 0.01 && up.X > 0.01,
             "BVE Structure tilt=3 did not inherit gradient and cant");
 
         // Reject malformed orientation values instead of creating a NaN pose
@@ -8330,10 +8387,11 @@ internal static class Program
             diagnostic.Contains("span"),
             "BVE Structure span larger than the available route geometry was not rejected");
 
-        // A tight circular curve can have a valid symmetric chord even
-        // when the chord distance at halfArc == span has already decreased.
-        // The placement must search the interior chord maximum rather than
-        // falling back to a one-sided direction or rejecting the structure.
+        // Span is the forward chord from the placement point (models
+        // extend forward from their origin). On a tight right-hand curve
+        // the forward direction must yaw toward the curve centre by
+        // roughly half the subtended angle, not stay on the tangent as
+        // a centred chord would.
         var tightCurveGeometry = new BveTrackRailGeometry { RailIndex = 9 };
         const double tightCurveRadius = 10.0;
         for (int sampleIndex = 0; sampleIndex <= 60; sampleIndex++)
@@ -8367,9 +8425,8 @@ internal static class Program
         Assert(BveStructurePlacementTransform.TryEvaluate(
                 tightCurveGeometry, tightCurvePlacement,
                 out position, out forward, out up, out diagnostic) &&
-            Math.Abs(forward.X) < 1e-4 &&
-            Math.Abs(forward.Z - 1.0) < 1e-4,
-            "Structure.Put rejected a valid centered chord at the tight-curve diameter: " +
+            forward.X > 0.9 && forward.Z > 0.0 && forward.Z < 0.3,
+            "Structure.Put span did not use the forward chord on a tight curve: " +
             diagnostic);
 
         placement.TrackPosition = 120.0;

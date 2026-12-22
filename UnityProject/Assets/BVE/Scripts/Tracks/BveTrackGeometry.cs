@@ -100,7 +100,9 @@ public sealed class BveRailState
     // True only after an explicit Track[key].Position/X/Y position command.
     public bool HasTrackPosition;
     // 0 = half-sine, 1 = linear (Track[key].SetFunction).
-    public int TrackPositionInterpolationFunction;
+    // BVE interpolates other-track offsets linearly unless SetFunction(0)
+    // selects the half-sine function.
+    public int TrackPositionInterpolationFunction = 1;
     // Vertical-curve interpolation from this state to the next state.
     public bool GradientTransitionToNext;
     // 0 = half-sine, 1 = linear (BVE Curve.SetFunction).
@@ -425,9 +427,12 @@ public static class BveTrackGeometryBuilder
         var lateral = new BveRouteVector3(Math.Cos(heading), 0.0, -Math.Sin(heading));
         var normal = BveRouteVector3.Cross(tangent, lateral).Normalized;
 
-        // BVE cant and gauge are both metres. Roll the local frame by
-        // atan(cant / gauge) so signed cant raises the corresponding side.
-        double bankAngle = Math.Atan(state.Cant / state.Gauge);
+        // BVE cant and gauge are both metres. Positive cant rolls the
+        // track to the right (right side down, as on a right-hand curve
+        // where the outer/left rail is raised). Rotating the up vector
+        // around the forward tangent by a positive right-hand angle
+        // raises the right side instead, so the sign is negated here.
+        double bankAngle = -Math.Atan(state.Cant / state.Gauge);
         normal = RotateAroundAxis(normal, tangent, bankAngle).Normalized;
         var binormal = BveRouteVector3.Cross(normal, tangent).Normalized;
         normal = BveRouteVector3.Cross(tangent, binormal).Normalized;
