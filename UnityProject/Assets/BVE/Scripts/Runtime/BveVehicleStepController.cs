@@ -26,6 +26,30 @@ public static class BveVehicleStepController
         out BveVehicleStepControlState next,
         out string diagnostic)
     {
+        return TryAdvance(parameters, state, requestedHandleNotch, 0,
+            deltaTimeSeconds, out next, out diagnostic);
+    }
+
+    /// <summary>
+    /// Advances with knowledge of the driving handle's notch count. Some
+    /// vehicles ship RequiredNotch_Up values far beyond the handle (for
+    /// example 2..36 with a 5-notch handle) because an ATS plugin was
+    /// expected to drive the steps; without the plugin the train would
+    /// stall on an early curve around 40 km/h. When the table's maximum
+    /// required notch exceeds the handle count, the handle notch is
+    /// mapped proportionally so full handle reaches the maximum required
+    /// notch. A minimum up-step interval keeps StepDelay=0 tables from
+    /// jumping to full force instantly at departure.
+    /// </summary>
+    public static bool TryAdvance(
+        BveVehicleStepParameterTable parameters,
+        BveVehicleStepControlState state,
+        int requestedHandleNotch,
+        int handleNotchCount,
+        double deltaTimeSeconds,
+        out BveVehicleStepControlState next,
+        out string diagnostic)
+    {
         next = null;
         diagnostic = string.Empty;
         if (parameters == null || state == null ||
@@ -39,6 +63,20 @@ public static class BveVehicleStepController
         {
             diagnostic = "進段制御の入力または状態が不正です。";
             return false;
+        }
+
+        bool pluginOrientedMapping = false;
+        if (handleNotchCount > 0)
+        {
+            double maximumRequiredNotch =
+                MaximumRequiredNotchUp(parameters);
+            if (maximumRequiredNotch > handleNotchCount)
+            {
+                pluginOrientedMapping = true;
+                requestedHandleNotch = (int)Math.Round(
+                    requestedHandleNotch * maximumRequiredNotch /
+                    handleNotchCount);
+            }
         }
 
         int direction = 0;
@@ -75,6 +113,8 @@ public static class BveVehicleStepController
             return false;
         }
 
+        if (pluginOrientedMapping && direction > 0 && delay < 0.1)
+            delay = 0.1;
         double elapsed = state.PendingDirection == direction
             ? state.PendingTimeSeconds : 0.0;
         elapsed += deltaTimeSeconds;
@@ -94,6 +134,21 @@ public static class BveVehicleStepController
             PendingTimeSeconds = elapsed
         };
         return true;
+    }
+
+    private static double MaximumRequiredNotchUp(
+        BveVehicleStepParameterTable table)
+    {
+        BveVehicleStepParameterRow row;
+        if (table == null ||
+            !table.Rows.TryGetValue("RequiredNotch_Up", out row) ||
+            row.Values == null)
+            return 0.0;
+        double maximum = 0.0;
+        for (int i = 0; i < row.Values.Length; i++)
+            if (IsFinite(row.Values[i]) && row.Values[i] > maximum)
+                maximum = row.Values[i];
+        return maximum;
     }
 
     private static bool MeetsThreshold(

@@ -290,15 +290,23 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             byte[] bytes = scenarioTree.ReadAllBytes(path);
             Texture2D texture;
             string diagnostic;
-            if (BveXUnityTextureLoader.TryLoad(path, bytes, out texture, out diagnostic))
+            // Panel2 images need transparent-colour keying, which reads
+            // pixels back; the default loader uploads non-readable and
+            // GetPixels() throws, losing the whole panel background.
+            if (BveXUnityTextureLoader.TryLoadReadable(
+                    path, bytes, out texture, out diagnostic))
             {
-                Color[] pixels = texture.GetPixels();
-                int converted = ApplyTransparentColorKey(pixels, transparentColor);
-                if (converted > 0)
+                if (!string.IsNullOrEmpty(transparentColor) &&
+                    transparentColor.Length == 6)
                 {
-                    texture.SetPixels(pixels);
-                    texture.Apply(false, false);
+                    Color[] pixels = texture.GetPixels();
+                    int converted =
+                        ApplyTransparentColorKey(pixels, transparentColor);
+                    if (converted > 0)
+                        texture.SetPixels(pixels);
                 }
+                // Keying is done; release the CPU copy.
+                texture.Apply(false, true);
                 panelTextures.Add(textureKey, texture);
                 ownedPanelTextures.Add(texture);
             }

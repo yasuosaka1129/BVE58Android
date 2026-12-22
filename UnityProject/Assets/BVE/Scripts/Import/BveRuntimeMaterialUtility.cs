@@ -70,6 +70,41 @@ public static class BveRuntimeMaterialUtility
         return null;
     }
 
+    /// <summary>
+    /// Finds the transparent counterpart of the opaque scenery shader.
+    /// Only materials that actually carry alpha are switched to it; the
+    /// opaque shader hard-wires blending off so opaque scenery is resolved
+    /// by depth instead of draw order. Returns null when the active
+    /// pipeline has no dedicated transparent variant (for example URP Lit,
+    /// where transparency is a material property of the same shader).
+    /// </summary>
+    public static Shader FindCompatibleTransparentShader(out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        bool scriptablePipelineActive =
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
+        if (scriptablePipelineActive)
+            return null;
+
+        Shader bundled = Resources.Load<Shader>(
+            "BVE/BveVertexColorStandardTransparent");
+        if (bundled != null)
+        {
+            diagnostic =
+                "透過シェーダー: BVE/VertexColorStandardTransparent (Resources)";
+            return bundled;
+        }
+        Shader found = Shader.Find("BVE/VertexColorStandardTransparent");
+        if (found != null)
+        {
+            diagnostic =
+                "透過シェーダー: BVE/VertexColorStandardTransparent (Built-in)";
+            return found;
+        }
+        diagnostic = "透過シェーダー BVE/VertexColorStandardTransparent がありません。";
+        return null;
+    }
+
     public static bool TryCreateMaterial(
         string materialName,
         Color color,
@@ -92,6 +127,17 @@ public static class BveRuntimeMaterialUtility
             material.name = string.IsNullOrEmpty(materialName)
                 ? "BVE Runtime Material" : materialName;
             material.color = color;
+            // Pin the opaque depth state explicitly. The background dome is
+            // the only material allowed to opt out of depth writes, and it
+            // does so on a cloned instance material.
+            if (material.HasProperty("_ZWrite"))
+                material.SetFloat("_ZWrite", 1f);
+            if (material.HasProperty("_SrcBlend"))
+                material.SetFloat("_SrcBlend", 1f); // One
+            if (material.HasProperty("_DstBlend"))
+                material.SetFloat("_DstBlend", 0f); // Zero
+            if (material.HasProperty("_Mode"))
+                material.SetFloat("_Mode", 0f); // Opaque
             if (material.HasProperty("_BaseColor"))
                 material.SetColor("_BaseColor", color);
             if (material.HasProperty("_Color"))

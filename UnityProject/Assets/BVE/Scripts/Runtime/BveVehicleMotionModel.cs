@@ -22,6 +22,15 @@ public sealed class BveVehicleMotionConfig
     public double AerodynamicDragNPerMpsSquared = 12.0;
     public int PowerNotchCount = 5;
     public int BrakeNotchCount = 8;
+    /// <summary>
+    /// Safety cap for the simplified fallback model (used when no BVE
+    /// performance table is loaded). Without it the constant tractive
+    /// effort balances drag only around 300 km/h. Tractive effort tapers
+    /// to zero over the 20 km/h below this speed. Zero/negative disables
+    /// the cap for legacy configurations; performance-table forces are
+    /// bounded by their own table taper instead.
+    /// </summary>
+    public double MaximumSpeedKph = 120.0;
 }
 
 /// <summary>
@@ -93,6 +102,7 @@ public static class BveVehicleMotionModel
             !IsFinite(config.RollingResistanceN) || config.RollingResistanceN < 0.0 ||
             !IsFinite(config.AerodynamicDragNPerMpsSquared) ||
                 config.AerodynamicDragNPerMpsSquared < 0.0 ||
+            !IsFinite(config.MaximumSpeedKph) ||
             config.PowerNotchCount < 0 || config.BrakeNotchCount < 0)
         {
             diagnostic = "車両の質量・力・ノッチ設定が不正です。";
@@ -118,6 +128,12 @@ public static class BveVehicleMotionModel
         double traction = direction == 0 ? 0.0 :
             (usePerformanceForces ? tractiveForceN :
                 config.MaximumTractiveEffortN * powerRatio);
+        if (!usePerformanceForces && config.MaximumSpeedKph > 0.0)
+        {
+            double speedKph = state.SpeedMps * 3.6;
+            double taper = (config.MaximumSpeedKph - speedKph) / 20.0;
+            traction *= taper <= 0.0 ? 0.0 : (taper >= 1.0 ? 1.0 : taper);
+        }
         double braking = usePerformanceForces
             ? brakingForceN / config.MassKg
             : config.MaximumBrakeDecelerationMps2 * brakeRatio;
@@ -133,6 +149,15 @@ public static class BveVehicleMotionModel
         }
 
         double newSpeed = Math.Max(0.0, state.SpeedMps + acceleration * deltaTimeSeconds);
+        if (!usePerformanceForces && config.MaximumSpeedKph > 0.0)
+        {
+            // Hard cap as a backstop for large time steps; a state already
+            // above the cap (e.g. after a configuration change) is left to
+            // coast/brake down instead of snapping to the cap.
+            double capMps = config.MaximumSpeedKph / 3.6;
+            if (state.SpeedMps <= capMps && newSpeed > capMps)
+                newSpeed = capMps;
+        }
         // Trapezoidal integration reduces distance error during acceleration.
         double travelled = (state.SpeedMps + newSpeed) * 0.5 * deltaTimeSeconds;
         double newDistance = state.TrackDistanceM + travelled;

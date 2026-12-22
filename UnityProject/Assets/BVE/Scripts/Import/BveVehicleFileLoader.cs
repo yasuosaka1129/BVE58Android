@@ -37,7 +37,7 @@ public static class BveVehicleFileLoader
             return failed;
         }
 
-        string header;
+        string decoded;
         try
         {
             bool hasBom = (bytes.Length >= 3 &&
@@ -47,28 +47,25 @@ public static class BveVehicleFileLoader
                  (bytes[0] == 0xFE && bytes[1] == 0xFF)));
             if (hasBom || BveTextEncodingDecoder.IsLikelyUtf16(bytes))
             {
-                string detectedText =
-                    BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
-                return BveVehicleFileParser.Parse(normalizedPath, detectedText);
+                // BOM/UTF-16 files must flow through the same reference
+                // resolution as every other encoding. Returning the parsed
+                // document here left Panel/Parameters/PerformanceCurve/
+                // Sound with Exists=false, so e.g. Panel2.cfg never loaded
+                // for the many vehicle files that ship with a UTF-8 BOM.
+                decoded = BveTextEncodingDecoder.DecodeAuto(
+                    bytes, "windows-31j");
             }
-
-            int offset = bytes.Length >= 3 && bytes[0] == 0xEF &&
-                bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
-            header = Encoding.ASCII.GetString(bytes, offset,
-                Math.Min(bytes.Length - offset, 256));
+            else
+            {
+                string header = Encoding.ASCII.GetString(bytes, 0,
+                    Math.Min(bytes.Length, 256));
+                string firstLine = FirstNonEmptyLine(header);
+                int colon = firstLine.IndexOf(':');
+                string encodingName = colon < 0 ? "utf-8" :
+                    firstLine.Substring(colon + 1).Trim().TrimEnd(',');
+                decoded = BveTextEncodingDecoder.Decode(bytes, encodingName);
+            }
         }
-        catch (Exception ex)
-        {
-            var failed = new BveVehicleFileDocument { SourcePath = normalizedPath };
-            failed.Diagnostics.Add("Vehicle.txt のヘッダーを読み込めません: " + ex.Message);
-            return failed;
-        }
-
-        string firstLine = FirstNonEmptyLine(header);
-        int colon = firstLine.IndexOf(':');
-        string encodingName = colon < 0 ? "utf-8" : firstLine.Substring(colon + 1);
-        string decoded;
-        try { decoded = BveTextEncodingDecoder.Decode(bytes, encodingName); }
         catch (Exception ex)
         {
             var failed = new BveVehicleFileDocument { SourcePath = normalizedPath };
@@ -76,7 +73,16 @@ public static class BveVehicleFileLoader
             return failed;
         }
 
-        BveVehicleFileDocument document = BveVehicleFileParser.Parse(normalizedPath, decoded);
+        BveVehicleFileDocument document =
+            BveVehicleFileParser.Parse(normalizedPath, decoded);
+        ResolveReferences(tree, normalizedPath, document);
+        return document;
+    }
+
+    private static void ResolveReferences(
+        IBveScenarioTree tree, string normalizedPath,
+        BveVehicleFileDocument document)
+    {
         var references = new List<BveScenarioReference>();
         var keys = new List<string>();
         foreach (KeyValuePair<string, BveVehicleFileReference> pair in document.References)
@@ -114,7 +120,7 @@ public static class BveVehicleFileLoader
             catch (Exception ex)
             {
                 document.Diagnostics.Add("Scenarios 内のファイル一覧を取得できません: " + ex.Message);
-                return document;
+                return;
             }
 
             resolved = BveScenarioReferenceResolver.Resolve(
@@ -139,8 +145,6 @@ public static class BveVehicleFileLoader
             (ats64 != null && ats64.Exists) || (ats32 != null && ats32.Exists))
             document.Diagnostics.Add(
                 "ATSプラグインの参照先は確認しましたが、Windows用DLLはAndroid上で実行しません。");
-
-        return document;
     }
 
     private static string FirstNonEmptyLine(string text)

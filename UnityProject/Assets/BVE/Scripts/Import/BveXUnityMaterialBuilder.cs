@@ -89,6 +89,8 @@ public static class BveXUnityMaterialBuilder
             if (alpha < 1f || textureHasTransparency ||
                 vertexColorHasTransparency)
                 ConfigureTransparentMaterial(material, i, diagnostics);
+            else
+                ConfigureOpaqueMaterial(material);
             Texture2D resolvedTexture;
             if (sourceMaterial != null && resolvedTextures != null &&
                 resolvedTextures.TryGetValue(sourceMaterial, out resolvedTexture) &&
@@ -157,14 +159,72 @@ public static class BveXUnityMaterialBuilder
     }
 
     /// <summary>
+    /// Pins an opaque material to depth-tested, depth-writing rendering.
+    /// The opaque BVE shader already hard-wires blending off; setting the
+    /// legacy mode floats explicitly also keeps the built-in Standard
+    /// fallback (and any later shader swap) in its opaque mode.
+    /// </summary>
+    public static void ConfigureOpaqueMaterial(Material material)
+    {
+        if (material == null) return;
+        if (material.HasProperty("_Mode"))
+            material.SetFloat("_Mode", 0f); // Standard Opaque
+        if (material.HasProperty("_Surface"))
+            material.SetFloat("_Surface", 0f); // URP Opaque
+        if (material.HasProperty("_SrcBlend"))
+            material.SetFloat("_SrcBlend", 1f); // One
+        if (material.HasProperty("_DstBlend"))
+            material.SetFloat("_DstBlend", 0f); // Zero
+        if (material.HasProperty("_ZWrite"))
+            material.SetFloat("_ZWrite", 1f);
+        material.DisableKeyword("_ALPHABLEND_ON");
+        material.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        material.SetOverrideTag("RenderType", "Opaque");
+        if (material.renderQueue >= 3000)
+            material.renderQueue = -1; // shader default (Geometry)
+    }
+
+    /// <summary>
     /// Enables alpha blending for a material when either the DirectX diffuse
-    /// alpha or its resolved texture contains transparent pixels.
+    /// alpha or its resolved texture contains transparent pixels. On the
+    /// Built-in pipeline the material is switched to the dedicated
+    /// transparent BVE shader: blending/depth-write-off must not live on
+    /// the shared opaque shader, where alpha:fade made every material
+    /// blend and let draw order (not depth) decide visibility.
     /// </summary>
     public static bool ConfigureTransparentMaterial(
         Material material, int materialIndex, IList<string> diagnostics)
     {
         if (material == null) return false;
         bool transparentConfigured = false;
+        string transparentDiagnostic;
+        Shader transparentShader =
+            BveRuntimeMaterialUtility.FindCompatibleTransparentShader(
+                out transparentDiagnostic);
+        if (transparentShader != null)
+        {
+            if (material.shader == null ||
+                !string.Equals(material.shader.name,
+                    transparentShader.name, StringComparison.Ordinal))
+            {
+                // Property names (_MainTex/_Color/_SpecColor/_Glossiness/
+                // _EmissionColor) match the opaque shader, so Unity keeps
+                // the already-assigned texture and colours across the swap.
+                material.shader = transparentShader;
+            }
+            if (material.HasProperty("_Mode"))
+                material.SetFloat("_Mode", 3f); // Standard Transparent
+            if (material.HasProperty("_SrcBlend"))
+                material.SetFloat("_SrcBlend", 5f); // SrcAlpha
+            if (material.HasProperty("_DstBlend"))
+                material.SetFloat("_DstBlend", 10f); // OneMinusSrcAlpha
+            if (material.HasProperty("_ZWrite"))
+                material.SetFloat("_ZWrite", 0f);
+            material.SetOverrideTag("RenderType", "Transparent");
+            material.EnableKeyword("_ALPHABLEND_ON");
+            material.renderQueue = 3000;
+            return true;
+        }
         if (material.HasProperty("_Surface") &&
             material.HasProperty("_SrcBlend") &&
             material.HasProperty("_DstBlend") &&

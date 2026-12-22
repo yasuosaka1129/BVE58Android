@@ -4,8 +4,12 @@ using UnityEngine;
 
 /// <summary>
 /// Selects the BVE background model that is active at the train's route
-/// position. Background meshes are cloned from hidden Structure List templates
-/// and parented to the camera so a sky-dome/background stays camera-centred.
+/// position. Background meshes are cloned from hidden Structure List
+/// templates. The root follows the camera position only (never its
+/// rotation) so a sky-dome/background stays camera-centred while keeping
+/// its world orientation, and its cloned materials render in the
+/// Background queue without writing depth so they can never paint over
+/// or occlude near scenery.
 /// </summary>
 public sealed class BveBackgroundSceneController : MonoBehaviour
 {
@@ -15,6 +19,8 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
         new List<BveBackgroundChange>();
     private readonly Dictionary<string, GameObject> backgroundsByKey =
         new Dictionary<string, GameObject>(StringComparer.OrdinalIgnoreCase);
+
+    private Transform followTarget;
 
     public GameObject Root { get; private set; }
     public string ActiveStructureKey { get; private set; }
@@ -51,8 +57,11 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
         BveBackgroundSceneController controller =
             root.AddComponent<BveBackgroundSceneController>();
         controller.Root = root;
-        if (parent != null)
-            root.transform.SetParent(parent, false);
+        // Do not parent the dome to the camera: that would also inherit
+        // camera rotation and swing the sky with every head movement.
+        // LateUpdate copies the camera position only.
+        controller.followTarget = parent;
+        controller.SyncToFollowTarget();
 
         try
         {
@@ -119,6 +128,7 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
                     if (renderer != null)
                     {
                         renderer.enabled = true;
+                        ConfigureBackgroundMaterials(renderer);
                         // Backgrounds are camera-centred scenery; casting or
                         // receiving dynamic shadows wastes fill rate and can
                         // produce visible artifacts on a sky dome.
@@ -213,8 +223,90 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
 
     public void AttachTo(Transform parent)
     {
-        if (parent != null)
-            transform.SetParent(parent, false);
+        followTarget = parent;
+        transform.SetParent(null, false);
+        SyncToFollowTarget();
+    }
+
+    private void LateUpdate()
+    {
+        SyncToFollowTarget();
+    }
+
+    /// <summary>
+    /// Keeps the background centred on the camera without inheriting its
+    /// rotation. Public so hosts/tests can force a sync outside LateUpdate.
+    /// </summary>
+    public void SyncToFollowTarget()
+    {
+        if (followTarget == null) return;
+        transform.position = followTarget.position;
+        transform.rotation = Quaternion.identity;
+    }
+
+    /// <summary>
+    /// Clones the instance materials (the shared template materials stay
+    /// untouched) and pins them to the Background queue with depth writes
+    /// off and no emission, so the dome is drawn first and scenery always
+    /// wins over it regardless of mesh bounds or draw order.
+    /// </summary>
+    private static void ConfigureBackgroundMaterials(MeshRenderer renderer)
+    {
+        Material[] shared = renderer.sharedMaterials;
+        if (shared == null || shared.Length == 0) return;
+        var cloned = new Material[shared.Length];
+        for (int i = 0; i < shared.Length; i++)
+        {
+            if (shared[i] == null) continue;
+            Material material = new Material(shared[i]);
+            material.name = (shared[i].name ?? "Background") +
+                " (Background)";
+            material.renderQueue = 1000; // Background queue
+            if (material.HasProperty("_ZWrite"))
+                material.SetFloat("_ZWrite", 0f);
+            if (material.HasProperty("_EmissionColor"))
+                material.SetColor("_EmissionColor",
+                    new Color(0f, 0f, 0f, 1f));
+            material.DisableKeyword("_EMISSION");
+            cloned[i] = material;
+        }
+        renderer.sharedMaterials = cloned;
+    }
+
+    /// <summary>
+    /// One-line material summary for the driving HUD diagnostics: which
+    /// texture the active background actually bound and at which queue.
+    /// </summary>
+    public string BuildMaterialDiagnosticsSummary()
+    {
+        GameObject active;
+        if (string.IsNullOrEmpty(ActiveStructureKey) ||
+            !backgroundsByKey.TryGetValue(ActiveStructureKey, out active) ||
+            active == null)
+            return "背景材質: なし";
+        MeshRenderer[] renderers =
+            active.GetComponentsInChildren<MeshRenderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            if (renderers[i] == null) continue;
+            Material[] materials = renderers[i].sharedMaterials;
+            if (materials == null) continue;
+            for (int m = 0; m < materials.Length; m++)
+            {
+                Material material = materials[m];
+                if (material == null) continue;
+                string textureName = material.mainTexture == null
+                    ? "(なし)"
+                    : (string.IsNullOrEmpty(material.mainTexture.name)
+                        ? "(無名)" : material.mainTexture.name);
+                return "背景材質: " + ActiveStructureKey +
+                    " tex=" + textureName +
+                    " queue=" + material.renderQueue +
+                    " shader=" + (material.shader == null
+                        ? "(なし)" : material.shader.name);
+            }
+        }
+        return "背景材質: " + ActiveStructureKey + " (材質なし)";
     }
 
     private static void Add(List<string> diagnostics, string message)

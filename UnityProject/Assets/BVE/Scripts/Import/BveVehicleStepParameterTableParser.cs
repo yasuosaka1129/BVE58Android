@@ -74,7 +74,7 @@ public static class BveVehicleStepParameterTableParser
 
         int colon = headerText.IndexOf(':');
         string format = (colon < 0 ? headerText :
-            headerText.Substring(0, colon)).Trim().TrimEnd(',');
+            headerText.Substring(0, colon)).Trim().TrimEnd(',').Trim();
         if (headerLine < 0 || !IsSupportedHeader(format))
         {
             result.Diagnostics.Add(
@@ -82,10 +82,10 @@ public static class BveVehicleStepParameterTableParser
             return result;
         }
         result.Header = format;
-        result.EncodingName = colon < 0 ? "utf-8" :
-            headerText.Substring(colon + 1).Trim().TrimEnd(',').Trim();
-        if (string.IsNullOrWhiteSpace(result.EncodingName) ||
-            result.EncodingName.IndexOfAny(new[] { ' ', '\t' }) >= 0)
+        result.EncodingName = BveVehiclePerformanceTableParser
+            .NormalizeHeaderEncodingName(
+                colon < 0 ? null : headerText.Substring(colon + 1));
+        if (result.EncodingName.IndexOfAny(new[] { ' ', '\t' }) >= 0)
         {
             result.Diagnostics.Add("進段パラメーターテーブルの文字コード指定が不正です。");
             return result;

@@ -203,7 +203,15 @@ public sealed class BveVehiclePerformanceTable
         int last = Rows.Count - 1;
         if (speedKph >= Rows[last].SpeedKph)
         {
-            value = Rows[last].Values[curveIndex];
+            // Do not hold the final row forever: a table that ends at e.g.
+            // 110 km/h with residual force would otherwise keep
+            // accelerating without bound. Taper linearly to zero over the
+            // 20 km/h above the table's maximum speed.
+            double lastValue = Rows[last].Values[curveIndex];
+            double overspeed = speedKph - Rows[last].SpeedKph;
+            double factor = overspeed >= 20.0
+                ? 0.0 : 1.0 - overspeed / 20.0;
+            value = lastValue * factor;
             return true;
         }
 
@@ -243,6 +251,19 @@ public static class BveVehiclePerformanceTableParser
                 StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// Extracts the charset name from a CSV-padded table header field
+    /// ("Shift_JIS,,,," / ",,,," / ""). An empty field means UTF-8.
+    /// </summary>
+    public static string NormalizeHeaderEncodingName(string field)
+    {
+        string name = (field ?? string.Empty).Trim();
+        int comma = name.IndexOf(',');
+        if (comma >= 0)
+            name = name.Substring(0, comma).Trim();
+        return name.Length == 0 ? "utf-8" : name;
+    }
+
     public static BveVehiclePerformanceTable Parse(string sourcePath, string text)
     {
         var result = new BveVehiclePerformanceTable
@@ -272,7 +293,7 @@ public static class BveVehiclePerformanceTableParser
 
         int colon = headerText.IndexOf(':');
         string format = (colon < 0 ? headerText :
-            headerText.Substring(0, colon)).Trim().TrimEnd(',');
+            headerText.Substring(0, colon)).Trim().TrimEnd(',').Trim();
         // Real packs still ship 1.00 tables (measured in the Osaka
         // Monorail data) alongside 2.01; the row layout is the same.
         if (headerLine < 0 || !IsSupportedHeader(format))
@@ -282,10 +303,9 @@ public static class BveVehiclePerformanceTableParser
             return result;
         }
         result.Header = format;
-        result.EncodingName = colon < 0 ? "utf-8" :
-            headerText.Substring(colon + 1).Trim().TrimEnd(',').Trim();
-        if (string.IsNullOrWhiteSpace(result.EncodingName) ||
-            result.EncodingName.IndexOfAny(new[] { ' ', '\t' }) >= 0)
+        result.EncodingName = NormalizeHeaderEncodingName(
+            colon < 0 ? null : headerText.Substring(colon + 1));
+        if (result.EncodingName.IndexOfAny(new[] { ' ', '\t' }) >= 0)
         {
             result.Diagnostics.Add("性能テーブルの文字コード指定が不正です。");
             return result;
@@ -532,7 +552,9 @@ public static class BveVehiclePerformanceLoader
 
         string header = FirstNonEmptyLine(bytes);
         int colon = header.IndexOf(':');
-        string encoding = colon < 0 ? "utf-8" : header.Substring(colon + 1);
+        string encoding = BveVehiclePerformanceTableParser
+            .NormalizeHeaderEncodingName(
+                colon < 0 ? null : header.Substring(colon + 1));
         string text;
         try { text = BveTextEncodingDecoder.Decode(bytes, encoding); }
         catch (Exception ex)
@@ -565,7 +587,9 @@ public static class BveVehiclePerformanceLoader
 
         string header = FirstNonEmptyLine(bytes);
         int colon = header.IndexOf(':');
-        string encoding = colon < 0 ? "utf-8" : header.Substring(colon + 1);
+        string encoding = BveVehiclePerformanceTableParser
+            .NormalizeHeaderEncodingName(
+                colon < 0 ? null : header.Substring(colon + 1));
         string text;
         try { text = BveTextEncodingDecoder.Decode(bytes, encoding); }
         catch (Exception ex)

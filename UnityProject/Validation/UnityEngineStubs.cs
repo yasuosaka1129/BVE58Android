@@ -466,6 +466,7 @@ namespace UnityEngine
     public static class RenderSettings
     {
         public static Color ambientLight;
+        public static UnityEngine.Rendering.AmbientMode ambientMode;
     }
     public class Renderer : MonoBehaviour
     {
@@ -514,14 +515,43 @@ namespace UnityEngine
         private readonly HashSet<string> keywords = new HashSet<string>();
         private readonly Dictionary<string, string> overrideTags =
             new Dictionary<string, string>();
-        private readonly string shaderName;
+        private string shaderName;
+        private Shader shaderValue;
+        public Shader shader
+        {
+            get { return shaderValue; }
+            set
+            {
+                shaderValue = value;
+                shaderName = value == null ? string.Empty : value.name ?? string.Empty;
+            }
+        }
         public string name;
         public Color color;
         public Texture mainTexture;
         public int renderQueue = -1;
         public Material(Shader shader)
         {
-            shaderName = shader == null ? string.Empty : shader.name ?? string.Empty;
+            this.shader = shader;
+        }
+        public Material(Material source)
+        {
+            if (source == null) return;
+            shader = source.shaderValue;
+            name = source.name;
+            color = source.color;
+            mainTexture = source.mainTexture;
+            renderQueue = source.renderQueue;
+            foreach (KeyValuePair<string, float> pair in source.floats)
+                floats[pair.Key] = pair.Value;
+            foreach (KeyValuePair<string, Color> pair in source.colors)
+                colors[pair.Key] = pair.Value;
+            foreach (KeyValuePair<string, Texture> pair in source.textures)
+                textures[pair.Key] = pair.Value;
+            foreach (string keyword in source.keywords)
+                keywords.Add(keyword);
+            foreach (KeyValuePair<string, string> pair in source.overrideTags)
+                overrideTags[pair.Key] = pair.Value;
         }
         public bool HasProperty(string propertyName)
         {
@@ -580,6 +610,7 @@ namespace UnityEngine
             return textures.TryGetValue(propertyName, out value) ? value : null;
         }
         public void EnableKeyword(string keyword) { keywords.Add(keyword); }
+        public void DisableKeyword(string keyword) { keywords.Remove(keyword); }
         public bool IsKeywordEnabled(string keyword) { return keywords.Contains(keyword); }
         public void SetOverrideTag(string tag, string value)
         {
@@ -613,6 +644,7 @@ namespace UnityEngine
         public int height;
         public bool mipChain;
         public bool mipmapsGenerated;
+        public bool isReadable = true;
         private Color[] pixels;
         private byte[] rawPixels;
         public Texture2D(int width, int height, TextureFormat format, bool mipChain)
@@ -652,6 +684,7 @@ namespace UnityEngine
         public void Apply(bool updateMipmaps, bool makeNoLongerReadable)
         {
             mipmapsGenerated = updateMipmaps && mipChain;
+            if (makeNoLongerReadable) isReadable = false;
         }
     }
 
@@ -852,6 +885,7 @@ namespace UnityEngine
 
 namespace UnityEngine.Rendering
 {
+    public enum AmbientMode { Skybox, Trilight, Flat, Custom }
     public enum IndexFormat { UInt16, UInt32 }
     public enum ShadowCastingMode { Off, On, TwoSided, ShadowsOnly }
 }

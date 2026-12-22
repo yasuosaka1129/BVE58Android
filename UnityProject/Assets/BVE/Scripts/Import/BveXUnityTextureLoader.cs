@@ -26,11 +26,32 @@ public static class BveXUnityTextureLoader
     }
 
     /// <summary>
+    /// Loads a texture that stays CPU-readable so the caller can inspect
+    /// or rewrite pixels (Panel2 transparent-colour keying). The default
+    /// path uploads with makeNoLongerReadable and GetPixels() then throws.
+    /// </summary>
+    public static bool TryLoadReadable(string relativePath, byte[] bytes,
+        out Texture2D texture, out string diagnostic)
+    {
+        bool ignoredTransparency;
+        return TryLoad(relativePath, bytes, true, out texture,
+            out ignoredTransparency, out diagnostic);
+    }
+
+    /// <summary>
     /// Loads a texture and reports whether its decoded pixels include
     /// transparency. This metadata is used to select a transparent material
     /// render path; alpha bytes must not be silently left on an opaque shader.
     /// </summary>
     public static bool TryLoad(string relativePath, byte[] bytes,
+        out Texture2D texture, out bool hasTransparency, out string diagnostic)
+    {
+        return TryLoad(relativePath, bytes, false, out texture,
+            out hasTransparency, out diagnostic);
+    }
+
+    private static bool TryLoad(string relativePath, byte[] bytes,
+        bool keepReadable,
         out Texture2D texture, out bool hasTransparency, out string diagnostic)
     {
         texture = null;
@@ -100,7 +121,7 @@ public static class BveXUnityTextureLoader
                 }
                 candidate = new Texture2D(width, height, TextureFormat.RGBA32, true);
                 candidate.LoadRawTextureData(rgbaPixels);
-                candidate.Apply(true, true);
+                candidate.Apply(true, !keepReadable);
             }
             else if (isTga)
             {
@@ -114,7 +135,7 @@ public static class BveXUnityTextureLoader
                 }
                 candidate = new Texture2D(width, height, TextureFormat.RGBA32, true);
                 candidate.LoadRawTextureData(rgbaPixels);
-                candidate.Apply(true, true);
+                candidate.Apply(true, !keepReadable);
             }
             else if (isDds)
             {
@@ -144,7 +165,7 @@ public static class BveXUnityTextureLoader
                 }
                 candidate = new Texture2D(info.Width, info.Height, TextureFormat.RGBA32, true);
                 candidate.LoadRawTextureData(rgbaPixels);
-                candidate.Apply(true, true);
+                candidate.Apply(true, !keepReadable);
             }
             else
             {
@@ -160,7 +181,7 @@ public static class BveXUnityTextureLoader
                 hasTransparency = IsPngWithAlpha(bytes);
                 // Build the mip chain after LoadImage resizes the texture.
                 // This substantially reduces distant-scene texture aliasing.
-                candidate.Apply(true, true);
+                candidate.Apply(true, !keepReadable);
             }
 
             candidate.name = System.IO.Path.GetFileName(relativePath);

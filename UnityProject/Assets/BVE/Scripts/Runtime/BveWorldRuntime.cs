@@ -852,6 +852,33 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 camera.farClipPlane.ToString("0");
         }
 
+        // Material-level diagnostics: a white/blank view with plenty of
+        // placed instances usually means textures never bound or the
+        // background dome is painting over the scene, so report both.
+        string backgroundText = backgroundSceneController == null
+            ? "背景材質: なし"
+            : backgroundSceneController.BuildMaterialDiagnosticsSummary();
+        int materialCount = 0;
+        int nullTextureMaterialCount = 0;
+        if (gameObject != null)
+        {
+            var seenMaterials = new System.Collections.Generic.HashSet<Material>();
+            MeshRenderer[] meshRenderers =
+                gameObject.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < meshRenderers.Length; i++)
+                CountMaterials(meshRenderers[i] == null
+                    ? null : meshRenderers[i].sharedMaterials,
+                    seenMaterials, ref materialCount,
+                    ref nullTextureMaterialCount);
+            SkinnedMeshRenderer[] skinnedRenderers =
+                gameObject.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            for (int i = 0; i < skinnedRenderers.Length; i++)
+                CountMaterials(skinnedRenderers[i] == null
+                    ? null : skinnedRenderers[i].sharedMaterials,
+                    seenMaterials, ref materialCount,
+                    ref nullTextureMaterialCount);
+        }
+
         string streamingText = string.Empty;
         if (structureStreaming != null)
             streamingText += "\n" + structureStreaming.BuildStatusSummary();
@@ -866,7 +893,27 @@ public sealed class BveWorldRuntime : MonoBehaviour
             " (距離 " +
             BveDistanceLodController.DrawDistanceMeters.ToString("0") + "m)" +
             ", Rail " + routeGeometries.Count + " 本, " + cameraText +
+            "\n" + backgroundText +
+            ", mainTextureなし材質 " + nullTextureMaterialCount + "/" +
+            materialCount +
             streamingText;
+    }
+
+    private static void CountMaterials(
+        Material[] materials,
+        System.Collections.Generic.HashSet<Material> seen,
+        ref int materialCount,
+        ref int nullTextureMaterialCount)
+    {
+        if (materials == null) return;
+        for (int i = 0; i < materials.Length; i++)
+        {
+            Material material = materials[i];
+            if (material == null || !seen.Add(material)) continue;
+            materialCount++;
+            if (material.mainTexture == null)
+                nullTextureMaterialCount++;
+        }
     }
 
     /// <summary>Stops the current preview train and returns to the scenario picker.</summary>

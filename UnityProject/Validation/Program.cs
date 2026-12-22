@@ -96,6 +96,11 @@ internal static class Program
             TestNoLoadCurrentAtZeroForce();
         TestVehicleSoundConfigLoader();
             TestVehicleMotionModel();
+            TestOpaqueTransparentShaderSplit();
+            TestBackgroundMaterialIsolationAndFollow();
+            TestPerformanceHeaderCommaVariants();
+            TestPluginOrientedStepMappingSimulation();
+            TestRenderDiagnosticsMaterialSummary();
             TestVehicleTrackPose();
             TestVehicleRuntimeController();
             TestAtsRuntime();
@@ -6245,6 +6250,9 @@ internal static class Program
             "night preset did not reduce direct light and shadow strength");
 
         runtime.SetNoon();
+        Assert(UnityEngine.RenderSettings.ambientMode ==
+                UnityEngine.Rendering.AmbientMode.Flat,
+            "ambient colour was set without selecting Flat (Color) ambient mode");
         Assert(light.intensity > eveningIntensity &&
             Math.Abs(runtime.TimeOfDayHours - 12f) < 1e-6,
             "noon preset did not restore strong overhead daylight");
@@ -7255,6 +7263,11 @@ internal static class Program
         public void Add(string path, string text)
         {
             files[path] = Encoding.UTF8.GetBytes(text);
+        }
+
+        public void AddBytes(string path, byte[] bytes)
+        {
+            files[path] = bytes == null ? null : (byte[])bytes.Clone();
         }
 
         public IEnumerable<string> EnumerateRootTextFiles()
@@ -10984,6 +10997,78 @@ internal static class Program
             selectiveTree.RecursiveEnumerationCount == 0 &&
             selectiveTree.ExistenceChecks > 0,
             "Vehicle.txt loader recursively enumerated a selective Scenarios tree");
+
+        // Regression: BOM/UTF-16 vehicle files used to return before
+        // reference resolution, leaving Panel/Parameters/PerformanceCurve/
+        // Sound Exists=false (Panel2.cfg never loaded). Mirrors the real
+        // HK7321F_141.txt layout with a parent-relative Panel2 path.
+        string bomVehicleText =
+            "BveTs Vehicle 2.00:utf-8\n" +
+            "PerformanceCurve = performance/curve.txt\n" +
+            "Parameters = Parameters.txt\n" +
+            "Panel = ..\\Panel\\Staf(Ver3.5)\\Down\\Panel_7321_141.cfg\n" +
+            "Sound = Sound.cfg\n";
+        byte[] bomBody = Encoding.UTF8.GetBytes(bomVehicleText);
+        byte[] bomBytes = new byte[bomBody.Length + 3];
+        bomBytes[0] = 0xEF; bomBytes[1] = 0xBB; bomBytes[2] = 0xBF;
+        Array.Copy(bomBody, 0, bomBytes, 3, bomBody.Length);
+        var bomTree = new InMemoryScenarioTree();
+        bomTree.AddBytes("Vehicle/HK7321F_141.txt", bomBytes);
+        bomTree.Add("Vehicle/performance/curve.txt", "performance");
+        bomTree.Add("Vehicle/Parameters.txt", "parameters");
+        bomTree.Add("Panel/Staf(Ver3.5)/Down/Panel_7321_141.cfg", "panel");
+        bomTree.Add("Vehicle/Sound.cfg", "sound");
+        BveVehicleFileDocument bomLoaded =
+            BveVehicleFileLoader.Load(bomTree, "Vehicle/HK7321F_141.txt");
+        Assert(bomLoaded.Get("Panel").Exists &&
+            bomLoaded.Get("Panel").ResolvedPath ==
+                "Panel/Staf(Ver3.5)/Down/Panel_7321_141.cfg" &&
+            bomLoaded.Get("Parameters").Exists &&
+            bomLoaded.Get("Parameters").ResolvedPath ==
+                "Vehicle/Parameters.txt" &&
+            bomLoaded.Get("PerformanceCurve").Exists &&
+            bomLoaded.Get("PerformanceCurve").ResolvedPath ==
+                "Vehicle/performance/curve.txt" &&
+            bomLoaded.Get("Sound").Exists &&
+            bomLoaded.Get("Sound").ResolvedPath == "Vehicle/Sound.cfg",
+            "UTF-8 BOM Vehicle.txt references were not resolved: " +
+            string.Join(" | ", bomLoaded.Diagnostics.ToArray()));
+
+        var bomSelectiveTree = new SelectiveInMemoryScenarioTree();
+        bomSelectiveTree.AddBytes("Vehicle/HK7321F_141.txt", bomBytes);
+        bomSelectiveTree.Add("Vehicle/performance/curve.txt", "performance");
+        bomSelectiveTree.Add("Vehicle/Parameters.txt", "parameters");
+        bomSelectiveTree.Add(
+            "Panel/Staf(Ver3.5)/Down/Panel_7321_141.cfg", "panel");
+        bomSelectiveTree.Add("Vehicle/Sound.cfg", "sound");
+        BveVehicleFileDocument bomSelectiveLoaded =
+            BveVehicleFileLoader.Load(
+                bomSelectiveTree, "Vehicle/HK7321F_141.txt");
+        Assert(bomSelectiveLoaded.Get("Panel").Exists &&
+            bomSelectiveLoaded.Get("Parameters").Exists &&
+            bomSelectiveLoaded.Get("PerformanceCurve").Exists &&
+            bomSelectiveLoaded.Get("Sound").Exists &&
+            bomSelectiveTree.RecursiveEnumerationCount == 0,
+            "UTF-8 BOM Vehicle.txt references were not resolved on a selective tree");
+
+        byte[] utf16Body = Encoding.Unicode.GetBytes(bomVehicleText);
+        byte[] utf16Bytes = new byte[utf16Body.Length + 2];
+        utf16Bytes[0] = 0xFF; utf16Bytes[1] = 0xFE;
+        Array.Copy(utf16Body, 0, utf16Bytes, 2, utf16Body.Length);
+        bomTree.AddBytes("Vehicle/Utf16Vehicle.txt", utf16Bytes);
+        BveVehicleFileDocument utf16Loaded =
+            BveVehicleFileLoader.Load(bomTree, "Vehicle/Utf16Vehicle.txt");
+        Assert(utf16Loaded.Get("Panel").Exists &&
+            utf16Loaded.Get("Panel").ResolvedPath ==
+                "Panel/Staf(Ver3.5)/Down/Panel_7321_141.cfg" &&
+            utf16Loaded.Get("Sound").Exists,
+            "UTF-16 BOM Vehicle.txt references were not resolved");
+        bomTree.AddBytes("Vehicle/Utf16NoBomVehicle.txt", utf16Body);
+        BveVehicleFileDocument utf16NoBomLoaded = BveVehicleFileLoader.Load(
+            bomTree, "Vehicle/Utf16NoBomVehicle.txt");
+        Assert(utf16NoBomLoaded.Get("Panel").Exists &&
+            utf16NoBomLoaded.Get("PerformanceCurve").Exists,
+            "BOM-less UTF-16 Vehicle.txt references were not resolved");
     }
 
     private static void TestVehicleDependencyResolver()
@@ -12236,9 +12321,15 @@ internal static class Program
         Assert(table.TrySample(50.0, 1, out value, out diagnostic) &&
             Math.Abs(value - 60000.0) < 1e-6,
             "performance table curve selection failed");
-        Assert(table.TrySample(150.0, 0, out value, out diagnostic) &&
+        Assert(table.TrySample(100.0, 0, out value, out diagnostic) &&
             Math.Abs(value - 50000.0) < 1e-6,
-            "performance table upper boundary clamp failed");
+            "performance table final-row sample failed");
+        Assert(table.TrySample(110.0, 0, out value, out diagnostic) &&
+            Math.Abs(value - 25000.0) < 1e-6,
+            "performance table did not taper above its maximum speed");
+        Assert(table.TrySample(150.0, 0, out value, out diagnostic) &&
+            Math.Abs(value) < 1e-6,
+            "performance table held its final row far above maximum speed");
 
         BveVehiclePerformanceTable invalid =
             BveVehiclePerformanceTableParser.Parse(
@@ -12600,6 +12691,28 @@ internal static class Program
             config, stopped, 5, 0, 2, 0.1,
             out moving, out diagnostic),
             "invalid direction value was accepted");
+
+        // Fallback (no performance table) full-power run must stay under
+        // the 120 km/h safety cap instead of balancing drag near 300 km/h.
+        var fallbackConfig = new BveVehicleMotionConfig();
+        var fallbackState = new BveVehicleMotionState();
+        double fallbackMaxKph = 0.0;
+        for (int i = 0; i < 3000; i++)
+        {
+            BveVehicleMotionState fallbackNext;
+            Assert(BveVehicleMotionModel.TryStep(
+                fallbackConfig, fallbackState, 5, 0, 1, 0.1,
+                out fallbackNext, out diagnostic),
+                "fallback speed-cap simulation step failed: " + diagnostic);
+            fallbackState = fallbackNext;
+            fallbackMaxKph = Math.Max(
+                fallbackMaxKph, fallbackState.SpeedMps * 3.6);
+        }
+        Console.WriteLine("Fallback model P5 max speed: " +
+            fallbackMaxKph.ToString("0.0") + " km/h after 300 s");
+        Assert(fallbackMaxKph <= 120.001 && fallbackMaxKph > 110.0,
+            "fallback model exceeded or never approached its speed cap: " +
+            fallbackMaxKph);
     }
 
     private sealed class FixedSampleRandom : Random
@@ -12607,6 +12720,399 @@ internal static class Program
         private readonly double sample;
         public FixedSampleRandom(double value) { sample = value; }
         public override double NextDouble() { return sample; }
+    }
+
+
+    private static void TestOpaqueTransparentShaderSplit()
+    {
+        UnityEngine.Rendering.RenderPipelineAsset previousPipeline =
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+        var transparentShader = new UnityEngine.Shader
+        {
+            name = "BVE/VertexColorStandardTransparent"
+        };
+        try
+        {
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline = null;
+            UnityEngine.Resources.SetForValidation(
+                "BVE/BveVertexColorStandardTransparent", transparentShader);
+            string diagnostic;
+            UnityEngine.Shader found =
+                BveRuntimeMaterialUtility.FindCompatibleTransparentShader(
+                    out diagnostic);
+            Assert(object.ReferenceEquals(found, transparentShader),
+                "transparent BVE shader was not loaded from Resources");
+
+            var opaqueMaterial = new UnityEngine.Material(
+                new UnityEngine.Shader { name = "BVE/VertexColorStandard" });
+            BveXUnityMaterialBuilder.ConfigureOpaqueMaterial(opaqueMaterial);
+            Assert(opaqueMaterial.GetFloat("_ZWrite") == 1f &&
+                opaqueMaterial.GetFloat("_SrcBlend") == 1f &&
+                opaqueMaterial.GetFloat("_DstBlend") == 0f &&
+                opaqueMaterial.renderQueue != 3000 &&
+                !opaqueMaterial.IsKeywordEnabled("_ALPHABLEND_ON"),
+                "opaque material was not pinned to depth-writing rendering");
+
+            var diagnostics = new List<string>();
+            Assert(BveXUnityMaterialBuilder.ConfigureTransparentMaterial(
+                    opaqueMaterial, 0, diagnostics) &&
+                opaqueMaterial.shader != null &&
+                opaqueMaterial.shader.name ==
+                    "BVE/VertexColorStandardTransparent" &&
+                opaqueMaterial.renderQueue == 3000 &&
+                opaqueMaterial.GetFloat("_ZWrite") == 0f,
+                "transparent material was not switched to the transparent shader");
+            // Re-configuring (texture resolved later) stays transparent.
+            Assert(BveXUnityMaterialBuilder.ConfigureTransparentMaterial(
+                    opaqueMaterial, 0, diagnostics) &&
+                opaqueMaterial.shader.name ==
+                    "BVE/VertexColorStandardTransparent",
+                "transparent material lost its shader on reconfiguration");
+
+            // Panel2 colour keying needs CPU-readable pixels.
+            byte[] tga = CreateTgaFixture(
+                2, 2, 1, 24, 0, new byte[] { 0, 0, 255, 0, 255, 0 });
+            UnityEngine.Texture2D readableTexture;
+            Assert(BveXUnityTextureLoader.TryLoadReadable(
+                    "Panel/background.tga", tga,
+                    out readableTexture, out diagnostic) &&
+                readableTexture.isReadable &&
+                readableTexture.GetPixels().Length == 2,
+                "readable panel texture load did not keep pixels readable");
+            UnityEngine.Texture2D uploadedTexture;
+            Assert(BveXUnityTextureLoader.TryLoad(
+                    "Panel/background.tga", tga,
+                    out uploadedTexture, out diagnostic) &&
+                !uploadedTexture.isReadable,
+                "default texture load no longer releases the CPU copy");
+        }
+        finally
+        {
+            UnityEngine.Resources.SetForValidation(
+                "BVE/BveVertexColorStandardTransparent", null);
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline =
+                previousPipeline;
+        }
+    }
+
+    private static void TestBackgroundMaterialIsolationAndFollow()
+    {
+        var catalog = new BveBackgroundChangeCatalog();
+        catalog.Changes.Add(new BveBackgroundChange
+        {
+            StructureKey = "haikei",
+            TrackPosition = 0.0,
+            SourcePath = "route.map",
+            LineNumber = 1,
+            SourceOrder = 0
+        });
+        var template = new UnityEngine.GameObject("haikei template");
+        template.AddComponent<UnityEngine.MeshFilter>().sharedMesh =
+            new UnityEngine.Mesh();
+        var templateMaterial = new UnityEngine.Material(
+            new UnityEngine.Shader { name = "BVE/VertexColorStandard" });
+        templateMaterial.name = "taka_finebm2";
+        templateMaterial.mainTexture =
+            new UnityEngine.Texture2D(2, 2, UnityEngine.TextureFormat.RGBA32, true)
+            {
+                name = "taka_finebm2"
+            };
+        templateMaterial.SetFloat("_ZWrite", 1f);
+        templateMaterial.SetColor("_EmissionColor",
+            new UnityEngine.Color(1f, 1f, 1f, 1f));
+        UnityEngine.MeshRenderer templateRenderer =
+            template.AddComponent<UnityEngine.MeshRenderer>();
+        templateRenderer.sharedMaterials = new[] { templateMaterial };
+
+        var sourceModels = new BveStructureModelLoadResult { IsValid = true };
+        sourceModels.StructureKeyToIndex.Add("haikei", 0);
+        sourceModels.Templates.Add(0,
+            new List<UnityEngine.GameObject> { template });
+
+        var cameraObject = new UnityEngine.GameObject("Background Camera");
+        cameraObject.transform.position =
+            new UnityEngine.Vector3(10f, 20f, 30f);
+        cameraObject.transform.rotation =
+            new UnityEngine.Quaternion(0f, 1f, 0f, 0f);
+        var diagnostics = new List<string>();
+        BveBackgroundSceneController controller =
+            BveBackgroundSceneController.Build(catalog, sourceModels,
+                cameraObject.transform, 0.0, diagnostics);
+        Assert(controller != null && controller.HasActiveBackground,
+            "background controller did not activate the dome");
+        Assert(controller.Root.transform.parent == null &&
+            Math.Abs(controller.Root.transform.position.x - 10f) < 1e-6 &&
+            Math.Abs(controller.Root.transform.position.y - 20f) < 1e-6 &&
+            Math.Abs(controller.Root.transform.position.z - 30f) < 1e-6 &&
+            Math.Abs(controller.Root.transform.rotation.w - 1f) < 1e-6,
+            "background root inherited camera rotation or missed its position");
+
+        UnityEngine.MeshRenderer[] renderers = controller.Root
+            .GetComponentsInChildren<UnityEngine.MeshRenderer>(true);
+        Assert(renderers.Length == 1 &&
+            renderers[0].sharedMaterials.Length == 1,
+            "background instance renderer was not created");
+        UnityEngine.Material instanceMaterial =
+            renderers[0].sharedMaterials[0];
+        Assert(!object.ReferenceEquals(instanceMaterial, templateMaterial) &&
+            instanceMaterial.renderQueue == 1000 &&
+            instanceMaterial.GetFloat("_ZWrite") == 0f &&
+            instanceMaterial.GetColor("_EmissionColor").r == 0f &&
+            instanceMaterial.mainTexture != null &&
+            instanceMaterial.mainTexture.name == "taka_finebm2",
+            "background instance material was not isolated to queue 1000 / no depth write");
+        Assert(templateMaterial.renderQueue == -1 &&
+            templateMaterial.GetFloat("_ZWrite") == 1f &&
+            templateMaterial.GetColor("_EmissionColor").r == 1f,
+            "background configuration mutated the shared template material");
+        string summary = controller.BuildMaterialDiagnosticsSummary();
+        Assert(summary.Contains("taka_finebm2") &&
+            summary.Contains("queue=1000"),
+            "background material diagnostics missing texture/queue: " + summary);
+
+        cameraObject.transform.position =
+            new UnityEngine.Vector3(40f, 25f, 60f);
+        controller.SyncToFollowTarget();
+        Assert(Math.Abs(controller.Root.transform.position.x - 40f) < 1e-6 &&
+            Math.Abs(controller.Root.transform.rotation.w - 1f) < 1e-6,
+            "background did not follow camera position only");
+        UnityEngine.Object.Destroy(controller.Root);
+        UnityEngine.Object.Destroy(template);
+        UnityEngine.Object.Destroy(cameraObject);
+    }
+
+    private static void TestRenderDiagnosticsMaterialSummary()
+    {
+        var worldObject = new UnityEngine.GameObject("Diagnostics World");
+        BveWorldRuntime world = worldObject.AddComponent<BveWorldRuntime>();
+        var child = new UnityEngine.GameObject("Diagnostics Scenery");
+        child.transform.SetParent(worldObject.transform, false);
+        var textured = new UnityEngine.Material(
+            new UnityEngine.Shader { name = "BVE/VertexColorStandard" });
+        textured.mainTexture = new UnityEngine.Texture2D(
+            2, 2, UnityEngine.TextureFormat.RGBA32, true) { name = "wall" };
+        var untextured = new UnityEngine.Material(
+            new UnityEngine.Shader { name = "BVE/VertexColorStandard" });
+        child.AddComponent<UnityEngine.MeshRenderer>().sharedMaterials =
+            new[] { textured, untextured, textured };
+        string summary = world.BuildRenderDiagnosticsSummary();
+        Assert(summary.Contains("背景材質: なし") &&
+            summary.Contains("mainTextureなし材質 1/2"),
+            "render diagnostics did not report background/null-texture materials: " +
+            summary);
+        UnityEngine.Object.Destroy(child);
+        UnityEngine.Object.Destroy(worldObject);
+    }
+
+    private static void TestPerformanceHeaderCommaVariants()
+    {
+        // Direct decoder behaviour for CSV-padded charset fields.
+        Assert(BveTextEncodingDecoder.Decode(
+                Encoding.UTF8.GetBytes("abc"), "Shift_JIS,,,,") == "abc" &&
+            BveTextEncodingDecoder.Decode(
+                Encoding.UTF8.GetBytes("abc"), ",,,,") == "abc" &&
+            BveTextEncodingDecoder.Decode(
+                Encoding.UTF8.GetBytes("abc"), "") == "abc",
+            "decoder did not reduce CSV-padded encoding names to one token");
+
+        string[] headers =
+        {
+            "BveTs Vehicle Performance Table 1.00:Shift_JIS,,,,",
+            "BveTs Vehicle Performance Table 2.00:shift_jis,,,,",
+            "BveTs Vehicle Performance Table 2.01 ,,,,",
+            "BveTs Vehicle Performance Table 2.00:,,,,"
+        };
+        for (int h = 0; h < headers.Length; h++)
+        {
+            var tree = new InMemoryScenarioTree();
+            tree.Add("Vehicle/performance/curve.txt",
+                "[Power]\nForce = power/force.csv\nCurrent = power/current.csv\n" +
+                "Params = power/params.csv\n" +
+                "[Brake]\nForce = brake/force.csv\nCurrent = brake/current.csv\n" +
+                "Params = brake/params.csv\n");
+            string table = headers[h] + "\n0,90000\n100,30000\n";
+            string paramsTable = headers[h] +
+                "\nRequiredNotch_Up,1\nRequiredNotch_Down,-1\n" +
+                "StepDelay_Up,0\nStepDelay_Down,0\n";
+            tree.Add("Vehicle/performance/power/force.csv", table);
+            tree.Add("Vehicle/performance/power/current.csv", table);
+            tree.Add("Vehicle/performance/power/params.csv", paramsTable);
+            tree.Add("Vehicle/performance/brake/force.csv", table);
+            tree.Add("Vehicle/performance/brake/current.csv", table);
+            tree.Add("Vehicle/performance/brake/params.csv", paramsTable);
+            BveVehiclePerformanceLoader.Result loaded =
+                BveVehiclePerformanceLoader.Load(
+                    tree, "Vehicle/performance/curve.txt");
+            Assert(loaded.Tables.Count == 4 &&
+                loaded.StepParameters.Count == 2 &&
+                loaded.Diagnostics.Count == 0,
+                "comma-padded performance header was not loaded: " +
+                headers[h] + " -> " +
+                string.Join(" | ", loaded.Diagnostics.ToArray()));
+            var controller = new BveVehicleRuntimeController();
+            string diagnostic;
+            Assert(controller.ConfigurePerformance(loaded, out diagnostic),
+                "ConfigurePerformance rejected comma-header tables: " +
+                headers[h] + " " + diagnostic);
+        }
+    }
+
+    private static void TestPluginOrientedStepMappingSimulation()
+    {
+        // ATS-plugin-oriented data: 37 curves, RequiredNotch_Up 2..36,
+        // StepDelay 0, but the driving handle only has 5 notches.
+        const int curveCount = 37;
+        var powerForce = new BveVehiclePerformanceTable
+        {
+            CurveCount = curveCount
+        };
+        var powerCurrent = new BveVehiclePerformanceTable
+        {
+            CurveCount = curveCount
+        };
+        for (int speed = 0; speed <= 120; speed += 20)
+        {
+            var forceValues = new double[curveCount];
+            var currentValues = new double[curveCount];
+            for (int curve = 0; curve < curveCount; curve++)
+            {
+                forceValues[curve] = 90000.0 * curve / (curveCount - 1) *
+                    (1.0 - 0.65 * speed / 120.0);
+                currentValues[curve] = forceValues[curve] / 100.0;
+            }
+            powerForce.Rows.Add(new BveVehiclePerformanceRow
+            {
+                SpeedKph = speed, Values = forceValues
+            });
+            powerCurrent.Rows.Add(new BveVehiclePerformanceRow
+            {
+                SpeedKph = speed, Values = currentValues
+            });
+        }
+        var brakeForce = new BveVehiclePerformanceTable { CurveCount = 1 };
+        brakeForce.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0, Values = new[] { 60000.0 }
+        });
+        brakeForce.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 120.0, Values = new[] { 60000.0 }
+        });
+        var brakeCurrent = new BveVehiclePerformanceTable { CurveCount = 1 };
+        brakeCurrent.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0, Values = new[] { 0.0 }
+        });
+        brakeCurrent.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 120.0, Values = new[] { 0.0 }
+        });
+
+        var requiredUp = new double[curveCount];
+        var requiredDown = new double[curveCount];
+        var stepDelay = new double[curveCount];
+        for (int curve = 0; curve < curveCount; curve++)
+        {
+            requiredUp[curve] = Math.Min(36.0, 2.0 + curve);
+            requiredDown[curve] = -1.0;
+            stepDelay[curve] = 0.0;
+        }
+        var powerParameters = new BveVehicleStepParameterTable
+        {
+            CurveCount = curveCount
+        };
+        powerParameters.Rows.Add("RequiredNotch_Up",
+            new BveVehicleStepParameterRow
+            {
+                Name = "RequiredNotch_Up", Values = requiredUp
+            });
+        powerParameters.Rows.Add("RequiredNotch_Down",
+            new BveVehicleStepParameterRow
+            {
+                Name = "RequiredNotch_Down", Values = requiredDown
+            });
+        powerParameters.Rows.Add("StepDelay_Up",
+            new BveVehicleStepParameterRow
+            {
+                Name = "StepDelay_Up", Values = stepDelay
+            });
+        powerParameters.Rows.Add("StepDelay_Down",
+            new BveVehicleStepParameterRow
+            {
+                Name = "StepDelay_Down", Values = stepDelay
+            });
+
+        // Without mapping P5 cannot pass a curve requiring notch 12; with
+        // proportional mapping it can. P1 maps to notch 7 and stops at
+        // curve 6 (next step requires 8).
+        string diagnostic;
+        BveVehicleStepControlState nextStep;
+        Assert(BveVehicleStepController.TryAdvance(powerParameters,
+                new BveVehicleStepControlState { CurveIndex = 10 },
+                5, 0.5, out nextStep, out diagnostic) &&
+            nextStep.CurveIndex == 10,
+            "unmapped P5 unexpectedly passed a notch-12 step");
+        Assert(BveVehicleStepController.TryAdvance(powerParameters,
+                new BveVehicleStepControlState { CurveIndex = 10 },
+                5, 5, 0.5, out nextStep, out diagnostic) &&
+            nextStep.CurveIndex == 11,
+            "mapped P5 did not advance past a notch-12 step");
+        var p1State = new BveVehicleStepControlState();
+        for (int i = 0; i < 100; i++)
+        {
+            Assert(BveVehicleStepController.TryAdvance(powerParameters,
+                    p1State, 1, 5, 0.1, out nextStep, out diagnostic),
+                "mapped P1 step failed: " + diagnostic);
+            p1State = nextStep;
+        }
+        Assert(p1State.CurveIndex == 6,
+            "mapped P1 did not stop at the proportional curve: " +
+            p1State.CurveIndex);
+
+        var performance = new BveVehiclePerformanceLoader.Result();
+        performance.Tables.Add("Power.Force", powerForce);
+        performance.Tables.Add("Power.Current", powerCurrent);
+        performance.Tables.Add("Brake.Force", brakeForce);
+        performance.Tables.Add("Brake.Current", brakeCurrent);
+        performance.StepParameters.Add("Power.Params", powerParameters);
+
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 200000.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, states, 100.0, out geometry),
+            "plugin-mapping simulation rail was rejected");
+        var vehicleObject = new UnityEngine.GameObject("Plugin Vehicle");
+        var controller = new BveVehicleRuntimeController();
+        Assert(controller.Initialize(vehicleObject, geometry, 0.0,
+            new BveVehicleMotionConfig()),
+            "plugin-mapping controller initialization failed");
+        Assert(controller.ConfigurePerformance(performance, out diagnostic),
+            "plugin-mapping ConfigurePerformance failed: " + diagnostic);
+        controller.SetController(5, 0, 1);
+        double maxKph = 0.0;
+        double timeTo100Kph = -1.0;
+        for (int i = 0; i < 3600; i++)
+        {
+            Assert(controller.Step(0.05, out diagnostic),
+                "plugin-mapping simulation step failed: " + diagnostic);
+            double kph = controller.MotionState.SpeedMps * 3.6;
+            maxKph = Math.Max(maxKph, kph);
+            if (timeTo100Kph < 0.0 && kph >= 100.0)
+                timeTo100Kph = (i + 1) * 0.05;
+        }
+        double finalKph = controller.MotionState.SpeedMps * 3.6;
+        Console.WriteLine("Plugin-oriented P5 simulation: curve=" +
+            controller.PowerStepState.CurveIndex +
+            ", 100 km/h at " + timeTo100Kph.ToString("0.0") +
+            " s, final=" + finalKph.ToString("0.0") +
+            " km/h, max=" + maxKph.ToString("0.0") + " km/h (180 s)");
+        Assert(controller.PowerStepState.CurveIndex == curveCount - 1 &&
+            timeTo100Kph > 0.0 && finalKph > 100.0 && maxKph <= 140.0,
+            "mapped P5 did not reach practical speed within the table cap");
     }
 
     private static void TestRuntimeUiToolkitThemeFallback()

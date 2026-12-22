@@ -457,7 +457,8 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             RollingResistanceN = motionConfig.RollingResistanceN,
             AerodynamicDragNPerMpsSquared = motionConfig.AerodynamicDragNPerMpsSquared,
             PowerNotchCount = motionConfig.PowerNotchCount,
-            BrakeNotchCount = motionConfig.BrakeNotchCount
+            BrakeNotchCount = motionConfig.BrakeNotchCount,
+            MaximumSpeedKph = motionConfig.MaximumSpeedKph
         };
         ConsistLayout = null;
         MotionState = new BveVehicleMotionState
@@ -763,7 +764,8 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             {
                 if (nextPowerStep == null) nextPowerStep = new BveVehicleStepControlState();
                 if (!BveVehicleStepController.TryAdvance(
-                    powerParameters, nextPowerStep, effectivePowerNotch, deltaTimeSeconds,
+                    powerParameters, nextPowerStep, effectivePowerNotch,
+                    MotionConfig.PowerNotchCount, deltaTimeSeconds,
                     out nextPowerStep, out diagnostic))
                     return false;
             }
@@ -775,7 +777,8 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             {
                 if (nextBrakeStep == null) nextBrakeStep = new BveVehicleStepControlState();
                 if (!BveVehicleStepController.TryAdvance(
-                    brakeParameters, nextBrakeStep, effectiveBrakeNotch, deltaTimeSeconds,
+                    brakeParameters, nextBrakeStep, effectiveBrakeNotch,
+                    MotionConfig.BrakeNotchCount, deltaTimeSeconds,
                     out nextBrakeStep, out diagnostic))
                     return false;
             }

@@ -17,11 +17,20 @@ Shader "BVE/VertexColorStandard"
     {
         Tags { "Queue"="Geometry" "RenderType"="Opaque" }
         LOD 250
-        Blend [_SrcBlend] [_DstBlend]
+        // Opaque scenery must win by depth, not by draw order. Blending is
+        // hard-wired off and there is no alpha:fade: on the old shared
+        // shader alpha:fade turned every material into a blended surface,
+        // so large background/ground meshes could paint over near scenery
+        // and wash the whole view out to white. Transparent materials use
+        // BVE/VertexColorStandardTransparent instead. _ZWrite stays a
+        // material float (default On, set explicitly for opaque materials)
+        // only so the camera-centred background dome can opt out of depth
+        // writes and never occlude scenery beyond it.
+        Blend One Zero
         ZWrite [_ZWrite]
 
         CGPROGRAM
-        #pragma surface surf StandardSpecular fullforwardshadows addshadow alpha:fade
+        #pragma surface surf StandardSpecular fullforwardshadows addshadow
         #pragma target 3.0
 
         sampler2D _MainTex;

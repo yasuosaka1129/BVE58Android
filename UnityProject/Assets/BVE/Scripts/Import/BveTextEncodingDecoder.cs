@@ -92,9 +92,17 @@ public static class BveTextEncodingDecoder
     {
         if (bytes == null) throw new ArgumentNullException(nameof(bytes));
 
-        string name = string.IsNullOrWhiteSpace(encodingName)
-            ? "utf-8"
-            : encodingName.Trim();
+        // BVE table headers are CSV rows, so the encoding field often
+        // carries padding commas ("...Table 1.00:Shift_JIS,,,,"). Only the
+        // first comma-separated token is the charset name; passing the
+        // commas through made decoding throw and silently dropped the
+        // whole performance table.
+        string name = (encodingName ?? string.Empty).Trim();
+        int comma = name.IndexOf(',');
+        if (comma >= 0)
+            name = name.Substring(0, comma).Trim();
+        if (name.Length == 0)
+            name = "utf-8";
         string javaName = NormalizeAndroidCharsetName(name);
 
 #if UNITY_ANDROID && !UNITY_EDITOR

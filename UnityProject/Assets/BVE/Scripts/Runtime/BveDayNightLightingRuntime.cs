@@ -176,6 +176,12 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
             sunLight.enabled = elevation > 0.05f;
         }
 
+        // ambientLight is only honoured in Color (Flat) mode; in the
+        // default Skybox mode Unity derives ambient from the skybox and
+        // silently ignores the colour set here, which can leave scenery
+        // washed out by a bright default sky.
+        RenderSettings.ambientMode =
+            UnityEngine.Rendering.AmbientMode.Flat;
         RenderSettings.ambientLight = ambientColor;
     }
 
