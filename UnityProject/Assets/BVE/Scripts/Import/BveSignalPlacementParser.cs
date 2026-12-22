@@ -99,8 +99,12 @@ public static class BveSignalPlacementParser
             return false;
         }
 
+        // An empty trackKey ('') is the player's own track, exactly as in
+        // Structure[key].Put; the Hankyu pack writes Signal.Put(99, '', ...)
+        // for 67 of its 70 signals on the 1130 route. Rejecting it dropped
+        // nearly every ground signal.
         string trackKey = ReadKey(command.Arguments[1]);
-        if (trackKey.Length == 0 || trackKey.Length > 256)
+        if (trackKey.Length > 256)
         {
             diagnostic = "Signal.Put の trackKey が不正です。";
             return false;

@@ -331,6 +331,22 @@ public static class BveScenarioWorldLauncher
             yield return null;
             BveVehicleFileReference panelReference =
                 result.Vehicle == null ? null : result.Vehicle.Get("Panel");
+            if (panelReference == null || !panelReference.Exists)
+            {
+                // Keep an invalid document carrying the reason so the
+                // driving HUD can show why it fell back to the basic panel
+                // instead of silently displaying the placeholder gauges.
+                result.Panel2Config = new BvePanel2ConfigDocument();
+                result.Panel2Config.Diagnostics.Add(
+                    "Panel2.cfg を読み込めませんでした: " +
+                    (result.Vehicle == null
+                        ? "Vehicle.txt が読み込めていません。"
+                        : panelReference == null
+                            ? "Vehicle.txt に Panel の指定がありません。"
+                            : panelReference.OriginalPath + " (" +
+                              panelReference.Diagnostic + ")"));
+                result.Diagnostics.AddRange(result.Panel2Config.Diagnostics);
+            }
             if (panelReference != null && panelReference.Exists)
             {
                 result.Panel2Config = BvePanel2ConfigLoader.Load(

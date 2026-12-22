@@ -15,6 +15,7 @@ internal static class Program
             TestFreeObjParser();
             TestRouteParseAndTimeline();
             TestBveRouteNumericVariables();
+            TestBveRouteStringVariablesAndConcatenation();
             TestScenarioReferenceSafety();
             TestScenarioDefaultVehicleSelection();
             TestScenarioDefaultRouteSelection();
@@ -991,6 +992,70 @@ internal static class Program
             (sharedLoaded.Document == null ? "<null>" :
                 string.Join(" || ", sharedLoaded.Document.Commands.ConvertAll(
                     c => c.TrackPosition + ":" + c.RawStatement).ToArray())));
+    }
+
+    private static void TestBveRouteStringVariablesAndConcatenation()
+    {
+        // Patterns measured in the Hankyu pack: string variables selecting
+        // other trains ($namen = 'LED_nakatuTK1'; Train[$namen].Stop(...),
+        // 158 assignments / 1046 uses pack-wide) and concatenated selector
+        // keys for platform people
+        // (Structure['1603peoplel-'+(1+floor(rand(28)))+''].Put(...),
+        // 190 occurrences). Both used to be dropped with diagnostics.
+        BveRouteDocument document = BveRouteTextParser.Parse(
+            "Routes/string-variables.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "$namen = 'LED_nakatuTK1';\n" +
+            "100; Train[$namen].Enable();\n" +
+            "200; Train[$namen].Stop(99999, 0, 0, 0);\n" +
+            "$namen = 'LED_nakatuTK2';\n" +
+            "300; Train[$namen].Stop(0, 1, 0, 99999);\n" +
+            "400; Structure['1603peoplel-'+(1+(floor(rand(28))))+'']" +
+            ".Put('', 0, 0, 0, 0, 0, 0, 1, 24.99);\n" +
+            "500; Structure['plain'].Put('', 0, 0, 0, 0, 0, 0, 1, 24.99);\n");
+        Assert(document.Diagnostics.Count == 0,
+            "string variable or concatenated key produced diagnostics: " +
+            string.Join(" | ", document.Diagnostics.ToArray()));
+        Assert(document.Commands.Count == 5 &&
+            document.Commands[0].CommandName == "Train['LED_nakatuTK1'].Enable" &&
+            document.Commands[1].CommandName == "Train['LED_nakatuTK1'].Stop" &&
+            document.Commands[2].CommandName == "Train['LED_nakatuTK2'].Stop",
+            "string variable was not expanded into Train selector: " +
+            string.Join(" || ", document.Commands.ConvertAll(
+                c => c.CommandName).ToArray()));
+        string peopleKey = document.Commands[3].CommandName;
+        Assert(peopleKey.StartsWith("Structure['1603peoplel-") &&
+            peopleKey.EndsWith("'].Put"),
+            "concatenated structure key was not folded: " + peopleKey);
+        string suffix = peopleKey.Substring(
+            "Structure['1603peoplel-".Length,
+            peopleKey.Length - "Structure['1603peoplel-".Length -
+                "'].Put".Length);
+        int peopleIndex;
+        Assert(int.TryParse(suffix, out peopleIndex) &&
+            peopleIndex >= 1 && peopleIndex <= 28,
+            "concatenated structure key suffix is not an integer in range: " +
+            peopleKey);
+        BveStructurePlacementCatalog placements =
+            BveStructurePlacementParser.ParseDocument(document);
+        Assert(placements.Placements.Count == 2 &&
+            placements.Diagnostics.Count == 0,
+            "concatenated-key placement was not placed: " +
+            string.Join(" | ", placements.Diagnostics.ToArray()));
+
+        // A '+' inside a quoted literal and an unquoted empty trackKey
+        // argument must not be mistaken for concatenation.
+        BveRouteDocument untouched = BveRouteTextParser.Parse(
+            "Routes/no-concatenation.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; Train['a+b'].Enable();\n" +
+            "100; Structure['x'].Put('', 0, 0, 0, 0, 0, 0, 1, 24.99);\n");
+        Assert(untouched.Diagnostics.Count == 0 &&
+            untouched.Commands.Count == 2 &&
+            untouched.Commands[0].CommandName == "Train['a+b'].Enable",
+            "quoted '+' or empty argument was altered: " +
+            string.Join(" || ", untouched.Commands.ConvertAll(
+                c => c.RawStatement).ToArray()));
     }
 
     private static void TestScenarioReferenceSafety()
@@ -2187,6 +2252,33 @@ internal static class Program
         if (lazyStructureLoad != null)
             BveStructureModelLoader.DestroyOwnedResources(lazyStructureLoad);
 
+        // Regression (2026-12-22 real device): the incremental importer used
+        // by scenery streaming must also work on a selective SAF tree. It
+        // passed its empty lazy path set to the inner synchronous Load,
+        // which then treated it as a complete index and failed to resolve
+        // every model, leaving templates/placements at zero on device.
+        BveStructureModelLoadResult lazyIncrementalLoad = null;
+        System.Collections.IEnumerator lazyIncrementalRoutine =
+            BveStructureModelLoader.LoadIncrementally(
+                lazyCatalog, lazyTree, null,
+                delegate { },
+                delegate(BveStructureModelLoadResult value)
+                {
+                    lazyIncrementalLoad = value;
+                });
+        while (lazyIncrementalRoutine.MoveNext()) { }
+        Assert(lazyIncrementalLoad != null && lazyIncrementalLoad.IsValid &&
+            lazyIncrementalLoad.Models.Count > 0 &&
+            lazyTree.RecursiveEnumerationCount == 0,
+            "selective incremental Structure import produced no models: " +
+            string.Join(" | ", lazyIncrementalLoad == null
+                ? new string[0]
+                : lazyIncrementalLoad.Diagnostics.ToArray()));
+        if (lazyIncrementalLoad != null && lazyIncrementalLoad.Root != null)
+            UnityEngine.Object.Destroy(lazyIncrementalLoad.Root);
+        if (lazyIncrementalLoad != null)
+            BveStructureModelLoader.DestroyOwnedResources(lazyIncrementalLoad);
+
         var lazyReferenceTree = new SelectiveInMemoryScenarioTree();
         lazyReferenceTree.Add("LocalRoute/Structures/Platform.x", "local");
         lazyReferenceTree.Add("Shared/Signal.x", "shared");
@@ -2298,6 +2390,47 @@ internal static class Program
         bytes[colorOffset + 1] = 0xf8;
         bytes[colorOffset + 2] = 0xe0;
         bytes[colorOffset + 3] = 0x07;
+        return bytes;
+    }
+
+    // 2x2 uncompressed 32-bit ARGB DDS with two padding bytes per row.
+    // Top row: opaque red, half-transparent green.
+    // Bottom row: opaque blue, opaque white.
+    private static byte[] CreateUncompressedDdsFixture(byte alphaScale)
+    {
+        int pitch = 2 * 4 + 2;
+        byte[] bytes = new byte[128 + pitch * 2];
+        bytes[0] = (byte)'D';
+        bytes[1] = (byte)'D';
+        bytes[2] = (byte)'S';
+        bytes[3] = (byte)' ';
+        SetUInt32(bytes, 4, 124);
+        SetUInt32(bytes, 8, 0x100f); // CAPS|HEIGHT|WIDTH|PITCH|PIXELFORMAT
+        SetUInt32(bytes, 12, 2); // Height
+        SetUInt32(bytes, 16, 2); // Width
+        SetUInt32(bytes, 20, (uint)pitch);
+        SetUInt32(bytes, 28, 1); // MipMapCount
+        SetUInt32(bytes, 76, 32);
+        SetUInt32(bytes, 80, 0x41); // DDPF_RGB | DDPF_ALPHAPIXELS
+        SetUInt32(bytes, 88, 32); // RGBBitCount
+        SetUInt32(bytes, 92, 0x00ff0000); // Red mask
+        SetUInt32(bytes, 96, 0x0000ff00); // Green mask
+        SetUInt32(bytes, 100, 0x000000ff); // Blue mask
+        SetUInt32(bytes, 104, 0xff000000); // Alpha mask
+        uint[] pixels =
+        {
+            0xffff0000, ((uint)(128 * alphaScale) << 24) | 0x0000ff00,
+            0xff0000ff, 0xffffffff
+        };
+        if (alphaScale == 0)
+        {
+            pixels[0] &= 0x00ffffff;
+            pixels[2] &= 0x00ffffff;
+            pixels[3] &= 0x00ffffff;
+        }
+        for (int y = 0; y < 2; y++)
+            for (int x = 0; x < 2; x++)
+                SetUInt32(bytes, 128 + y * pitch + x * 4, pixels[y * 2 + x]);
         return bytes;
     }
 
@@ -2741,6 +2874,71 @@ internal static class Program
         decodedPixels = texture.GetPixels();
         Assert(decodedPixels[12].a < 0.001f,
             "DXT5 six-alpha mode's index 6 was not decoded as transparent");
+
+        // BVE packs ship PNG/JPEG data under ".dds" names (244 files in
+        // the Hankyu pack); the signature, not the extension, decides.
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/station-sign.dds", CreatePngHeaderFixture(6, false),
+            out texture, out hasTransparency, out diagnostic) &&
+            hasTransparency,
+            "PNG data stored under a .dds name was not loaded by signature: " +
+            diagnostic);
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/photo.dds",
+            new byte[] { 0xff, 0xd8, 0xff, 0xe0, 0, 16 },
+            out texture, out hasTransparency, out diagnostic) &&
+            !hasTransparency,
+            "JPEG data stored under a .dds name was not loaded by signature: " +
+            diagnostic);
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/legacy.png", CreateDdsFixture("DXT1"),
+            out texture, out diagnostic) &&
+            texture != null && texture.width == 4 && texture.height == 4,
+            "DDS data stored under a .png name was not loaded by signature: " +
+            diagnostic);
+
+        // Uncompressed 32-bit ARGB DDS from older texture tools.
+        byte[] uncompressedDds = CreateUncompressedDdsFixture(1);
+        BveDdsTextureInfo uncompressedInfo;
+        Assert(BveDdsTextureHeader.TryRead(uncompressedDds,
+                out uncompressedInfo) &&
+            uncompressedInfo.IsUncompressedRgb &&
+            uncompressedInfo.RgbBitCount == 32 &&
+            uncompressedInfo.Pitch == 10 &&
+            uncompressedInfo.AlphaMask == 0xff000000,
+            "uncompressed RGB DDS header metadata was read incorrectly");
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/fence.dds", uncompressedDds,
+            out texture, out hasTransparency, out diagnostic) &&
+            hasTransparency,
+            "uncompressed ARGB DDS failed to decode: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(texture.width == 2 && texture.height == 2 &&
+            decodedPixels.Length == 4 &&
+            decodedPixels[0].b > 0.99f && decodedPixels[0].a > 0.99f &&
+            decodedPixels[1].r > 0.99f && decodedPixels[1].g > 0.99f &&
+            decodedPixels[2].r > 0.99f && decodedPixels[2].g < 0.01f &&
+            decodedPixels[3].g > 0.99f &&
+            Math.Abs(decodedPixels[3].a - 128f / 255f) < 0.01f,
+            "uncompressed DDS masks, row pitch or top-down flip were decoded incorrectly");
+
+        // A declared alpha channel left entirely at zero is a reserved
+        // byte, not a fully transparent surface.
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/reserved-alpha.dds", CreateUncompressedDdsFixture(0),
+            out texture, out hasTransparency, out diagnostic) &&
+            !hasTransparency && texture.GetPixels()[0].a > 0.99f,
+            "all-zero uncompressed DDS alpha was treated as transparency: " +
+            diagnostic);
+
+        byte[] truncatedUncompressed = CreateUncompressedDdsFixture(1);
+        Array.Resize(ref truncatedUncompressed,
+            truncatedUncompressed.Length - 1);
+        Assert(!BveXUnityTextureLoader.TryLoad(
+            "Textures/truncated-rgb.dds", truncatedUncompressed,
+            out texture, out hasTransparency, out diagnostic) &&
+            texture == null && !string.IsNullOrEmpty(diagnostic),
+            "truncated uncompressed DDS was accepted");
 
         Assert(BveXUnityTextureLoader.MayContainTransparency("Textures/alpha.png") &&
             BveXUnityTextureLoader.MayContainTransparency("Textures/legacy.dds") &&
@@ -6944,7 +7142,9 @@ internal static class Program
                 "5000; .Structure(7).Put(0, 0, 0)\n" +
                 "20000; .Structure(7).Put(0, 0, 0)\n" +
                 "30000; .Curve(0)\n");
-            var tree = new InMemoryScenarioTree();
+            // Selective tree = Android SAF path used on device; streaming
+            // must import templates through lazy resolution, not an index.
+            var tree = new SelectiveInMemoryScenarioTree();
             tree.Add("Sample/Structures/Platform.x",
                 "xof 0303txt 0032\n" +
                 "Mesh Platform {\n" +
@@ -7714,16 +7914,82 @@ internal static class Program
             largeDistanceRepeater.Placements[1].StructureKey == "FenceA",
             "Repeater key cycling overflowed when the absolute interval index exceeded Int32");
 
+        // Hankyu 1130 leaves Ground/Rail0 repeaters open; in BVE a repeater
+        // without End() stays active to the end of the route.
         BveRouteDocument missingRepeaterEndRoute = BveRouteTextParser.Parse(
             "Structures/repeater-missing-end.map",
             "BveTs Map 2.02:utf-8\n" +
-            "0; .Repeater['Unclosed'].Begin0('0', 3, 5, 5, 'Sleeper')\n");
+            "0; .Repeater['Unclosed'].Begin0('0', 3, 5, 5, 'Sleeper')\n" +
+            "20; .Structure['Sign'].Put('', 0, 0, 0, 0, 0, 0, 1, 24.99)\n");
         BveStructurePlacementCatalog missingRepeaterEnd =
             BveStructurePlacementParser.ParseDocument(missingRepeaterEndRoute);
-        Assert(missingRepeaterEnd.Placements.Count == 0 &&
-            missingRepeaterEnd.Diagnostics.Exists(x =>
-                x.Contains("Repeater['Unclosed']") && x.Contains("End()")),
-            "Repeater without End was silently treated as a valid placement group");
+        Assert(missingRepeaterEnd.Placements.Count == 6 &&
+            missingRepeaterEnd.Placements.Exists(x =>
+                x.StructureKey == "Sleeper" && x.TrackPosition == 0) &&
+            missingRepeaterEnd.Placements.Exists(x =>
+                x.StructureKey == "Sleeper" && x.TrackPosition == 20) &&
+            missingRepeaterEnd.Diagnostics.Count == 0,
+            "Repeater without End did not expand to the end of the route: " +
+            missingRepeaterEnd.Placements.Count + " / " +
+            string.Join(" | ", missingRepeaterEnd.Diagnostics));
+
+        // Regression fixture from Hankyu 普通1130 (202212_Map1130_common):
+        // empty trackKey '' is the player's own track, an omitted numeric
+        // argument is 0, and Begin on an active repeater replaces it from
+        // that distance (ballast -> 'null'/'' gap -> ballast, pole swaps).
+        // Before the fix this route produced 3,793 placement diagnostics
+        // and dropped 5,173 placements (17,510 -> 22,683 measured).
+        BveRouteDocument hankyuPlacementRoute = BveRouteTextParser.Parse(
+            "Structures/hankyu-1130-placement.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "5875; .Repeater['Rail0'].Begin0('', 1, 24.99, 25, '1603ballast')\n" +
+            "5900; .Repeater['Pole2'].Begin('2', 0, 0, 0, 0, 0, 0, 1, 24.99, 25, 'kyotopole1-2')\n" +
+            "5925; .Repeater['Pole2'].Begin('2', 0, 0, 0, 0, 0, 0, 1, 24.99, 25, 'jusopole3-15')\n" +
+            "5925; .Structure['limit30'].Put('', 0, 0, 0, 0, 0, 0, 1, 24.99)\n" +
+            "5950; .Repeater['Rail0'].Begin0('', 1, 24.99, 25, 'null')\n" +
+            "6000; .Repeater['Rail0'].Begin0('', 1, 24.99, 25, '')\n" +
+            "6025; .Structure['2212Form10dR_st'].Put0('', 1, 24.99)\n" +
+            "6050; .Structure['crastl'].PutBetween('', '12', 1)\n" +
+            "6075; .Structure['2212hibari_staboard2'].Put('1', 3, 0, 15, 0, , 0, 1, 24.99)\n" +
+            "6100; .Repeater['Rail0'].Begin0('', 1, 24.99, 25, '1603ballast')\n" +
+            "6150; .Repeater['Pole2'].End()\n" +
+            "6200; .Repeater['Rail0'].End()\n");
+        BveStructurePlacementCatalog hankyuPlacements =
+            BveStructurePlacementParser.ParseDocument(hankyuPlacementRoute);
+        Assert(hankyuPlacements.Diagnostics.Count == 0,
+            "Hankyu 1130 placement fixture produced diagnostics: " +
+            string.Join(" | ", hankyuPlacements.Diagnostics));
+        var hankyuByKey = new Dictionary<string, List<double>>();
+        foreach (BveStructurePlacement placement in hankyuPlacements.Placements)
+        {
+            List<double> distances;
+            if (!hankyuByKey.TryGetValue(placement.StructureKey, out distances))
+                hankyuByKey[placement.StructureKey] = distances = new List<double>();
+            distances.Add(placement.TrackPosition);
+        }
+        Assert(hankyuByKey["1603ballast"].Count == 8 &&
+            hankyuByKey["1603ballast"].Contains(5875) &&
+            hankyuByKey["1603ballast"].Contains(5925) &&
+            !hankyuByKey["1603ballast"].Contains(5950) &&
+            hankyuByKey["1603ballast"].Contains(6100) &&
+            hankyuByKey["1603ballast"].Contains(6200),
+            "Repeater re-Begin did not replace ballast with the null/empty gap segment");
+        Assert(hankyuByKey["kyotopole1-2"].Count == 1 &&
+            hankyuByKey["kyotopole1-2"][0] == 5900 &&
+            hankyuByKey["jusopole3-15"].Count == 10 &&
+            hankyuByKey["jusopole3-15"][0] == 5925,
+            "Repeater re-Begin point was not owned by the new segment exactly once");
+        Assert(hankyuPlacements.Placements.Exists(x =>
+                x.StructureKey == "limit30" && x.RailKey == "0") &&
+            hankyuPlacements.Placements.Exists(x =>
+                x.StructureKey == "2212Form10dR_st" && x.RailKey == "0") &&
+            hankyuPlacements.Placements.Exists(x =>
+                x.StructureKey == "crastl" && x.IsBetween &&
+                x.RailKey == "0" && x.RailKey2 == "12") &&
+            hankyuPlacements.Placements.Exists(x =>
+                x.StructureKey == "2212hibari_staboard2" &&
+                x.RotationY == 0 && x.RailKey == "1"),
+            "Empty trackKey or omitted numeric argument was not accepted as own track / 0");
 
         BveRouteDocument orphanRepeaterEndRoute = BveRouteTextParser.Parse(
             "Structures/repeater-orphan-end.map",
@@ -9470,7 +9736,9 @@ internal static class Program
         {
             SignalAspectKey = "Clear",
             SectionIndex = 0,
-            TrackKey = "0",
+            // Empty trackKey (own track) must resolve to rail geometry 0,
+            // as in Hankyu Signal.Put(99, '', ...).
+            TrackKey = string.Empty,
             TrackPosition = 50.0,
             X = 1.0,
             Y = 2.0,
@@ -9787,6 +10055,21 @@ internal static class Program
             placements.Placements[1].Span == 20 &&
             placements.Placements[1].HasBveOrientation,
             "ten-argument Signal.Put placement values were not preserved");
+
+        // Empty trackKey is the player's own track; the Hankyu pack writes
+        // Signal.Put(99, '', ...) for 67 of 70 signals on the 1130 route.
+        BveRouteDocument ownTrackRoute = BveRouteTextParser.Parse(
+            "Routes/own-track-signal.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; Signal['Type5'].Put(99, '', -2, 4.7, 5, 0, 0, 0, 1, 24.99);\n");
+        BveSignalPlacementCatalog ownTrackPlacements =
+            BveSignalPlacementParser.ParseDocument(ownTrackRoute);
+        Assert(ownTrackPlacements.Placements.Count == 1 &&
+            ownTrackPlacements.Diagnostics.Count == 0 &&
+            ownTrackPlacements.Placements[0].TrackKey == string.Empty &&
+            ownTrackPlacements.Placements[0].SectionIndex == 99,
+            "Signal.Put with empty own-track trackKey was rejected: " +
+            string.Join(" | ", ownTrackPlacements.Diagnostics.ToArray()));
 
         BveSignalAspectLoadResult aspects =
             BveSignalAspectListLoader.Load(route, tree);

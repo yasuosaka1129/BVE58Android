@@ -1245,6 +1245,13 @@ public static class BveStructureModelLoader
         else
             availablePaths = BuildAssetPathIndex(scenarioTree, result.Diagnostics);
 
+        // The inner synchronous Load treats a non-null path set as a complete
+        // index. In lazy (selective SAF) mode availablePaths is an empty set,
+        // so it must be forwarded as null or every model reference fails to
+        // resolve and no templates are imported on device.
+        ISet<string> innerIndexedPaths =
+            resolveAssetsLazily ? null : availablePaths;
+
         // Build a private expanded snapshot. The caller's parsed route catalog
         // remains unchanged and can safely be reused for retries.
         BveStructureLoadCatalog expanded = ExpandCatalog(
@@ -1576,7 +1583,7 @@ public static class BveStructureModelLoader
                             BveStructureModelLoadResult meshPart = null;
                             try
                             {
-                                meshPart = Load(one, scenarioTree, availablePaths,
+                                meshPart = Load(one, scenarioTree, innerIndexedPaths,
                                     parsedModels, meshIndex,
                                     faceRange[0], faceRange[1], sharedTextures, true);
                             }
@@ -1604,7 +1611,7 @@ public static class BveStructureModelLoader
                     BveStructureModelLoadResult part = null;
                     try
                     {
-                        part = Load(one, scenarioTree, availablePaths, parsedModels);
+                        part = Load(one, scenarioTree, innerIndexedPaths, parsedModels);
                     }
                     catch (Exception ex)
                     {

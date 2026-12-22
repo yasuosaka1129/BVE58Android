@@ -10,6 +10,10 @@ using System.Text;
 /// names may be purely numeric ($11, $15, ...), which real routes use for
 /// station distances. rand uses a fixed seed so repeated loads of the same
 /// route place scenery identically instead of reshuffling every launch.
+/// String variables ($namen = 'LED_nakatuTK1'; Train[$namen].Stop(...))
+/// and string concatenation in selector keys
+/// (Structure['1603peoplel-'+(1+floor(rand(28)))+''].Put(...)) are also
+/// supported; both are used throughout the Hankyu pack.
 /// </summary>
 public static class BveRouteVariableProcessor
 {
@@ -66,6 +70,22 @@ public static class BveRouteVariableProcessor
 
         string expression = statement.Substring(equals + 1).Trim();
         string expanded = ExpandNumericVariables(expression, variables);
+
+        // String assignment: $namen = 'LED_nakatuTK1'; The value is stored
+        // with its quotes so Train[$namen] expands to Train['LED_nakatuTK1']
+        // exactly as authored. Concatenated right-hand sides have already
+        // been folded to a single quoted literal by ExpandNumericVariables.
+        string trimmed = expanded.Trim();
+        string stringLiteral;
+        int literalEnd;
+        if (TryReadQuotedLiteral(trimmed, 0, out stringLiteral,
+                out literalEnd) &&
+            literalEnd == trimmed.Length)
+        {
+            variables[name] = trimmed;
+            return true;
+        }
+
         double number;
         var evaluator = new NumericExpressionParser(expanded);
         if (!evaluator.TryParse(out number) ||
@@ -124,7 +144,195 @@ public static class BveRouteVariableProcessor
 
             output.Append(c);
         }
-        return EvaluateFunctionCalls(output.ToString());
+        return FoldStringConcatenations(
+            EvaluateFunctionCalls(output.ToString()));
+    }
+
+    /// <summary>
+    /// Reads a quoted literal starting at start. A doubled quote inside the
+    /// literal is an escaped quote when followed by a word character, which
+    /// keeps the empty literal '' (followed by ']', ',' or an operator)
+    /// distinct from an escaped quote. Returns the unescaped content and
+    /// the index just past the closing quote.
+    /// </summary>
+    private static bool TryReadQuotedLiteral(
+        string text, int start, out string content, out int end)
+    {
+        content = null;
+        end = start;
+        if (text == null || start < 0 || start >= text.Length)
+            return false;
+        char quote = text[start];
+        if (quote != '\'' && quote != '"') return false;
+
+        var builder = new StringBuilder();
+        int i = start + 1;
+        while (i < text.Length)
+        {
+            char c = text[i];
+            if (c == quote)
+            {
+                if (i + 2 < text.Length && text[i + 1] == quote &&
+                    (char.IsLetterOrDigit(text[i + 2]) ||
+                     text[i + 2] == '_' || text[i + 2] == '-'))
+                {
+                    builder.Append(quote);
+                    i += 2;
+                    continue;
+                }
+                content = builder.ToString();
+                end = i + 1;
+                return true;
+            }
+            builder.Append(c);
+            i++;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Folds BVE string concatenation such as
+    /// '1603peoplel-'+(1+floor(rand(28)))+'' into a single quoted literal
+    /// '1603peoplel-13'. Real routes build selector keys this way; without
+    /// folding the whole statement is rejected by the command tokenizer and
+    /// the placement is lost. A chain is folded only when it has at least
+    /// two operands, at least one quoted operand, and every other operand
+    /// is a numeric expression; anything else is left untouched so existing
+    /// diagnostics still fire.
+    /// </summary>
+    private static string FoldStringConcatenations(string statement)
+    {
+        if (string.IsNullOrEmpty(statement) ||
+            statement.IndexOf('+') < 0 ||
+            (statement.IndexOf('\'') < 0 && statement.IndexOf('"') < 0))
+            return statement;
+
+        var output = new StringBuilder(statement.Length);
+        int i = 0;
+        while (i < statement.Length)
+        {
+            char c = statement[i];
+            if (c != '\'' && c != '"')
+            {
+                output.Append(c);
+                i++;
+                continue;
+            }
+
+            string folded;
+            int chainEnd;
+            if (TryFoldChainAt(statement, i, out folded, out chainEnd))
+            {
+                output.Append(folded);
+                i = chainEnd;
+            }
+            else
+            {
+                // Copy the literal verbatim so a '+' inside it is never
+                // mistaken for concatenation.
+                string content;
+                int literalEnd;
+                if (TryReadQuotedLiteral(statement, i, out content,
+                        out literalEnd))
+                {
+                    output.Append(statement, i, literalEnd - i);
+                    i = literalEnd;
+                }
+                else
+                {
+                    output.Append(c);
+                    i++;
+                }
+            }
+        }
+        return output.ToString();
+    }
+
+    private static bool TryFoldChainAt(
+        string statement, int start, out string folded, out int chainEnd)
+    {
+        folded = null;
+        chainEnd = start;
+        var builder = new StringBuilder();
+        int operandCount = 0;
+        int pos = start;
+        while (true)
+        {
+            while (pos < statement.Length &&
+                   char.IsWhiteSpace(statement[pos]))
+                pos++;
+            if (pos >= statement.Length) return false;
+
+            char c = statement[pos];
+            if (c == '\'' || c == '"')
+            {
+                string content;
+                int literalEnd;
+                if (!TryReadQuotedLiteral(statement, pos, out content,
+                        out literalEnd))
+                    return false;
+                builder.Append(content);
+                pos = literalEnd;
+            }
+            else
+            {
+                // Numeric operand: read to the next top-level '+' or to a
+                // statement terminator. Parentheses may nest.
+                int operandStart = pos;
+                int depth = 0;
+                while (pos < statement.Length)
+                {
+                    char ch = statement[pos];
+                    if (ch == '(') depth++;
+                    else if (ch == ')')
+                    {
+                        if (depth == 0) break;
+                        depth--;
+                    }
+                    else if (depth == 0 &&
+                             (ch == '+' || ch == ',' || ch == ']' ||
+                              ch == ';' || ch == '\'' || ch == '"'))
+                        break;
+                    pos++;
+                }
+                if (depth != 0 || pos == operandStart) return false;
+                double value;
+                if (!TryEvaluateNumericExpression(
+                        statement.Substring(operandStart, pos - operandStart),
+                        out value) ||
+                    double.IsNaN(value) || double.IsInfinity(value))
+                    return false;
+                builder.Append(FormatConcatenatedNumber(value));
+            }
+            operandCount++;
+
+            int afterOperand = pos;
+            while (pos < statement.Length &&
+                   char.IsWhiteSpace(statement[pos]))
+                pos++;
+            if (pos < statement.Length && statement[pos] == '+')
+            {
+                pos++;
+                continue;
+            }
+            pos = afterOperand;
+            break;
+        }
+
+        if (operandCount < 2) return false;
+        folded = "'" + builder.ToString().Replace("'", "''") + "'";
+        chainEnd = pos;
+        return true;
+    }
+
+    private static string FormatConcatenatedNumber(double value)
+    {
+        // BVE keys built by concatenation use integer suffixes
+        // ('1603peoplel-13'); avoid a trailing ".0" that would miss the
+        // structure-list key.
+        if (value == Math.Floor(value) && Math.Abs(value) < 1e15)
+            return ((long)value).ToString(CultureInfo.InvariantCulture);
+        return value.ToString("R", CultureInfo.InvariantCulture);
     }
 
     private static readonly string[] FunctionNames =

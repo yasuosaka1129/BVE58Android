@@ -121,12 +121,25 @@ public static class BveStructurePlacementParser
                         result.Diagnostics.Add(Source(command) + " " + repeaterDiagnostic);
                         continue;
                     }
-                    if (activeRepeaters.ContainsKey(repeaterKey))
+                    BveRepeaterPlacementState previous;
+                    if (activeRepeaters.TryGetValue(repeaterKey, out previous))
                     {
-                        result.Diagnostics.Add(Source(command) +
-                            " Repeater['" + repeaterKey +
-                            "'] は既に開始されています。最初の Begin を保持します。");
-                        continue;
+                        // BVE semantics: Begin on an already-active repeater
+                        // replaces it from this distance. Real routes rely
+                        // on this to swap ballast/pole/wall types and to
+                        // insert 'null' gaps (Hankyu 1130 re-Begins the same
+                        // key 1,077 times). The previous segment ends just
+                        // before this distance so a placement exactly at the
+                        // re-Begin point uses the new structure, not both.
+                        if (command.TrackPosition < previous.StartDistance)
+                        {
+                            result.Diagnostics.Add(Source(command) +
+                                " Repeater['" + repeaterKey +
+                                "'] の再 Begin が開始距離より前です。最初の Begin を保持します。");
+                            continue;
+                        }
+                        ExpandRepeater(previous, command.TrackPosition,
+                            result, false);
                     }
                     activeRepeaters[repeaterKey] = state;
                 }
@@ -223,12 +236,26 @@ public static class BveStructurePlacementParser
                 LineNumber = command.LineNumber
             });
         }
-        foreach (KeyValuePair<string, BveRepeaterPlacementState> active in activeRepeaters)
+        if (activeRepeaters.Count > 0)
         {
-            if (active.Value != null)
-                result.Diagnostics.Add("[line " + active.Value.LineNumber +
-                    "] Repeater['" + active.Key +
-                    "'] に対応する End() がありません。連続配置を展開できません。");
+            // A repeater with no End() stays active to the end of the
+            // route in BVE (Hankyu 1130 leaves Ground/Rail0 etc. open).
+            // Expand to the farthest command distance instead of dropping
+            // the whole segment.
+            double routeEnd = 0.0;
+            for (int i = 0; i < document.Commands.Count; i++)
+            {
+                BveRouteCommand command = document.Commands[i];
+                if (command != null && IsFinite(command.TrackPosition) &&
+                    command.TrackPosition > routeEnd)
+                    routeEnd = command.TrackPosition;
+            }
+            foreach (KeyValuePair<string, BveRepeaterPlacementState> active
+                in activeRepeaters)
+            {
+                if (active.Value != null)
+                    ExpandRepeater(active.Value, routeEnd, result, true);
+            }
         }
         return result;
     }
@@ -256,8 +283,8 @@ public static class BveStructurePlacementParser
                 return false;
             }
             string key1, key2;
-            if (!TryReadKey(command.Arguments[0], out key1) ||
-                !TryReadKey(command.Arguments[1], out key2))
+            if (!TryReadTrackKey(command.Arguments[0], out key1) ||
+                !TryReadTrackKey(command.Arguments[1], out key2))
             {
                 diagnostic = "PutBetween の軌道キーが不正です。";
                 return false;
@@ -301,7 +328,7 @@ public static class BveStructurePlacementParser
         }
 
         string railKey;
-        if (!TryReadKey(command.Arguments[0], out railKey))
+        if (!TryReadTrackKey(command.Arguments[0], out railKey))
         {
             diagnostic = "配置先の trackKey が不正です。";
             return false;
@@ -315,9 +342,7 @@ public static class BveStructurePlacementParser
                  !TryCoordinate(command.Arguments[4], out rx) ||
                  !TryCoordinate(command.Arguments[5], out ry) ||
                  !TryCoordinate(command.Arguments[6], out rz))) ||
-            !int.TryParse(command.Arguments[offset], NumberStyles.Integer,
-                CultureInfo.InvariantCulture, out int tilt) ||
-            tilt < 0 || tilt > 3 ||
+            !TryTilt(command.Arguments[offset], out int tilt) ||
             !TryCoordinate(command.Arguments[offset + 1], out span) || span < 0)
         {
             diagnostic = "Put/Put0 の座標、回転角、tilt または span が不正です。";
@@ -384,8 +409,8 @@ public static class BveStructurePlacementParser
             return false;
         }
 
-        string railKey = string.IsNullOrWhiteSpace(args[0]) ? "0" : args[0];
-        if (!TryReadKey(railKey, out railKey))
+        string railKey;
+        if (!TryReadTrackKey(args[0], out railKey))
         {
             diagnostic = "Repeater の trackKey が不正です。";
             return false;
@@ -404,8 +429,7 @@ public static class BveStructurePlacementParser
                  !TryCoordinate(args[4], out rx) ||
                  !TryCoordinate(args[5], out ry) ||
                  !TryCoordinate(args[6], out rz))) ||
-            !int.TryParse(args[tiltIndex], NumberStyles.Integer,
-                CultureInfo.InvariantCulture, out tilt) || tilt < 0 || tilt > 3 ||
+            !TryTilt(args[tiltIndex], out tilt) ||
             !TryCoordinate(args[spanIndex], out span) || span < 0 ||
             !TryCoordinate(args[intervalIndex], out interval) || interval <= 0)
         {
@@ -419,8 +443,17 @@ public static class BveStructurePlacementParser
             string key;
             if (!TryReadKey(args[i], out key))
             {
-                diagnostic = "Repeater の structureKey が空か不正です。";
-                return false;
+                // An empty structureKey ('') is an intentional gap, like
+                // the 'null' structure routes use; keep the segment active
+                // (so it still replaces the previous one) but emit no
+                // placement for that slot.
+                string trimmed = args[i] == null ? string.Empty : args[i].Trim();
+                if (trimmed.Length != 0 && trimmed != "''" && trimmed != "\"\"")
+                {
+                    diagnostic = "Repeater の structureKey が不正です。";
+                    return false;
+                }
+                key = string.Empty;
             }
             keys.Add(key);
         }
@@ -453,6 +486,15 @@ public static class BveStructurePlacementParser
         double endDistance,
         BveStructurePlacementCatalog result)
     {
+        ExpandRepeater(state, endDistance, result, true);
+    }
+
+    private static void ExpandRepeater(
+        BveRepeaterPlacementState state,
+        double endDistance,
+        BveStructurePlacementCatalog result,
+        bool inclusiveEnd)
+    {
         if (state == null) return;
         if (!IsFinite(endDistance) || endDistance < state.StartDistance)
         {
@@ -466,8 +508,11 @@ public static class BveStructurePlacementParser
         // not reset the interval grid to the Begin distance.
         double firstIntervalIndex = Math.Ceiling(
             state.StartDistance / state.Interval - 1e-9);
-        double lastIntervalIndex = Math.Floor(
-            endDistance / state.Interval + 1e-9);
+        // End() includes a placement exactly at its distance; a re-Begin
+        // replacement excludes it so the new segment owns that point.
+        double lastIntervalIndex = inclusiveEnd
+            ? Math.Floor(endDistance / state.Interval + 1e-9)
+            : Math.Ceiling(endDistance / state.Interval - 1e-9) - 1.0;
         if (!IsFinite(firstIntervalIndex) || !IsFinite(lastIntervalIndex))
         {
             result.Diagnostics.Add("[line " + state.LineNumber +
@@ -504,6 +549,8 @@ public static class BveStructurePlacementParser
             if (keyRemainder < 0.0)
                 keyRemainder += state.StructureKeys.Count;
             int keyIndex = (int)keyRemainder;
+            if (state.StructureKeys[keyIndex].Length == 0)
+                continue;
             result.Placements.Add(new BveStructurePlacement
             {
                 StructureKey = state.StructureKeys[keyIndex],
@@ -570,6 +617,24 @@ public static class BveStructurePlacementParser
         return key.Length > 0 && method.Length > 0;
     }
 
+    /// <summary>
+    /// Reads a track key. An empty key ('') means the player's own track
+    /// in BVE, the same convention Repeater.Begin already used here;
+    /// Hankyu 1130 places 2,667 structures with Put/Put0/PutBetween('').
+    /// </summary>
+    private static bool TryReadTrackKey(string value, out string key)
+    {
+        if (TryReadKey(value, out key)) return true;
+        string trimmed = value == null ? string.Empty : value.Trim();
+        if (trimmed.Length == 0 || trimmed == "''" || trimmed == "\"\"")
+        {
+            key = "0";
+            return true;
+        }
+        key = string.Empty;
+        return false;
+    }
+
     private static bool TryReadKey(string value, out string key)
     {
         key = value == null ? string.Empty : value.Trim();
@@ -588,8 +653,26 @@ public static class BveStructurePlacementParser
 
     private static bool TryCoordinate(string value, out double coordinate)
     {
+        // BVE treats an omitted numeric argument (,,) as 0; Hankyu 1130
+        // writes e.g. Put('1', 3, 0, 15, 0, , 0, 1, 24.99).
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            coordinate = 0.0;
+            return true;
+        }
         return double.TryParse(value, NumberStyles.Float,
             CultureInfo.InvariantCulture, out coordinate) && IsFinite(coordinate);
+    }
+
+    private static bool TryTilt(string value, out int tilt)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            tilt = 0;
+            return true;
+        }
+        return int.TryParse(value, NumberStyles.Integer,
+            CultureInfo.InvariantCulture, out tilt) && tilt >= 0 && tilt <= 3;
     }
 
     private static bool IsFinite(double value)

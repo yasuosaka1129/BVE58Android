@@ -239,7 +239,9 @@ public static class BveSignalPlacementSceneBuilder
         string trackKey, Dictionary<string, int> namedTracks, out int railIndex)
     {
         railIndex = 0;
-        if (string.IsNullOrWhiteSpace(trackKey)) return false;
+        // Empty trackKey is the player's own track (rail 0), matching
+        // Structure[key].Put('') semantics.
+        if (string.IsNullOrWhiteSpace(trackKey)) return true;
         // Named tracks win over the numeric parse: real BVE5 routes use
         // numeric track keys such as Track['7'].
         if (namedTracks != null && namedTracks.TryGetValue(trackKey, out railIndex))

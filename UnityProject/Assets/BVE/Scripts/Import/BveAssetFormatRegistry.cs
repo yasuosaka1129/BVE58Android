@@ -95,7 +95,7 @@ public static class BveAssetFormatRegistry
             ".obj", ".fbx", ".3ds", ".dae", ".gltf", ".glb", ".stl", ".b3d");
 
         Add(result, BveAssetKind.Texture, BveAssetSupportLevel.RuntimePartial,
-            "DDSテクスチャ", "DXT1/DXT3/DXT5の先頭ミップをCPU展開し、テキスト .x の材質テクスチャとして適用できます。DXTの透明画素は材質のアルファブレンド設定に引き継ぎます。DX10 DDS、非DXT圧縮、下位ミップの完全再現は未対応です。",
+            "DDSテクスチャ", "DXT1/DXT3/DXT5と無圧縮RGB(A)の先頭ミップをCPU展開し、テキスト .x の材質テクスチャとして適用できます。透明画素は材質のアルファブレンド設定に引き継ぎます。拡張子と中身が違うテクスチャ（.dds名のPNG等）は署名で判定します。DX10 DDS、その他の圧縮形式、下位ミップの完全再現は未対応です。",
             ".dds");
         Add(result, BveAssetKind.Texture, BveAssetSupportLevel.RuntimePartial,
             "TGAテクスチャ", "15/16/24/32bitカラーと8bitグレースケールの無圧縮/RLE形式をRGBA32へ展開できます。16bitカラーの1bitアルファと32bitカラーの8bitアルファに対応します。カラーマップ付き、インターリーブ形式は未対応です。",

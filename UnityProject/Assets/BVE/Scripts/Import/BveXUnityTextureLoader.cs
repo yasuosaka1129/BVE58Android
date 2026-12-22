@@ -3,8 +3,12 @@ using UnityEngine;
 
 /// <summary>
 /// Loads raster texture bytes referenced by DirectX .x materials.
-/// PNG/JPEG use Unity ImageConversion; BMP, TGA and DXT1/3/5 DDS pixels are
-/// decoded to RGBA32. TGA supports 15/16/24/32-bit colour and 8-bit grayscale.
+/// PNG/JPEG use Unity ImageConversion; BMP, TGA and DDS (DXT1/3/5 and
+/// uncompressed RGB(A)) pixels are decoded to RGBA32. TGA supports
+/// 15/16/24/32-bit colour and 8-bit grayscale. The format is sniffed from
+/// the file signature when one exists, because BVE texture packs ship e.g.
+/// PNG data under a .dds name; the extension only breaks the tie for
+/// signature-less formats such as TGA.
 
 /// </summary>
 public static class BveXUnityTextureLoader
@@ -57,8 +61,28 @@ public static class BveXUnityTextureLoader
             string.Equals(extension, ".jpeg", StringComparison.OrdinalIgnoreCase);
         if (!isDds && !isBmp && !isTga && !isRaster)
         {
-            diagnostic = "対応する画像形式はPNG/JPEG/BMP/TGA/DDS(DXT1/3/5)です: " + relativePath;
+            diagnostic = "対応する画像形式はPNG/JPEG/BMP/TGA/DDS(DXT1/3/5・無圧縮RGB)です: " + relativePath;
             return false;
+        }
+
+        // BVE packs do not always name textures after their real format
+        // (the Hankyu pack stores 244 PNG images as ".dds"), and DirectX
+        // loads them by content. Trust a recognised signature over the
+        // extension; TGA has no signature and keeps the extension.
+        if (HasPngSignature(bytes) || HasJpegSignature(bytes))
+        {
+            isRaster = true;
+            isDds = isBmp = isTga = false;
+        }
+        else if (HasDdsSignature(bytes))
+        {
+            isDds = true;
+            isBmp = isTga = isRaster = false;
+        }
+        else if (HasBmpSignature(bytes))
+        {
+            isBmp = true;
+            isDds = isTga = isRaster = false;
         }
 
         Texture2D candidate = null;
@@ -108,8 +132,12 @@ public static class BveXUnityTextureLoader
                 }
 
                 byte[] rgbaPixels;
-                if (!TryDecodeDxtBaseLevel(bytes, info, out rgbaPixels,
-                    out hasTransparency, out diagnostic))
+                bool decoded = info.IsUncompressedRgb
+                    ? TryDecodeUncompressedDdsBaseLevel(bytes, info,
+                        out rgbaPixels, out hasTransparency, out diagnostic)
+                    : TryDecodeDxtBaseLevel(bytes, info, out rgbaPixels,
+                        out hasTransparency, out diagnostic);
+                if (!decoded)
                 {
                     diagnostic = "DDS画像を展開できません: " + relativePath + " (" + diagnostic + ")";
                     return false;
@@ -893,13 +921,45 @@ public static class BveXUnityTextureLoader
             (bytes[offset + 3] << 24));
     }
 
+    private static bool HasPngSignature(byte[] bytes)
+    {
+        return bytes != null && bytes.Length >= 8 &&
+            bytes[0] == 0x89 && bytes[1] == 0x50 &&
+            bytes[2] == 0x4e && bytes[3] == 0x47 &&
+            bytes[4] == 0x0d && bytes[5] == 0x0a &&
+            bytes[6] == 0x1a && bytes[7] == 0x0a;
+    }
+
+    private static bool HasJpegSignature(byte[] bytes)
+    {
+        return bytes != null && bytes.Length >= 3 &&
+            bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff;
+    }
+
+    private static bool HasDdsSignature(byte[] bytes)
+    {
+        return bytes != null && bytes.Length >= 4 &&
+            bytes[0] == (byte)'D' && bytes[1] == (byte)'D' &&
+            bytes[2] == (byte)'S' && bytes[3] == (byte)' ';
+    }
+
+    private static bool HasBmpSignature(byte[] bytes)
+    {
+        // "BM" alone is weak (a TGA header could start with those bytes),
+        // so also require the reserved fields to be zero and a plausible
+        // DIB header size, as every BMP writer produces.
+        if (bytes == null || bytes.Length < 54 ||
+            bytes[0] != (byte)'B' || bytes[1] != (byte)'M' ||
+            bytes[6] != 0 || bytes[7] != 0 ||
+            bytes[8] != 0 || bytes[9] != 0)
+            return false;
+        uint dibSize = ReadBmpUInt32(bytes, 14);
+        return dibSize >= 40 && 14L + dibSize <= bytes.Length;
+    }
+
     private static bool IsPngWithAlpha(byte[] bytes)
     {
-        if (bytes == null || bytes.Length < 26 ||
-            bytes[0] != 0x89 || bytes[1] != 0x50 ||
-            bytes[2] != 0x4e || bytes[3] != 0x47 ||
-            bytes[4] != 0x0d || bytes[5] != 0x0a ||
-            bytes[6] != 0x1a || bytes[7] != 0x0a)
+        if (bytes == null || bytes.Length < 26 || !HasPngSignature(bytes))
             return false;
 
         // IHDR colour type 4 = grayscale+alpha, 6 = RGBA.
@@ -1001,6 +1061,89 @@ public static class BveXUnityTextureLoader
         uint alphaMask = ReadBmpUInt32(bytes, alphaMaskOffset);
         return IsValidBmpChannelMask(alphaMask) &&
             (bitsPerPixel != 16 || (alphaMask & 0xffff0000u) == 0);
+    }
+
+    private static bool TryDecodeUncompressedDdsBaseLevel(
+        byte[] bytes, BveDdsTextureInfo info,
+        out byte[] rgbaPixels, out bool hasTransparency,
+        out string diagnostic)
+    {
+        rgbaPixels = null;
+        hasTransparency = false;
+        diagnostic = string.Empty;
+        if (info == null || !info.IsUncompressedRgb ||
+            info.DataOffset < 128 || info.Width <= 0 || info.Height <= 0 ||
+            (info.RgbBitCount != 16 && info.RgbBitCount != 24 &&
+                info.RgbBitCount != 32))
+        {
+            diagnostic = "無圧縮DDS形式または寸法が未対応です。";
+            return false;
+        }
+
+        int bytesPerPixel = info.RgbBitCount / 8;
+        long required = (long)info.Pitch * info.Height;
+        if (info.Pitch < (long)info.Width * bytesPerPixel ||
+            required > bytes.Length - info.DataOffset)
+        {
+            diagnostic = "無圧縮DDSの先頭ミップマップデータが不足しています。";
+            return false;
+        }
+
+        rgbaPixels = new byte[checked(info.Width * info.Height * 4)];
+        bool anyNonZeroAlpha = false;
+        for (int y = 0; y < info.Height; y++)
+        {
+            int rowOffset = info.DataOffset + y * info.Pitch;
+            // DDS rows are top-down; Unity texture pixels are bottom-up.
+            int destinationRow = (info.Height - 1 - y) * info.Width * 4;
+            for (int x = 0; x < info.Width; x++)
+            {
+                int offset = rowOffset + x * bytesPerPixel;
+                uint pixel = 0;
+                for (int i = bytesPerPixel - 1; i >= 0; i--)
+                    pixel = (pixel << 8) | bytes[offset + i];
+                int destination = destinationRow + x * 4;
+                rgbaPixels[destination] =
+                    ExtractMaskedChannel(pixel, info.RedMask);
+                rgbaPixels[destination + 1] =
+                    ExtractMaskedChannel(pixel, info.GreenMask);
+                rgbaPixels[destination + 2] =
+                    ExtractMaskedChannel(pixel, info.BlueMask);
+                byte alpha = info.AlphaMask == 0
+                    ? (byte)255
+                    : ExtractMaskedChannel(pixel, info.AlphaMask);
+                if (alpha != 0) anyNonZeroAlpha = true;
+                if (alpha < 255) hasTransparency = true;
+                rgbaPixels[destination + 3] = alpha;
+            }
+        }
+
+        if (info.AlphaMask != 0 && !anyNonZeroAlpha)
+        {
+            // Writers that never fill the fourth byte leave a declared
+            // alpha channel at zero; treating that as fully transparent
+            // would make the whole surface invisible, so read it as the
+            // reserved byte it is.
+            for (int i = 3; i < rgbaPixels.Length; i += 4)
+                rgbaPixels[i] = 255;
+            hasTransparency = false;
+        }
+        return true;
+    }
+
+    private static byte ExtractMaskedChannel(uint pixel, uint mask)
+    {
+        if (mask == 0) return 0;
+        int shift = 0;
+        uint shiftedMask = mask;
+        while ((shiftedMask & 1u) == 0)
+        {
+            shiftedMask >>= 1;
+            shift++;
+        }
+        uint value = (pixel & mask) >> shift;
+        uint maximum = shiftedMask;
+        return (byte)((value * 255u + maximum / 2u) / maximum);
     }
 
     private static bool TryDecodeDxtBaseLevel(
