@@ -156,6 +156,8 @@ public static class BveXUnityMaterialBuilder
     {
         if (material == null || texture == null) return false;
         material.mainTexture = texture;
+        if (material.HasProperty("_MainTex"))
+            material.SetTexture("_MainTex", texture);
         if (material.HasProperty("_BaseMap"))
             material.SetTexture("_BaseMap", texture);
         return true;

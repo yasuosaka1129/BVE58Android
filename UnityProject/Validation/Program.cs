@@ -528,27 +528,30 @@ internal static class Program
             Math.Abs(panelLeft - 240f) < 1e-6 &&
             Math.Abs(panelTop) < 1e-6,
             "Panel2 layout ignored the configured Resolution height when fitting the viewport");
-        // Fullscreen (cover) panel layout: no margins, bottom anchored.
+        // Default panel layout fits the viewport height exactly: top and
+        // bottom edges align with the screen, centred horizontally.
         Assert(BveDrivingInputRuntime.TryCalculatePanel2FullscreenLayout(
             1920f, 1080f, 1600.0, 1200.0, 1f, 0f, 0f,
             out panelScale, out panelLeft, out panelTop) &&
-            Math.Abs(panelScale - 1.2f) < 1e-6 &&
-            Math.Abs(panelLeft) < 1e-6 &&
-            Math.Abs(panelTop - (1080f - 1440f)) < 1e-6,
-            "Fullscreen Panel2 layout did not cover the viewport width");
+            Math.Abs(panelScale - 0.9f) < 1e-6 &&
+            Math.Abs(panelLeft - 240f) < 1e-6 &&
+            Math.Abs(panelTop) < 1e-6 &&
+            Math.Abs(panelTop + 1200f * panelScale - 1080f) < 1e-4,
+            "Panel2 layout did not fit the viewport height exactly");
         Assert(BveDrivingInputRuntime.TryCalculatePanel2FullscreenLayout(
             1920f, 1080f, 1600.0, 800.0, 1f, 0f, 0f,
             out panelScale, out panelLeft, out panelTop) &&
             Math.Abs(panelScale - 1.35f) < 1e-6 &&
-            Math.Abs(panelTop) < 1e-6 && panelLeft < 0f,
-            "Fullscreen Panel2 layout did not cover the viewport height");
+            Math.Abs(panelTop) < 1e-6 &&
+            Math.Abs(panelLeft - -120f) < 1e-6,
+            "Panel2 height-fit layout was not centred horizontally");
         Assert(BveDrivingInputRuntime.TryCalculatePanel2FullscreenLayout(
             1920f, 1080f, 1600.0, 1200.0, 0.5f, 10f, -20f,
             out panelScale, out panelLeft, out panelTop) &&
-            Math.Abs(panelScale - 0.6f) < 1e-6 &&
-            Math.Abs(panelLeft - (1920f - 960f) / 2f - 10f) < 1e-6 &&
-            Math.Abs(panelTop - (1080f - 720f - 20f)) < 1e-6,
-            "Fullscreen Panel2 layout ignored user scale/offset");
+            Math.Abs(panelScale - 0.45f) < 1e-6 &&
+            Math.Abs(panelLeft - 610f) < 1e-6 &&
+            Math.Abs(panelTop - 250f) < 1e-6,
+            "Panel2 height-fit layout ignored user scale/offset");
         Assert(!BveDrivingInputRuntime.TryCalculatePanel2FullscreenLayout(
             1920f, 1080f, 1600.0, 1200.0, 0f, 0f, 0f,
             out panelScale, out panelLeft, out panelTop),
@@ -12610,6 +12613,58 @@ internal static class Program
                         { Section = "Horn", Key = "Primary", Exists = true }
                 }) == "0",
             "lowest rolling-noise band was not selected");
+
+        // Inline comments must not disable a section or corrupt a path.
+        BveVehicleSoundConfigParser.Result commented =
+            BveVehicleSoundConfigParser.Parse(
+                "[Run] ; rolling noise\n0 = run.wav # note\n" +
+                "[Brake]\nBcRelease = air.wav ; release\n",
+                "Vehicle/Sound.cfg");
+        Assert(commented.Entries.Count == 2 &&
+            commented.Entries[0].OriginalPath == "run.wav" &&
+            commented.Entries[1].Section == "Brake" &&
+            commented.Entries[1].OriginalPath == "air.wav",
+            "inline comments broke vehicle sound parsing");
+
+        // WAV decoding: 16-bit stereo PCM and 8-bit mono.
+        byte[] wav = BuildTestWav(2, 44100, 16,
+            new byte[] { 0, 0, 0, 64, 0, 128, 0, 192 });
+        BVE.Unity.Import.BveWavDecoder.Result decoded;
+        string wavDiagnostic;
+        Assert(BVE.Unity.Import.BveWavDecoder.TryDecode(
+                wav, out decoded, out wavDiagnostic) &&
+            decoded.Channels == 2 && decoded.SampleRate == 44100 &&
+            decoded.Frames == 2 &&
+            Math.Abs(decoded.Samples[1] - 0.5f) < 0.001f &&
+            Math.Abs(decoded.Samples[2] + 1f) < 0.001f,
+            "16-bit WAV decoding failed: " + wavDiagnostic);
+        byte[] wav8 = BuildTestWav(1, 22050, 8, new byte[] { 128, 255, 0 });
+        Assert(BVE.Unity.Import.BveWavDecoder.TryDecode(
+                wav8, out decoded, out wavDiagnostic) &&
+            decoded.Frames == 3 && Math.Abs(decoded.Samples[0]) < 0.01f &&
+            decoded.Samples[1] > 0.98f,
+            "8-bit WAV decoding failed: " + wavDiagnostic);
+        Assert(!BVE.Unity.Import.BveWavDecoder.TryDecode(
+                new byte[] { 1, 2, 3 }, out decoded, out wavDiagnostic),
+            "invalid WAV bytes were accepted");
+    }
+
+    private static byte[] BuildTestWav(int channels, int sampleRate,
+        int bitsPerSample, byte[] data)
+    {
+        var bytes = new List<byte>();
+        Action<string> tag = delegate(string t)
+        { foreach (char c in t) bytes.Add((byte)c); };
+        Action<int> u32 = delegate(int v)
+        { bytes.AddRange(BitConverter.GetBytes(v)); };
+        Action<int> u16 = delegate(int v)
+        { bytes.AddRange(BitConverter.GetBytes((short)v)); };
+        tag("RIFF"); u32(36 + data.Length); tag("WAVE");
+        tag("fmt "); u32(16); u16(1); u16(channels); u32(sampleRate);
+        u32(sampleRate * channels * bitsPerSample / 8);
+        u16(channels * bitsPerSample / 8); u16(bitsPerSample);
+        tag("data"); u32(data.Length); bytes.AddRange(data);
+        return bytes.ToArray();
     }
 
     private static void TestVehicleSoundConfigLoader()

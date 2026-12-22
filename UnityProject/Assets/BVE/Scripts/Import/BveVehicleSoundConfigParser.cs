@@ -38,7 +38,7 @@ public static class BveVehicleSoundConfigParser
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < lines.Length; i++)
         {
-            string line = lines[i].Trim();
+            string line = StripInlineComment(lines[i]).Trim();
             if (line.Length == 0 || line.StartsWith(";", StringComparison.Ordinal) ||
                 line.StartsWith("#", StringComparison.Ordinal) ||
                 line.StartsWith("//", StringComparison.Ordinal))
@@ -123,6 +123,22 @@ public static class BveVehicleSoundConfigParser
             });
         }
         return result;
+    }
+
+    // BVE treats ';' and '#' as comment starts anywhere on the line
+    // (outside quotes), e.g. "[Run] ; rolling" or "0 = run.wav # note".
+    private static string StripInlineComment(string line)
+    {
+        if (line == null) return string.Empty;
+        bool inQuotes = false;
+        for (int i = 0; i < line.Length; i++)
+        {
+            char c = line[i];
+            if (c == '"') inQuotes = !inQuotes;
+            else if (!inQuotes && (c == ';' || c == '#'))
+                return line.Substring(0, i);
+        }
+        return line;
     }
 
     private static string Source(string path, int line)

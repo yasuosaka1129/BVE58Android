@@ -24,6 +24,15 @@ namespace BVE.Unity
         private AudioSource hornSource;
         private AudioSource motorSource;
         private AudioSource runSource;
+        private AudioSource brakeSource;
+        private readonly Dictionary<string, AudioClip> brakeClips =
+            new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
+        private IBveScenarioTree scenarioTree;
+        private int previousBrakeNotch = -1;
+        private int requestedClipCount;
+        private int loadedClipCount;
+        private int failedClipCount;
+        private string lastLoadError = string.Empty;
         private AudioClip hornBeginClip;
         private AudioClip hornEndClip;
         private AudioClip hornSecondaryBeginClip;
@@ -52,6 +61,8 @@ namespace BVE.Unity
             hornSource.volume = 0.9f;
             motorSource = CreateSource("Motor Audio", true);
             runSource = CreateSource("Running Audio", true);
+            brakeSource = CreateSource("Brake Audio", false);
+            brakeSource.volume = 0.85f;
         }
 
         private AudioSource CreateSource(string sourceName, bool loop)
@@ -68,37 +79,80 @@ namespace BVE.Unity
 
         public void Configure(IList<BveVehicleSoundEntry> entries)
         {
+            Configure(entries, null);
+        }
+
+        public void Configure(IList<BveVehicleSoundEntry> entries,
+            IBveScenarioTree tree)
+        {
             StopAllCoroutines();
             StopAndClearSources();
             ReleaseLoadedClips();
             hornHeld = false;
             runLoadRequested = false;
             configured = true;
+            scenarioTree = tree;
+            previousBrakeNotch = -1;
+            requestedClipCount = 0;
+            loadedClipCount = 0;
+            failedClipCount = 0;
+            lastLoadError = string.Empty;
 
             if (entries == null) return;
             runKeyToLoad = SelectRunKey(entries);
+            // Load in priority order (horn, brake, run, motor) one clip
+            // per frame so decoding never stalls driving start.
+            var jobs = new List<KeyValuePair<int, BveVehicleSoundEntry>>();
             for (int i = 0; i < entries.Count; i++)
             {
                 BveVehicleSoundEntry entry = entries[i];
                 if (entry == null || !entry.Exists || String.IsNullOrEmpty(entry.ResolvedPath))
                     continue;
+                int priority = IsSection(entry, "Horn") ? 0
+                    : IsBrakeSection(entry) ? 1
+                    : IsSection(entry, "Run") ? 2 : 3;
+                jobs.Add(new KeyValuePair<int, BveVehicleSoundEntry>(priority, entry));
+            }
+            jobs.Sort(delegate(KeyValuePair<int, BveVehicleSoundEntry> a,
+                KeyValuePair<int, BveVehicleSoundEntry> b)
+            { return a.Key.CompareTo(b.Key); });
+            StartCoroutine(LoadQueuedClips(jobs));
+        }
+
+        private IEnumerator LoadQueuedClips(
+            List<KeyValuePair<int, BveVehicleSoundEntry>> jobs)
+        {
+            for (int i = 0; i < jobs.Count; i++)
+            {
+                QueueEntry(jobs[i].Value);
+                yield return null;
+            }
+        }
+
+        private void QueueEntry(BveVehicleSoundEntry entry)
+        {
+            {
 
                 if (String.Equals(entry.Section, "Horn", StringComparison.OrdinalIgnoreCase))
                 {
                     // BVE 5.8 vehicle sound uses Primary/Secondary (+Release);
                     // Begin/End is the older spelling kept for compatibility.
                     if (IsKey(entry, "Primary") || IsKey(entry, "Begin"))
-                        StartCoroutine(LoadClip(entry.ResolvedPath, "HornBegin", null));
+                        RequestClip(entry, "HornBegin", null);
                     else if (IsKey(entry, "PrimaryRelease") || IsKey(entry, "End"))
-                        StartCoroutine(LoadClip(entry.ResolvedPath, "HornEnd", null));
+                        RequestClip(entry, "HornEnd", null);
                     else if (IsKey(entry, "Secondary"))
-                        StartCoroutine(LoadClip(entry.ResolvedPath, "HornSecondaryBegin", null));
+                        RequestClip(entry, "HornSecondaryBegin", null);
                     else if (IsKey(entry, "SecondaryRelease"))
-                        StartCoroutine(LoadClip(entry.ResolvedPath, "HornSecondaryEnd", null));
+                        RequestClip(entry, "HornSecondaryEnd", null);
                 }
                 else if (String.Equals(entry.Section, "Motor", StringComparison.OrdinalIgnoreCase))
                 {
-                    StartCoroutine(LoadClip(entry.ResolvedPath, "Motor", entry.Key));
+                    RequestClip(entry, "Motor", entry.Key);
+                }
+                else if (IsBrakeSection(entry))
+                {
+                    RequestClip(entry, "Brake", entry.Section + "/" + entry.Key);
                 }
                 else if (String.Equals(entry.Section, "Run", StringComparison.OrdinalIgnoreCase))
                 {
@@ -108,7 +162,7 @@ namespace BVE.Unity
                     if (entry.Key == runKeyToLoad && !runLoadRequested)
                     {
                         runLoadRequested = true;
-                        StartCoroutine(LoadClip(entry.ResolvedPath, "Run", entry.Key));
+                        RequestClip(entry, "Run", entry.Key);
                     }
                 }
             }
@@ -178,6 +232,7 @@ namespace BVE.Unity
             StopLoop(motorSource);
             StopLoop(runSource);
             if (hornSource != null) hornSource.Stop();
+            if (brakeSource != null) brakeSource.Stop();
             hornHeld = false;
         }
 
@@ -215,15 +270,42 @@ namespace BVE.Unity
             else
                 StopLoop(motorSource);
             motorSource.volume = powerNotch > 0
-                ? Mathf.Clamp01(0.12f + powerNotch * 0.12f) : 0f;
+                ? Mathf.Clamp01(0.35f + powerNotch * 0.13f) : 0f;
             motorSource.pitch = Mathf.Clamp(0.8f + speedMps * 0.012f, 0.8f, 1.45f);
 
             if (speedMps > 0.8f && runClip != null)
                 SetLoopClip(runSource, runClip);
             else
                 StopLoop(runSource);
-            runSource.volume = Mathf.Clamp01(speedMps / 18f) * 0.55f;
+            if (previousBrakeNotch >= 0 && brakeNotch != previousBrakeNotch)
+                PlayBrakeSound(brakeNotch < previousBrakeNotch, brakeNotch == 0);
+            previousBrakeNotch = brakeNotch;
+
+            runSource.volume = Mathf.Clamp01(0.25f + speedMps / 18f) * 0.7f;
             runSource.pitch = Mathf.Clamp(0.75f + speedMps * 0.018f, 0.75f, 1.5f);
+        }
+
+        private void PlayBrakeSound(bool releasing, bool fullyReleased)
+        {
+            if (brakeSource == null) return;
+            string[] candidates = releasing
+                ? (fullyReleased
+                    ? new[] { "Brake/BcReleaseFull", "Brake/BcRelease",
+                        "AirSpring/LeftRelease", "Brake Handle/Min",
+                        "Brake Handle/Release" }
+                    : new[] { "Brake/BcRelease", "Brake/BcReleaseHigh",
+                        "AirSpring/LeftRelease", "Brake Handle/Release" })
+                : new[] { "Brake/BcApply", "AirSpring/LeftApply",
+                    "Brake Handle/Apply" };
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                AudioClip clip;
+                if (brakeClips.TryGetValue(candidates[i], out clip) && clip != null)
+                {
+                    brakeSource.PlayOneShot(clip);
+                    return;
+                }
+            }
         }
 
         private AudioClip SelectMotorClip(int notch)
@@ -253,17 +335,110 @@ namespace BVE.Unity
         private void SetLoopClip(AudioSource source, AudioClip clip)
         {
             if (source == null || clip == null) return;
-            if (source.clip != clip || !source.isPlaying)
+            // Only (re)start when the clip changes; restarting whenever
+            // isPlaying has not yet latched can pin playback at frame 0.
+            if (source.clip != clip)
             {
                 source.Stop();
                 source.clip = clip;
                 source.Play();
             }
+            else if (!source.isPlaying)
+                source.Play();
         }
 
         private void StopLoop(AudioSource source)
         {
             if (source != null && source.isPlaying) source.Stop();
+        }
+
+        private static bool IsSection(BveVehicleSoundEntry entry, string section)
+        {
+            return entry != null && String.Equals(entry.Section, section,
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsBrakeSection(BveVehicleSoundEntry entry)
+        {
+            return IsSection(entry, "Brake") ||
+                IsSection(entry, "Brake Handle") ||
+                IsSection(entry, "BrakeHandle") ||
+                IsSection(entry, "AirSpring");
+        }
+
+        public string BuildDiagnosticSummary()
+        {
+            string playing = string.Empty;
+            if (motorSource != null && motorSource.isPlaying) playing += "モーター ";
+            if (runSource != null && runSource.isPlaying) playing += "走行音 ";
+            if (brakeSource != null && brakeSource.isPlaying) playing += "ブレーキ ";
+            if (hornSource != null && hornSource.isPlaying) playing += "警笛 ";
+            return "音声: 読込 " + loadedClipCount + "/" + requestedClipCount +
+                "件, 失敗 " + failedClipCount + "件" +
+                (playing.Length > 0 ? ", 再生中 " + playing.Trim() : ", 再生なし") +
+                (lastLoadError.Length > 0 ? ", 直近失敗: " + lastLoadError : string.Empty);
+        }
+
+        private void RequestClip(BveVehicleSoundEntry entry, string target, string key)
+        {
+            requestedClipCount++;
+            string path = entry.ResolvedPath;
+            if (String.Equals(Path.GetExtension(path), ".wav",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                byte[] bytes = null;
+                try
+                {
+                    bytes = scenarioTree != null
+                        ? scenarioTree.ReadAllBytes(path)
+                        : File.ReadAllBytes(path);
+                }
+                catch (Exception ex)
+                {
+                    failedClipCount++;
+                    lastLoadError = Path.GetFileName(path) + ": " + ex.Message;
+                    return;
+                }
+                BveWavDecoder.Result decoded;
+                string diagnostic;
+                if (!BveWavDecoder.TryDecode(bytes, out decoded, out diagnostic))
+                {
+                    failedClipCount++;
+                    lastLoadError = Path.GetFileName(path) + ": " + diagnostic;
+                    return;
+                }
+                AudioClip clip = AudioClip.Create(
+                    Path.GetFileNameWithoutExtension(path),
+                    decoded.Frames, decoded.Channels, decoded.SampleRate, false);
+                clip.SetData(decoded.Samples, 0);
+                loadedClipCount++;
+                AssignClip(clip, target, key);
+                return;
+            }
+            StartCoroutine(LoadClip(path, target, key));
+        }
+
+        private void AssignClip(AudioClip clip, string target, string key)
+        {
+            if (target == "HornBegin")
+            {
+                hornBeginClip = clip;
+                if (hornHeld) hornSource.PlayOneShot(clip);
+            }
+            else if (target == "HornEnd") hornEndClip = clip;
+            else if (target == "HornSecondaryBegin")
+            {
+                hornSecondaryBeginClip = clip;
+                if (hornHeld && hornBeginClip == null)
+                    hornSource.PlayOneShot(clip);
+            }
+            else if (target == "HornSecondaryEnd")
+                hornSecondaryEndClip = clip;
+            else if (target == "Run") runClip = clip;
+            else if (target == "Motor")
+                motorSamples.Add(new SoundSample { Key = key ?? String.Empty, Clip = clip });
+            else if (target == "Brake" && key != null)
+                brakeClips[key] = clip;
         }
 
         private IEnumerator LoadClip(string path, string target, string key)
@@ -286,32 +461,21 @@ namespace BVE.Unity
                 yield return request.SendWebRequest();
                 if (request.result != UnityWebRequest.Result.Success)
                 {
-                    Debug.LogWarning("[BVE Audio] 音声を読み込めません: " +
-                        Path.GetFileName(path) + " / " + request.error, this);
+                    failedClipCount++;
+                    lastLoadError = Path.GetFileName(path) + ": " + request.error;
                     yield break;
                 }
 
                 AudioClip clip = DownloadHandlerAudioClip.GetContent(request);
-                if (clip == null) yield break;
+                if (clip == null)
+                {
+                    failedClipCount++;
+                    lastLoadError = Path.GetFileName(path) + ": デコード失敗";
+                    yield break;
+                }
                 clip.name = Path.GetFileNameWithoutExtension(path);
-
-                if (target == "HornBegin")
-                {
-                    hornBeginClip = clip;
-                    if (hornHeld) hornSource.PlayOneShot(clip);
-                }
-                else if (target == "HornEnd") hornEndClip = clip;
-                else if (target == "HornSecondaryBegin")
-                {
-                    hornSecondaryBeginClip = clip;
-                    if (hornHeld && hornBeginClip == null)
-                        hornSource.PlayOneShot(clip);
-                }
-                else if (target == "HornSecondaryEnd")
-                    hornSecondaryEndClip = clip;
-                else if (target == "Run") runClip = clip;
-                else if (target == "Motor")
-                    motorSamples.Add(new SoundSample { Key = key ?? String.Empty, Clip = clip });
+                loadedClipCount++;
+                AssignClip(clip, target, key);
             }
         }
 
@@ -342,6 +506,11 @@ namespace BVE.Unity
                 runSource.Stop();
                 runSource.clip = null;
             }
+            if (brakeSource != null)
+            {
+                brakeSource.Stop();
+                brakeSource.clip = null;
+            }
         }
 
         private void ReleaseLoadedClips()
@@ -363,6 +532,9 @@ namespace BVE.Unity
             hornSecondaryEndClip = null;
             runClip = null;
             motorSamples.Clear();
+            foreach (AudioClip clip in brakeClips.Values)
+                if (clip != null) Destroy(clip);
+            brakeClips.Clear();
         }
 
         private void OnDestroy()

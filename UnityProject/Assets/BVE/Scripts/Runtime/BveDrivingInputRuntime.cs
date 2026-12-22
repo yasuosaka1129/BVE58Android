@@ -939,10 +939,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     }
 
     /// <summary>
-    /// Fullscreen Panel2 layout: cover the viewport (no letterbox margins),
-    /// anchored to the bottom edge like a real cab desk, then apply the
-    /// user's size/position preferences. Overflow is cropped symmetrically
-    /// left/right and at the top; the size setting can shrink it back.
+    /// Panel2 layout fitted to the viewport height: at the default 100%
+    /// size the panel's top and bottom edges align exactly with the screen
+    /// (no vertical cropping or margin), centred horizontally. The user's
+    /// size/position preferences adjust from that default.
     /// </summary>
     internal static bool TryCalculatePanel2FullscreenLayout(
         float viewportWidth, float viewportHeight,
@@ -960,13 +960,12 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             float.IsNaN(offsetX) || float.IsInfinity(offsetX) ||
             float.IsNaN(offsetY) || float.IsInfinity(offsetY))
             return false;
-        double coverScale = Math.Max(
-            viewportWidth / resolutionWidth,
-            viewportHeight / resolutionHeight) * userScale;
+        double coverScale =
+            viewportHeight / resolutionHeight * userScale;
         double calculatedLeft =
             (viewportWidth - resolutionWidth * coverScale) * 0.5 + offsetX;
         double calculatedTop =
-            viewportHeight - resolutionHeight * coverScale + offsetY;
+            (viewportHeight - resolutionHeight * coverScale) * 0.5 + offsetY;
         if (!IsFinitePanelValue(coverScale) || coverScale <= 0.0 ||
             coverScale > float.MaxValue ||
             !IsFinitePanelValue(calculatedLeft) ||

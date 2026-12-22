@@ -378,7 +378,8 @@ public static class BveScenarioWorldLauncher
             bool hasMotor = false;
             if (result.VehicleSound != null)
                 for (int i = 0; i < result.VehicleSound.Entries.Count; i++)
-                    if (string.Equals(result.VehicleSound.Entries[i].Section,
+                    if (result.VehicleSound.Entries[i].Exists &&
+                        string.Equals(result.VehicleSound.Entries[i].Section,
                             "Motor", System.StringComparison.OrdinalIgnoreCase))
                         hasMotor = true;
             if (!hasMotor && result.Vehicle != null)

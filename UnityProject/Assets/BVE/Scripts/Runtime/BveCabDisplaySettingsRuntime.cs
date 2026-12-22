@@ -6,8 +6,10 @@ using UnityEngine.UIElements;
 
 /// <summary>
 /// Cab display preferences: Panel2 size/position and driving camera shake.
-/// Persisted in PlayerPrefs and read every frame by the driving HUD, so
-/// moving a slider in the driving settings panel previews live.
+/// Persisted in PlayerPrefs (v2 keys: the default layout changed from
+/// cover to height-fit, so v1 values are intentionally not carried over)
+/// and read every frame by the driving HUD, so moving a slider in the
+/// driving settings panel previews live.
 /// </summary>
 public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
 {
@@ -84,21 +86,21 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
     private void LoadSettings()
     {
         PanelScalePercent = ClampPanelScalePercent(
-            PlayerPrefs.GetInt("BveCab.PanelScalePercent", DefaultPanelScalePercent));
+            PlayerPrefs.GetInt("BveCab2.PanelScalePercent", DefaultPanelScalePercent));
         PanelOffsetXPercent = ClampPanelOffsetPercent(
-            PlayerPrefs.GetInt("BveCab.PanelOffsetXPercent", DefaultPanelOffsetPercent));
+            PlayerPrefs.GetInt("BveCab2.PanelOffsetXPercent", DefaultPanelOffsetPercent));
         PanelOffsetYPercent = ClampPanelOffsetPercent(
-            PlayerPrefs.GetInt("BveCab.PanelOffsetYPercent", DefaultPanelOffsetPercent));
+            PlayerPrefs.GetInt("BveCab2.PanelOffsetYPercent", DefaultPanelOffsetPercent));
         CameraShakePercent = ClampCameraShakePercent(
-            PlayerPrefs.GetInt("BveCab.CameraShakePercent", DefaultCameraShakePercent));
+            PlayerPrefs.GetInt("BveCab2.CameraShakePercent", DefaultCameraShakePercent));
     }
 
     private void SaveSettings()
     {
-        PlayerPrefs.SetInt("BveCab.PanelScalePercent", PanelScalePercent);
-        PlayerPrefs.SetInt("BveCab.PanelOffsetXPercent", PanelOffsetXPercent);
-        PlayerPrefs.SetInt("BveCab.PanelOffsetYPercent", PanelOffsetYPercent);
-        PlayerPrefs.SetInt("BveCab.CameraShakePercent", CameraShakePercent);
+        PlayerPrefs.SetInt("BveCab2.PanelScalePercent", PanelScalePercent);
+        PlayerPrefs.SetInt("BveCab2.PanelOffsetXPercent", PanelOffsetXPercent);
+        PlayerPrefs.SetInt("BveCab2.PanelOffsetYPercent", PanelOffsetYPercent);
+        PlayerPrefs.SetInt("BveCab2.CameraShakePercent", CameraShakePercent);
         PlayerPrefs.Save();
     }
 

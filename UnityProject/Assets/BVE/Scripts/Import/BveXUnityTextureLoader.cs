@@ -9,11 +9,11 @@ using UnityEngine;
 /// the file signature when one exists, because BVE texture packs ship e.g.
 /// PNG data under a .dds name; the extension only breaks the tie for
 /// signature-less formats such as TGA.
-/// Decoded RGBA is uploaded with SetPixelData(level 0), never
-/// LoadRawTextureData: the textures are created with a mip chain, and
-/// LoadRawTextureData requires bytes for every mip level, so passing only
-/// the base level throws on device and every DDS/BMP/TGA scenery texture
-/// silently failed, leaving white untextured silhouettes (2026-12-22).
+/// Decoded RGBA is uploaded with SetPixels32, never LoadRawTextureData:
+/// the textures are created with a mip chain, and LoadRawTextureData
+/// requires bytes for every mip level, so passing only the base level
+/// throws on device and every DDS/BMP/TGA scenery texture silently
+/// failed, leaving white untextured silhouettes (2026-12-22).
 
 /// </summary>
 public static class BveXUnityTextureLoader
@@ -125,7 +125,7 @@ public static class BveXUnityTextureLoader
                     return false;
                 }
                 candidate = new Texture2D(width, height, TextureFormat.RGBA32, true);
-                candidate.SetPixelData(rgbaPixels, 0);
+                UploadRgba(candidate, rgbaPixels);
                 candidate.Apply(true, !keepReadable);
             }
             else if (isTga)
@@ -139,7 +139,7 @@ public static class BveXUnityTextureLoader
                     return false;
                 }
                 candidate = new Texture2D(width, height, TextureFormat.RGBA32, true);
-                candidate.SetPixelData(rgbaPixels, 0);
+                UploadRgba(candidate, rgbaPixels);
                 candidate.Apply(true, !keepReadable);
             }
             else if (isDds)
@@ -169,7 +169,7 @@ public static class BveXUnityTextureLoader
                     return false;
                 }
                 candidate = new Texture2D(info.Width, info.Height, TextureFormat.RGBA32, true);
-                candidate.SetPixelData(rgbaPixels, 0);
+                UploadRgba(candidate, rgbaPixels);
                 candidate.Apply(true, !keepReadable);
             }
             else
@@ -203,6 +203,20 @@ public static class BveXUnityTextureLoader
                 relativePath + " (" + ex.Message + ")";
             return false;
         }
+    }
+
+    // Canonical CPU->GPU upload. SetPixelData<byte[]> compiled but left
+    // scenery textures white on device; SetPixels32 is the documented
+    // RGBA32 path and cannot silently mismatch the texture format.
+    private static void UploadRgba(Texture2D texture, byte[] rgbaPixels)
+    {
+        int count = rgbaPixels.Length / 4;
+        var pixels = new Color32[count];
+        for (int i = 0; i < count; i++)
+            pixels[i] = new Color32(
+                rgbaPixels[i * 4], rgbaPixels[i * 4 + 1],
+                rgbaPixels[i * 4 + 2], rgbaPixels[i * 4 + 3]);
+        texture.SetPixels32(pixels);
     }
 
     private static bool TryDecodeTga(

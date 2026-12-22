@@ -896,7 +896,18 @@ public sealed class BveWorldRuntime : MonoBehaviour
             "\n" + backgroundText +
             ", mainTextureなし材質 " + nullTextureMaterialCount + "/" +
             materialCount +
-            streamingText;
+            streamingText +
+            (playerTrain == null ? string.Empty
+                : "\n" + AudioDiagnosticText());
+    }
+
+    private string AudioDiagnosticText()
+    {
+        BVE.Unity.BveVehicleAudioRuntime audio = playerTrain == null
+            ? null
+            : playerTrain.GetComponent<BVE.Unity.BveVehicleAudioRuntime>();
+        return audio == null ? "音声: ランタイムなし"
+            : audio.BuildDiagnosticSummary();
     }
 
     private static void CountMaterials(
@@ -1941,9 +1952,14 @@ public sealed class BveWorldRuntime : MonoBehaviour
         IBveScenarioTree scenarioTree)
     {
         if (controller == null || controller.AudioRuntime == null ||
-            loadResult == null || loadResult.VehicleSound == null ||
-            scenarioTree == null)
+            loadResult == null || scenarioTree == null)
             return;
+        if (loadResult.VehicleSound == null)
+        {
+            loadResult.Diagnostics.Add(
+                "車両サウンド: Sound設定が読み込めていないため無音です。");
+            return;
+        }
         // Cache only what the runtime can play today (horn, motor and the
         // lowest rolling-noise band); a full pack is tens of MB of ATS and
         // handle sounds that nothing plays yet.
@@ -1961,7 +1977,13 @@ public sealed class BveWorldRuntime : MonoBehaviour
             bool run = string.Equals(entry.Section, "Run",
                     StringComparison.OrdinalIgnoreCase) &&
                 entry.Key == runKey;
-            if (horn || motor || run) playable.Add(entry);
+            bool brake = string.Equals(entry.Section, "Brake",
+                    StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(entry.Section, "Brake Handle",
+                    StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(entry.Section, "AirSpring",
+                    StringComparison.OrdinalIgnoreCase);
+            if (horn || motor || run || brake) playable.Add(entry);
         }
         if (playable.Count == 0)
         {
@@ -1969,17 +1991,27 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 "車両サウンド: 再生対象（警笛・モーター・走行音）がありません。");
             return;
         }
+        // WAV clips are decoded directly from tree bytes; only non-WAV
+        // formats still go through the file cache for UnityWebRequest.
         var audioDiagnostics = new List<string>();
-        BveVehicleSoundAssetCache.CacheEntries(
-            scenarioTree, playable,
-            System.IO.Path.Combine(
-                Application.persistentDataPath, "bve-audio-cache"),
-            audioDiagnostics);
+        var needsCache = new List<BVE.Unity.Import.BveVehicleSoundEntry>();
+        for (int i = 0; i < playable.Count; i++)
+            if (!string.Equals(
+                    System.IO.Path.GetExtension(playable[i].ResolvedPath),
+                    ".wav", StringComparison.OrdinalIgnoreCase))
+                needsCache.Add(playable[i]);
+        if (needsCache.Count > 0)
+            BveVehicleSoundAssetCache.CacheEntries(
+                scenarioTree, needsCache,
+                System.IO.Path.Combine(
+                    Application.persistentDataPath, "bve-audio-cache"),
+                audioDiagnostics);
         loadResult.Diagnostics.AddRange(audioDiagnostics);
-        controller.AudioRuntime.Configure(playable);
+        controller.AudioRuntime.Configure(playable, scenarioTree);
         int hornCount = 0, motorCount = 0, runCount = 0;
         for (int i = 0; i < playable.Count; i++)
         {
+            if (!playable[i].Exists) continue;
             if (string.Equals(playable[i].Section, "Horn",
                     StringComparison.OrdinalIgnoreCase)) hornCount++;
             else if (string.Equals(playable[i].Section, "Motor",
@@ -3058,6 +3090,11 @@ public sealed class BveWorldRuntime : MonoBehaviour
             camera.fieldOfView = 60f;
             camera.transform.position = new Vector3(0f, 18f, -24f);
             camera.transform.LookAt(new Vector3(0f, 0f, 48f));
+        }
+        else if (Camera.main.gameObject.GetComponent<AudioListener>() == null)
+        {
+            // A scene camera without a listener would silence everything.
+            Camera.main.gameObject.AddComponent<AudioListener>();
         }
 
         GameObject lightObject = new GameObject("BVE World Light");

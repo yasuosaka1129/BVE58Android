@@ -670,6 +670,20 @@ namespace UnityEngine
             }
             return new Color[Math.Max(0, width * height)];
         }
+        public void SetPixels32(Color32[] colors)
+        {
+            if (colors == null || colors.Length != width * height)
+                throw new ArgumentException("Color32 count does not match dimensions.");
+            rawPixels = new byte[colors.Length * 4];
+            for (int i = 0; i < colors.Length; i++)
+            {
+                rawPixels[i * 4] = colors[i].r;
+                rawPixels[i * 4 + 1] = colors[i].g;
+                rawPixels[i * 4 + 2] = colors[i].b;
+                rawPixels[i * 4 + 3] = colors[i].a;
+            }
+            pixels = null;
+        }
         public void SetPixels(Color[] colors)
         {
             pixels = colors == null ? null : (Color[])colors.Clone();
@@ -729,6 +743,15 @@ namespace UnityEngine
             this.r = r; this.g = g; this.b = b; this.a = a;
         }
         public static Color white { get { return new Color(1f, 1f, 1f, 1f); } }
+    }
+
+    public struct Color32
+    {
+        public byte r, g, b, a;
+        public Color32(byte r, byte g, byte b, byte a)
+        {
+            this.r = r; this.g = g; this.b = b; this.a = a;
+        }
     }
 
     public struct Vector2
@@ -876,6 +899,20 @@ namespace UnityEngine
     public sealed class AudioClip : Object
     {
         public string name { get; set; }
+        public int channels { get; private set; }
+        public int frequency { get; private set; }
+        public int samples { get; private set; }
+        public float length { get { return frequency > 0 ? (float)samples / frequency : 0f; } }
+        public static AudioClip Create(string name, int lengthSamples,
+            int channels, int frequency, bool stream)
+        {
+            return new AudioClip
+            {
+                name = name, samples = lengthSamples,
+                channels = channels, frequency = frequency
+            };
+        }
+        public bool SetData(float[] data, int offsetSamples) { return data != null; }
     }
 
     public sealed class AudioSource : Object
