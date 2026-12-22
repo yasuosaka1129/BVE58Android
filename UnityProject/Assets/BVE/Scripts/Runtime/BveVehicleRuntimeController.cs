@@ -917,6 +917,12 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             AudioRuntime.SetHornHeld(held);
     }
 
+    public void SetAudioPaused(bool paused)
+    {
+        if (AudioRuntime != null)
+            AudioRuntime.SetPaused(paused);
+    }
+
     private double EstimateLateralAcceleration(
         double trackPosition, double speedMps, int travelDirection)
     {

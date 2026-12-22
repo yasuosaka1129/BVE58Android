@@ -26,20 +26,30 @@ namespace BVE.Unity
         private AudioSource runSource;
         private AudioClip hornBeginClip;
         private AudioClip hornEndClip;
+        private AudioClip hornSecondaryBeginClip;
+        private AudioClip hornSecondaryEndClip;
         private readonly List<SoundSample> motorSamples = new List<SoundSample>();
         private AudioClip runClip;
         private bool hornHeld;
         private bool configured;
         private bool runLoadRequested;
+        private string runKeyToLoad;
 
         public bool HasHornAudio
         {
-            get { return hornBeginClip != null || hornEndClip != null; }
+            get
+            {
+                return hornBeginClip != null || hornEndClip != null ||
+                    hornSecondaryBeginClip != null;
+            }
         }
 
         private void Awake()
         {
             hornSource = CreateSource("Horn Audio", false);
+            // CreateSource starts muted; motor/run volumes are driven by
+            // UpdateTrainState but the horn needs a fixed audible level.
+            hornSource.volume = 0.9f;
             motorSource = CreateSource("Motor Audio", true);
             runSource = CreateSource("Running Audio", true);
         }
@@ -66,6 +76,7 @@ namespace BVE.Unity
             configured = true;
 
             if (entries == null) return;
+            runKeyToLoad = SelectRunKey(entries);
             for (int i = 0; i < entries.Count; i++)
             {
                 BveVehicleSoundEntry entry = entries[i];
@@ -74,10 +85,16 @@ namespace BVE.Unity
 
                 if (String.Equals(entry.Section, "Horn", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (String.Equals(entry.Key, "Begin", StringComparison.OrdinalIgnoreCase))
+                    // BVE 5.8 vehicle sound uses Primary/Secondary (+Release);
+                    // Begin/End is the older spelling kept for compatibility.
+                    if (IsKey(entry, "Primary") || IsKey(entry, "Begin"))
                         StartCoroutine(LoadClip(entry.ResolvedPath, "HornBegin", null));
-                    else if (String.Equals(entry.Key, "End", StringComparison.OrdinalIgnoreCase))
+                    else if (IsKey(entry, "PrimaryRelease") || IsKey(entry, "End"))
                         StartCoroutine(LoadClip(entry.ResolvedPath, "HornEnd", null));
+                    else if (IsKey(entry, "Secondary"))
+                        StartCoroutine(LoadClip(entry.ResolvedPath, "HornSecondaryBegin", null));
+                    else if (IsKey(entry, "SecondaryRelease"))
+                        StartCoroutine(LoadClip(entry.ResolvedPath, "HornSecondaryEnd", null));
                 }
                 else if (String.Equals(entry.Section, "Motor", StringComparison.OrdinalIgnoreCase))
                 {
@@ -85,7 +102,10 @@ namespace BVE.Unity
                 }
                 else if (String.Equals(entry.Section, "Run", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (!runLoadRequested)
+                    // Run keys are rolling-noise bands selected by the map;
+                    // until band switching exists, load only the lowest band
+                    // (each band can be tens of seconds of stereo audio).
+                    if (entry.Key == runKeyToLoad && !runLoadRequested)
                     {
                         runLoadRequested = true;
                         StartCoroutine(LoadClip(entry.ResolvedPath, "Run", entry.Key));
@@ -121,13 +141,64 @@ namespace BVE.Unity
             return false;
         }
 
+        private static bool IsKey(BveVehicleSoundEntry entry, string key)
+        {
+            return String.Equals(entry.Key, key,
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static string SelectRunKey(IList<BveVehicleSoundEntry> entries)
+        {
+            string best = null;
+            int bestValue = Int32.MaxValue;
+            if (entries != null)
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    BveVehicleSoundEntry entry = entries[i];
+                    if (entry == null || !entry.Exists ||
+                        !String.Equals(entry.Section, "Run",
+                            StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    int value;
+                    if (!Int32.TryParse(entry.Key, out value))
+                        value = Int32.MaxValue - 1;
+                    if (value < bestValue)
+                    {
+                        bestValue = value;
+                        best = entry.Key;
+                    }
+                }
+            return best;
+        }
+
+        /// <summary>Silences loops while the simulation is paused.</summary>
+        public void SetPaused(bool paused)
+        {
+            if (!paused) return;
+            StopLoop(motorSource);
+            StopLoop(runSource);
+            if (hornSource != null) hornSource.Stop();
+            hornHeld = false;
+        }
+
         public void SetHornHeld(bool held)
         {
             if (hornHeld == held) return;
             hornHeld = held;
             if (!configured || hornSource == null) return;
-            AudioClip clip = held ? hornBeginClip : hornEndClip;
-            if (clip != null) hornSource.PlayOneShot(clip);
+            if (held)
+            {
+                AudioClip clip = hornBeginClip ?? hornSecondaryBeginClip;
+                if (clip != null) hornSource.PlayOneShot(clip);
+            }
+            else
+            {
+                // The primary horn sample is several seconds long; stop it
+                // before playing the short release sample.
+                hornSource.Stop();
+                AudioClip clip = hornEndClip ?? hornSecondaryEndClip;
+                if (clip != null) hornSource.PlayOneShot(clip);
+            }
         }
 
         /// <summary>Updates the prototype motor and rolling loops from current train state.</summary>
@@ -230,6 +301,14 @@ namespace BVE.Unity
                     if (hornHeld) hornSource.PlayOneShot(clip);
                 }
                 else if (target == "HornEnd") hornEndClip = clip;
+                else if (target == "HornSecondaryBegin")
+                {
+                    hornSecondaryBeginClip = clip;
+                    if (hornHeld && hornBeginClip == null)
+                        hornSource.PlayOneShot(clip);
+                }
+                else if (target == "HornSecondaryEnd")
+                    hornSecondaryEndClip = clip;
                 else if (target == "Run") runClip = clip;
                 else if (target == "Motor")
                     motorSamples.Add(new SoundSample { Key = key ?? String.Empty, Clip = clip });
@@ -269,6 +348,8 @@ namespace BVE.Unity
         {
             if (hornBeginClip != null) Destroy(hornBeginClip);
             if (hornEndClip != null) Destroy(hornEndClip);
+            if (hornSecondaryBeginClip != null) Destroy(hornSecondaryBeginClip);
+            if (hornSecondaryEndClip != null) Destroy(hornSecondaryEndClip);
             if (runClip != null) Destroy(runClip);
             for (int i = 0; i < motorSamples.Count; i++)
             {
@@ -278,6 +359,8 @@ namespace BVE.Unity
 
             hornBeginClip = null;
             hornEndClip = null;
+            hornSecondaryBeginClip = null;
+            hornSecondaryEndClip = null;
             runClip = null;
             motorSamples.Clear();
         }

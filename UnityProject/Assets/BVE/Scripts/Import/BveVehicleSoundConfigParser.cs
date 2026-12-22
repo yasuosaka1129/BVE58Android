@@ -95,15 +95,10 @@ public static class BveVehicleSoundConfigParser
                 result.Diagnostics.Add(Source(sourcePath, i + 1) + " 絶対パスは使用できません。");
                 continue;
             }
-            string[] parts = path.Split('/');
-            bool unsafePath = false;
-            for (int p = 0; p < parts.Length; p++)
-                if (parts[p] == "..") unsafePath = true;
-            if (unsafePath)
-            {
-                result.Diagnostics.Add(Source(sourcePath, i + 1) + " Scenarios 外を指すパスを拒否しました。");
-                continue;
-            }
+            // ".." segments are normal in BVE sound packs (shared sounds
+            // live in sibling folders, e.g. ..\..\Common\Sound\...).
+            // Escaping the Scenarios root is rejected later by the
+            // reference resolver's tree-path normalization.
 
             string identity = section + "\n" + key;
             if (!seen.Add(identity))

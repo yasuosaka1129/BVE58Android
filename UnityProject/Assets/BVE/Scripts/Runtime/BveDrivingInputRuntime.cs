@@ -380,6 +380,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         // changing the driver's selected notches or the current train pose.
         if (simulationPaused)
         {
+            controller.SetAudioPaused(true);
 #if UNITY_2021_3_OR_NEWER
             UpdateToolkitHud();
 #endif
@@ -404,6 +405,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
         if (Input.GetKeyDown(KeyCode.A))
             controller.ResetAts();
+        if (Input.GetKeyDown(KeyCode.H))
+            controller.SetHornHeld(true);
+        if (Input.GetKeyUp(KeyCode.H))
+            controller.SetHornHeld(false);
 
         controller.SetController(powerNotch, brakeNotch, direction);
         string diagnostic;
@@ -1232,7 +1237,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     private void RecordUnavailablePanelSubject(string subject)
     {
-        string message = "Panel2計器データ未接続: " + subject;
+        string message = "Panel2計器「" + subject +
+            "」はATS等のプラグイン値のため未対応です（表示されません）";
         if (panelTextureDiagnostic.IndexOf(
             message, StringComparison.OrdinalIgnoreCase) >= 0)
             return;
@@ -1433,6 +1439,22 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                     UpdateToolkitHud();
                 });
             top.Add(viewButton);
+
+            Button hornButton = BveRuntimeUiToolkit.CreateButton(
+                "警笛", () => { });
+            hornButton.RegisterCallback<PointerDownEvent>(evt =>
+            {
+                if (controller != null) controller.SetHornHeld(true);
+            });
+            hornButton.RegisterCallback<PointerUpEvent>(evt =>
+            {
+                if (controller != null) controller.SetHornHeld(false);
+            });
+            hornButton.RegisterCallback<PointerCancelEvent>(evt =>
+            {
+                if (controller != null) controller.SetHornHeld(false);
+            });
+            top.Add(hornButton);
 
             toolkitHudRoot.Add(top);
 

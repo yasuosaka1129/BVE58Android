@@ -2486,6 +2486,30 @@ internal static class Program
             out texture, out diagnostic),
             "JPEG texture was not accepted by the texture loader");
 
+        // Regression (2026-12-22 real device): decoded RGBA must be
+        // uploaded per mip level. LoadRawTextureData on a mip-chained
+        // texture requires every mip level's bytes, so base-level-only
+        // data threw on device and all DDS/BMP/TGA scenery rendered as
+        // white silhouettes while PNG panel art worked.
+        byte[] mipTgaPixels = new byte[4 * 4 * 3];
+        for (int i = 0; i < 16; i++)
+        {
+            mipTgaPixels[i * 3] = 0;       // B
+            mipTgaPixels[i * 3 + 1] = 128; // G
+            mipTgaPixels[i * 3 + 2] = 255; // R
+        }
+        Assert(BveXUnityTextureLoader.TryLoad(
+            "Textures/mipmapped.tga",
+            CreateTgaFixture(2, 4, 4, 24, 0, mipTgaPixels),
+            out texture, out hasTransparency, out diagnostic) &&
+            texture != null && texture.mipChain && texture.mipmapsGenerated,
+            "mipmapped decoded texture failed to load: " + diagnostic);
+        decodedPixels = texture.GetPixels();
+        Assert(decodedPixels.Length == 16 &&
+            decodedPixels[0].r > 0.99f &&
+            Math.Abs(decodedPixels[0].g - 128f / 255f) < 0.01f,
+            "mipmapped decoded texture pixels were lost");
+
         byte[] tgaRawPixels = new byte[]
         {
             0, 0, 255,   // bottom-left red (BGR)
@@ -12498,11 +12522,39 @@ internal static class Program
                 "[Motor]\n1 = valid.wav\n1 = duplicate.wav\n" +
                 "2 = ../outside.wav\n3 = /absolute.wav\n4 = other.wav\n",
                 "Vehicle/Sound.cfg");
-        Assert(invalid.Entries.Count == 2 &&
+        // ".." is legitimate (shared sound folders); only absolute paths
+        // and duplicates are rejected here. Escaping the Scenarios root
+        // is rejected by the loader's reference resolution below.
+        Assert(invalid.Entries.Count == 3 &&
             invalid.Entries[0].OriginalPath == "valid.wav" &&
-            invalid.Entries[1].OriginalPath == "other.wav" &&
-            invalid.Diagnostics.Count >= 3,
-            "unsafe paths or duplicate sound keys were accepted");
+            invalid.Entries[1].OriginalPath == "../outside.wav" &&
+            invalid.Entries[2].OriginalPath == "other.wav" &&
+            invalid.Diagnostics.Count >= 2,
+            "absolute paths or duplicate sound keys were accepted");
+
+        BveVehicleSoundConfigParser.Result primary =
+            BveVehicleSoundConfigParser.Parse(
+                "[Horn]\nPrimary = ..\\..\\Common\\Sound\\Klaxon.wav\n" +
+                "PrimaryRelease = ..\\..\\Common\\Sound\\Klaxon0.wav\n" +
+                "[Run]\n0 = ..\\..\\Common\\Sound\\Run0.wav\n" +
+                "2 = ..\\..\\Common\\Sound\\Run2.wav\n",
+                "Vehicle/Sound.cfg");
+        Assert(primary.Entries.Count == 4 &&
+            primary.Entries[0].Key == "Primary" &&
+            primary.Entries[0].OriginalPath ==
+                "../../Common/Sound/Klaxon.wav",
+            "Primary horn / shared-folder sound paths were not preserved");
+        Assert(BVE.Unity.BveVehicleAudioRuntime.SelectRunKey(
+                new List<BVE.Unity.Import.BveVehicleSoundEntry>
+                {
+                    new BVE.Unity.Import.BveVehicleSoundEntry
+                        { Section = "Run", Key = "2", Exists = true },
+                    new BVE.Unity.Import.BveVehicleSoundEntry
+                        { Section = "Run", Key = "0", Exists = true },
+                    new BVE.Unity.Import.BveVehicleSoundEntry
+                        { Section = "Horn", Key = "Primary", Exists = true }
+                }) == "0",
+            "lowest rolling-noise band was not selected");
     }
 
     private static void TestVehicleSoundConfigLoader()
@@ -12533,6 +12585,28 @@ internal static class Program
             BveVehicleSoundConfigLoader.Load(tree, "Sample/Vehicle/Missing.cfg");
         Assert(!missing.Success && missing.Diagnostics.Count > 0,
             "missing Sound.cfg did not produce a diagnostic");
+
+        // Selective SAF tree: shared-folder ".." paths resolve through
+        // FileExists only, without recursive enumeration, and a path
+        // escaping the root is rejected.
+        var selectiveTree = new SelectiveInMemoryScenarioTree();
+        selectiveTree.Add("Vehicle/Sound/sound.cfg",
+            "[Horn]\nPrimary = ..\\..\\Common\\Sound\\Klaxon.wav\n" +
+            "[Run]\n0 = ..\\..\\Common\\Sound\\Run0.wav\n" +
+            "[Others]\nNoise = ..\\..\\..\\escape.wav\n");
+        selectiveTree.Add("Common/Sound/Klaxon.wav", "test");
+        selectiveTree.Add("Common/Sound/Run0.wav", "test");
+        BveVehicleSoundConfigLoader.Result selectiveLoaded =
+            BveVehicleSoundConfigLoader.Load(
+                selectiveTree, "Vehicle/Sound/sound.cfg");
+        Assert(selectiveLoaded.Entries.Count == 3 &&
+            selectiveLoaded.Entries[0].Exists &&
+            selectiveLoaded.Entries[0].ResolvedPath ==
+                "Common/Sound/Klaxon.wav" &&
+            selectiveLoaded.Entries[1].Exists &&
+            !selectiveLoaded.Entries[2].Exists &&
+            selectiveTree.RecursiveEnumerationCount == 0,
+            "selective sound loader did not resolve shared-folder paths lazily");
 
         string cacheDirectory = Path.Combine(Path.GetTempPath(),
             "BveSoundCacheTest-" + Guid.NewGuid().ToString("N"));

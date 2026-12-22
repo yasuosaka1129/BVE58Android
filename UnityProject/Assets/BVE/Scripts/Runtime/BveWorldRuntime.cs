@@ -1935,6 +1935,52 @@ public sealed class BveWorldRuntime : MonoBehaviour
     /// scenario's motion/performance data to the live controller. This is a
     /// playable driving scaffold; it is not a substitute for the BVE vehicle model.
     /// </summary>
+    private static void ConfigureVehicleAudio(
+        BveVehicleRuntimeController controller,
+        BveScenarioWorldLoadResult loadResult,
+        IBveScenarioTree scenarioTree)
+    {
+        if (controller == null || controller.AudioRuntime == null ||
+            loadResult == null || loadResult.VehicleSound == null ||
+            scenarioTree == null)
+            return;
+        // Cache only what the runtime can play today (horn, motor and the
+        // lowest rolling-noise band); a full pack is tens of MB of ATS and
+        // handle sounds that nothing plays yet.
+        var entries = loadResult.VehicleSound.Entries;
+        string runKey = BVE.Unity.BveVehicleAudioRuntime.SelectRunKey(entries);
+        var playable = new List<BVE.Unity.Import.BveVehicleSoundEntry>();
+        for (int i = 0; i < entries.Count; i++)
+        {
+            BVE.Unity.Import.BveVehicleSoundEntry entry = entries[i];
+            if (entry == null || !entry.Exists) continue;
+            bool horn = string.Equals(entry.Section, "Horn",
+                StringComparison.OrdinalIgnoreCase);
+            bool motor = string.Equals(entry.Section, "Motor",
+                StringComparison.OrdinalIgnoreCase);
+            bool run = string.Equals(entry.Section, "Run",
+                    StringComparison.OrdinalIgnoreCase) &&
+                entry.Key == runKey;
+            if (horn || motor || run) playable.Add(entry);
+        }
+        if (playable.Count == 0)
+        {
+            loadResult.Diagnostics.Add(
+                "車両サウンド: 再生対象（警笛・モーター・走行音）がありません。");
+            return;
+        }
+        var audioDiagnostics = new List<string>();
+        BveVehicleSoundAssetCache.CacheEntries(
+            scenarioTree, playable,
+            System.IO.Path.Combine(
+                Application.persistentDataPath, "bve-audio-cache"),
+            audioDiagnostics);
+        loadResult.Diagnostics.AddRange(audioDiagnostics);
+        controller.AudioRuntime.Configure(playable);
+        loadResult.Diagnostics.Add(
+            "車両サウンド: " + playable.Count + " 件を再生対象に設定しました。");
+    }
+
     public bool TryStartDriving(
         BveScenarioWorldLoadResult loadResult,
         IBveScenarioTree scenarioTree,
@@ -2047,6 +2093,9 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 "現在表示中の車両は仮形状です。実車両モデルの読み込み状態は VehicleModelLoaded で判定してください。");
             BveShadowRuntime.ConfigureRenderer(renderer);
 
+            // Vehicle audio (horn/motor/run) lives on the train object;
+            // the controller picks it up in Initialize().
+            train.AddComponent<BVE.Unity.BveVehicleAudioRuntime>();
             BveVehicleRuntimeController controller =
                 train.AddComponent<BveVehicleRuntimeController>();
             // A route should remain drivable even when its vehicle data is
@@ -2072,6 +2121,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             controller.ConfigureRouteSignalRuntime(
                 loadResult.RouteSafetyEvents, loadResult.SignalAspects);
             controller.ConfigureStationStops(loadResult.StationStops);
+            ConfigureVehicleAudio(controller, loadResult, scenarioTree);
             controller.ConfigureBackgroundSceneController(backgroundSceneController);
             if (controller.NextStationStop != null)
                 loadResult.Diagnostics.Add("運転中の次停車駅を設定しました: " +
@@ -2992,6 +3042,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
             cameraObject.tag = "MainCamera";
             cameraObject.transform.SetParent(worldObject.transform, false);
             Camera camera = cameraObject.AddComponent<Camera>();
+            // Without a listener nothing is audible on device.
+            cameraObject.AddComponent<AudioListener>();
             camera.fieldOfView = 60f;
             camera.transform.position = new Vector3(0f, 18f, -24f);
             camera.transform.LookAt(new Vector3(0f, 0f, 48f));

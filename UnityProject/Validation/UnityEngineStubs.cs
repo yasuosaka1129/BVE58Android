@@ -129,7 +129,7 @@ namespace UnityEngine
         public Rect(float x, float y, float width, float height)
         { this.x = x; this.y = y; this.width = width; this.height = height; }
     }
-    public enum KeyCode { W, S, X, Z, R, V, A, UpArrow, DownArrow, LeftArrow, RightArrow }
+    public enum KeyCode { W, S, X, Z, R, V, A, H, UpArrow, DownArrow, LeftArrow, RightArrow }
     public enum TouchPhase { Began, Moved, Stationary, Ended, Canceled }
     public struct Touch
     {
@@ -143,6 +143,7 @@ namespace UnityEngine
         public static int touchCount { get { return 0; } }
         public static Touch GetTouch(int index) { return new Touch(); }
         public static bool GetKeyDown(KeyCode key) { return false; }
+        public static bool GetKeyUp(KeyCode key) { return false; }
     }
 
     public enum ScreenOrientation { Portrait, LandscapeLeft, LandscapeRight, AutoRotation }
@@ -676,8 +677,32 @@ namespace UnityEngine
         }
         public void LoadRawTextureData(byte[] data)
         {
+            // Real Unity requires bytes for the whole texture including
+            // every mip level when the texture was created with a mip
+            // chain; passing only the base level throws. Mirror that here
+            // so scenery textures cannot regress to white silhouettes.
+            long required = 0;
+            int w = width, h = height;
+            while (true)
+            {
+                required += (long)w * h * 4;
+                if (!mipChain || (w == 1 && h == 1)) break;
+                w = Math.Max(1, w / 2);
+                h = Math.Max(1, h / 2);
+            }
+            if (data == null || data.Length != required)
+                throw new ArgumentException(
+                    "Raw texture byte count does not match RGBA32 dimensions and mip chain.");
+            rawPixels = new byte[width * height * 4];
+            Array.Copy(data, rawPixels, rawPixels.Length);
+            pixels = null;
+        }
+        public void SetPixelData(byte[] data, int mipLevel)
+        {
+            if (mipLevel != 0)
+                throw new ArgumentOutOfRangeException("mipLevel");
             if (data == null || data.Length != width * height * 4)
-                throw new ArgumentException("Raw texture byte count does not match RGBA32 dimensions.");
+                throw new ArgumentException("Pixel data byte count does not match RGBA32 dimensions.");
             rawPixels = (byte[])data.Clone();
             pixels = null;
         }
@@ -839,6 +864,10 @@ namespace UnityEngine
         public void RecalculateBounds() { }
     }
 
+    public sealed class AudioListener : Object
+    {
+    }
+
     public sealed class AudioClip : Object
     {
         public string name { get; set; }
@@ -986,6 +1015,7 @@ namespace UnityEngine.UIElements
         public virtual void Clear() { }
         public virtual void BringToFront() { }
         public T Q<T>(string queryName = null) where T : VisualElement { return null; }
+        public void RegisterCallback<TEvent>(System.Action<TEvent> callback) { }
     }
 
     public sealed class UIDocument : MonoBehaviour
@@ -1009,6 +1039,10 @@ namespace UnityEngine.UIElements
     }
 
     public sealed class ScrollView : VisualElement { }
+
+    public sealed class PointerDownEvent { }
+    public sealed class PointerUpEvent { }
+    public sealed class PointerCancelEvent { }
 
     public struct ChangeEvent<T>
     {

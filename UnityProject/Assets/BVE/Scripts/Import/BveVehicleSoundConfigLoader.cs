@@ -55,20 +55,9 @@ public static class BveVehicleSoundConfigLoader
             return result;
         }
 
-        string text;
-        try
-        {
-            // Sound.cfg の文字コード指定仕様をまだ網羅していないため、
-            // 現段階では UTF-8 として読み込み、変換失敗は診断に残す。
-            text = new UTF8Encoding(false, true).GetString(bytes);
-            if (text.Length > 0 && text[0] == '\uFEFF')
-                text = text.Substring(1);
-        }
-        catch (Exception ex)
-        {
-            result.Diagnostics.Add("Sound.cfg を UTF-8 として読み込めません: " + ex.Message);
-            return result;
-        }
+        // Sound configs ship as UTF-8 (with/without BOM) and Shift_JIS;
+        // use the shared decoder instead of strict UTF-8 only.
+        string text = BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j");
 
         BveVehicleSoundConfigParser.Result parsed =
             BveVehicleSoundConfigParser.Parse(text, normalizedConfigPath);
@@ -85,25 +74,40 @@ public static class BveVehicleSoundConfigLoader
             });
         }
 
-        var available = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
+        List<BveResolvedReference> resolved;
+        IBveScenarioSelectiveTree selectiveTree =
+            tree as IBveScenarioSelectiveTree;
+        if (selectiveTree != null)
         {
-            foreach (string path in tree.EnumerateFilesRecursively())
+            // Android SAF resolves each declared sound through its
+            // directory cache; enumerating the whole Scenarios tree here
+            // would defeat the selective design and stall startup.
+            resolved = BveScenarioReferenceResolver.Resolve(
+                normalizedConfigPath, references, selectiveTree);
+        }
+        else
+        {
+            var available = new HashSet<string>(
+                StringComparer.OrdinalIgnoreCase);
+            try
             {
-                string normalized;
-                if (BveScenarioReferenceResolver.TryNormalizeTreePath(path, out normalized))
-                    available.Add(normalized);
+                foreach (string path in tree.EnumerateFilesRecursively())
+                {
+                    string normalized;
+                    if (BveScenarioReferenceResolver.TryNormalizeTreePath(
+                            path, out normalized))
+                        available.Add(normalized);
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            result.Diagnostics.Add("Scenarios 内のファイル一覧を取得できません: " + ex.Message);
-            return result;
-        }
-
-        List<BveResolvedReference> resolved =
-            BveScenarioReferenceResolver.Resolve(
+            catch (Exception ex)
+            {
+                result.Diagnostics.Add(
+                    "Scenarios 内のファイル一覧を取得できません: " + ex.Message);
+                return result;
+            }
+            resolved = BveScenarioReferenceResolver.Resolve(
                 normalizedConfigPath, references, available);
+        }
 
         for (int i = 0; i < parsed.Entries.Count; i++)
         {
