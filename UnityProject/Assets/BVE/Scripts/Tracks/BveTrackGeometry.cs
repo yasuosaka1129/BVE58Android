@@ -182,12 +182,22 @@ public static class BveTrackGeometryBuilder
         double y = 0.0;
         double z = states[0].TrackPosition;
         double heading = 0.0;
-        // Relative vertical curvature changes the other rail's grade relative
-        // to the player rail. Keep the accumulated grade across route segments.
+        // Other-track RadiusH/RadiusV are relative curvature: they rotate
+        // the other rail's frame (heading/pitch) relative to the player
+        // rail. The other rail's position itself is defined by the
+        // interpolated X/Y offsets from the player rail (Track[key].Position
+        // / X.Interpolate / Y.Interpolate), so the centreline integrated
+        // here must follow the player alignment only. Integrating the
+        // relative curvature into the centreline as well double-counts the
+        // lateral/vertical divergence: on the Hankyu 1130 map the residual
+        // relative heading (Exp 3.66 degrees, LOC 12.73 degrees) would push
+        // those rails hundreds to thousands of metres away from their
+        // specified X offsets by the end of the route.
+        double relativeHeading = 0.0;
         double relativeGradient = 0.0;
 
         if (!AddSample(geometry, states[0], states[0].TrackPosition, x, y, z,
-            heading, states[0].Gradient))
+            heading, relativeHeading, states[0].Gradient, states[0].Gradient))
             return Fail(geometry, "Rail の初期座標を計算できません。");
 
         for (int stateIndex = 0; stateIndex < states.Count - 1; stateIndex++)
@@ -215,11 +225,8 @@ public static class BveTrackGeometryBuilder
                         ? 0.0 : 1.0 / active.CurveRadius;
                     double endCurvature = next.CurveRadius == 0.0
                         ? 0.0 : 1.0 / next.CurveRadius;
-                    double relativeCurvature = active.RelativeHorizontalRadius == 0.0
-                        ? 0.0 : 1.0 / active.RelativeHorizontalRadius;
                     double maximumCurvature = Math.Max(
-                        Math.Abs(startCurvature + relativeCurvature),
-                        Math.Abs(endCurvature + relativeCurvature));
+                        Math.Abs(startCurvature), Math.Abs(endCurvature));
                     if (!IsFinite(maximumCurvature))
                         return Fail(geometry, "曲線半径が小さすぎるため計算できません。");
 
@@ -247,6 +254,12 @@ public static class BveTrackGeometryBuilder
                 }
 
                 double integrationStep = step / integrationSteps;
+                double relativeHorizontalCurvature =
+                    active.RelativeHorizontalRadius == 0.0
+                        ? 0.0 : 1.0 / active.RelativeHorizontalRadius;
+                if (!IsFinite(relativeHorizontalCurvature))
+                    return Fail(geometry,
+                        "相対曲線の半径が小さすぎるため計算できません。");
                 double relativeVerticalCurvature =
                     active.RelativeVerticalRadius == 0.0
                         ? 0.0 : 1.0 / active.RelativeVerticalRadius;
@@ -282,10 +295,6 @@ public static class BveTrackGeometryBuilder
                             ? 0.0 : 1.0 / active.CurveRadius;
                     }
 
-                    // BVE other-track RadiusH is relative curvature: its
-                    // reciprocal is added to the player's rail curvature.
-                    if (active.RelativeHorizontalRadius != 0.0)
-                        curvature += 1.0 / active.RelativeHorizontalRadius;
                     if (!IsFinite(curvature))
                         return Fail(geometry, "曲線半径が小さすぎるため計算できません。");
 
@@ -315,14 +324,13 @@ public static class BveTrackGeometryBuilder
                         gradient += (next.Gradient - gradient) *
                             gradientProgressAtMidpoint;
 
-                    // Integrate the vertical profile at the same substeps.
-                    // Linear gradient transitions and constant relative
-                    // vertical curvature are integrated with midpoint values.
-                    double relativeGradientAtMidpoint =
-                        relativeGradient + relativeVerticalCurvature *
-                            integrationStep * 0.5;
-                    y += integrationStep *
-                        (gradient + relativeGradientAtMidpoint);
+                    // Integrate the player rail's vertical profile at the
+                    // same substeps. Relative curvature only accumulates
+                    // into the other rail's frame orientation (see above);
+                    // its position comes from the X/Y offsets.
+                    y += integrationStep * gradient;
+                    relativeHeading +=
+                        relativeHorizontalCurvature * integrationStep;
                     relativeGradient += relativeVerticalCurvature * integrationStep;
                     heading = nextHeading;
                 }
@@ -336,6 +344,7 @@ public static class BveTrackGeometryBuilder
                     sampleProgress = Math.Max(0.0, Math.Min(1.0, sampleProgress));
                     sampleGradient += (next.Gradient - sampleGradient) * sampleProgress;
                 }
+                double sampleOwnGradient = sampleGradient;
                 sampleGradient += relativeGradient;
                 distance = targetDistance;
                 if (!IsFinite(x) || !IsFinite(y) || !IsFinite(z))
@@ -401,7 +410,8 @@ public static class BveTrackGeometryBuilder
                     };
                 }
                 if (!AddSample(geometry, offsetState, distance, x, y, z,
-                    heading, sampleGradient))
+                    heading, relativeHeading, sampleOwnGradient,
+                    sampleGradient))
                     return Fail(geometry, "Rail の姿勢を計算できません（距離 " + distance + "）。");
             }
         }
@@ -417,14 +427,20 @@ public static class BveTrackGeometryBuilder
         double y,
         double z,
         double heading,
+        double relativeHeading,
+        double ownGradient,
         double sampleGradient)
     {
-        if (!IsFinite(sampleGradient) || !IsFinite(state.Cant) || !IsFinite(state.Gauge) || state.Gauge <= 0.0)
+        if (!IsFinite(sampleGradient) || !IsFinite(relativeHeading) || !IsFinite(state.Cant) || !IsFinite(state.Gauge) || state.Gauge <= 0.0)
             return false;
 
+        // Orientation frame: player heading plus the accumulated relative
+        // heading from RadiusH (sampleGradient likewise already includes
+        // the accumulated relative pitch from RadiusV).
+        double frameHeading = heading + relativeHeading;
         var tangent = new BveRouteVector3(
-            Math.Sin(heading), sampleGradient, Math.Cos(heading)).Normalized;
-        var lateral = new BveRouteVector3(Math.Cos(heading), 0.0, -Math.Sin(heading));
+            Math.Sin(frameHeading), sampleGradient, Math.Cos(frameHeading)).Normalized;
+        var lateral = new BveRouteVector3(Math.Cos(frameHeading), 0.0, -Math.Sin(frameHeading));
         var normal = BveRouteVector3.Cross(tangent, lateral).Normalized;
 
         // BVE cant and gauge are both metres. Positive cant rolls the
@@ -436,12 +452,29 @@ public static class BveTrackGeometryBuilder
         normal = RotateAroundAxis(normal, tangent, bankAngle).Normalized;
         var binormal = BveRouteVector3.Cross(normal, tangent).Normalized;
         normal = BveRouteVector3.Cross(tangent, binormal).Normalized;
+        // Position frame: X/Y offsets are measured from the player rail, so
+        // they are applied along the player heading (with this rail's cant),
+        // not along the relative-heading-rotated orientation frame. Applying
+        // them in the rotated frame would swing the rail longitudinally by
+        // LateralOffset * sin(relativeHeading) on top of the offset itself.
+        var positionLateral = new BveRouteVector3(
+            Math.Cos(heading), 0.0, -Math.Sin(heading));
+        var positionTangent = new BveRouteVector3(
+            Math.Sin(heading), ownGradient, Math.Cos(heading)).Normalized;
+        var positionNormal = BveRouteVector3.Cross(
+            positionTangent, positionLateral).Normalized;
+        positionNormal = RotateAroundAxis(
+            positionNormal, positionTangent, bankAngle).Normalized;
+        var positionBinormal = BveRouteVector3.Cross(
+            positionNormal, positionTangent).Normalized;
+        positionNormal = BveRouteVector3.Cross(
+            positionTangent, positionBinormal).Normalized;
         // Rotate the track around the configured cant center rather than
         // around its own origin. A zero center preserves the usual rail frame.
         var position = new BveRouteVector3(x, y, z) +
-            lateral * state.CantCenter +
-            binormal * (state.LateralOffset - state.CantCenter) +
-            normal * state.VerticalOffset;
+            positionLateral * state.CantCenter +
+            positionBinormal * (state.LateralOffset - state.CantCenter) +
+            positionNormal * state.VerticalOffset;
 
         if (!IsFiniteVector(position) || !IsFiniteVector(tangent) ||
             !IsFiniteVector(normal) || !IsFiniteVector(binormal))

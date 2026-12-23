@@ -22,6 +22,7 @@ public sealed class BveScenarioWorldLoadResult
     public BveSignalAspectLoadResult SignalAspects;
     public BveSignalPlacementCatalog SignalPlacements;
     public BveBackgroundChangeCatalog BackgroundChanges;
+    public BveMapSoundCatalog MapSounds;
     public BveStationListLoadResult StationLists;
     public BveStationPlacementCatalog StationPlacements;
     public List<BveRouteTimetableStop> StationStops =
@@ -200,6 +201,17 @@ public static class BveScenarioWorldLauncher
                 BveBackgroundChangeParser.ParseDocument(result.Route.Document);
             if (result.BackgroundChanges != null)
                 result.Diagnostics.AddRange(result.BackgroundChanges.Diagnostics);
+
+            result.MapSounds = BveMapSoundLoader.Load(
+                result.Route.Document, scenarioTree);
+            if (result.MapSounds != null)
+            {
+                result.Diagnostics.AddRange(result.MapSounds.Diagnostics);
+                if (result.MapSounds.PlayEvents.Count > 0)
+                    result.Diagnostics.Add("マップ音声（車内放送）を読み込みました: " +
+                        result.MapSounds.PlayableEventCount + " / " +
+                        result.MapSounds.PlayEvents.Count + " 件再生可能");
+            }
 
             result.StationLists = BveStationListLoader.Load(
                 result.Route.Document, scenarioTree);

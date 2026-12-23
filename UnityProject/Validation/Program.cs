@@ -52,6 +52,7 @@ internal static class Program
             TestBveStationListParser();
             TestBveStationStopRuntime();
             TestBveBackgroundChange();
+            TestBveMapSound();
             TestStationListParser();
             TestStationPlacementParser();
             TestWorldRuntimeRoutePipeline();
@@ -1691,10 +1692,10 @@ internal static class Program
             BveTrackGeometryBuilder.TryBuildRail(
                 viaductRailIndex, viaductStates, 25.0, out geometry) &&
             geometry.Samples.Count == 5 &&
-            geometry.Samples[2].Position.Y > 2.4 &&
-            Math.Abs(geometry.Samples[4].Position.Y - 10.0) < 1e-6 &&
+            Math.Abs(geometry.Samples[2].Position.Y) < 1e-6 &&
+            Math.Abs(geometry.Samples[4].Position.Y) < 1e-6 &&
             Math.Abs(geometry.Samples[4].Gradient - 0.2) < 1e-9,
-            "Track[key].Position RadiusV did not produce the expected relative vertical curve");
+            "Track[key].Position RadiusV moved the rail from its Y offset or lost relative pitch");
 
         BveRouteDocument relativeVerticalInterpolateDocument = BveRouteTextParser.Parse(
             "named-track-relative-vertical-interpolate.map",
@@ -1711,9 +1712,9 @@ internal static class Program
                 embankmentRailIndex,
                 relativeVerticalInterpolateResult.RailStates[embankmentRailIndex],
                 25.0, out geometry) &&
-            Math.Abs(geometry.Samples[4].Position.Y - 10.0) < 1e-6 &&
+            Math.Abs(geometry.Samples[4].Position.Y) < 1e-6 &&
             Math.Abs(geometry.Samples[4].Gradient - 0.2) < 1e-9,
-            "Track[key].Y.Interpolate Radius did not produce the expected relative vertical curve");
+            "Track[key].Y.Interpolate Radius moved the rail from its Y offset or lost relative pitch");
 
         BveRouteDocument cantCenterAndGaugeDocument = BveRouteTextParser.Parse(
             "cant-center-and-independent-gauge.map",
@@ -1966,6 +1967,63 @@ internal static class Program
             Math.Abs(geometry.Samples[2].Tangent.X -
                 geometry.Samples[1].Tangent.X) < 1e-9,
             "negative relative RadiusH sign or zero-radius reset was not preserved");
+
+        // RadiusH/RadiusV rotate the other rail's frame only; its position
+        // is the interpolated X/Y offset from the player rail. Integrating
+        // the relative curvature into the centreline as well double-counts
+        // the divergence (Hankyu 1130: Exp/LOC would drift hundreds to
+        // thousands of metres from their specified X by the route end).
+        BveRouteDocument relativeRadiusPositionDocument = BveRouteTextParser.Parse(
+            "named-track-relative-radius-position.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track['Right'].Position(3.8, 2, 200, 750)\n" +
+            "25; .Track['Right'].Position(3.8, 2, 0, 0)\n" +
+            "10025; .Track['Right'].Position(3.8, 2, 0, 0)\n");
+        List<BveRailState> relativeRadiusPositionStates =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(relativeRadiusPositionDocument)).RailStates[1];
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            1, relativeRadiusPositionStates, 25.0, out geometry) &&
+            Math.Abs(geometry.Samples[geometry.Samples.Count - 1].Position.X - 3.8) < 1e-6 &&
+            Math.Abs(geometry.Samples[geometry.Samples.Count - 1].Position.Y - 2.0) < 1e-6 &&
+            Math.Abs(geometry.Samples[geometry.Samples.Count - 1].Position.Z - 10025.0) < 1e-6,
+            "relative RadiusH/RadiusV moved the other rail away from its X/Y offset");
+        Assert(Math.Abs(geometry.Samples[geometry.Samples.Count - 1].Tangent.X -
+                Math.Sin(25.0 / 200.0) /
+                    Math.Sqrt(1.0 + (25.0 / 750.0) * (25.0 / 750.0))) < 1e-6,
+            "relative RadiusH no longer rotates the other rail frame");
+
+        // Same check on a curved player rail: the other rail stays at its
+        // X offset from the player centreline while RadiusH is active.
+        BveRouteDocument relativeRadiusCurveDocument = BveRouteTextParser.Parse(
+            "named-track-relative-radius-curve.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Curve.Begin(600); .Track['Right'].Position(3.8, 0, 200, 0)\n" +
+            "25; .Track['Right'].Position(3.8, 0, 0, 0)\n" +
+            "1000; .Curve.Begin(600); .Track['Right'].Position(3.8, 0, 0, 0)\n");
+        BveRouteTrackStateResult relativeRadiusCurveResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(relativeRadiusCurveDocument));
+        BveTrackRailGeometry playerGeometry = null;
+        BveTrackRailGeometry otherGeometry = null;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+                0, relativeRadiusCurveResult.RailStates[0], 25.0,
+                out playerGeometry) &&
+            BveTrackGeometryBuilder.TryBuildRail(
+                1, relativeRadiusCurveResult.RailStates[1], 25.0,
+                out otherGeometry) &&
+            playerGeometry.Samples.Count == otherGeometry.Samples.Count,
+            "relative-radius curve fixture did not build both rails");
+        double maxOffsetError = 0.0;
+        for (int i = 0; i < playerGeometry.Samples.Count; i++)
+        {
+            BveRouteVector3 delta = otherGeometry.Samples[i].Position -
+                playerGeometry.Samples[i].Position;
+            maxOffsetError = Math.Max(maxOffsetError,
+                Math.Abs(delta.Magnitude - 3.8));
+        }
+        Assert(maxOffsetError < 1e-6,
+            "other rail did not stay at its X offset on a curved player rail");
 
         BveRouteDocument relativeVerticalYInterpolateDocument = BveRouteTextParser.Parse(
             "named-track-relative-vertical-y-interpolate.map",
@@ -6883,6 +6941,103 @@ internal static class Program
             foreach (UnityEngine.GameObject template in sourceModels.Templates[i])
                 if (template != null) UnityEngine.Object.Destroy(template);
         UnityEngine.Object.Destroy(parent);
+    }
+
+    private static void TestBveMapSound()
+    {
+        // Mirrors the Hankyu 普通1130 shape: Sound.Load + Sound3D.Load in
+        // the wrapper map, announcements as Sound['key'].Play() at
+        // distances, one intentionally silent key (empty path), one
+        // missing file, and a Sound3D crossing that must not be treated
+        // as a map-sound Play event.
+        var tree = new SelectiveInMemoryScenarioTree();
+        tree.Add("L53/hankyu_new/Sounds1130.csv",
+            "BveTs Sound List 2.00:shift_jis,\n" +
+            "kawanishi_1,Sounds\\kawanishi_1.wav\n" +
+            "A-forOU,Sounds\\A-forOU.wav\n" +
+            "umeda_1a,\n" +
+            "missing_key,Sounds\\nope.wav\n" +
+            "kawanishi_1,Sounds\\duplicate.wav\n");
+        tree.AddBytes("L53/hankyu_new/Sounds/kawanishi_1.wav",
+            new byte[] { 1, 2, 3 });
+        tree.AddBytes("L53/hankyu_new/Sounds/A-forOU.wav",
+            new byte[] { 4, 5, 6 });
+
+        BveRouteDocument route = BveRouteTextParser.Parse(
+            "L53/hankyu_new/Map1130.txt",
+            "BveTs Map 2.02:utf-8\n" +
+            "Sound.Load('Sounds1130.csv');\n" +
+            "Sound3D.Load('Sounds3D.csv');\n" +
+            "6675;\tSound['kawanishi_1'].Play();\n" +
+            "7130;\tSound['A-forOU'].Play();\n" +
+            "9000;\tSound3D['crossing'].Put(-3.5, 3);\n" +
+            "10000;\tSound['unknown_key'].Play();\n" +
+            "11000;\tSound['missing_key'].Play();\n" +
+            "24340;\tSound['umeda_1a'].Play();\n");
+        BveMapSoundCatalog catalog = BveMapSoundLoader.Load(route, tree);
+        Assert(catalog.Entries.Count == 4 &&
+            catalog.ByKey["kawanishi_1"].Exists &&
+            catalog.ByKey["kawanishi_1"].ResolvedPath ==
+                "L53/hankyu_new/Sounds/kawanishi_1.wav" &&
+            catalog.ByKey["A-forOU"].Exists &&
+            !catalog.ByKey["umeda_1a"].Exists &&
+            string.IsNullOrEmpty(catalog.ByKey["umeda_1a"].Diagnostic) &&
+            !catalog.ByKey["missing_key"].Exists,
+            "Sound List entries, duplicate keys or silent keys were not parsed/resolved");
+        Assert(catalog.PlayEvents.Count == 5 &&
+            catalog.PlayEvents[0].Key == "kawanishi_1" &&
+            catalog.PlayEvents[0].TrackPosition == 6675.0 &&
+            catalog.PlayableEventCount == 2 &&
+            catalog.Diagnostics.Exists(delegate(string message)
+            {
+                return message != null &&
+                    message.Contains("unknown_key");
+            }) &&
+            catalog.Diagnostics.Exists(delegate(string message)
+            {
+                return message != null &&
+                    message.Contains("missing_key");
+            }) &&
+            !catalog.Diagnostics.Exists(delegate(string message)
+            {
+                return message != null && message.Contains("umeda_1a");
+            }),
+            "Sound['key'].Play events or their diagnostics were not collected");
+        Assert(tree.RecursiveEnumerationCount == 0,
+            "map sound loading enumerated the whole selective (SAF) tree");
+
+        BveRouteTrackStateResult geometry =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(route));
+        Assert(!geometry.Diagnostics.Exists(delegate(string message)
+        {
+            return message != null && message.Contains("Sound[");
+        }), "Sound['key'].Play was reported as an unsupported geometry command");
+
+        // Scheduler: events behind the start never fire late, crossing
+        // fires once in order, teleports do not burst-fire, and a
+        // backward jump re-arms later events.
+        var scheduler = new BveMapSoundEventScheduler();
+        scheduler.Configure(catalog.PlayEvents, 7000.0);
+        Assert(scheduler.NextEvent != null &&
+            scheduler.NextEvent.Key == "A-forOU" &&
+            scheduler.Advance(7129.0).Count == 0,
+            "map sound scheduler fired an event behind the start or too early");
+        List<BveMapSoundPlayEvent> due = scheduler.Advance(7130.0);
+        Assert(due.Count == 1 && due[0].Key == "A-forOU" &&
+            scheduler.Advance(7200.0).Count == 0,
+            "map sound scheduler did not fire exactly once at the event distance");
+        Assert(scheduler.Advance(20000.0).Count == 0 &&
+            scheduler.NextEvent != null &&
+            scheduler.NextEvent.Key == "umeda_1a",
+            "a forward teleport burst-fired skipped announcements");
+        Assert(scheduler.Advance(6000.0).Count == 0 &&
+            scheduler.NextEvent != null &&
+            scheduler.NextEvent.Key == "kawanishi_1" &&
+            scheduler.Advance(6675.0).Count == 1,
+            "a backward jump did not re-arm later announcements");
+        Assert(scheduler.Advance(double.NaN).Count == 0,
+            "an invalid position fired a map sound event");
     }
 
     private static UnityEngine.GameObject CreateBackgroundTestTemplate(string name)

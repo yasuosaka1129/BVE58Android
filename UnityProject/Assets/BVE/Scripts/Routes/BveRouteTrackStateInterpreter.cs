@@ -792,6 +792,12 @@ public static class BveRouteTrackStateInterpreter
                 StringComparison.OrdinalIgnoreCase))
             return true;
 
+        // Sound['key'].Play() is played by BveMapSoundRuntime; other
+        // Sound[...] methods stay visible as unsupported diagnostics.
+        string soundKey;
+        if (BveMapSoundLoader.TryParsePlayCommand(commandName, out soundKey))
+            return true;
+
         // Non-geometry BVE command families. Some are implemented by
         // dedicated parsers/runtimes (signals, sections, beacons,
         // backgrounds, sounds, other trains); the rest only affect
