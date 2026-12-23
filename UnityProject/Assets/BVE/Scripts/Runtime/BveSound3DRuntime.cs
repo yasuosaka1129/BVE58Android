@@ -73,4 +73,32 @@ public sealed class BveSound3DRuntime : MonoBehaviour
     {
         return "地上音: 配置なし";
     }
+
+    private void StopAllSources()
+    {
+        for (int i = 0; i < active.Count; i++)
+        {
+            if (active[i].Source == null) continue;
+            active[i].Source.Stop();
+            active[i].Source.clip = null;
+            pool.Add(active[i].Source);
+        }
+        active.Clear();
+        loudestKey = string.Empty;
+        loudestGain = 0f;
+    }
+
+    private void ReleaseClips()
+    {
+        foreach (AudioClip clip in clips.Values)
+            if (clip != null) Destroy(clip);
+        clips.Clear();
+        failedKeys.Clear();
+    }
+
+    private void OnDestroy()
+    {
+        StopAllSources();
+        ReleaseClips();
+    }
 }
