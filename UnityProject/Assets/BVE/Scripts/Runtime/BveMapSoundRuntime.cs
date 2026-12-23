@@ -29,8 +29,13 @@ public sealed class BveMapSoundRuntime : MonoBehaviour
     private BveMapSoundCatalog catalog;
     private IBveScenarioTree scenarioTree;
     private Func<double> trackPositionProvider;
+    private Func<BveStationStopRuntime> stationStopProvider;
     private readonly BveMapSoundEventScheduler scheduler =
         new BveMapSoundEventScheduler();
+    private readonly BveStationSoundTrigger stationSoundTrigger =
+        new BveStationSoundTrigger();
+    private int stationPlayedCount;
+    private string lastStationKey = string.Empty;
     private readonly Dictionary<string, AudioClip> clips =
         new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> failedKeys =
@@ -63,13 +68,18 @@ public sealed class BveMapSoundRuntime : MonoBehaviour
         BveMapSoundCatalog mapSounds,
         IBveScenarioTree tree,
         Func<double> positionProvider,
-        double startTrackPosition)
+        double startTrackPosition,
+        Func<BveStationStopRuntime> stationProvider = null)
     {
         StopAllCoroutines();
         ReleaseClips();
         catalog = mapSounds;
         scenarioTree = tree;
         trackPositionProvider = positionProvider;
+        stationStopProvider = stationProvider;
+        stationSoundTrigger.Reset();
+        stationPlayedCount = 0;
+        lastStationKey = string.Empty;
         loadingKey = null;
         playedCount = 0;
         missedCount = 0;
@@ -101,6 +111,36 @@ public sealed class BveMapSoundRuntime : MonoBehaviour
         List<BveMapSoundPlayEvent> due = scheduler.Advance(position);
         for (int i = 0; i < due.Count; i++)
             PlayEvent(due[i]);
+        UpdateStationSounds();
+    }
+
+    // Station-list arrival/departure keys (door-closing announcements
+    // in the Hankyu pack) resolve through the same Sound List and
+    // clip cache as Sound['key'].Play() announcements.
+    private void UpdateStationSounds()
+    {
+        if (stationStopProvider == null) return;
+        BveStationStopRuntime stops;
+        try
+        {
+            stops = stationStopProvider();
+        }
+        catch (Exception)
+        {
+            return;
+        }
+        if (stops == null) return;
+        BveRouteTimetableStop next = stops.NextStop;
+        List<string> due = stationSoundTrigger.Update(
+            next, stops.IsStoppedAtStop, stops.CanDepart,
+            next == null ? null : next.ArrivalSoundKey,
+            next == null ? null : next.DepartureSoundKey);
+        for (int i = 0; i < due.Count; i++)
+            if (PlayKey(due[i]))
+            {
+                stationPlayedCount++;
+                lastStationKey = due[i];
+            }
     }
 
     private void PreloadNextClip(double position)
@@ -179,54 +219,66 @@ public sealed class BveMapSoundRuntime : MonoBehaviour
     private void PlayEvent(BveMapSoundPlayEvent playEvent)
     {
         if (playEvent == null) return;
+        if (PlayKey(playEvent.Key))
+        {
+            playedCount++;
+            lastPlayedKey = playEvent.Key;
+        }
+    }
+
+    // Plays one Sound List key now, decoding on the spot when the
+    // preload window was missed. Returns true only when a clip
+    // actually started (not for intentionally silent keys).
+    private bool PlayKey(string key)
+    {
         BveMapSoundEntry entry;
-        if (!catalog.ByKey.TryGetValue(playEvent.Key, out entry) ||
-            entry == null)
+        if (!catalog.ByKey.TryGetValue(key, out entry) || entry == null)
         {
             missedCount++;
-            lastLoadError = playEvent.Key + ": Sound Listにキーがありません";
-            return;
+            lastLoadError = key + ": Sound Listにキーがありません";
+            return false;
         }
         if (string.IsNullOrWhiteSpace(entry.OriginalPath))
-            return; // Intentionally silent key declared by the pack.
+            return false; // Intentionally silent key declared by the pack.
         if (!entry.Exists)
         {
             missedCount++;
-            lastLoadError = playEvent.Key + ": ファイルが見つかりません";
-            return;
+            lastLoadError = key + ": ファイルが見つかりません";
+            return false;
         }
 
         AudioClip clip;
-        if (!clips.TryGetValue(playEvent.Key, out clip) || clip == null)
+        if (!clips.TryGetValue(key, out clip) || clip == null)
         {
-            // The preload window was missed (e.g. the event sat just
-            // ahead of the start position); decode now rather than
-            // dropping the announcement.
-            if (failedKeys.Contains(playEvent.Key))
+            if (failedKeys.Contains(key))
             {
                 missedCount++;
-                return;
+                return false;
             }
             clip = DecodeClip(entry);
             if (clip == null)
             {
-                failedKeys.Add(playEvent.Key);
+                failedKeys.Add(key);
                 missedCount++;
-                return;
+                return false;
             }
-            clips[playEvent.Key] = clip;
+            clips[key] = clip;
         }
         source.PlayOneShot(clip);
-        playedCount++;
-        lastPlayedKey = playEvent.Key;
+        return true;
     }
 
     public string BuildDiagnosticSummary()
     {
         if (!configured || catalog == null)
             return "車内放送: なし";
+        string stationText = stationStopProvider == null
+            ? string.Empty
+            : ", 駅放送 再生" + stationPlayedCount + "件" +
+                (lastStationKey.Length > 0
+                    ? "（直近 " + lastStationKey + "）" : string.Empty);
         if (catalog.PlayEvents.Count == 0)
-            return "車内放送: イベントなし";
+            return "車内放送: イベントなし" + stationText;
         string next = string.Empty;
         BveMapSoundPlayEvent nextEvent = scheduler.NextEvent;
         if (nextEvent != null)
@@ -237,7 +289,7 @@ public sealed class BveMapSoundRuntime : MonoBehaviour
             (missedCount > 0 ? ", 失敗 " + missedCount + "件" : string.Empty) +
             (lastPlayedKey.Length > 0
                 ? ", 直近 " + lastPlayedKey : string.Empty) +
-            next +
+            next + stationText +
             (lastLoadError.Length > 0
                 ? ", 直近失敗: " + lastLoadError : string.Empty);
     }

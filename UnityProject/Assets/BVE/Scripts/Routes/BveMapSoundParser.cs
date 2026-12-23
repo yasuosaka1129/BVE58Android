@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 
-/// <summary>One key/path row of a BVE Sound List (Sound.Load target).</summary>
+/// <summary>
+/// One key/path row of a BVE Sound List (Sound.Load / Sound3D.Load target).
+/// </summary>
 [Serializable]
 public sealed class BveMapSoundEntry
 {
@@ -11,6 +13,11 @@ public sealed class BveMapSoundEntry
     public string ResolvedPath;
     public bool Exists;
     public string Diagnostic;
+    // Third column of a Sound3D list row: the radius [m] inside which
+    // the ground sound plays at (near) full volume. 0 when the row
+    // omits it (Hankyu's crossing entry does); the runtime then uses
+    // BveSound3DGain.DefaultRadiusMeters.
+    public double Radius;
 }
 
 /// <summary>One Sound['key'].Play() command at an absolute route distance.</summary>
@@ -24,6 +31,66 @@ public sealed class BveMapSoundPlayEvent
     public int SourceOrder;
 }
 
+/// <summary>
+/// One Sound3D['key'].Put(x, y) placement: a ground-fixed, continuously
+/// looping sound source at an absolute route distance, offset x [m]
+/// laterally and y [m] vertically from the own track.
+/// </summary>
+[Serializable]
+public sealed class BveSound3DPlacement
+{
+    public string Key;
+    public double TrackPosition;
+    public double X;
+    public double Y;
+    public string SourcePath;
+    public int LineNumber;
+    public int SourceOrder;
+}
+
+/// <summary>
+/// Distance attenuation for Sound3D ground sounds. The list radius is
+/// the full-volume radius; beyond it the gain falls off smoothly
+/// (r^2 / (r^2 + d^2): 0.5 at d = r, ~0.06 at d = 4r) so a station
+/// chime (Hankyu radius 30) is clear at the platform, faint 100 m out
+/// and gone by ~150 m instead of looping audibly for a kilometre.
+/// This approximates BVE's positional falloff; the exact curve can
+/// only be judged on a real device.
+/// </summary>
+public static class BveSound3DGain
+{
+    // Used when a Sound3D list row omits the radius column (Hankyu's
+    // crossing bell does): audible approaching the crossing, gone
+    // shortly after passing it.
+    public const double DefaultRadiusMeters = 25.0;
+    // Below this gain a placement is treated as silent and its audio
+    // source is released.
+    public const double AudibleGainThreshold = 0.04;
+
+    public static double EffectiveRadius(double radius)
+    {
+        return radius > 0.0 && !double.IsNaN(radius) &&
+            !double.IsInfinity(radius)
+            ? radius : DefaultRadiusMeters;
+    }
+
+    public static double Compute(double radius, double distance)
+    {
+        if (double.IsNaN(distance) || double.IsInfinity(distance))
+            return 0.0;
+        double r = EffectiveRadius(radius);
+        double d = Math.Abs(distance);
+        return r * r / (r * r + d * d);
+    }
+
+    /// <summary>Distance at which the gain drops to the threshold.</summary>
+    public static double AudibleRange(double radius)
+    {
+        double r = EffectiveRadius(radius);
+        return r * Math.Sqrt(1.0 / AudibleGainThreshold - 1.0);
+    }
+}
+
 [Serializable]
 public sealed class BveMapSoundCatalog
 {
@@ -34,6 +101,16 @@ public sealed class BveMapSoundCatalog
             StringComparer.OrdinalIgnoreCase);
     public readonly List<BveMapSoundPlayEvent> PlayEvents =
         new List<BveMapSoundPlayEvent>();
+    // Sound and Sound3D lists are separate namespaces in BVE, so the
+    // ground-sound entries/placements live beside, not inside, the
+    // announcement ones above.
+    public readonly List<BveMapSoundEntry> Sound3DEntries =
+        new List<BveMapSoundEntry>();
+    public readonly Dictionary<string, BveMapSoundEntry> Sound3DByKey =
+        new Dictionary<string, BveMapSoundEntry>(
+            StringComparer.OrdinalIgnoreCase);
+    public readonly List<BveSound3DPlacement> Sound3DPlacements =
+        new List<BveSound3DPlacement>();
     public readonly List<string> Diagnostics = new List<string>();
 
     public int PlayableEventCount
@@ -53,15 +130,35 @@ public sealed class BveMapSoundCatalog
             return count;
         }
     }
+
+    public int PlayableSound3DPlacementCount
+    {
+        get
+        {
+            int count = 0;
+            for (int i = 0; i < Sound3DPlacements.Count; i++)
+            {
+                BveMapSoundEntry entry;
+                if (Sound3DPlacements[i] != null &&
+                    Sound3DByKey.TryGetValue(
+                        Sound3DPlacements[i].Key ?? string.Empty,
+                        out entry) &&
+                    entry != null && entry.Exists)
+                    count++;
+            }
+            return count;
+        }
+    }
 }
 
 /// <summary>
-/// Parses the non-positional map sound commands of BVE 5.8:
-/// Sound.Load('sounds.csv') declares a Sound List and
-/// Sound['key'].Play() plays one entry when the train passes the
-/// command distance (in-cab announcements in the Hankyu pack: 37 Play
-/// commands in 普通1130). Sound3D positional sounds are a separate
-/// command family and are deliberately not handled here.
+/// Parses the map sound commands of BVE 5.8: Sound.Load('sounds.csv')
+/// declares a Sound List and Sound['key'].Play() plays one entry when
+/// the train passes the command distance (in-cab announcements in the
+/// Hankyu pack: 36 Play commands in 普通1130). Sound3D.Load declares a
+/// second list (rows may carry a third radius column) and
+/// Sound3D['key'].Put(x, y) places a ground-fixed looping source
+/// (crossing bells, station chimes: 43 placements in 普通1130).
 /// </summary>
 public static class BveMapSoundListParser
 {
@@ -103,6 +200,7 @@ public static class BveMapSoundListParser
                 .Trim();
             if (key.Length == 0) continue;
             string path = string.Empty;
+            double radius = 0.0;
             if (comma >= 0)
             {
                 string rest = line.Substring(comma + 1);
@@ -111,6 +209,20 @@ public static class BveMapSoundListParser
                 // not part of the path.
                 path = (nextComma < 0 ? rest : rest.Substring(0, nextComma))
                     .Trim();
+                if (nextComma >= 0)
+                {
+                    string radiusText = rest.Substring(nextComma + 1);
+                    int radiusComma = radiusText.IndexOf(',');
+                    if (radiusComma >= 0)
+                        radiusText = radiusText.Substring(0, radiusComma);
+                    double parsed;
+                    if (double.TryParse(radiusText.Trim(),
+                            NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out parsed) &&
+                        parsed > 0.0 && !double.IsNaN(parsed) &&
+                        !double.IsInfinity(parsed))
+                        radius = parsed;
+                }
             }
 
             var entry = new BveMapSoundEntry
@@ -119,7 +231,8 @@ public static class BveMapSoundListParser
                 OriginalPath = path,
                 ResolvedPath = string.Empty,
                 Exists = false,
-                Diagnostic = string.Empty
+                Diagnostic = string.Empty,
+                Radius = radius
             };
             if (result.ByKey.ContainsKey(key))
             {
@@ -140,12 +253,13 @@ public static class BveMapSoundListParser
 }
 
 /// <summary>
-/// Finds Sound.Load declarations in a route document, loads their Sound
-/// Lists from the selected Scenarios tree, resolves each declared WAV
-/// relative to its list file, and collects Sound['key'].Play() events.
-/// Resolution mirrors the vehicle-sound loader: selective (Android SAF)
-/// trees resolve per file through their directory cache and are never
-/// enumerated recursively here.
+/// Finds Sound.Load / Sound3D.Load declarations in a route document,
+/// loads their Sound Lists from the selected Scenarios tree, resolves
+/// each declared WAV relative to its list file, and collects
+/// Sound['key'].Play() events plus Sound3D['key'].Put(x, y)
+/// placements. Resolution mirrors the vehicle-sound loader: selective
+/// (Android SAF) trees resolve per file through their directory cache
+/// and are never enumerated recursively here.
 /// </summary>
 public static class BveMapSoundLoader
 {
@@ -171,26 +285,33 @@ public static class BveMapSoundLoader
         for (int i = 0; i < route.Commands.Count; i++)
         {
             BveRouteCommand command = route.Commands[i];
-            if (command == null || !string.Equals(
+            if (command == null) continue;
+            bool positional = string.Equals(
+                command.CommandName, "Sound3D.Load",
+                StringComparison.OrdinalIgnoreCase);
+            if (!positional && !string.Equals(
                     command.CommandName, "Sound.Load",
                     StringComparison.OrdinalIgnoreCase))
                 continue;
-            LoadOneList(route, tree, command, result);
+            LoadOneList(route, tree, command, result, positional);
         }
 
         ParsePlayEvents(route, result);
+        ParseSound3DPlacements(route, result);
         return result;
     }
 
     private static void LoadOneList(
         BveRouteDocument route, IBveScenarioTree tree,
-        BveRouteCommand command, BveMapSoundCatalog result)
+        BveRouteCommand command, BveMapSoundCatalog result,
+        bool positional)
     {
+        string commandLabel = positional ? "Sound3D.Load" : "Sound.Load";
         if (!command.HasParentheses || command.Arguments == null ||
             command.Arguments.Count != 1)
         {
-            result.Diagnostics.Add(Source(command) +
-                " Sound.Load はファイルパス1個が必要です。");
+            result.Diagnostics.Add(Source(command) + " " + commandLabel +
+                " はファイルパス1個が必要です。");
             return;
         }
 
@@ -198,8 +319,8 @@ public static class BveMapSoundLoader
         if (!BveScenarioReferenceResolver.TryNormalizeReference(
                 command.Arguments[0], out normalizedReference))
         {
-            result.Diagnostics.Add(Source(command) +
-                " Sound.Load のファイルパスが不正です: " +
+            result.Diagnostics.Add(Source(command) + " " + commandLabel +
+                " のファイルパスが不正です: " +
                 command.Arguments[0]);
             return;
         }
@@ -238,18 +359,22 @@ public static class BveMapSoundLoader
 
         ResolveEntryPaths(tree, resolvedListPath, list, result);
 
+        List<BveMapSoundEntry> targetEntries = positional
+            ? result.Sound3DEntries : result.Entries;
+        Dictionary<string, BveMapSoundEntry> targetByKey = positional
+            ? result.Sound3DByKey : result.ByKey;
         for (int i = 0; i < list.Entries.Count; i++)
         {
             BveMapSoundEntry entry = list.Entries[i];
-            if (result.ByKey.ContainsKey(entry.Key))
+            if (targetByKey.ContainsKey(entry.Key))
             {
                 result.Diagnostics.Add(
                     "Sound List のキーが重複しています: " + entry.Key +
                     "（後の定義を無視します）");
                 continue;
             }
-            result.Entries.Add(entry);
-            result.ByKey[entry.Key] = entry;
+            targetEntries.Add(entry);
+            targetByKey[entry.Key] = entry;
         }
     }
 
@@ -370,15 +495,96 @@ public static class BveMapSoundLoader
         });
     }
 
+    private static void ParseSound3DPlacements(
+        BveRouteDocument route, BveMapSoundCatalog result)
+    {
+        var unknownKeys = new HashSet<string>(
+            StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < route.Commands.Count; i++)
+        {
+            BveRouteCommand command = route.Commands[i];
+            string key;
+            if (command == null ||
+                !TryParsePutCommand(command.CommandName, out key))
+                continue;
+            if (double.IsNaN(command.TrackPosition) ||
+                double.IsInfinity(command.TrackPosition) ||
+                command.TrackPosition < 0.0)
+            {
+                result.Diagnostics.Add(Source(command) +
+                    " Sound3D['" + key + "'].Put の距離程が不正です。");
+                continue;
+            }
+            // Put(x, y): lateral/vertical offset from the own track.
+            // A missing or unparseable offset still places the sound
+            // (at the track centre) rather than silencing it.
+            double x = 0.0;
+            double y = 0.0;
+            bool offsetsOk = command.HasParentheses &&
+                command.Arguments != null &&
+                command.Arguments.Count >= 2 &&
+                TryParseFinite(command.Arguments[0], out x) &&
+                TryParseFinite(command.Arguments[1], out y);
+            if (!offsetsOk)
+                result.Diagnostics.Add(Source(command) +
+                    " Sound3D['" + key +
+                    "'].Put の x, y を読めないため軌道中心に配置します。");
+            result.Sound3DPlacements.Add(new BveSound3DPlacement
+            {
+                Key = key,
+                TrackPosition = command.TrackPosition,
+                X = x,
+                Y = y,
+                SourcePath = command.SourcePath ??
+                    route.SourcePath ?? string.Empty,
+                LineNumber = command.LineNumber,
+                SourceOrder = i
+            });
+            if (!result.Sound3DByKey.ContainsKey(key) &&
+                unknownKeys.Add(key))
+                result.Diagnostics.Add("Sound3D['" + key +
+                    "'].Put のキーが Sound3D List にありません。");
+        }
+
+        result.Sound3DPlacements.Sort(delegate(
+            BveSound3DPlacement a, BveSound3DPlacement b)
+        {
+            int byPosition = a.TrackPosition.CompareTo(b.TrackPosition);
+            return byPosition != 0 ? byPosition
+                : a.SourceOrder.CompareTo(b.SourceOrder);
+        });
+    }
+
+    private static bool TryParseFinite(string text, out double value)
+    {
+        return double.TryParse(text, NumberStyles.Float,
+            CultureInfo.InvariantCulture, out value) &&
+            !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
     internal static bool TryParsePlayCommand(
         string commandName, out string key)
+    {
+        // Sound3D['key'].Put(...) must not match: its name continues
+        // with "3D[" after "Sound", not "[".
+        return TryParseKeyedCommand(commandName, "Sound[", "Play",
+            out key);
+    }
+
+    internal static bool TryParsePutCommand(
+        string commandName, out string key)
+    {
+        return TryParseKeyedCommand(commandName, "Sound3D[", "Put",
+            out key);
+    }
+
+    private static bool TryParseKeyedCommand(
+        string commandName, string prefix, string expectedMethod,
+        out string key)
     {
         key = null;
         if (string.IsNullOrWhiteSpace(commandName)) return false;
         string value = commandName.Trim();
-        const string prefix = "Sound[";
-        // Sound3D['key'].Put(...) must not match: its name continues
-        // with "3D[" after "Sound", not "[".
         if (!value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             return false;
         int close = value.IndexOf(']', prefix.Length);
@@ -386,7 +592,8 @@ public static class BveMapSoundLoader
             value[close + 1] != '.')
             return false;
         string method = value.Substring(close + 2).Trim();
-        if (!string.Equals(method, "Play", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(method, expectedMethod,
+                StringComparison.OrdinalIgnoreCase))
             return false;
         key = value.Substring(prefix.Length, close - prefix.Length).Trim();
         if (key.Length >= 2 &&
@@ -566,5 +773,79 @@ public sealed class BveMapSoundEventScheduler
         while (nextIndex < events.Count &&
                events[nextIndex].TrackPosition <= position)
             nextIndex++;
+    }
+}
+
+/// <summary>
+/// Decides when a station-list arrival/departure sound key fires from
+/// BveStationStopRuntime telemetry: the arrival key once when the
+/// train comes to a stop at the station, the departure key once when
+/// the dwell ends (doors close; Hankyu's departure keys are the
+/// door-closing announcements, e.g. tojime_2). The first observation
+/// never fires, so starting the scenario already stopped at the
+/// origin station does not replay its arrival sound, and each key
+/// fires at most once per stop even if the train creeps and re-stops.
+/// </summary>
+public sealed class BveStationSoundTrigger
+{
+    private object currentStop;
+    private bool observed;
+    private bool wasStoppedAtStop;
+    private bool arrivalFired;
+    private bool departureFired;
+
+    public void Reset()
+    {
+        currentStop = null;
+        observed = false;
+        wasStoppedAtStop = false;
+        arrivalFired = false;
+        departureFired = false;
+    }
+
+    /// <summary>
+    /// Feeds one telemetry sample; returns the sound keys to play now
+    /// (0, 1 or 2 entries: arrival and/or departure key, either may be
+    /// null/empty when the station list declares none).
+    /// </summary>
+    public List<string> Update(
+        object stop, bool isStoppedAtStop, bool canDepart,
+        string arrivalSoundKey, string departureSoundKey)
+    {
+        var due = new List<string>();
+        if (!object.ReferenceEquals(currentStop, stop))
+        {
+            currentStop = stop;
+            arrivalFired = false;
+            departureFired = false;
+            wasStoppedAtStop = isStoppedAtStop;
+            if (!observed)
+            {
+                // Scenario start: adopt the initial state silently.
+                observed = true;
+                if (isStoppedAtStop) arrivalFired = true;
+                if (canDepart) departureFired = true;
+                return due;
+            }
+        }
+        if (stop == null)
+        {
+            wasStoppedAtStop = false;
+            return due;
+        }
+        if (isStoppedAtStop && !wasStoppedAtStop && !arrivalFired)
+        {
+            arrivalFired = true;
+            if (!string.IsNullOrWhiteSpace(arrivalSoundKey))
+                due.Add(arrivalSoundKey.Trim());
+        }
+        if (canDepart && !departureFired)
+        {
+            departureFired = true;
+            if (!string.IsNullOrWhiteSpace(departureSoundKey))
+                due.Add(departureSoundKey.Trim());
+        }
+        wasStoppedAtStop = isStoppedAtStop;
+        return due;
     }
 }

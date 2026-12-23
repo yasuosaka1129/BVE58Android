@@ -6962,6 +6962,17 @@ internal static class Program
             new byte[] { 1, 2, 3 });
         tree.AddBytes("L53/hankyu_new/Sounds/A-forOU.wav",
             new byte[] { 4, 5, 6 });
+        // Sound3D list mirrors 202212_Sounds3D_1130.csv: crossing has
+        // no radius column, chime carries radius 30, one file missing.
+        tree.Add("L53/hankyu_new/Sounds3D.csv",
+            "BveTs Sound List 2.00:shift_jis,\n" +
+            "crossing,Sounds\\crossing.wav\n" +
+            "chime,Sounds\\chime.wav,30\n" +
+            "gone,Sounds\\gone.wav,10\n");
+        tree.AddBytes("L53/hankyu_new/Sounds/crossing.wav",
+            new byte[] { 7, 8, 9 });
+        tree.AddBytes("L53/hankyu_new/Sounds/chime.wav",
+            new byte[] { 10, 11, 12 });
 
         BveRouteDocument route = BveRouteTextParser.Parse(
             "L53/hankyu_new/Map1130.txt",
@@ -6971,6 +6982,9 @@ internal static class Program
             "6675;\tSound['kawanishi_1'].Play();\n" +
             "7130;\tSound['A-forOU'].Play();\n" +
             "9000;\tSound3D['crossing'].Put(-3.5, 3);\n" +
+            "9500;\tSound3D['chime'].Put(6, 3);\n" +
+            "9600;\tSound3D['gone'].Put(0, 2);\n" +
+            "9700;\tSound3D['unknown3d'].Put(1, 1);\n" +
             "10000;\tSound['unknown_key'].Play();\n" +
             "11000;\tSound['missing_key'].Play();\n" +
             "24340;\tSound['umeda_1a'].Play();\n");
@@ -7005,6 +7019,67 @@ internal static class Program
             "Sound['key'].Play events or their diagnostics were not collected");
         Assert(tree.RecursiveEnumerationCount == 0,
             "map sound loading enumerated the whole selective (SAF) tree");
+
+        // Sound3D: separate namespace, radius column, Put placements.
+        Assert(catalog.Sound3DEntries.Count == 3 &&
+            catalog.Sound3DByKey["crossing"].Exists &&
+            catalog.Sound3DByKey["crossing"].Radius == 0.0 &&
+            catalog.Sound3DByKey["chime"].Exists &&
+            catalog.Sound3DByKey["chime"].Radius == 30.0 &&
+            !catalog.Sound3DByKey["gone"].Exists &&
+            catalog.Sound3DPlacements.Count == 4 &&
+            catalog.Sound3DPlacements[0].Key == "crossing" &&
+            catalog.Sound3DPlacements[0].TrackPosition == 9000.0 &&
+            catalog.Sound3DPlacements[0].X == -3.5 &&
+            catalog.Sound3DPlacements[0].Y == 3.0 &&
+            catalog.Sound3DPlacements[1].Key == "chime" &&
+            catalog.PlayableSound3DPlacementCount == 2 &&
+            catalog.Diagnostics.Exists(delegate(string message)
+            {
+                return message != null && message.Contains("unknown3d");
+            }),
+            "Sound3D list/placements were not parsed/resolved");
+
+        // Gain curve: full at the source, half at the radius, below
+        // the audible threshold past AudibleRange, default radius for
+        // rows that omit it (crossing), invalid input silent.
+        Assert(Math.Abs(BveSound3DGain.Compute(30.0, 0.0) - 1.0) < 1e-9 &&
+            Math.Abs(BveSound3DGain.Compute(30.0, 30.0) - 0.5) < 1e-9 &&
+            BveSound3DGain.Compute(30.0, 60.0) <
+                BveSound3DGain.Compute(30.0, 30.0) &&
+            BveSound3DGain.Compute(30.0,
+                BveSound3DGain.AudibleRange(30.0) + 1.0) <
+                BveSound3DGain.AudibleGainThreshold &&
+            Math.Abs(BveSound3DGain.Compute(0.0,
+                    BveSound3DGain.DefaultRadiusMeters) - 0.5) < 1e-9 &&
+            BveSound3DGain.Compute(30.0, double.NaN) == 0.0,
+            "Sound3D distance gain curve is wrong");
+
+        // Station sound trigger: silent at scenario start (already
+        // stopped at the origin), departure key once when the dwell
+        // ends, arrival key once on stopping at the next station, no
+        // refire on creep/re-stop.
+        var trigger = new BveStationSoundTrigger();
+        object origin = new object();
+        object nextStation = new object();
+        Assert(trigger.Update(origin, true, false,
+                null, "hibarigaoka_tojime").Count == 0 &&
+            trigger.Update(origin, true, true,
+                null, "hibarigaoka_tojime").Count == 1 &&
+            trigger.Update(origin, true, true,
+                null, "hibarigaoka_tojime").Count == 0 &&
+            trigger.Update(nextStation, false, false,
+                "umeda_t", "tojime_2").Count == 0 &&
+            trigger.Update(nextStation, true, false,
+                "umeda_t", "tojime_2")[0] == "umeda_t" &&
+            trigger.Update(nextStation, false, false,
+                "umeda_t", "tojime_2").Count == 0 &&
+            trigger.Update(nextStation, true, false,
+                "umeda_t", "tojime_2").Count == 0 &&
+            trigger.Update(nextStation, true, true,
+                "umeda_t", "tojime_2")[0] == "tojime_2" &&
+            trigger.Update(null, false, false, null, null).Count == 0,
+            "station arrival/departure sound trigger fired wrongly");
 
         BveRouteTrackStateResult geometry =
             BveRouteTrackStateInterpreter.Interpret(

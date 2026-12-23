@@ -911,8 +911,13 @@ public sealed class BveWorldRuntime : MonoBehaviour
         BveMapSoundRuntime mapSound = playerTrain == null
             ? null
             : playerTrain.GetComponent<BveMapSoundRuntime>();
-        return mapSound == null ? vehicleText
+        string text = mapSound == null ? vehicleText
             : vehicleText + "\n" + mapSound.BuildDiagnosticSummary();
+        BveSound3DRuntime sound3d = playerTrain == null
+            ? null
+            : playerTrain.GetComponent<BveSound3DRuntime>();
+        return sound3d == null ? text
+            : text + "\n" + sound3d.BuildDiagnosticSummary();
     }
 
     private static void CountMaterials(
@@ -2146,6 +2151,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
             train.AddComponent<BVE.Unity.BveVehicleAudioRuntime>();
             BveMapSoundRuntime mapSoundRuntime =
                 train.AddComponent<BveMapSoundRuntime>();
+            BveSound3DRuntime sound3dRuntime =
+                train.AddComponent<BveSound3DRuntime>();
             BveVehicleRuntimeController controller =
                 train.AddComponent<BveVehicleRuntimeController>();
             // A route should remain drivable even when its vehicle data is
@@ -2183,7 +2190,19 @@ public sealed class BveWorldRuntime : MonoBehaviour
                         ? trainStartTrackPosition
                         : controller.CurrentPose.TrackPosition;
                 },
-                trainStartTrackPosition);
+                trainStartTrackPosition,
+                delegate { return controller.StationStopRuntime; });
+            // Ground sounds (crossing bells, station chimes) loop at
+            // their placements with distance-based volume; separate
+            // runtime so the HUD can tell them apart from announcements.
+            sound3dRuntime.Configure(
+                loadResult.MapSounds, scenarioTree,
+                delegate
+                {
+                    return controller.CurrentPose == null
+                        ? trainStartTrackPosition
+                        : controller.CurrentPose.TrackPosition;
+                });
             controller.ConfigureBackgroundSceneController(backgroundSceneController);
             if (controller.NextStationStop != null)
                 loadResult.Diagnostics.Add("運転中の次停車駅を設定しました: " +
