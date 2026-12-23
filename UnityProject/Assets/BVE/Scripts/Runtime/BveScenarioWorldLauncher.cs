@@ -211,11 +211,6 @@ public static class BveScenarioWorldLauncher
                     result.Diagnostics.Add("マップ音声（車内放送）を読み込みました: " +
                         result.MapSounds.PlayableEventCount + " / " +
                         result.MapSounds.PlayEvents.Count + " 件再生可能");
-                if (result.MapSounds.Sound3DPlacements.Count > 0)
-                    result.Diagnostics.Add("地上音（Sound3D）を読み込みました: " +
-                        result.MapSounds.PlayableSound3DPlacementCount +
-                        " / " + result.MapSounds.Sound3DPlacements.Count +
-                        " 件再生可能");
             }
 
             result.StationLists = BveStationListLoader.Load(
