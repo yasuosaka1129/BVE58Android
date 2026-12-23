@@ -15,7 +15,8 @@ using UnityEngine;
 /// behind. Clips are decoded from bytes read through the scenario
 /// tree with the same WAV decoder as vehicle/map sounds, ahead of
 /// entering audible range, and failures surface in the HUD diagnostic
-/// instead of failing silently.
+/// instead of failing silently. Station arrival/departure sounds are
+/// handled by BveMapSoundRuntime alongside this ground-sound player.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class BveSound3DRuntime : MonoBehaviour
