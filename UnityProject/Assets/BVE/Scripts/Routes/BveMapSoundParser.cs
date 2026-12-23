@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 
-/// <summary>One key/path row of a BVE Sound List (Sound.Load target).</summary>
+/// <summary>
+/// One key/path row of a BVE Sound List (Sound.Load / Sound3D.Load target).
+/// </summary>
 [Serializable]
 public sealed class BveMapSoundEntry
 {
