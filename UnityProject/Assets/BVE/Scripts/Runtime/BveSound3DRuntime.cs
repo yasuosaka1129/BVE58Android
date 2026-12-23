@@ -1,1 +1,1 @@
-// BveSound3DRuntime lives in BveMapSoundRuntime.cs (see note there).
+// BveSound3DRuntime is disabled during CI bisection.
