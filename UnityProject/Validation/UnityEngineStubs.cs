@@ -921,6 +921,7 @@ namespace UnityEngine
         public bool loop;
         public float spatialBlend;
         public float volume;
+        public float stereoPan;
         public float pitch;
         public AudioClip clip;
         public bool isPlaying { get; private set; }
