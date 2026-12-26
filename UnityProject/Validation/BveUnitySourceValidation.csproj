@@ -13,6 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Assets/BVE/Scripts/**/*.cs" />
+    <Compile Include="../Assets/Tokaido/Scripts/**/*.cs" />
     <Compile Include="UnityEngineStubs.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>

@@ -3191,15 +3191,15 @@ public sealed class BveWorldRuntime : MonoBehaviour
     // Build the launcher before the first scene is activated. This avoids
     // depending on a scene-authored camera or Canvas in the minimal startup
     // scene. The persistent root is checked again after scene loading.
+    // On the muse/tokaido-unity branch the Tokaido Line game
+    // (TokaidoGame) bootstraps itself; the BVE world must not start.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void OnBeforeSceneLoad()
     {
-        CreateWorldIfNeeded();
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void OnAfterSceneLoad()
     {
-        CreateWorldIfNeeded();
     }
 }

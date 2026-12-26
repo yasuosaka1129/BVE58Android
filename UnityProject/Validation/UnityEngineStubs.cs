@@ -89,6 +89,7 @@ namespace UnityEngine
     public static class Application
     {
         public static string persistentDataPath = ".";
+        public static int targetFrameRate;
     }
 
     public static class JsonUtility
@@ -121,6 +122,7 @@ namespace UnityEngine
     {
         public static float unscaledDeltaTime = 1f / 60f;
         public static float deltaTime = 1f / 60f;
+        public static float time;
     }
 
     public struct Rect
@@ -129,7 +131,7 @@ namespace UnityEngine
         public Rect(float x, float y, float width, float height)
         { this.x = x; this.y = y; this.width = width; this.height = height; }
     }
-    public enum KeyCode { W, S, X, Z, R, V, A, H, UpArrow, DownArrow, LeftArrow, RightArrow }
+    public enum KeyCode { W, S, X, Z, R, V, A, H, D, P, Space, UpArrow, DownArrow, LeftArrow, RightArrow }
     public enum TouchPhase { Began, Moved, Stationary, Ended, Canceled }
     public struct Touch
     {
@@ -217,6 +219,7 @@ namespace UnityEngine
     public sealed class Transform
     {
         public string name;
+        public GameObject gameObject;
         public Vector3 position;
         public Vector3 localPosition;
         public Vector3 localScale = new Vector3(1f, 1f, 1f);
@@ -242,6 +245,7 @@ namespace UnityEngine
         {
             this.name = name;
             transform.name = name;
+            transform.gameObject = this;
             CreatedInstances.Add(this);
         }
         public void SetActive(bool active) { activeSelf = active; }
@@ -427,12 +431,23 @@ namespace UnityEngine
         }
     }
 
+    public enum CameraClearFlags { Skybox = 1, Color = 2, SolidColor = 2, Depth = 3, Nothing = 4 }
     public sealed class Camera : MonoBehaviour
     {
         public static Camera main { get; set; }
         public float fieldOfView;
         public float farClipPlane;
+        public float nearClipPlane;
+        public Color backgroundColor;
+        public CameraClearFlags clearFlags;
+        public bool allowDynamicResolution;
         public Rect rect;
+    }
+    public static class ScalableBufferManager
+    {
+        public static float widthScaleFactor { get { return 1f; } }
+        public static float heightScaleFactor { get { return 1f; } }
+        public static void ResizeBuffers(float widthScale, float heightScale) { }
     }
 
     public enum LightType { Directional, Point, Spot, Area }
@@ -464,8 +479,14 @@ namespace UnityEngine
         public bool enabled = true;
     }
 
+    public enum FogMode { Linear = 1, Exponential = 2, ExponentialSquared = 3 }
     public static class RenderSettings
     {
+        public static bool fog;
+        public static Color fogColor;
+        public static FogMode fogMode;
+        public static float fogStartDistance;
+        public static float fogEndDistance;
         public static Color ambientLight;
         public static UnityEngine.Rendering.AmbientMode ambientMode;
     }
@@ -1005,6 +1026,7 @@ namespace UnityEngine.UIElements
     public enum Justify { FlexStart, Center, FlexEnd, SpaceBetween, SpaceAround, SpaceEvenly }
     public enum PickingMode { Position, Ignore }
     public enum LengthUnit { Pixel, Percent }
+    public enum WhiteSpace { Normal, NoWrap }
 
     public struct Length
     {
@@ -1046,7 +1068,7 @@ namespace UnityEngine.UIElements
         public object paddingTop, paddingBottom, marginLeft, marginRight;
         public object marginTop, marginBottom, alignItems, justifyContent;
         public object fontSize, unityFontStyleAndWeight, unityTextAlign, unityFontDefinition;
-        public object flexShrink;
+        public object flexShrink, whiteSpace;
         public object borderTopLeftRadius, borderTopRightRadius;
         public object borderBottomLeftRadius, borderBottomRightRadius;
     }
