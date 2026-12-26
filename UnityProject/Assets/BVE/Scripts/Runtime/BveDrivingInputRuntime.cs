@@ -592,7 +592,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         string panelTitle = panel2Config == null
             ? "運転台計器（基本表示）"
             : "運転台計器（Panel2画像未読込）";
-        GUI.Box(new Rect(panelX, panelY, panelWidth, 154f), panelTitle);
+        bool hasPanelDiagnostic =
+            !string.IsNullOrEmpty(panelTextureDiagnostic);
+        GUI.Box(new Rect(panelX, panelY, panelWidth,
+            hasPanelDiagnostic ? 206f : 154f), panelTitle);
         GUI.Label(new Rect(panelX + 10f, panelY + 22f, panelWidth - 20f, 20f),
             "速度計  " + FormatInstrumentValue(speedKmh, "km/h", 160f));
         GUI.Label(new Rect(panelX + 10f, panelY + 42f, panelWidth - 20f, 18f),
@@ -622,9 +625,11 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             GUI.Label(new Rect(panelX + 10f, panelY + 134f, panelWidth - 20f, 16f),
                 "Panel2要素 " + panel2Config.Elements.Count + " 件 / X解像度 " +
                 panel2Config.Width);
-        if (!string.IsNullOrEmpty(panelTextureDiagnostic))
-            GUI.Label(new Rect(panelX + 8f, panelY + 154f,
-                panelWidth - 16f, 52f), panelTextureDiagnostic);
+        // Keep the fallback reason inside the dark box: drawn below it,
+        // white text was invisible over bright scenery.
+        if (hasPanelDiagnostic)
+            GUI.Label(new Rect(panelX + 10f, panelY + 150f,
+                panelWidth - 20f, 52f), panelTextureDiagnostic);
     }
 
     private string BuildAirBrakePressureStatusLine(
@@ -1659,19 +1664,36 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             toolkitStatusLabel.style.left = 12;
             toolkitStatusLabel.style.bottom = 82;
             toolkitStatusLabel.style.maxWidth = new Length(55, LengthUnit.Percent);
+            toolkitStatusLabel.style.paddingLeft = 8;
+            toolkitStatusLabel.style.paddingRight = 8;
+            toolkitStatusLabel.style.paddingTop = 6;
+            toolkitStatusLabel.style.paddingBottom = 6;
+            // Dark backing so white diagnostic text stays readable over
+            // bright scenery; the label is brought to front below, after
+            // the side strips are added, so strips never cover it.
+            toolkitStatusLabel.style.backgroundColor =
+                new Color(0.02f, 0.035f, 0.05f, 0.72f);
             toolkitHudRoot.Add(toolkitStatusLabel);
 
             // The five bottom touch buttons were removed from the gameplay HUD.
 
             // Visual-only side labels; the existing multi-touch swipe reader
             // continues to process the actual left/right lever gestures.
+            // On letterboxed wide screens the strips must stay inside
+            // the black side margins: a fixed 14% width spilled ~82px
+            // over the scenery on a 2048x921 device, showing as grey
+            // bars that also covered the diagnostic label. Match the
+            // touch zone (GameplayViewportLeft) instead.
+            float stripWidth = UsesLetterboxedWideLayout
+                ? Math.Max(64f, GameplayViewportLeft)
+                : Screen.width * 0.14f;
             var leftStrip = CreateToolkitSideStrip(
                 "マスコン", "上へ: 力行↓", "下へ: 力行↑");
             leftStrip.style.position = Position.Absolute;
             leftStrip.style.left = 0;
             leftStrip.style.top = 110;
             leftStrip.style.bottom = 90;
-            leftStrip.style.width = new Length(14, LengthUnit.Percent);
+            leftStrip.style.width = stripWidth;
             toolkitHudRoot.Add(leftStrip);
 
             var rightStrip = CreateToolkitSideStrip(
@@ -1680,8 +1702,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             rightStrip.style.right = 0;
             rightStrip.style.top = 110;
             rightStrip.style.bottom = 90;
-            rightStrip.style.width = new Length(14, LengthUnit.Percent);
+            rightStrip.style.width = stripWidth;
             toolkitHudRoot.Add(rightStrip);
+            toolkitStatusLabel.BringToFront();
         }
         catch (Exception ex)
         {

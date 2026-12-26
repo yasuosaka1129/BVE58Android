@@ -183,6 +183,9 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
         RenderSettings.ambientMode =
             UnityEngine.Rendering.AmbientMode.Flat;
         RenderSettings.ambientLight = ambientColor;
+        // BVE route Fog.* commands are not modelled yet; never let a
+        // scene-default fog wash near scenery out to white.
+        RenderSettings.fog = false;
     }
 
     public static float NormalizeHour(float hour)
@@ -218,7 +221,7 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
         // BVE textures are authored near-final brightness; ambient plus a
         // strong sun on top washed light scenery (ballast, catenary poles,
         // ground) out to white on device. Keep the total near 1.0.
-        Color dayAmbient = new Color(0.34f, 0.37f, 0.42f, 1f);
+        Color dayAmbient = new Color(0.42f, 0.45f, 0.50f, 1f);
 
         if (hour < 6f)
         {
@@ -233,7 +236,7 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
         {
             float t = (hour - 6f) / 6f;
             elevation = 5f + 60f * t;
-            intensity = 0.25f + 0.45f * t;
+            intensity = 0.20f + 0.35f * t;
             shadowStrength = 0.5f + 0.35f * t;
             directColor = Lerp(dawnDirect, dayDirect, t);
             ambientColor = Lerp(dawnAmbient, dayAmbient, t);
@@ -242,7 +245,7 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
         {
             float t = (hour - 12f) / 6f;
             elevation = 65f - 60f * t;
-            intensity = 0.7f - 0.45f * t;
+            intensity = 0.55f - 0.35f * t;
             shadowStrength = 0.85f - 0.35f * t;
             directColor = Lerp(dayDirect, dawnDirect, t);
             ambientColor = Lerp(dayAmbient, dawnAmbient, t);

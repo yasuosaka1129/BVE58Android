@@ -462,6 +462,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             AerodynamicDragNPerMpsSquared = motionConfig.AerodynamicDragNPerMpsSquared,
             PowerNotchCount = motionConfig.PowerNotchCount,
             BrakeNotchCount = motionConfig.BrakeNotchCount,
+            MotorcarCount = Math.Max(1, motionConfig.MotorcarCount),
             MaximumSpeedKph = motionConfig.MaximumSpeedKph
         };
         ConsistLayout = null;
@@ -817,8 +818,11 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         double pneumaticBrakeForceN = 0.0;
         if (AirBrakeConfiguration != null)
         {
+            // Performance-table forces are per motor car (see
+            // BveVehicleMotionConfig.MotorcarCount).
             double electricBrakeForceN = nextBrakeSample == null
-                ? 0.0 : nextBrakeSample.AppliedForceN;
+                ? 0.0 : nextBrakeSample.AppliedForceN *
+                    Math.Max(1, MotionConfig.MotorcarCount);
             if (!BveAirBrakeConsistModel.TryStep(
                 AirBrakeConfiguration, AirBrakeConsistPressureState,
                 effectiveBrakeNotch, atsBrakeOverride,
@@ -836,13 +840,23 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         if (VehiclePerformance != null || AirBrakeConfiguration != null)
         {
             double tractiveForceN = VehiclePerformance != null
-                ? (nextPowerSample == null ? 0.0 : nextPowerSample.AppliedForceN)
+                ? (nextPowerSample == null ? 0.0 : nextPowerSample.AppliedForceN *
+                    Math.Max(1, MotionConfig.MotorcarCount))
                 : MotionConfig.MaximumTractiveEffortN *
                     (MotionConfig.PowerNotchCount > 0
                         ? (double)effectivePowerNotch / MotionConfig.PowerNotchCount
                         : 0.0);
             double electricBrakeForceN = nextBrakeSample == null
-                ? 0.0 : nextBrakeSample.AppliedForceN;
+                ? 0.0 : nextBrakeSample.AppliedForceN *
+                    Math.Max(1, MotionConfig.MotorcarCount);
+            // Table entries of 1,000,000 N are an "unlimited" sentinel
+            // (current/adhesion limiting in the real plugin, which we do
+            // not model). Cap tractive effort at a plausible adhesion
+            // limit so departure does not launch at several m/s^2 once
+            // the per-motorcar force is multiplied by the motorcar count.
+            double maximumTractiveForceN = MotionConfig.MassKg * 0.85;
+            if (tractiveForceN > maximumTractiveForceN)
+                tractiveForceN = maximumTractiveForceN;
             double brakingForceN = electricBrakeForceN + pneumaticBrakeForceN;
             if (!BveVehicleMotionModel.TryStepWithForces(
                 MotionConfig, MotionState, tractiveForceN, brakingForceN,

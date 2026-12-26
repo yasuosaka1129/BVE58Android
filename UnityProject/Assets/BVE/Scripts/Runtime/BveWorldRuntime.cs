@@ -896,6 +896,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
             "\n" + backgroundText +
             ", mainTextureなし材質 " + nullTextureMaterialCount + "/" +
             materialCount +
+            ", fog=" + (RenderSettings.fog ? "on" : "off") +
+            " 環境光" + RenderSettings.ambientLight.r.ToString("0.00") +
             streamingText +
             (playerTrain == null ? string.Empty
                 : "\n" + AudioDiagnosticText());

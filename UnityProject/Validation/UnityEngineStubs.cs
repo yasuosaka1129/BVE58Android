@@ -468,6 +468,8 @@ namespace UnityEngine
     {
         public static Color ambientLight;
         public static UnityEngine.Rendering.AmbientMode ambientMode;
+        // Real Unity API: RenderSettings.fog (bool).
+        public static bool fog;
     }
     public class Renderer : MonoBehaviour
     {

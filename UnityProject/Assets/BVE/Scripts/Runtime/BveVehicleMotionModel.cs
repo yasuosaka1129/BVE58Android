@@ -23,6 +23,14 @@ public sealed class BveVehicleMotionConfig
     public int PowerNotchCount = 5;
     public int BrakeNotchCount = 8;
     /// <summary>
+    /// Number of motor cars in the consist. BVE performance tables give
+    /// tractive / electric-braking force per motor car, so the runtime
+    /// multiplies table forces by this count against the whole-consist
+    /// mass. Omitting the factor made acceleration collapse above
+    /// ~30 km/h on device (2026-12-27 report).
+    /// </summary>
+    public int MotorcarCount = 1;
+    /// <summary>
     /// Safety cap for the simplified fallback model (used when no BVE
     /// performance table is loaded). Without it the constant tractive
     /// effort balances drag only around 300 km/h. Tractive effort tapers

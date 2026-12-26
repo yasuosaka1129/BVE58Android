@@ -194,32 +194,51 @@ public static class BvePanel2ConfigParser
              (result.Height <= 0 || result.Height > 8192)))
             result.Diagnostics.Add("Panel2.cfg の Resolution（横幅または高さ）が不正です。");
 
-        for (int i = 0; i < result.Elements.Count; i++)
+        // Element-level problems must not discard the whole panel. Real
+        // vehicle packs disable unwanted lamps/needles by commenting out
+        // their DaytimeImage (or every key), and BVE simply does not draw
+        // that element. Demote such elements to warnings and drop them;
+        // only panel-wide problems (header, Resolution, element count)
+        // stay fatal. This alone makes 43 Hankyu vehicles (kei 5300/6300/
+        // 7300 series) show their Panel2 instead of the basic fallback.
+        for (int i = result.Elements.Count - 1; i >= 0; i--)
         {
             BvePanel2Element element = result.Elements[i];
+            string problem = null;
             if (string.IsNullOrEmpty(element.Subject))
-                result.Diagnostics.Add("Panel2.cfg の " + (i + 1) + " 番目の要素に Subject がありません。");
-            if ((element.Type == BvePanel2ElementType.PilotLamp ||
+                problem = "Subject がありません";
+            else if ((element.Type == BvePanel2ElementType.PilotLamp ||
                  element.Type == BvePanel2ElementType.Needle ||
                  element.Type == BvePanel2ElementType.DigitalNumber) &&
-                string.IsNullOrEmpty(element.DaytimeImagePath))
-                result.Diagnostics.Add(element.Type + " に DaytimeImage が指定されていません。");
-            if ((element.Type == BvePanel2ElementType.Needle ||
+                string.IsNullOrEmpty(element.DaytimeImagePath) &&
+                string.IsNullOrEmpty(element.NighttimeImagePath))
+                problem = "DaytimeImage が指定されていません";
+            else if ((element.Type == BvePanel2ElementType.Needle ||
                  element.Type == BvePanel2ElementType.DigitalGauge) &&
                 element.Maximum <= element.Minimum)
-                result.Diagnostics.Add("計器の Maximum は Minimum より大きくする必要があります。");
-            if (element.Type == BvePanel2ElementType.DigitalGauge && Math.Abs(element.Radius) <= 0)
-                result.Diagnostics.Add("DigitalGauge の Radius は 0 以外の値が必要です。");
-            if ((element.Type == BvePanel2ElementType.Needle ||
+                problem = "Maximum が Minimum 以下です";
+            else if (element.Type == BvePanel2ElementType.DigitalGauge &&
+                Math.Abs(element.Radius) <= 0)
+                problem = "Radius が 0 です";
+            else if ((element.Type == BvePanel2ElementType.Needle ||
                  element.Type == BvePanel2ElementType.DigitalGauge) &&
                 Math.Abs(element.LastAngle - element.InitialAngle) > 360.0)
-                result.Diagnostics.Add("計器の InitialAngle と LastAngle の差は 360 度以内にしてください。");
-            if (element.Type == BvePanel2ElementType.DigitalNumber && element.Interval <= 0)
-                result.Diagnostics.Add("DigitalNumber の Interval は正の値が必要です。");
-            if (element.HasNaturalFrequency && element.NaturalFrequency < 0)
-                result.Diagnostics.Add("NaturalFreq は 0 以上である必要があります。");
-            if (element.HasDampingRatio && element.DampingRatio < 0)
-                result.Diagnostics.Add("DampingRatio は 0 以上である必要があります。");
+                problem = "InitialAngle と LastAngle の差が 360 度を超えています";
+            else if (element.Type == BvePanel2ElementType.DigitalNumber &&
+                element.Interval <= 0)
+                problem = "Interval が正の値ではありません";
+            else if (element.HasNaturalFrequency && element.NaturalFrequency < 0)
+                problem = "NaturalFreq が負です";
+            else if (element.HasDampingRatio && element.DampingRatio < 0)
+                problem = "DampingRatio が負です";
+            if (problem != null)
+            {
+                result.Warnings.Add("要素を無効化しました: " + element.Type +
+                    (string.IsNullOrEmpty(element.Subject)
+                        ? string.Empty : " Subject=" + element.Subject) +
+                    "（" + problem + "）");
+                result.Elements.RemoveAt(i);
+            }
         }
 
         result.IsValid = headerSeen && result.Diagnostics.Count == 0;

@@ -339,6 +339,24 @@ internal static class Program
             { return item.IndexOf("Resolution", StringComparison.OrdinalIgnoreCase) >= 0; }),
             "Panel2 compatibility resolution with a zero height was accepted");
 
+        // Real kei-series panels disable unwanted lamps/needles by
+        // commenting out DaytimeImage (or every key). That must drop
+        // only the element, never the whole panel (43 Hankyu vehicles
+        // fell back to the basic display because of this).
+        BvePanel2ConfigDocument disabledElements = BvePanel2ConfigParser.Parse(
+            "Train/Panel/Panel.txt",
+            config +
+            "[PilotLamp]\nSubject = ats73\nLocation = 10, 10\n" +
+            ";DaytimeImage = lamp.png\n" +
+            "[PilotLamp]\n;Subject = am\n;DaytimeImage = lamp.png\n" +
+            "[Needle]\nSubject = am\nLocation = 20, 20\n" +
+            "Minimum = 1000\nMaximum = 0\n");
+        Assert(disabledElements.IsValid &&
+            disabledElements.Elements.Count == 3 &&
+            disabledElements.Warnings.Count == 3,
+            "commented-out Panel2 elements invalidated the whole panel: " +
+            string.Join(" | ", disabledElements.Diagnostics.ToArray()));
+
         string configWithoutNeedleOrigin = config.Replace(
             "Origin = 12, 48\n", string.Empty);
         BvePanel2ConfigDocument defaultOrigin = BvePanel2ConfigParser.Parse(
@@ -6484,7 +6502,7 @@ internal static class Program
 
         runtime.SetMorning();
         Assert(Math.Abs(runtime.TimeOfDayHours - 7.5f) < 1e-6 &&
-            light.intensity > 0.3f && light.shadowStrength > 0.5f &&
+            light.intensity > 0.25f && light.shadowStrength > 0.5f &&
             light.enabled,
             "morning preset did not apply warm daylight and shadows");
 
@@ -11777,6 +11795,9 @@ internal static class Program
         Assert(parsed.TryCreateMotionConfig(out config, out diagnostic) &&
             Math.Abs(config.MassKg - 230000.0) < 1e-6 &&
             config.PowerNotchCount == 6 && config.BrakeNotchCount == 7 &&
+            // Performance-table force is per motor car; the count must
+            // reach the motion config or acceleration collapses.
+            config.MotorcarCount == 4 &&
             diagnostic.Contains("仮設定"),
             "motion config adapter did not use parsed mass and notches");
 
