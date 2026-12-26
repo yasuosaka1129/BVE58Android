@@ -13763,6 +13763,67 @@ internal static class Program
     // scale clearances and synthesised-audio amplitudes.
     private static void TestTokaidoRouteAndAudio()
     {
+        // v1.3 Blender-model vehicles: 223/225 replaced by the user's
+        // models, 521 AK04/G30 added as test-run kinds
+        Assert(TokaidoWorld.VehicleCount == 24, "24 vehicle kinds");
+        Assert(TokaidoWorld.VehicleNames.Length == 24, "24 vehicle names");
+        Assert(TokaidoTrainModel.AssetIdForKind(4) == "223", "223 model");
+        Assert(TokaidoTrainModel.AssetIdForKind(0) == "225", "225 model");
+        Assert(TokaidoTrainModel.AssetIdForKind(22) == "521ak", "521 AK04");
+        Assert(TokaidoTrainModel.AssetIdForKind(23) == "521g30", "521 G30");
+        Assert(TokaidoTrainModel.SetSizeForKind(4) == 4, "223 set of 4");
+        Assert(TokaidoTrainModel.SetSizeForKind(22) == 2, "521 set of 2");
+        Assert(TokaidoTrainModel.AssetIdForKind(1) == null,
+            "321 stays procedural");
+        // parse each shipped model asset end to end (Base64 -> gzip ->
+        // quantised groups) and build detailed + LOD cars from it
+        string assetDir = null;
+        foreach (string start in new[]
+            { Directory.GetCurrentDirectory(), AppDomain.CurrentDomain.BaseDirectory })
+        {
+            string dir = start;
+            for (int i = 0; i < 8 && dir != null; i++)
+            {
+                string candidate = Path.Combine(dir,
+                    "Assets/Tokaido/Resources/TrainModels");
+                if (File.Exists(Path.Combine(candidate, "223.txt")))
+                { assetDir = candidate; break; }
+                candidate = Path.Combine(dir,
+                    "UnityProject/Assets/Tokaido/Resources/TrainModels");
+                if (File.Exists(Path.Combine(candidate, "223.txt")))
+                { assetDir = candidate; break; }
+                dir = Directory.GetParent(dir) == null
+                    ? null : Directory.GetParent(dir).FullName;
+            }
+            if (assetDir != null) break;
+        }
+        Assert(assetDir != null, "train model asset dir found");
+        int[] modelKinds = { 4, 0, 22, 23 };
+        foreach (int kind in modelKinds)
+        {
+            string id = TokaidoTrainModel.AssetIdForKind(kind);
+            string text = File.ReadAllText(
+                Path.Combine(assetDir, id + ".txt"));
+            Assert(text.Length > 100000, id + " asset size " + text.Length);
+            UnityEngine.Resources.SetForValidation("TrainModels/" + id,
+                new UnityEngine.TextAsset(text));
+            var parent = new UnityEngine.GameObject("test").transform;
+            UnityEngine.Transform detailed = TokaidoTrainModel.BuildCar(
+                parent, kind, 0, true, true);
+            Assert(detailed != null, id + " detailed car builds");
+            UnityEngine.Transform lod = TokaidoTrainModel.BuildCar(
+                parent, kind, 1, false, false);
+            Assert(lod != null, id + " LOD car builds");
+            UnityEngine.Vector3 eye =
+                TokaidoTrainModel.CabEyeForKind(kind);
+            Assert(eye.y > 1.8f && eye.y < 3.6f,
+                id + " cab eye height " + eye.y);
+            Assert(Math.Abs(eye.z) < 10.5f, id + " cab eye in car");
+            Console.WriteLine("Tokaido model " + id + ": asset " +
+                text.Length + " chars, cab eye (" +
+                eye.x.ToString("0.00") + "," + eye.y.ToString("0.00") +
+                "," + eye.z.ToString("0.00") + ")");
+        }
         Assert(TokaidoRoute.Stations.Length == 33, "33 stations");
         for (int i = 1; i < TokaidoRoute.Stations.Length; i++)
             Assert(TokaidoRoute.Stations[i].Km >

@@ -1022,7 +1022,12 @@ public sealed class TokaidoGame : MonoBehaviour
         soundTestTimer = -1f;
 
         playerKind = vehicleIndex;
+        int setSize = TokaidoTrainModel.SetSizeForKind(playerKind);
         int carCount = TokaidoWorld.IsFreightKind(playerKind) ? 9
+            : setSize > 0
+                ? (service == Service.DepotIn ||
+                   service == Service.DepotOut ? 4
+                   : (setSize == 2 ? 6 : 8))
             : service == Service.Local ? 7
             : service == Service.DepotIn || service == Service.DepotOut ? 6
             : 8;
@@ -1086,7 +1091,8 @@ public sealed class TokaidoGame : MonoBehaviour
         if (playerCars != null)
             for (int i = 0; i < playerCars.Count; i++)
                 Destroy(playerCars[i].gameObject);
-        playerCars = TokaidoWorld.BuildTrain(worldRoot, playerKind, carCount);
+        playerCars = TokaidoWorld.BuildTrain(worldRoot, playerKind,
+            carCount, true);
         if (interiorRoot != null) Destroy(interiorRoot.gameObject);
         interiorDoors.Clear();
         interiorDoorBaseZ.Clear();
@@ -1193,7 +1199,8 @@ public sealed class TokaidoGame : MonoBehaviour
         if (playerCars == null) return;
         TokaidoWorld.PlaceCars(playerCars, frontS, PlayerPosAt,
             PlayerRollAt, direction, Math.Abs(speedKmh));
-        bool cab = phase == Phase.Driving && viewIndex == 0;
+        bool model = TokaidoTrainModel.IsModelKind(playerKind);
+        bool cab = phase == Phase.Driving && viewIndex == 0 && !model;
         if (playerCars.Count > 0 &&
             playerCars[0].gameObject.activeSelf == cab)
             playerCars[0].gameObject.SetActive(!cab);
@@ -1637,7 +1644,8 @@ public sealed class TokaidoGame : MonoBehaviour
         if (interiorRoot == null || playerCars == null ||
             playerCars.Count < 2)
             return;
-        bool show = phase == Phase.Driving && viewIndex == 1;
+        bool model = TokaidoTrainModel.IsModelKind(playerKind);
+        bool show = phase == Phase.Driving && viewIndex == 1 && !model;
         if (interiorRoot.gameObject.activeSelf != show)
             interiorRoot.gameObject.SetActive(show);
         if (playerCars[1].gameObject.activeSelf == show)
@@ -1648,6 +1656,17 @@ public sealed class TokaidoGame : MonoBehaviour
         interiorRoot.localRotation = TrackOrientation(centreS);
         float goal = doorsOpen ? 1f : 0f;
         doorAnim += TokaidoRoute.Clamp(goal - doorAnim, -dt * 1.6f, dt * 1.6f);
+        // Blender-model mechanisms: door leaves slide on every car,
+        // pantograph stays raised, cab levers/needles follow controls
+        for (int i = 0; i < playerCars.Count; i++)
+        {
+            var anim = playerCars[i].gameObject.GetComponent<TokaidoTrainCarAnim>();
+            if (anim == null) continue;
+            anim.SetDoors(doorAnim);
+            if (i == 0)
+                anim.SetCab(powerNotch, brakeNotch,
+                    direction > 0 ? 1f : -1f, speedKmh);
+        }
         for (int i = 0; i < interiorDoors.Count; i++)
         {
             Vector3 lp = interiorDoors[i].localPosition;
@@ -1696,7 +1715,36 @@ public sealed class TokaidoGame : MonoBehaviour
         float shakeY = (float)Math.Sin(Time.time * 23f) * shake;
         Vector3 pos;
         Vector3 look;
-        if (viewIndex == 0)
+        if (viewIndex == 0 &&
+            TokaidoTrainModel.IsModelKind(playerKind))
+        {
+            // cab: eye from the Blender cab camera of the model itself
+            cam.fieldOfView = 62f;
+            Vector3 eye = TokaidoTrainModel.CabEyeForKind(playerKind);
+            float centreS = frontS - direction *
+                (TokaidoWorld.CarLength * 0.5f);
+            Quaternion rot = TrackOrientation(centreS);
+            pos = PlayerPosAt(centreS) + rot * eye;
+            pos.y += shakeY;
+            look = pos + rot * new Vector3(0f, -0.35f, 30f);
+            LookCam(pos, look, centreS);
+        }
+        else if (viewIndex == 1 &&
+            TokaidoTrainModel.IsModelKind(playerKind))
+        {
+            // passenger: eye from the Blender saloon camera, second car
+            cam.fieldOfView = 64f;
+            Vector3 eye =
+                TokaidoTrainModel.PassengerEyeForKind(playerKind);
+            float centreS = frontS - direction *
+                (TokaidoWorld.CarLength * 1.5f);
+            Quaternion rot = TrackOrientation(centreS);
+            pos = PlayerPosAt(centreS) + rot * eye;
+            pos.y += shakeY * 0.6f;
+            look = pos + rot * new Vector3(-eye.x * 0.45f, -0.3f, 24f);
+            LookCam(pos, look, centreS);
+        }
+        else if (viewIndex == 0)
         {
             // cab: driver eye behind the desk, clear of the pillars
             cam.fieldOfView = 60f;

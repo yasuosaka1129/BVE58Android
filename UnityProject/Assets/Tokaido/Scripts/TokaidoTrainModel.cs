@@ -1,0 +1,483 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using UnityEngine;
+
+// Loader for the user's Blender train models (223 / 225 / 521 AK04 /
+// 521 G30), converted offline: decimated, material colours baked to
+// vertex colours, textures packed into one atlas per formation, then
+// quantised + gzipped + Base64 into a TextAsset under Resources so the
+// snapshot push stays inside its UTF-8 / 16 MiB limit. The Blender
+// "switch" empty mechanisms are reproduced from the driver expressions:
+// doors slide, wheelsets rotate with distance, the pantograph linkage
+// and cab levers / needles interpolate between poses evaluated from
+// the original driver formulas at their parameter extremes.
+public static class TokaidoTrainModel
+{
+    // vehicle kind -> asset id (null = procedural model)
+    public static string AssetIdForKind(int kind)
+    {
+        switch (kind)
+        {
+            case 0: return "225";
+            case 4: return "223";
+            case 22: return "521ak";
+            case 23: return "521g30";
+            default: return null;
+        }
+    }
+
+    public static bool IsModelKind(int kind)
+    {
+        return AssetIdForKind(kind) != null;
+    }
+
+    public static int SetSizeForKind(int kind)
+    {
+        if (kind == 22 || kind == 23) return 2;
+        if (kind == 0 || kind == 4) return 4;
+        return 0;
+    }
+
+    private sealed class Group
+    {
+        public string Name;
+        public string Cat;
+        public bool Glass;
+        public int Anim; // 0 none 1 door 2 bogie 3 wheel 4 pose
+        public Vector3 Pivot;
+        public float Slide;
+        public string Param;
+        public float ParamMin, ParamMax;
+        public Vector3 PoseAPos, PoseBPos;
+        public Quaternion PoseAQuat, PoseBQuat;
+        public Mesh Mesh;
+    }
+
+    private sealed class CarModel
+    {
+        public string Name;
+        public Vector3 Eye;
+        public Vector3 Passenger;
+        public readonly List<Group> Groups = new List<Group>();
+    }
+
+    private sealed class Formation
+    {
+        public Texture2D Atlas;
+        public Material Paint, Matte, Glass;
+        public readonly List<CarModel> Cars = new List<CarModel>();
+    }
+
+    private static readonly Dictionary<string, Formation> Cache =
+        new Dictionary<string, Formation>();
+
+    public static Vector3 CabEyeForKind(int kind)
+    {
+        Formation f = Load(AssetIdForKind(kind));
+        return f != null && f.Cars.Count > 0
+            ? f.Cars[0].Eye : new Vector3(-0.55f, 2.8f, 8.4f);
+    }
+
+    public static Vector3 PassengerEyeForKind(int kind)
+    {
+        Formation f = Load(AssetIdForKind(kind));
+        if (f == null || f.Cars.Count == 0)
+            return new Vector3(0.55f, 2.35f, 2f);
+        CarModel car = f.Cars[Math.Min(1, f.Cars.Count - 1)];
+        return car.Passenger;
+    }
+
+    private static Formation Load(string id)
+    {
+        if (id == null) return null;
+        Formation cached;
+        if (Cache.TryGetValue(id, out cached)) return cached;
+        TextAsset asset = Resources.Load<TextAsset>("TrainModels/" + id);
+        if (asset == null)
+        {
+            Debug.LogError("Tokaido train model asset missing: " + id);
+            Cache[id] = null;
+            return null;
+        }
+        try
+        {
+            byte[] gz = Convert.FromBase64String(asset.text);
+            byte[] raw;
+            using (var ms = new MemoryStream(gz))
+            using (var zip = new GZipStream(ms, CompressionMode.Decompress))
+            using (var outMs = new MemoryStream())
+            {
+                zip.CopyTo(outMs);
+                raw = outMs.ToArray();
+            }
+            Formation f = Parse(raw);
+            Cache[id] = f;
+            return f;
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("Tokaido train model load failed " + id +
+                ": " + e.Message);
+            Cache[id] = null;
+            return null;
+        }
+    }
+
+    private sealed class Reader
+    {
+        private readonly byte[] data;
+        private int pos;
+        public Reader(byte[] data) { this.data = data; }
+        public string Str()
+        {
+            int len = U16();
+            string s = Encoding.UTF8.GetString(data, pos, len);
+            pos += len;
+            return s;
+        }
+        public byte U8() { return data[pos++]; }
+        public ushort U16()
+        {
+            ushort v = (ushort)(data[pos] | (data[pos + 1] << 8));
+            pos += 2;
+            return v;
+        }
+        public short I16() { return (short)U16(); }
+        public sbyte I8() { return (sbyte)data[pos++]; }
+        public uint U32()
+        {
+            uint v = (uint)(data[pos] | (data[pos + 1] << 8) |
+                (data[pos + 2] << 16) | (data[pos + 3] << 24));
+            pos += 4;
+            return v;
+        }
+        public float F32()
+        {
+            float v = BitConverter.ToSingle(data, pos);
+            pos += 4;
+            return v;
+        }
+        public Vector3 Vec3() { return new Vector3(F32(), F32(), F32()); }
+        public byte[] Bytes(int count)
+        {
+            var b = new byte[count];
+            Array.Copy(data, pos, b, 0, count);
+            pos += count;
+            return b;
+        }
+    }
+
+    private static Formation Parse(byte[] raw)
+    {
+        var r = new Reader(raw);
+        string magic = r.Str();
+        if (magic != "TOKAIDO-TRAIN-1")
+            throw new InvalidDataException("bad magic " + magic);
+        r.Str(); // formation id
+        int atlasLen = (int)r.U32();
+        byte[] atlasBytes = r.Bytes(atlasLen);
+        var formation = new Formation();
+        formation.Atlas = new Texture2D(2, 2, TextureFormat.RGBA32, true);
+        ImageConversion.LoadImage(formation.Atlas, atlasBytes, false);
+        formation.Atlas.wrapMode = TextureWrapMode.Clamp;
+        formation.Atlas.anisoLevel = 4;
+        formation.Paint = MakeMaterial("Tokaido/TrainModel", formation.Atlas,
+            0.55f, new Color(0.5f, 0.54f, 0.6f));
+        formation.Matte = MakeMaterial("Tokaido/TrainModel", formation.Atlas,
+            0.28f, new Color(0.3f, 0.32f, 0.36f));
+        formation.Glass = MakeMaterial("Tokaido/TrainGlass", formation.Atlas,
+            0.9f, new Color(0.7f, 0.78f, 0.85f));
+        int carCount = (int)r.U32();
+        for (int ci = 0; ci < carCount; ci++)
+        {
+            var car = new CarModel();
+            car.Name = r.Str();
+            car.Eye = r.Vec3();
+            car.Passenger = r.Vec3();
+            int groupCount = (int)r.U32();
+            for (int gi = 0; gi < groupCount; gi++)
+            {
+                var g = new Group();
+                g.Name = r.Str();
+                g.Cat = r.Str();
+                g.Glass = r.U8() != 0;
+                g.Anim = r.U8();
+                g.Pivot = r.Vec3();
+                g.Slide = r.F32();
+                g.Param = r.Str();
+                g.ParamMin = r.F32();
+                g.ParamMax = r.F32();
+                g.PoseAPos = r.Vec3();
+                g.PoseAQuat = new Quaternion(r.F32(), r.F32(), r.F32(),
+                    r.F32());
+                g.PoseBPos = r.Vec3();
+                g.PoseBQuat = new Quaternion(r.F32(), r.F32(), r.F32(),
+                    r.F32());
+                int nv = (int)r.U32();
+                int ni = (int)r.U32();
+                Vector3 mn = r.Vec3();
+                Vector3 mx = r.Vec3();
+                var verts = new Vector3[nv];
+                var normals = new Vector3[nv];
+                var uvs = new Vector2[nv];
+                var colors = new Color32[nv];
+                for (int i = 0; i < nv; i++)
+                {
+                    float qx = (r.I16() + 32768) / 65535f;
+                    float qy = (r.I16() + 32768) / 65535f;
+                    float qz = (r.I16() + 32768) / 65535f;
+                    verts[i] = new Vector3(
+                        mn.x + qx * (mx.x - mn.x),
+                        mn.y + qy * (mx.y - mn.y),
+                        mn.z + qz * (mx.z - mn.z));
+                    float ox = r.I8() / 127f;
+                    float oy = r.I8() / 127f;
+                    normals[i] = OctDecode(ox, oy);
+                    uvs[i] = new Vector2(r.U16() / 65535f,
+                        r.U16() / 65535f);
+                    colors[i] = new Color32(r.U8(), r.U8(), r.U8(), r.U8());
+                }
+                var tris = new int[ni * 3];
+                for (int i = 0; i < ni; i++)
+                {
+                    tris[i * 3] = r.U16();
+                    tris[i * 3 + 1] = r.U16();
+                    tris[i * 3 + 2] = r.U16();
+                }
+                var mesh = new Mesh();
+                mesh.name = car.Name + "/" + g.Name;
+                if (nv > 65535)
+                    mesh.indexFormat =
+                        UnityEngine.Rendering.IndexFormat.UInt32;
+                mesh.vertices = verts;
+                mesh.normals = normals;
+                mesh.uv = uvs;
+                mesh.colors32 = colors;
+                mesh.triangles = tris;
+                mesh.RecalculateBounds();
+                g.Mesh = mesh;
+                car.Groups.Add(g);
+            }
+            formation.Cars.Add(car);
+        }
+        return formation;
+    }
+
+    private static Vector3 OctDecode(float ox, float oy)
+    {
+        float z = 1f - Math.Abs(ox) - Math.Abs(oy);
+        float x = ox, y = oy;
+        if (z < 0f)
+        {
+            x = (1f - Math.Abs(oy)) * (ox >= 0f ? 1f : -1f);
+            y = (1f - Math.Abs(ox)) * (oy >= 0f ? 1f : -1f);
+        }
+        var v = new Vector3(x, y, z);
+        return v.sqrMagnitude > 0.0001f ? v.normalized : Vector3.up;
+    }
+
+    private static Material MakeMaterial(string shaderName, Texture2D atlas,
+        float gloss, Color spec)
+    {
+        Shader shader = Shader.Find(shaderName);
+        if (shader == null) shader = Shader.Find("Standard");
+        var m = new Material(shader);
+        m.mainTexture = atlas;
+        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", gloss);
+        if (m.HasProperty("_SpecColor")) m.SetColor("_SpecColor", spec);
+        return m;
+    }
+
+    // Build one car. detailed=false uses the merged exterior LOD group
+    // (opposing / parked trains); detailed=true builds every group with
+    // its mechanism pivots (player train).
+    public static Transform BuildCar(Transform parent, int kind,
+        int carIndexInSet, bool detailed, bool showInterior)
+    {
+        Formation f = Load(AssetIdForKind(kind));
+        if (f == null || f.Cars.Count == 0) return null;
+        CarModel car = f.Cars[carIndexInSet % f.Cars.Count];
+        var root = new GameObject(car.Name);
+        root.transform.SetParent(parent, false);
+        var anim = root.AddComponent<TokaidoTrainCarAnim>();
+        var bogiePivots = new List<Transform>();
+        foreach (Group g in car.Groups)
+        {
+            bool isLod = g.Cat == "lod";
+            if (detailed == isLod) continue;
+            if (!detailed && g.Cat != "lod") continue;
+            bool interior = g.Cat == "interior" || g.Cat == "cab" ||
+                g.Cat == "lever";
+            var go = new GameObject(g.Name);
+            go.transform.SetParent(root.transform, false);
+            var filter = go.AddComponent<MeshFilter>();
+            filter.sharedMesh = g.Mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = g.Glass ? f.Glass
+                : (g.Cat == "body" || g.Cat == "door" ||
+                   g.Cat == "pantograph" || g.Cat == "lod")
+                    ? f.Paint : f.Matte;
+            renderer.shadowCastingMode = interior
+                ? UnityEngine.Rendering.ShadowCastingMode.Off
+                : UnityEngine.Rendering.ShadowCastingMode.On;
+            renderer.receiveShadows = !g.Glass;
+            if (interior && !showInterior)
+                renderer.enabled = false;
+            if (!detailed) continue;
+            switch (g.Anim)
+            {
+                case 1: // door leaf group slides along local Z
+                    anim.AddDoor(go.transform, g.Slide);
+                    break;
+                case 2: // bogie pivot (yaw on curves)
+                    go.transform.localPosition = g.Pivot;
+                    anim.AddBogie(go.transform, g.Pivot.z);
+                    bogiePivots.Add(go.transform);
+                    break;
+                case 3: // wheelset (parented under nearest bogie later)
+                    go.transform.localPosition = g.Pivot;
+                    anim.AddWheel(go.transform, g.ParamMin);
+                    break;
+                case 4: // pose-lerped part (pantograph linkage, levers)
+                    anim.AddPose(go.transform, g.Param, g.ParamMin,
+                        g.ParamMax, g.PoseAPos, g.PoseAQuat,
+                        g.PoseBPos, g.PoseBQuat);
+                    break;
+            }
+        }
+        anim.FinishSetup();
+        return root.transform;
+    }
+}
+
+// Per-car mechanism animation for Blender-model trains. Values mirror
+// the Blender switch properties: ドア右/左 (0..1), パンタ (0..1),
+// マスコン, ブレーキ, レバーサー, 速度, 走行距離 (wheel rotation).
+public sealed class TokaidoTrainCarAnim : MonoBehaviour
+{
+    private sealed class DoorPart
+    {
+        public Transform T;
+        public float Slide;
+    }
+    private sealed class BogiePart
+    {
+        public Transform T;
+        public float Z;
+    }
+    private sealed class WheelPart
+    {
+        public Transform T;
+        public float Radius;
+        public Vector3 BasePos;
+    }
+    private sealed class PosePart
+    {
+        public Transform T;
+        public string Param;
+        public float Min, Max;
+        public Vector3 PosA, PosB;
+        public Quaternion QuatA, QuatB;
+    }
+
+    private readonly List<DoorPart> doors = new List<DoorPart>();
+    private readonly List<BogiePart> bogies = new List<BogiePart>();
+    private readonly List<WheelPart> wheels = new List<WheelPart>();
+    private readonly List<PosePart> poses = new List<PosePart>();
+
+    public void AddDoor(Transform t, float slide)
+    {
+        doors.Add(new DoorPart { T = t, Slide = slide });
+    }
+
+    public void AddBogie(Transform t, float z)
+    {
+        bogies.Add(new BogiePart { T = t, Z = z });
+    }
+
+    public void AddWheel(Transform t, float radius)
+    {
+        wheels.Add(new WheelPart
+        {
+            T = t,
+            Radius = radius > 0.1f ? radius : 0.43f,
+            BasePos = t.localPosition
+        });
+    }
+
+    public void AddPose(Transform t, string param, float min, float max,
+        Vector3 posA, Quaternion quatA, Vector3 posB, Quaternion quatB)
+    {
+        poses.Add(new PosePart
+        {
+            T = t, Param = param, Min = min, Max = max,
+            PosA = posA, QuatA = quatA, PosB = posB, QuatB = quatB
+        });
+    }
+
+    public void FinishSetup()
+    {
+        SetDoors(0f);
+        SetPantograph(1f);
+        SetCab(0f, 8f, 1f, 0f);
+    }
+
+    public void SetDoors(float amount)
+    {
+        for (int i = 0; i < doors.Count; i++)
+        {
+            Vector3 p = doors[i].T.localPosition;
+            p.z = doors[i].Slide * amount;
+            doors[i].T.localPosition = p;
+        }
+    }
+
+    public void SetPantograph(float amount)
+    {
+        ApplyPose("パンタ", amount);
+    }
+
+    public void SetCab(float power, float brake, float reverser,
+        float speedKmh)
+    {
+        ApplyPose("マスコン", power);
+        ApplyPose("ブレーキ", brake);
+        ApplyPose("レバーサー", reverser);
+        ApplyPose("速度", Math.Abs(speedKmh));
+    }
+
+    private void ApplyPose(string param, float value)
+    {
+        for (int i = 0; i < poses.Count; i++)
+        {
+            PosePart p = poses[i];
+            if (p.Param != param) continue;
+            float t = p.Max > p.Min
+                ? Mathf.Clamp01((value - p.Min) / (p.Max - p.Min)) : 0f;
+            p.T.localPosition = Vector3.Lerp(p.PosA, p.PosB, t);
+            p.T.localRotation = Quaternion.Slerp(p.QuatA, p.QuatB, t);
+        }
+    }
+
+    // Bogie yaw from curve curvature and wheelset rotation from the
+    // car's route distance (the Blender 走行距離 driver: angle =
+    // distance / tread radius).
+    public void UpdateTrack(float centreS, float curvature, int direction)
+    {
+        for (int i = 0; i < bogies.Count; i++)
+        {
+            float yaw = -Mathf.Atan(curvature * bogies[i].Z) *
+                Mathf.Rad2Deg * direction;
+            bogies[i].T.localRotation = Quaternion.Euler(0f, yaw, 0f);
+        }
+        for (int i = 0; i < wheels.Count; i++)
+        {
+            float angle = centreS / wheels[i].Radius * Mathf.Rad2Deg;
+            wheels[i].T.localRotation =
+                Quaternion.Euler(angle * direction, 0f, 0f);
+        }
+    }
+}

@@ -1267,11 +1267,13 @@ public sealed class TokaidoWorld : MonoBehaviour
         }
         // parked trains on storage tracks 2/4/6 (arrival track clear)
         int[] kinds = { 0, 4, 5 };
+        int[] counts = { 8, 8, 6 };
         for (int i = 0; i < 3; i++)
         {
             float lat = TokaidoRoute.YardLateral -
                 (2 + i * 2) * TokaidoRoute.YardTrackSpacing;
-            List<Transform> cars = BuildTrain(transform, kinds[i], 6);
+            List<Transform> cars = BuildTrain(transform, kinds[i],
+                counts[i]);
             PlaceCarsFixedY(cars, yardS + 150f - i * 60f,
                 delegate(float s) { return lat; }, 1, 1.1f);
         }
@@ -1384,9 +1386,11 @@ public sealed class TokaidoWorld : MonoBehaviour
         "EF66形100番台＋コキ", "EF510形＋コキ", "HD300形（入換）",
         "DD200形（入換・甲種輸送）", "283系（くろしお）",
         "キハ189系（はまかぜ）", "285系（サンライズ）",
-        "M250系（スーパーレールカーゴ）", "HC85系（ひだ）"
+        "M250系（スーパーレールカーゴ）", "HC85系（ひだ）",
+        "521系 AK04（あいの風とやま鉄道色・試運転）",
+        "521系 G30（北陸本線色・試運転）"
     };
-    public const int VehicleCount = 22;
+    public const int VehicleCount = 24;
 
     public static bool IsFreightKind(int kind)
     {
@@ -1488,9 +1492,30 @@ public sealed class TokaidoWorld : MonoBehaviour
     public static List<Transform> BuildTrain(Transform parent, int kind,
         int carCount)
     {
+        return BuildTrain(parent, kind, carCount, false);
+    }
+
+    // detailed=true builds the full Blender-model groups with door /
+    // bogie / wheel / pantograph mechanisms (player train); false uses
+    // the merged exterior LOD (opposing and parked trains). Kinds
+    // without a Blender model keep the procedural body either way.
+    public static List<Transform> BuildTrain(Transform parent, int kind,
+        int carCount, bool detailed)
+    {
         var cars = new List<Transform>();
+        int setSize = TokaidoTrainModel.SetSizeForKind(kind);
         for (int i = 0; i < carCount; i++)
         {
+            if (setSize > 0)
+            {
+                Transform modelCar = TokaidoTrainModel.BuildCar(parent,
+                    kind, i % setSize, detailed, i < 2);
+                if (modelCar != null)
+                {
+                    cars.Add(modelCar);
+                    continue;
+                }
+            }
             var carRoot = new GameObject("Car" + i);
             carRoot.transform.SetParent(parent, false);
             var matte = new TokaidoMeshBuilder();
@@ -2220,6 +2245,10 @@ public sealed class TokaidoWorld : MonoBehaviour
                 (float)Math.Sin(carCentre * 0.9f + i * 1.7f);
             cars[i].localPosition = centre + new Vector3(0f, vib, 0f);
             cars[i].localRotation = rot;
+            var anim = cars[i].gameObject.GetComponent<TokaidoTrainCarAnim>();
+            if (anim != null)
+                anim.UpdateTrack(carCentre,
+                    TokaidoRoute.CurvatureAt(carCentre), direction);
         }
     }
 
@@ -2266,13 +2295,15 @@ public sealed class TokaidoWorld : MonoBehaviour
     // ------------------------------------------------------------------
     private void SpawnOtherTrains()
     {
-        int[] upInner = { 3, 5, 6, 3, 4, 5 };
+        int[] upInner = { 3, 5, 22, 3, 4, 23 };
         int[] upOuter = { 0, 1, 8, 2, 9, 0 };
         for (int i = 0; i < 6; i++)
         {
             otherTrains.Add(new OtherTrain
             {
-                Cars = BuildTrain(transform, upInner[i], 7),
+                Cars = BuildTrain(transform, upInner[i],
+                    upInner[i] == 22 || upInner[i] == 23 ? 6
+                    : (upInner[i] == 4 ? 8 : 7)),
                 S = 4000f + i * 11500f,
                 SpeedKmh = 95f,
                 Lateral = TokaidoRoute.UpInner,

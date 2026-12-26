@@ -63,6 +63,12 @@ namespace UnityEngine
         protected Coroutine StartCoroutine(IEnumerator routine) { return new Coroutine(); }
     }
 
+    public class TextAsset : Object
+    {
+        public string text { get; private set; }
+        public TextAsset(string text) { this.text = text; }
+    }
+
     public static class Resources
     {
         private static readonly Dictionary<string, Object> ValidationResources =
@@ -657,6 +663,7 @@ namespace UnityEngine
         public string name;
         public TextureWrapMode wrapMode;
         public FilterMode filterMode;
+        public int anisoLevel;
     }
 
     public sealed class Texture2D : Texture
@@ -802,6 +809,12 @@ namespace UnityEngine
         public static Vector3 operator -(Vector3 a, Vector3 b) { return new Vector3(a.x - b.x, a.y - b.y, a.z - b.z); }
         public static Vector3 up { get { return new Vector3(0f, 1f, 0f); } }
         public static Vector3 forward { get { return new Vector3(0f, 0f, 1f); } }
+        public static Vector3 Lerp(Vector3 a, Vector3 b, float t)
+        {
+            t = Math.Max(0f, Math.Min(1f, t));
+            return new Vector3(a.x + (b.x - a.x) * t,
+                a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
+        }
         public float sqrMagnitude { get { return x * x + y * y + z * z; } }
         public float magnitude { get { return (float)Math.Sqrt(sqrMagnitude); } }
         public Vector3 normalized
@@ -861,6 +874,10 @@ namespace UnityEngine
         {
             get { return new Quaternion(0f, 0f, 0f, 1f); }
         }
+        public static Quaternion Slerp(Quaternion a, Quaternion b, float t)
+        {
+            return t < 0.5f ? a : b;
+        }
         public static Quaternion Euler(float x, float y, float z)
         {
             return identity;
@@ -911,6 +928,34 @@ namespace UnityEngine
         {
             get { return Colors.ToArray(); }
             set { Colors = value == null ? new List<Color>() : new List<Color>(value); }
+        }
+        public Vector3[] normals
+        {
+            get { return Normals.ToArray(); }
+            set { Normals = value == null ? new List<Vector3>() : new List<Vector3>(value); }
+        }
+        public Color32[] colors32
+        {
+            get { return new Color32[Colors.Count]; }
+            set
+            {
+                Colors = new List<Color>();
+                if (value != null)
+                    foreach (Color32 c in value)
+                        Colors.Add(new Color(c.r / 255f, c.g / 255f,
+                            c.b / 255f, c.a / 255f));
+            }
+        }
+        public int[] triangles
+        {
+            get { return SubmeshTriangles.Count > 0 ? SubmeshTriangles[0].ToArray() : new int[0]; }
+            set
+            {
+                while (SubmeshTriangles.Count <= 0)
+                    SubmeshTriangles.Add(new List<int>());
+                SubmeshTriangles[0] = value == null
+                    ? new List<int>() : new List<int>(value);
+            }
         }
         public void SetVertices(List<Vector3> values) { Vertices = new List<Vector3>(values); }
         public void SetUVs(int channel, List<Vector2> values) { Uvs = new List<Vector2>(values); }
@@ -981,6 +1026,8 @@ namespace UnityEngine
         public static float Min(float a, float b) { return Math.Min(a, b); }
         public static int Max(int a, int b) { return Math.Max(a, b); }
         public static int RoundToInt(float value) { return (int)Math.Round(value); }
+        public const float Rad2Deg = 57.29578f;
+        public static float Atan(float f) { return (float)Math.Atan(f); }
         public static float Clamp01(float value) { return Math.Max(0f, Math.Min(1f, value)); }
         public static float Clamp(float value, float min, float max)
         {
