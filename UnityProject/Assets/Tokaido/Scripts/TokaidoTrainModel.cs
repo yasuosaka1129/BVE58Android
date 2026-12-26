@@ -23,8 +23,16 @@ public static class TokaidoTrainModel
         {
             case 0: return "225";
             case 4: return "223";
+            case 5: return "221";
             case 22: return "521ak";
             case 23: return "521g30";
+            case 24: return "223-2000";
+            case 25: return "103mori";   // orange (ex-loop line)
+            case 26: return "103hine";   // sky blue
+            case 27: return "103nara";   // uguisu green
+            case 28: return "103miha";   // canary yellow
+            case 29: return "14kei";     // JNR livery coaches
+            case 30: return "14kei-naniwa";
             default: return null;
         }
     }
@@ -38,7 +46,18 @@ public static class TokaidoTrainModel
     {
         if (kind == 22 || kind == 23) return 2;
         if (kind == 0 || kind == 4) return 4;
+        if (kind == 5) return 6;          // 221 structure pack set
+        if (kind == 24) return 8;         // 223-2000 structure pack
+        if (kind >= 25 && kind <= 28) return 4;  // 103 structure pack
+        if (kind == 29 || kind == 30) return 4;  // 14-series coaches
         return 0;
+    }
+
+    // Structure-pack trains have no modelled cab interior; the game
+    // uses the procedural cab desk for them instead of the model eye.
+    public static bool HasModelledCab(int kind)
+    {
+        return kind == 0 || kind == 4 || kind == 22 || kind == 23;
     }
 
     private sealed class Group
@@ -326,6 +345,7 @@ public static class TokaidoTrainModel
             renderer.receiveShadows = !g.Glass;
             if (interior && !showInterior)
                 renderer.enabled = false;
+            anim.RegisterRenderer(g.Cat, renderer, interior && showInterior);
             if (!detailed) continue;
             switch (g.Anim)
             {
@@ -350,6 +370,50 @@ public static class TokaidoTrainModel
         }
         anim.FinishSetup();
         return root.transform;
+    }
+
+    // Place one structure-pack object (truss bridge span, building,
+    // warehouse, car) from structures.txt at a world position.
+    // Origin is XZ-centred; buildings sit on y=0, bridges have the
+    // railhead at y=0 and run along local Z. Returns false when the
+    // asset or name is missing (caller keeps procedural scenery).
+    public static bool PlaceStructure(Transform parent, string name,
+        Vector3 position, float yawDeg, Vector3 scale)
+    {
+        Formation f = Load("structures");
+        if (f == null) return false;
+        CarModel found = null;
+        for (int i = 0; i < f.Cars.Count; i++)
+            if (f.Cars[i].Name == name) { found = f.Cars[i]; break; }
+        if (found == null) return false;
+        var root = new GameObject(name);
+        root.transform.SetParent(parent, false);
+        root.transform.localPosition = position;
+        root.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
+        root.transform.localScale = scale;
+        foreach (Group g in found.Groups)
+        {
+            if (g.Cat == "lod") continue;
+            var go = new GameObject(g.Name);
+            go.transform.SetParent(root.transform, false);
+            var filter = go.AddComponent<MeshFilter>();
+            filter.sharedMesh = g.Mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = g.Glass ? f.Glass : f.Paint;
+            renderer.shadowCastingMode =
+                UnityEngine.Rendering.ShadowCastingMode.On;
+            renderer.receiveShadows = true;
+        }
+        return true;
+    }
+
+    public static string[] StructureNames()
+    {
+        Formation f = Load("structures");
+        if (f == null) return new string[0];
+        var names = new string[f.Cars.Count];
+        for (int i = 0; i < f.Cars.Count; i++) names[i] = f.Cars[i].Name;
+        return names;
     }
 }
 
@@ -381,6 +445,55 @@ public sealed class TokaidoTrainCarAnim : MonoBehaviour
         public float Min, Max;
         public Vector3 PosA, PosB;
         public Quaternion QuatA, QuatB;
+    }
+
+    private sealed class RendererPart
+    {
+        public string Cat;
+        public MeshRenderer Renderer;
+        public bool InteriorShown;
+    }
+    private readonly List<RendererPart> renderers =
+        new List<RendererPart>();
+
+    public void RegisterRenderer(string cat, MeshRenderer renderer,
+        bool interiorShown)
+    {
+        renderers.Add(new RendererPart
+        {
+            Cat = cat, Renderer = renderer,
+            InteriorShown = interiorShown
+        });
+    }
+
+    // View-dependent group visibility (v1.5 cab fix). From the
+    // driver's seat the exterior shell is seen from inside: its
+    // back faces are culled, so the front wall and window frame
+    // fragment into floating white boxes (the v1.3 screenshot).
+    // In cab view we hide the shell + saloon and keep the modelled
+    // desk / levers; in passenger view we hide the shell + cab and
+    // keep the saloon. Exterior views show everything as built.
+    // mode: 0 cab, 1 passenger, 2 exterior/front.
+    public void SetViewMode(int mode)
+    {
+        for (int i = 0; i < renderers.Count; i++)
+        {
+            RendererPart part = renderers[i];
+            if (part.Renderer == null) continue;
+            bool interior = part.Cat == "interior" || part.Cat == "cab" ||
+                part.Cat == "lever";
+            bool on;
+            if (mode == 0)
+                on = part.Cat == "cab" || part.Cat == "lever" ||
+                    part.Cat == "door" || part.Cat == "bogie" ||
+                    part.Cat == "wheel" || part.Cat == "pantograph";
+            else if (mode == 1)
+                on = part.Cat != "body" && part.Cat != "cab" &&
+                    part.Cat != "lever";
+            else
+                on = !interior || part.InteriorShown;
+            part.Renderer.enabled = on;
+        }
     }
 
     private readonly List<DoorPart> doors = new List<DoorPart>();

@@ -12,7 +12,13 @@ using UnityEngine.UIElements;
 // / Miyara depot in & out / Torikai freight terminal in & out.
 public sealed class TokaidoGame : MonoBehaviour
 {
-    private enum Service { Local, Rapid, SpecialRapid, Freight, DepotIn, DepotOut, TorikaiIn, TorikaiOut }
+    private enum Service
+    {
+        Local, Rapid, SpecialRapid, Freight, DepotIn, DepotOut,
+        TorikaiIn, TorikaiOut,
+        LoopLocal, YamatojiRapid, KishujiRapid, KansaiAirportRapid,
+        ChokutsuRapid
+    }
     private enum TrackChoice { Inner, Outer, Freight }
     private enum Phase { Menu, Driving, Paused, Complete }
 
@@ -24,6 +30,34 @@ public sealed class TokaidoGame : MonoBehaviour
     private static readonly string[] ServiceNames =
         { "普通", "快速", "新快速", "貨物列車", "宮原入庫", "宮原出庫",
           "鳥飼へ（大阪貨物ターミナル）", "鳥飼→吹田貨物ターミナル" };
+    private static readonly string[] LoopServiceNames =
+        { "普通（環状）", "大和路快速", "紀州路快速", "関空快速",
+          "直通快速" };
+    private static readonly string[] LineNames =
+        { "東海道線 京都〜神戸", "大阪環状線" };
+    private static readonly string[] ShakeNames =
+        { "弱（おすすめ）", "標準", "強" };
+    private static readonly float[] ShakeScales = { 0.35f, 0.8f, 1.6f };
+
+    private string[] CurrentServiceNames
+    {
+        get
+        {
+            return TokaidoRoute.IsLoop ? LoopServiceNames : ServiceNames;
+        }
+    }
+
+    private Service ServiceForIndex(int index)
+    {
+        if (TokaidoRoute.IsLoop)
+            return (Service)((int)Service.LoopLocal + index);
+        return (Service)index;
+    }
+
+    private string CurrentServiceName
+    {
+        get { return CurrentServiceNames[serviceIndex]; }
+    }
     private static readonly string[] TrackNames =
         { "内側線", "外側線", "貨物線" };
     private static readonly string[] QualityNames =
@@ -47,6 +81,9 @@ public sealed class TokaidoGame : MonoBehaviour
     // must feel like the displayed speed (v1.4 user feedback: at the
     // old 4x default the scenery passed at 4x the speedometer value)
     private int volumeIndex = 4;        // 80%
+    private int lineIndex = 0;          // 0 Tokaido, 1 Osaka Loop
+    private int shakeIndex = 0;         // weak by default (v1.5)
+    private int loopDirectionIndex = 0; // 0 inner circle, 1 outer
 
     private float TimeScale { get { return TimeScales[timeScaleIndex]; } }
     private float MasterVolume { get { return VolumeLevels[volumeIndex]; } }
@@ -130,9 +167,13 @@ public sealed class TokaidoGame : MonoBehaviour
     private Button serviceButton, trackButton, originButton, destinationButton;
     private Button qualityButton, timeButton, vehicleButton;
     private Button timeScaleButton, volumeButton, hudTimeScaleButton;
+    private Button lineButton, shakeButton;
+    private Label menuTitle;
+    private Label menuSub;
     private VisualElement pickerRoot;
     private Label pickerTitle;
-    private bool pickerForOrigin;
+    private Label pickerNote;
+    private int pickerKind; // 0 origin, 1 destination, 2 vehicle, 3 service
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void Bootstrap()
@@ -142,10 +183,70 @@ public sealed class TokaidoGame : MonoBehaviour
         root.AddComponent<TokaidoGame>();
     }
 
+    private void LoadPrefs()
+    {
+        lineIndex = PlayerPrefs.GetInt("tk_line", 0);
+        serviceIndex = PlayerPrefs.GetInt("tk_service", 2);
+        vehicleIndex = PlayerPrefs.GetInt("tk_vehicle", 0);
+        originIndex = PlayerPrefs.GetInt("tk_origin", 0);
+        destinationIndex = PlayerPrefs.GetInt("tk_dest", 32);
+        trackIndex = PlayerPrefs.GetInt("tk_track", 1);
+        loopDirectionIndex = PlayerPrefs.GetInt("tk_loopdir", 0);
+        qualityIndex = PlayerPrefs.GetInt("tk_quality", 2);
+        timeIndex = PlayerPrefs.GetInt("tk_time", 0);
+        timeScaleIndex = PlayerPrefs.GetInt("tk_timescale", 0);
+        volumeIndex = PlayerPrefs.GetInt("tk_volume", 4);
+        shakeIndex = PlayerPrefs.GetInt("tk_shake", 0);
+        viewIndex = PlayerPrefs.GetInt("tk_view", 0);
+        lineIndex = (int)TokaidoRoute.Clamp(lineIndex, 0, 1);
+        TokaidoRoute.SetLine(lineIndex == 1
+            ? TokaidoRoute.Line.OsakaLoop : TokaidoRoute.Line.Tokaido);
+        serviceIndex = (int)TokaidoRoute.Clamp(serviceIndex, 0,
+            CurrentServiceNames.Length - 1);
+        vehicleIndex = (int)TokaidoRoute.Clamp(vehicleIndex, 0,
+            TokaidoWorld.VehicleCount - 1);
+        originIndex = (int)TokaidoRoute.Clamp(originIndex, 0,
+            TokaidoRoute.Stations.Length - 1);
+        destinationIndex = (int)TokaidoRoute.Clamp(destinationIndex, 0,
+            TokaidoRoute.Stations.Length - 1);
+        trackIndex = (int)TokaidoRoute.Clamp(trackIndex, 0, 2);
+        loopDirectionIndex =
+            (int)TokaidoRoute.Clamp(loopDirectionIndex, 0, 1);
+        qualityIndex = (int)TokaidoRoute.Clamp(qualityIndex, 0, 2);
+        timeIndex = (int)TokaidoRoute.Clamp(timeIndex, 0, 2);
+        timeScaleIndex = (int)TokaidoRoute.Clamp(timeScaleIndex, 0,
+            TimeScales.Length - 1);
+        volumeIndex = (int)TokaidoRoute.Clamp(volumeIndex, 0,
+            VolumeLevels.Length - 1);
+        shakeIndex = (int)TokaidoRoute.Clamp(shakeIndex, 0, 2);
+        viewIndex = (int)TokaidoRoute.Clamp(viewIndex, 0,
+            ViewNames.Length - 1);
+        TokaidoWorld.ShakeScale = ShakeScales[shakeIndex];
+    }
+
+    private void SavePrefs()
+    {
+        PlayerPrefs.SetInt("tk_line", lineIndex);
+        PlayerPrefs.SetInt("tk_service", serviceIndex);
+        PlayerPrefs.SetInt("tk_vehicle", vehicleIndex);
+        PlayerPrefs.SetInt("tk_origin", originIndex);
+        PlayerPrefs.SetInt("tk_dest", destinationIndex);
+        PlayerPrefs.SetInt("tk_track", trackIndex);
+        PlayerPrefs.SetInt("tk_loopdir", loopDirectionIndex);
+        PlayerPrefs.SetInt("tk_quality", qualityIndex);
+        PlayerPrefs.SetInt("tk_time", timeIndex);
+        PlayerPrefs.SetInt("tk_timescale", timeScaleIndex);
+        PlayerPrefs.SetInt("tk_volume", volumeIndex);
+        PlayerPrefs.SetInt("tk_shake", shakeIndex);
+        PlayerPrefs.SetInt("tk_view", viewIndex);
+        PlayerPrefs.Save();
+    }
+
     private void Awake()
     {
         Screen.orientation = ScreenOrientation.LandscapeLeft;
         Application.targetFrameRate = 60;
+        LoadPrefs();
         BuildCameraAndLight();
         // Uniform scale: everything in the world is designed in real
         // metres and the root scales it to 1/4.
@@ -164,7 +265,8 @@ public sealed class TokaidoGame : MonoBehaviour
         ApplyQuality();
         ApplyTimeOfDay();
         ShowMenu();
-        float osakaS = TokaidoRoute.Stations[16].S;
+        float osakaS = TokaidoRoute.IsLoop
+            ? 0f : TokaidoRoute.Stations[16].S;
         world.PrimeAround(osakaS);
         frontS = osakaS;
     }
@@ -423,6 +525,9 @@ public sealed class TokaidoGame : MonoBehaviour
             case 17: case 18: case 21: return 0.55f; // DMU
             case 6: case 7: case 8: case 9: case 10: case 11:
             case 19: return 0.9f;                // limited express
+            case 25: case 26: case 27: case 28: return 0.62f; // 103 resistor
+            case 29: case 30: return 0.7f;       // EF210 + 14系
+            case 31: return 1.12f;               // 323
             default: return 1f;                  // 225 / 223 / 221
         }
     }
@@ -523,6 +628,8 @@ public sealed class TokaidoGame : MonoBehaviour
     {
         Button b = BveRuntimeUiToolkit.CreateSettingsButton(text, onClick);
         b.style.flexGrow = 1;
+        b.style.minHeight = 78;
+        b.style.fontSize = 25;
         parent.Add(b);
         return b;
     }
@@ -547,102 +654,153 @@ public sealed class TokaidoGame : MonoBehaviour
 
     private void BuildMenu(VisualElement root)
     {
+        // v1.5 menu: two columns, big type, every main choice visible
+        // without scrolling on a landscape phone. Left = what/where,
+        // right = settings + summary + start.
         menuRoot = new VisualElement();
-        Absolute(menuRoot, 2f, 2f, 62f, 96f);
-        menuRoot.style.backgroundColor = new Color(0.05f, 0.09f, 0.14f, 0.88f);
-        menuRoot.style.paddingLeft = 18;
-        menuRoot.style.paddingRight = 18;
+        Absolute(menuRoot, 1.5f, 2f, 97f, 96f);
+        menuRoot.style.backgroundColor = new Color(0.04f, 0.08f, 0.13f, 0.92f);
+        menuRoot.style.paddingLeft = 20;
+        menuRoot.style.paddingRight = 20;
         menuRoot.style.paddingTop = 14;
         menuRoot.style.paddingBottom = 14;
         menuRoot.style.flexDirection = FlexDirection.Column;
         root.Add(menuRoot);
 
-        Label title = BveRuntimeUiToolkit.CreateLabel(
-            "東海道線 京都〜神戸 運転シミュレーション", 34, true);
-        menuRoot.Add(title);
-        Label sub = BveRuntimeUiToolkit.CreateLabel(
-            TokaidoRoute.BuildId + "  Unity版・影あり  " +
-            TokaidoRoute.ScaleLabel + "（全寸法同一縮尺）" +
-            "  京都〜神戸75.9km", 17);
-        menuRoot.Add(sub);
+        menuTitle = BveRuntimeUiToolkit.CreateLabel(
+            "東海道線 京都〜神戸 運転シミュレーション", 36, true);
+        menuRoot.Add(menuTitle);
+        menuSub = BveRuntimeUiToolkit.CreateLabel("", 18);
+        menuRoot.Add(menuSub);
 
-        var scroll = new ScrollView();
-        scroll.style.flexGrow = 1;
-        menuRoot.Add(scroll);
-        VisualElement body = new VisualElement();
-        body.style.flexDirection = FlexDirection.Column;
-        scroll.Add(body);
+        VisualElement columns = new VisualElement();
+        columns.style.flexDirection = FlexDirection.Row;
+        columns.style.flexGrow = 1;
+        menuRoot.Add(columns);
 
-        serviceButton = MenuRow(body, "種別・シナリオ", delegate
-        {
-            serviceIndex = (serviceIndex + 1) % ServiceNames.Length;
-            vehicleIndex = RecommendedVehicle((Service)serviceIndex);
-            RefreshMenu();
-        });
-        vehicleButton = MenuRow(body, "車両形式", delegate
-        {
-            vehicleIndex = (vehicleIndex + 1) % TokaidoWorld.VehicleCount;
-            RefreshMenu();
-        });
-        originButton = MenuRow(body, "発駅", delegate { OpenPicker(true); });
-        destinationButton = MenuRow(body, "着駅", delegate { OpenPicker(false); });
-        trackButton = MenuRow(body, "使用線", delegate
-        {
-            trackIndex = (trackIndex + 1) % TrackNames.Length;
-            RefreshMenu();
-        });
-        timeScaleButton = MenuRow(body, "時間加速", delegate
-        {
-            timeScaleIndex = (timeScaleIndex + 1) % TimeScales.Length;
-            RefreshMenu();
-        });
-        volumeButton = MenuRow(body, "音量", delegate
-        {
-            volumeIndex = (volumeIndex + 1) % VolumeLevels.Length;
-            RefreshMenu();
-        });
-        Button testButton = MenuRow(body, "音テスト", StartSoundTest);
-        testButton.text = "モーター音＋ブレーキ緩解音を再生  ▸";
-        qualityButton = MenuRow(body, "画質", delegate
-        {
-            qualityIndex = (qualityIndex + 1) % QualityNames.Length;
-            ApplyQuality();
-            RefreshMenu();
-        });
-        timeButton = MenuRow(body, "時間帯", delegate
-        {
-            timeIndex = (timeIndex + 1) % TimeNames.Length;
-            ApplyTimeOfDay();
-            RefreshMenu();
-        });
+        VisualElement left = new VisualElement();
+        left.style.flexDirection = FlexDirection.Column;
+        left.style.width = new Length(54f, LengthUnit.Percent);
+        left.style.paddingRight = 14;
+        columns.Add(left);
+        VisualElement right = new VisualElement();
+        right.style.flexDirection = FlexDirection.Column;
+        right.style.flexGrow = 1;
+        columns.Add(right);
 
-        menuSummary = BveRuntimeUiToolkit.CreateLabel("", 19);
-        menuSummary.style.whiteSpace = WhiteSpace.Normal;
-        body.Add(menuSummary);
-
+        lineButton = MenuRow(left, "路線", delegate
+        {
+            SwitchLine(1 - lineIndex);
+        });
+        serviceButton = MenuRow(left, "種別", delegate { OpenPicker(3); });
+        vehicleButton = MenuRow(left, "車両", delegate { OpenPicker(2); });
+        originButton = MenuRow(left, "発駅", delegate { OpenPicker(0); });
+        destinationButton = MenuRow(left, "着駅", delegate { OpenPicker(1); });
+        trackButton = MenuRow(left, "使用線・方向", delegate
+        {
+            if (TokaidoRoute.IsLoop)
+                loopDirectionIndex = 1 - loopDirectionIndex;
+            else
+                trackIndex = (trackIndex + 1) % TrackNames.Length;
+            SavePrefs();
+            RefreshMenu();
+        });
         Label how = BveRuntimeUiToolkit.CreateLabel(
             "操作: 右下ブレーキを緩め、左下マスコンで加速。停車駅では" +
             "停止後に「ドア」を開け、発車ベル後に閉めて発車。" +
-            "制限速度を超えるとATSが非常ブレーキをかけます。" +
-            "視点ボタンで運転台/客室/外部/前面展望を切替。" +
-            "貨物・入庫・鳥飼シナリオは指定位置に停車すると完了です。" +
-            "実距離75.9kmです。時間加速は既定1倍（実時間）で、" +
-            "HUDの時間加速ボタンで2/4/8倍にできます。" +
-            "速度表示は実速度km/hです。", 18);
+            "制限超過でATSが非常ブレーキ。視点ボタンで" +
+            "運転台/客室/外部/前面展望を切替。時間加速は既定1倍。",
+            17);
         how.style.whiteSpace = WhiteSpace.Normal;
-        body.Add(how);
+        left.Add(how);
+
+        timeButton = MenuRow(right, "時間帯", delegate
+        {
+            timeIndex = (timeIndex + 1) % TimeNames.Length;
+            ApplyTimeOfDay();
+            SavePrefs();
+            RefreshMenu();
+        });
+        qualityButton = MenuRow(right, "画質", delegate
+        {
+            qualityIndex = (qualityIndex + 1) % QualityNames.Length;
+            ApplyQuality();
+            SavePrefs();
+            RefreshMenu();
+        });
+        timeScaleButton = MenuRow(right, "時間加速", delegate
+        {
+            timeScaleIndex = (timeScaleIndex + 1) % TimeScales.Length;
+            SavePrefs();
+            RefreshMenu();
+        });
+        volumeButton = MenuRow(right, "音量", delegate
+        {
+            volumeIndex = (volumeIndex + 1) % VolumeLevels.Length;
+            SavePrefs();
+            RefreshMenu();
+        });
+        shakeButton = MenuRow(right, "揺れ量", delegate
+        {
+            shakeIndex = (shakeIndex + 1) % ShakeNames.Length;
+            TokaidoWorld.ShakeScale = ShakeScales[shakeIndex];
+            SavePrefs();
+            RefreshMenu();
+        });
+        Button testButton = MenuRow(right, "音テスト", StartSoundTest);
+        testButton.text = "モーター＋ブレーキ緩解音  ▸";
+
+        menuSummary = BveRuntimeUiToolkit.CreateLabel("", 20, true);
+        menuSummary.style.whiteSpace = WhiteSpace.Normal;
+        menuSummary.style.backgroundColor =
+            new Color(0.08f, 0.16f, 0.24f, 0.9f);
+        menuSummary.style.paddingLeft = 12;
+        menuSummary.style.paddingRight = 12;
+        menuSummary.style.paddingTop = 10;
+        menuSummary.style.paddingBottom = 10;
+        right.Add(menuSummary);
+
         Label credit = BveRuntimeUiToolkit.CreateLabel(
-            "参照: JR西日本公式情報、公開駅座標・営業キロ（Wikipedia駅記事、" +
-            "CC BY-SA）、Google Maps / OpenStreetMapで確認できる配置" +
-            "（© OpenStreetMap contributors、ODbL）、配線略図.net。" +
-            "地図タイル・航空写真の複製はしていません。", 15);
+            "建物・線形: © OpenStreetMap contributors (ODbL)。" +
+            "標高: 国土地理院DEM5A。車両・橋梁: サハ209氏" +
+            "ストラクチャパック（自由使用可）。駅座標・営業キロ: " +
+            "公開情報（Wikipedia CC BY-SA等）。Google Mapsは" +
+            "配置の確認のみで、地図タイル・航空写真は複製していません。",
+            14);
         credit.style.whiteSpace = WhiteSpace.Normal;
-        body.Add(credit);
+        right.Add(credit);
 
         Button start = BigButton(menuRoot, "▶ 運転開始", StartGame);
-        start.style.minHeight = 92;
-        start.style.fontSize = 30;
+        start.style.minHeight = 96;
+        start.style.fontSize = 34;
         start.style.backgroundColor = new Color(0.08f, 0.48f, 0.28f, 1f);
+    }
+
+    private void SwitchLine(int newLine)
+    {
+        lineIndex = newLine;
+        TokaidoRoute.SetLine(lineIndex == 1
+            ? TokaidoRoute.Line.OsakaLoop : TokaidoRoute.Line.Tokaido);
+        if (world != null) world.ResetForLine();
+        serviceIndex = TokaidoRoute.IsLoop ? 0 : 2;
+        if (TokaidoRoute.IsLoop)
+        {
+            originIndex = 0;        // Osaka
+            destinationIndex = 0;   // same = one full loop
+            vehicleIndex = 31;      // 323系
+        }
+        else
+        {
+            originIndex = 0;        // Kyoto
+            destinationIndex = 32;  // Kobe
+            vehicleIndex = 0;       // 225系
+        }
+        float primeS = TokaidoRoute.IsLoop
+            ? 0f : TokaidoRoute.Stations[16].S;
+        if (world != null) world.PrimeAround(primeS);
+        frontS = primeS;
+        SavePrefs();
+        RefreshMenu();
     }
 
     private Button MenuRow(VisualElement parent, string label, Action onClick)
@@ -650,14 +808,16 @@ public sealed class TokaidoGame : MonoBehaviour
         VisualElement row = new VisualElement();
         row.style.flexDirection = FlexDirection.Row;
         row.style.alignItems = Align.Center;
+        row.style.marginBottom = 8;
         parent.Add(row);
-        Label l = BveRuntimeUiToolkit.CreateLabel(label, 21, true);
-        l.style.width = new Length(30f, LengthUnit.Percent);
+        Label l = BveRuntimeUiToolkit.CreateLabel(label, 24, true);
+        l.style.width = new Length(32f, LengthUnit.Percent);
         row.Add(l);
         Button b = BveRuntimeUiToolkit.CreateSettingsButton("", onClick);
         b.style.flexGrow = 1;
-        b.style.minHeight = 64;
-        b.style.fontSize = 23;
+        b.style.minHeight = 72;
+        b.style.fontSize = 26;
+        b.style.backgroundColor = new Color(0.1f, 0.22f, 0.36f, 1f);
         row.Add(b);
         return b;
     }
@@ -665,20 +825,19 @@ public sealed class TokaidoGame : MonoBehaviour
     private void BuildPicker(VisualElement root)
     {
         pickerRoot = new VisualElement();
-        Absolute(pickerRoot, 7f, 4f, 86f, 92f);
-        pickerRoot.style.backgroundColor = new Color(0.04f, 0.08f, 0.13f, 0.96f);
-        pickerRoot.style.paddingLeft = 16;
-        pickerRoot.style.paddingRight = 16;
-        pickerRoot.style.paddingTop = 12;
-        pickerRoot.style.paddingBottom = 12;
+        Absolute(pickerRoot, 4f, 3f, 92f, 94f);
+        pickerRoot.style.backgroundColor = new Color(0.04f, 0.08f, 0.13f, 0.97f);
+        pickerRoot.style.paddingLeft = 18;
+        pickerRoot.style.paddingRight = 18;
+        pickerRoot.style.paddingTop = 14;
+        pickerRoot.style.paddingBottom = 14;
         pickerRoot.style.flexDirection = FlexDirection.Column;
         pickerRoot.style.display = DisplayStyle.None;
         root.Add(pickerRoot);
-        pickerTitle = BveRuntimeUiToolkit.CreateLabel("駅を選んでください", 28, true);
+        pickerTitle = BveRuntimeUiToolkit.CreateLabel("", 32, true);
         pickerRoot.Add(pickerTitle);
-        Label note = BveRuntimeUiToolkit.CreateLabel(
-            "●=この種別が停車  ○=通過（発駅・着駅に選ぶと停車扱い）", 17);
-        pickerRoot.Add(note);
+        pickerNote = BveRuntimeUiToolkit.CreateLabel("", 19);
+        pickerRoot.Add(pickerNote);
         var scroll = new ScrollView();
         scroll.name = "PickerScroll";
         scroll.style.flexGrow = 1;
@@ -687,41 +846,126 @@ public sealed class TokaidoGame : MonoBehaviour
         {
             pickerRoot.style.display = DisplayStyle.None;
         });
-        close.style.minHeight = 64;
+        close.style.minHeight = 72;
+        close.style.fontSize = 26;
     }
 
-    private void OpenPicker(bool forOrigin)
+    private void OpenPicker(int kind)
     {
-        if (serviceIndex >= (int)Service.DepotIn)
+        if (kind <= 1 && !TokaidoRoute.IsLoop &&
+            serviceIndex >= (int)Service.DepotIn)
         {
             message = "このシナリオは発着が固定です";
             RefreshMenu();
             return;
         }
-        pickerForOrigin = forOrigin;
-        pickerTitle.text = forOrigin ? "発駅を選んでください" : "着駅を選んでください";
+        pickerKind = kind;
         ScrollView scroll = pickerRoot.Q<ScrollView>("PickerScroll");
         scroll.Clear();
-        for (int i = 0; i < TokaidoRoute.Stations.Length; i++)
+        VisualElement grid = new VisualElement();
+        grid.style.flexDirection = FlexDirection.Column;
+        scroll.Add(grid);
+        pickerGrid = grid;
+        pickerRow = null;
+        pickerRowCount = 0;
+        if (kind == 2)
         {
-            int idx = i;
-            TokaidoRoute.Station st = TokaidoRoute.Stations[i];
-            string mark = StopsAt((Service)serviceIndex, i) ? "●" : "○";
-            string text = mark + " " + st.Name + "  (" +
-                st.Km.ToString("0.0") + "km)  " + st.Landmark;
-            Button b = BveRuntimeUiToolkit.CreateSettingsButton(text, delegate
+            pickerTitle.text = "車両を選んでください（全" +
+                TokaidoWorld.VehicleCount + "形式）";
+            pickerNote.text = "★=この種別のおすすめ  現在の選択は緑色";
+            int recommended = RecommendedVehicle(
+                ServiceForIndex(serviceIndex));
+            for (int i = 0; i < TokaidoWorld.VehicleCount; i++)
             {
-                if (pickerForOrigin) originIndex = idx;
-                else destinationIndex = idx;
-                pickerRoot.style.display = DisplayStyle.None;
-                RefreshMenu();
-            });
-            b.style.minHeight = 62;
-            b.style.fontSize = 22;
-            scroll.Add(b);
+                int idx = i;
+                string text = (i == recommended ? "★ " : "") +
+                    TokaidoWorld.VehicleNames[i];
+                Button b = PickerButton(grid, text, 31f,
+                    i == vehicleIndex, delegate
+                    {
+                        vehicleIndex = idx;
+                        pickerRoot.style.display = DisplayStyle.None;
+                        SavePrefs();
+                        RefreshMenu();
+                    });
+                b.style.fontSize = 23;
+            }
+        }
+        else if (kind == 3)
+        {
+            pickerTitle.text = "種別を選んでください";
+            pickerNote.text = TokaidoRoute.LineName;
+            for (int i = 0; i < CurrentServiceNames.Length; i++)
+            {
+                int idx = i;
+                PickerButton(grid, CurrentServiceNames[i], 31f,
+                    i == serviceIndex, delegate
+                    {
+                        serviceIndex = idx;
+                        vehicleIndex = RecommendedVehicle(
+                            ServiceForIndex(idx));
+                        pickerRoot.style.display = DisplayStyle.None;
+                        SavePrefs();
+                        RefreshMenu();
+                    });
+            }
+        }
+        else
+        {
+            pickerTitle.text = kind == 0
+                ? "発駅を選んでください" : "着駅を選んでください";
+            pickerNote.text = TokaidoRoute.IsLoop
+                ? "●=停車  ○=通過  発駅と着駅が同じなら環状1周"
+                : "●=この種別が停車  ○=通過（発着駅に選ぶと停車扱い）";
+            int current = kind == 0 ? originIndex : destinationIndex;
+            for (int i = 0; i < TokaidoRoute.Stations.Length; i++)
+            {
+                int idx = i;
+                TokaidoRoute.Station st = TokaidoRoute.Stations[i];
+                string mark = StopsAt(ServiceForIndex(serviceIndex), i)
+                    ? "●" : "○";
+                string text = mark + " " + st.Name + " " +
+                    st.Km.ToString("0.0") + "km";
+                PickerButton(grid, text, 23f, i == current, delegate
+                {
+                    if (pickerKind == 0) originIndex = idx;
+                    else destinationIndex = idx;
+                    pickerRoot.style.display = DisplayStyle.None;
+                    SavePrefs();
+                    RefreshMenu();
+                });
+            }
         }
         pickerRoot.style.display = DisplayStyle.Flex;
         pickerRoot.BringToFront();
+    }
+
+    private VisualElement pickerGrid;
+    private VisualElement pickerRow;
+    private int pickerRowCount;
+
+    private Button PickerButton(VisualElement parent, string text,
+        float widthPct, bool selected, Action onClick)
+    {
+        int columns = widthPct < 25f ? 4 : 3;
+        if (pickerRow == null || pickerRowCount >= columns)
+        {
+            pickerRow = new VisualElement();
+            pickerRow.style.flexDirection = FlexDirection.Row;
+            pickerGrid.Add(pickerRow);
+            pickerRowCount = 0;
+        }
+        Button b = BveRuntimeUiToolkit.CreateSettingsButton(text, onClick);
+        b.style.flexGrow = 1;
+        b.style.minHeight = 76;
+        b.style.fontSize = 25;
+        b.style.marginRight = 8;
+        b.style.marginBottom = 8;
+        if (selected)
+            b.style.backgroundColor = new Color(0.1f, 0.5f, 0.28f, 1f);
+        pickerRow.Add(b);
+        pickerRowCount++;
+        return b;
     }
 
     private void BuildHud(VisualElement root)
@@ -731,10 +975,10 @@ public sealed class TokaidoGame : MonoBehaviour
         hudRoot.style.display = DisplayStyle.None;
         root.Add(hudRoot);
 
-        VisualElement top = Panel(hudRoot, new Color(0.03f, 0.06f, 0.1f, 0.6f));
-        Absolute(top, 1f, 1f, 98f, 13f);
+        VisualElement top = Panel(hudRoot, new Color(0.03f, 0.06f, 0.1f, 0.66f));
+        Absolute(top, 1f, 1f, 98f, 12f);
         top.style.flexDirection = FlexDirection.Column;
-        hudTop = BveRuntimeUiToolkit.CreateLabel("", 25, true);
+        hudTop = BveRuntimeUiToolkit.CreateLabel("", 36, true);
         top.Add(hudTop);
         hudInfo = BveRuntimeUiToolkit.CreateLabel("", 18);
         hudInfo.style.whiteSpace = WhiteSpace.Normal;
@@ -751,7 +995,7 @@ public sealed class TokaidoGame : MonoBehaviour
             new Color(0.03f, 0.08f, 0.06f, 0.68f));
         Absolute(powerBox, 1f, 63f, 20f, 35f);
         powerBox.style.flexDirection = FlexDirection.Column;
-        powerLabel = BveRuntimeUiToolkit.CreateLabel("マスコン P0", 25, true);
+        powerLabel = BveRuntimeUiToolkit.CreateLabel("マスコン P0", 28, true);
         powerBox.Add(powerLabel);
         BigButton(powerBox, "P＋ 力行", delegate { ChangePower(1); });
         BigButton(powerBox, "P－ 切", delegate { ChangePower(-1); });
@@ -761,7 +1005,7 @@ public sealed class TokaidoGame : MonoBehaviour
             new Color(0.1f, 0.04f, 0.04f, 0.68f));
         Absolute(brakeBox, 79f, 60f, 20f, 38f);
         brakeBox.style.flexDirection = FlexDirection.Column;
-        brakeLabel = BveRuntimeUiToolkit.CreateLabel("ブレーキ B4", 25, true);
+        brakeLabel = BveRuntimeUiToolkit.CreateLabel("ブレーキ B4", 28, true);
         brakeBox.Add(brakeLabel);
         BigButton(brakeBox, "B＋ 制動", delegate { ChangeBrake(1); });
         BigButton(brakeBox, "B－ 緩め", delegate { ChangeBrake(-1); });
@@ -833,6 +1077,19 @@ public sealed class TokaidoGame : MonoBehaviour
                     stationIndex == 15 || stationIndex == 16 ||
                     stationIndex == 18 || stationIndex == 23 ||
                     stationIndex == 30 || stationIndex == 32;
+            case Service.LoopLocal:
+                return true;
+            case Service.YamatojiRapid:
+            case Service.KishujiRapid:
+            case Service.KansaiAirportRapid:
+                // Real pattern: pass only Noda, Ashiharabashi and
+                // Imamiya inside the loop (Wikipedia stopping table)
+                return stationIndex != 2 && stationIndex != 6 &&
+                    stationIndex != 7;
+            case Service.ChokutsuRapid:
+                // Morning outer-circle through rapid: all stops in
+                // the loop (runs as a local there)
+                return true;
             default:
                 return false;
         }
@@ -840,7 +1097,12 @@ public sealed class TokaidoGame : MonoBehaviour
 
     private TrackChoice CorrectedTrack(out string note)
     {
-        Service svc = (Service)serviceIndex;
+        Service svc = ServiceForIndex(serviceIndex);
+        if (TokaidoRoute.IsLoop)
+        {
+            note = "";
+            return TrackChoice.Inner;
+        }
         TrackChoice chosen = (TrackChoice)trackIndex;
         note = "";
         switch (svc)
@@ -885,6 +1147,11 @@ public sealed class TokaidoGame : MonoBehaviour
             case Service.Freight:
             case Service.TorikaiIn:
             case Service.TorikaiOut: return 2;     // EF210 + Koki
+            case Service.LoopLocal: return 31;     // 323
+            case Service.YamatojiRapid: return 5;  // 221
+            case Service.KishujiRapid: return 4;   // 223
+            case Service.KansaiAirportRapid: return 0; // 225
+            case Service.ChokutsuRapid: return 5;  // 221
             default: return 0;                     // 225
         }
     }
@@ -892,14 +1159,28 @@ public sealed class TokaidoGame : MonoBehaviour
     private void RefreshMenu()
     {
         if (serviceButton == null) return;
-        Service svc = (Service)serviceIndex;
+        Service svc = ServiceForIndex(serviceIndex);
         string note;
         TrackChoice corrected = CorrectedTrack(out note);
-        serviceButton.text = ServiceNames[serviceIndex] + "  ▸";
+        bool loop = TokaidoRoute.IsLoop;
+        if (menuTitle != null)
+            menuTitle.text = loop
+                ? "大阪環状線 運転シミュレーション"
+                : "東海道線 京都〜神戸 運転シミュレーション";
+        if (menuSub != null)
+            menuSub.text = TokaidoRoute.BuildId + "  Unity版・影あり  " +
+                TokaidoRoute.ScaleLabel + "（全寸法同一縮尺）  " +
+                (loop ? "全19駅・一周21.7km" : "全33駅・京都〜神戸75.9km") +
+                "  建物" + TokaidoBuildingData.BuildingCount + "棟（OSM実在）";
+        if (lineButton != null)
+            lineButton.text = LineNames[lineIndex] + "  ▸";
+        serviceButton.text = CurrentServiceName + "  ▸";
         if (vehicleButton != null)
             vehicleButton.text = TokaidoWorld.VehicleNames[vehicleIndex] + "  ▸";
-        trackButton.text = TrackNames[(int)corrected] +
-            (corrected != (TrackChoice)trackIndex ? "（補正）" : "") + "  ▸";
+        trackButton.text = loop
+            ? (loopDirectionIndex == 0 ? "内回り（天王寺・京橋方面）" : "外回り（西九条・弁天町方面）") + "  ▸"
+            : TrackNames[(int)corrected] +
+              (corrected != (TrackChoice)trackIndex ? "（補正）" : "") + "  ▸";
         qualityButton.text = QualityNames[qualityIndex] + "  ▸";
         timeButton.text = TimeNames[timeIndex] + "  ▸";
         if (timeScaleButton != null)
@@ -907,9 +1188,34 @@ public sealed class TokaidoGame : MonoBehaviour
                 "（既定1倍）  ▸";
         if (volumeButton != null)
             volumeButton.text = (MasterVolume * 100f).ToString("0") + "%  ▸";
+        if (shakeButton != null)
+            shakeButton.text = ShakeNames[shakeIndex] + "  ▸";
 
         string summary;
-        if (svc == Service.DepotIn)
+        if (loop)
+        {
+            direction = loopDirectionIndex == 0 ? 1 : -1;
+            originButton.text = TokaidoRoute.Stations[originIndex].Name + "  ▸";
+            destinationButton.text =
+                TokaidoRoute.Stations[destinationIndex].Name +
+                (originIndex == destinationIndex ? "（環状1周）" : "") + "  ▸";
+            float distKm = LoopDistanceKm(originIndex, destinationIndex,
+                direction);
+            int stops = 0;
+            int i = originIndex;
+            for (int guard = 0; guard < 40; guard++)
+            {
+                i = (i + direction + TokaidoRoute.Stations.Length) %
+                    TokaidoRoute.Stations.Length;
+                if (StopsAt(svc, i) || i == destinationIndex) stops++;
+                if (i == destinationIndex) break;
+            }
+            summary = TokaidoRoute.Stations[originIndex].Name + " → " +
+                TokaidoRoute.Stations[destinationIndex].Name + "（" +
+                (direction > 0 ? "内回り" : "外回り") + "、" +
+                distKm.ToString("0.0") + "km） 停車 " + stops + "駅";
+        }
+        else if (svc == Service.DepotIn)
         {
             originButton.text = "吹田（固定）";
             destinationButton.text = "宮原車両所 留置線（固定）";
@@ -926,8 +1232,7 @@ public sealed class TokaidoGame : MonoBehaviour
             originButton.text = "吹田貨物ターミナル（固定）";
             destinationButton.text = "大阪貨物ターミナル 荷役3番線（固定）";
             summary = "吹田貨物ターミナルから大阪ターミナル線（単線・高架）を" +
-                "東へ進み、安威川と新幹線鳥飼車両基地の間にある" +
-                "大阪貨物ターミナルの荷役3番線に到着。";
+                "東へ進み、大阪貨物ターミナルの荷役3番線に到着。";
         }
         else if (svc == Service.TorikaiOut)
         {
@@ -964,16 +1269,25 @@ public sealed class TokaidoGame : MonoBehaviour
                 distKm.ToString("0.0") + "km）" +
                 (svc == Service.Freight
                     ? " 途中停車なし"
-                    : " 停車 " + stops + "駅（発着駅は種別に関わらず停車扱い）");
+                    : " 停車 " + stops + "駅");
         }
         int recommended = RecommendedVehicle(svc);
         if (vehicleIndex != recommended)
-            summary += "\n※選択中の形式はこの種別の通常運用ではありません" +
-                "（通常: " + TokaidoWorld.VehicleNames[recommended] +
-                "）。そのまま運転できます。";
+            summary += "\n※通常運用は " +
+                TokaidoWorld.VehicleNames[recommended] +
+                " です。そのまま運転できます。";
         if (!string.IsNullOrEmpty(note)) summary += "\n" + note;
         if (!string.IsNullOrEmpty(message)) summary += "\n" + message;
         menuSummary.text = summary;
+    }
+
+    private static float LoopDistanceKm(int from, int to, int dir)
+    {
+        float a = TokaidoRoute.Stations[from].Km;
+        float b = TokaidoRoute.Stations[to].Km;
+        float d = dir > 0 ? b - a : a - b;
+        while (d <= 0f) d += TokaidoRoute.LoopLengthKm;
+        return d;
     }
 
     private void ShowMenu()
@@ -1002,12 +1316,18 @@ public sealed class TokaidoGame : MonoBehaviour
 
     private float StreamS
     {
-        get { return IsTorikai ? 32000f : frontS; }
+        get
+        {
+            if (IsTorikai) return 32000f;
+            return TokaidoRoute.IsLoop
+                ? TokaidoRoute.WrapS(frontS) : frontS;
+        }
     }
 
     private void StartGame()
     {
-        service = (Service)serviceIndex;
+        service = ServiceForIndex(serviceIndex);
+        SavePrefs();
         string note;
         track = CorrectedTrack(out note);
         targets.Clear();
@@ -1030,19 +1350,29 @@ public sealed class TokaidoGame : MonoBehaviour
 
         playerKind = vehicleIndex;
         int setSize = TokaidoTrainModel.SetSizeForKind(playerKind);
-        int carCount = TokaidoWorld.IsFreightKind(playerKind) ? 9
-            : setSize > 0
-                ? (service == Service.DepotIn ||
-                   service == Service.DepotOut ? 4
-                   : (setSize == 2 ? 6 : 8))
-            : service == Service.Local ? 7
-            : service == Service.DepotIn || service == Service.DepotOut ? 6
-            : 8;
+        int carCount;
+        if (playerKind == 29 || playerKind == 30)
+            carCount = 7;               // EF210 + 14系客車6両
+        else if (playerKind >= 25 && playerKind <= 28)
+            carCount = 8;               // 103系 4+4
+        else if (TokaidoWorld.IsFreightKind(playerKind))
+            carCount = 9;
+        else if (setSize > 0)
+            carCount = service == Service.DepotIn ||
+                service == Service.DepotOut ? 4
+                : (setSize == 2 ? 6 : 8);
+        else if (TokaidoRoute.IsLoop)
+            carCount = 8;
+        else
+            carCount = service == Service.Local ? 7
+                : service == Service.DepotIn ||
+                  service == Service.DepotOut ? 6 : 8;
         float trainLen = carCount * TokaidoWorld.CarLength;
         float frontOffset = trainLen * 0.5f - 10f;
 
         bool passenger = service == Service.Local ||
-            service == Service.Rapid || service == Service.SpecialRapid;
+            service == Service.Rapid || service == Service.SpecialRapid ||
+            TokaidoRoute.IsLoop;
         if (service == Service.DepotIn)
         {
             direction = 1;
@@ -1073,6 +1403,27 @@ public sealed class TokaidoGame : MonoBehaviour
             direction = -1; // along the branch back toward Suita FT
             frontS = TokaidoRoute.TorikaiLength - 140f;
             AddTarget(140f, "吹田貨物ターミナル", true, false);
+        }
+        else if (TokaidoRoute.IsLoop)
+        {
+            direction = loopDirectionIndex == 0 ? 1 : -1;
+            float originS = TokaidoRoute.Stations[originIndex].S;
+            frontS = originS + direction * frontOffset;
+            int n = TokaidoRoute.Stations.Length;
+            int i = originIndex;
+            for (int guard = 0; guard < 40; guard++)
+            {
+                i = (i + direction + n) % n;
+                bool isDest = i == destinationIndex;
+                if (!isDest && !StopsAt(service, i)) continue;
+                float dist = LoopDistanceKm(originIndex, i, direction) *
+                    TokaidoRoute.MetresPerKm;
+                AddTarget(originS + direction * dist +
+                    direction * frontOffset,
+                    TokaidoRoute.Stations[i].Name, isDest, true);
+                if (isDest) break;
+            }
+            doorsOpen = true;
         }
         else
         {
@@ -1141,6 +1492,8 @@ public sealed class TokaidoGame : MonoBehaviour
     // Lateral offset of the player's track on the main line.
     private float LateralAt(float s)
     {
+        if (TokaidoRoute.IsLoop)
+            return direction > 0 ? 2.3f : -2.3f;
         if (service == Service.DepotIn)
         {
             if (s <= 37600f) return TokaidoRoute.DownInner;
@@ -1206,8 +1559,13 @@ public sealed class TokaidoGame : MonoBehaviour
         if (playerCars == null) return;
         TokaidoWorld.PlaceCars(playerCars, frontS, PlayerPosAt,
             PlayerRollAt, direction, Math.Abs(speedKmh));
-        bool model = TokaidoTrainModel.IsModelKind(playerKind);
-        bool cab = phase == Phase.Driving && viewIndex == 0 && !model;
+        // v1.5 cab fix: modelled cabs (223/225/521 Blender) show only
+        // cab/lever/door/bogie groups from the driver seat so the
+        // bodyshell and saloon never fragment across the view; other
+        // kinds use the procedural desk with the lead car hidden.
+        bool modelledCab = TokaidoTrainModel.HasModelledCab(playerKind);
+        bool cab = phase == Phase.Driving && viewIndex == 0 &&
+            !modelledCab;
         if (playerCars.Count > 0 &&
             playerCars[0].gameObject.activeSelf == cab)
             playerCars[0].gameObject.SetActive(!cab);
@@ -1217,6 +1575,13 @@ public sealed class TokaidoGame : MonoBehaviour
             float cabS = frontS - direction * 3.4f;
             cabRoot.localPosition = PlayerPosAt(cabS);
             cabRoot.localRotation = TrackOrientation(cabS);
+        }
+        int mode = viewIndex == 0 ? 0 : viewIndex == 1 ? 1 : 2;
+        for (int i = 0; i < playerCars.Count; i++)
+        {
+            var anim = playerCars[i].gameObject
+                .GetComponent<TokaidoTrainCarAnim>();
+            if (anim != null) anim.SetViewMode(mode);
         }
     }
 
@@ -1309,6 +1674,7 @@ public sealed class TokaidoGame : MonoBehaviour
     {
         viewIndex = (viewIndex + 1) % ViewNames.Length;
         camSmoothInit = false;
+        SavePrefs();
         SetMessage(ViewNames[viewIndex] + "視点");
         PlacePlayerTrain();
     }
@@ -1361,7 +1727,8 @@ public sealed class TokaidoGame : MonoBehaviour
 
         if (phase == Phase.Menu || phase == Phase.Complete)
         {
-            float osakaS = TokaidoRoute.Stations[16].S;
+            float osakaS = TokaidoRoute.IsLoop
+                ? 0f : TokaidoRoute.Stations[16].S;
             world.Tick(dt, osakaS);
             float t = Time.time * 0.04f;
             Vector3 centre = TokaidoRoute.Pos(osakaS, 0f);
@@ -1385,7 +1752,11 @@ public sealed class TokaidoGame : MonoBehaviour
         float dtSim = dt * TimeScale;
         elapsed += dtSim;
         realElapsed += dt;
-        StepPhysics(dtSim);
+        // fixed substeps: no speed/position jumps at high time
+        // acceleration or frame-rate dips
+        int subSteps = Math.Max(1, (int)Math.Ceiling(dtSim / 0.02f));
+        float subDt = dtSim / subSteps;
+        for (int i = 0; i < subSteps; i++) StepPhysics(subDt);
         PlacePlayerTrain();
         PlaceInterior(dtSim);
         world.Tick(dtSim, StreamS);
@@ -1446,6 +1817,11 @@ public sealed class TokaidoGame : MonoBehaviour
             case Service.Freight:
             case Service.TorikaiIn:
             case Service.TorikaiOut: limit = 95f; break;
+            case Service.LoopLocal: limit = 95f; break;
+            case Service.YamatojiRapid:
+            case Service.KishujiRapid:
+            case Service.KansaiAirportRapid:
+            case Service.ChokutsuRapid: limit = 95f; break;
             default: limit = 110f; break;
         }
         // curve restriction from the real radius ahead
@@ -1466,9 +1842,18 @@ public sealed class TokaidoGame : MonoBehaviour
         }
         if (radius > 0f)
         {
-            if (radius < 450f) limit = Math.Min(limit, 65f);
-            else if (radius < 700f) limit = Math.Min(limit, 85f);
-            else if (radius < 1000f) limit = Math.Min(limit, 105f);
+            if (TokaidoRoute.IsLoop)
+            {
+                if (radius < 350f) limit = Math.Min(limit, 55f);
+                else if (radius < 500f) limit = Math.Min(limit, 70f);
+                else if (radius < 700f) limit = Math.Min(limit, 85f);
+            }
+            else
+            {
+                if (radius < 450f) limit = Math.Min(limit, 65f);
+                else if (radius < 700f) limit = Math.Min(limit, 85f);
+                else if (radius < 1000f) limit = Math.Min(limit, 105f);
+            }
         }
         if (service == Service.DepotIn || service == Service.DepotOut)
         {
@@ -1546,10 +1931,13 @@ public sealed class TokaidoGame : MonoBehaviour
             jointDistance = 0f;
             PlayOne(jointClip, Math.Min(0.85f, 0.25f + absSpeed / 160f));
         }
-        float minS = IsTorikai ? 20f : -120f;
-        float maxS = IsTorikai ? TokaidoRoute.TorikaiLength + 20f
-            : TokaidoRoute.TotalLength + 120f;
-        frontS = TokaidoRoute.Clamp(frontS, minS, maxS);
+        if (!TokaidoRoute.IsLoop)
+        {
+            float minS = IsTorikai ? 20f : -120f;
+            float maxS = IsTorikai ? TokaidoRoute.TorikaiLength + 20f
+                : TokaidoRoute.TotalLength + 120f;
+            frontS = TokaidoRoute.Clamp(frontS, minS, maxS);
+        }
 
         Target target = CurrentTarget;
         if (target != null)
@@ -1616,7 +2004,7 @@ public sealed class TokaidoGame : MonoBehaviour
         int timeBonus = Math.Max(0, 1500 - (int)elapsed / 4);
         score += timeBonus;
         completeLabel.text = "運転終了！\n" +
-            ServiceNames[(int)service] + " / " +
+            CurrentServiceName + " / " +
             TokaidoWorld.VehicleNames[playerKind] + "\n" +
             "スコア " + score + " 点（時間ボーナス +" + timeBonus + "）\n" +
             "停車 " + stopsDone + " 回 / 運転時間 " +
@@ -1649,8 +2037,9 @@ public sealed class TokaidoGame : MonoBehaviour
         if (interiorRoot == null || playerCars == null ||
             playerCars.Count < 2)
             return;
-        bool model = TokaidoTrainModel.IsModelKind(playerKind);
-        bool show = phase == Phase.Driving && viewIndex == 1 && !model;
+        bool modelledCab = TokaidoTrainModel.HasModelledCab(playerKind);
+        bool show = phase == Phase.Driving && viewIndex == 1 &&
+            !modelledCab;
         if (interiorRoot.gameObject.activeSelf != show)
             interiorRoot.gameObject.SetActive(show);
         if (playerCars[1].gameObject.activeSelf == show)
@@ -1714,31 +2103,51 @@ public sealed class TokaidoGame : MonoBehaviour
         cam.transform.rotation = Quaternion.LookRotation(dir, up);
     }
 
+    // v1.5 shake: the old camera bob was 5 cm at 3.7 Hz from wall
+    // time, independent of the carbody vibration, so the cab interior
+    // swam against the camera. Now: millimetre-scale, distance-based
+    // (25 m rail joints + slow lateral sway), scaled by the shake
+    // setting (weak default). Cant roll / grade pitch are untouched.
+    public static float ShakeAmplitudeMetres(float speedKmh, int shakeIdx)
+    {
+        float speedFactor = Math.Min(1f, Math.Abs(speedKmh) / 100f);
+        return 0.008f * ShakeScales[
+            (int)TokaidoRoute.Clamp(shakeIdx, 0, 2)] * speedFactor;
+    }
+
     private void UpdateCamera(float dt)
     {
-        float shake = Math.Abs(speedKmh) / 130f * 0.05f;
-        float shakeY = (float)Math.Sin(Time.time * 23f) * shake;
+        float amp = ShakeAmplitudeMetres(speedKmh, shakeIndex);
+        float jointPhase = frontS * (float)(2.0 * Math.PI / 25.0);
+        float swayPhase = frontS * (float)(2.0 * Math.PI / 95.0);
+        float shakeY = (float)Math.Sin(jointPhase) * amp;
+        float shakeLat = (float)Math.Sin(swayPhase) * amp * 1.4f;
         Vector3 pos;
         Vector3 look;
         if (viewIndex == 0 &&
-            TokaidoTrainModel.IsModelKind(playerKind))
+            TokaidoTrainModel.HasModelledCab(playerKind))
         {
-            // cab: eye from the Blender cab camera of the model itself
-            cam.fieldOfView = 52f;
+            // cab: Blender cab eye, pulled slightly back/up/inboard so
+            // the desk, monitors and window pillars frame the view
+            // instead of clipping through it (v1.3 screenshot issue)
+            cam.fieldOfView = 55f;
             Vector3 eye = TokaidoTrainModel.CabEyeForKind(playerKind);
+            eye = new Vector3(eye.x * 0.78f, eye.y + 0.14f,
+                eye.z - 0.6f);
             float centreS = frontS - direction *
                 (TokaidoWorld.CarLength * 0.5f);
             Quaternion rot = TrackOrientation(centreS);
             pos = PlayerPosAt(centreS) + rot * eye;
             pos.y += shakeY;
-            look = pos + rot * new Vector3(0f, -0.35f, 30f);
+            pos += RightAt(centreS) * shakeLat;
+            look = pos + rot * new Vector3(0f, -0.5f, 30f);
             LookCam(pos, look, centreS);
         }
         else if (viewIndex == 1 &&
-            TokaidoTrainModel.IsModelKind(playerKind))
+            TokaidoTrainModel.HasModelledCab(playerKind))
         {
             // passenger: eye from the Blender saloon camera, second car
-            cam.fieldOfView = 48f;
+            cam.fieldOfView = 52f;
             Vector3 eye =
                 TokaidoTrainModel.PassengerEyeForKind(playerKind);
             float centreS = frontS - direction *
@@ -1871,15 +2280,14 @@ public sealed class TokaidoGame : MonoBehaviour
                 TokaidoRoute.CantMm(frontS).ToString("0") + "mm" +
                 (radius > 0f ? " R" + radius.ToString("0") : " 直線");
         }
-        hudInfo.text = ServiceNames[(int)service] + " / " +
+        hudInfo.text = CurrentServiceName + " / " +
             TokaidoWorld.VehicleNames[playerKind] + " / " +
-            (IsTorikai ? "貨物支線" : TrackNames[(int)track]) + " / " +
+            (IsTorikai ? "貨物支線"
+                : TokaidoRoute.IsLoop
+                    ? (direction > 0 ? "内回り" : "外回り")
+                    : TrackNames[(int)track]) + " / " +
             ViewNames[viewIndex] + "視点  " + placeText + gradeText +
-            "\n" + TokaidoRoute.ScaleLabel + "  時間加速x" +
-            TimeScale.ToString("0") + "  " + AudioDiag() +
-            "  スコア " + score +
-            "  FPS " + fpsEma.ToString("0") +
-            " 解像度" + (resolutionScale * 100f).ToString("0") + "%" +
+            "  スコア " + score + "  FPS " + fpsEma.ToString("0") +
             "  " + TokaidoRoute.BuildId;
         powerLabel.text = "マスコン P" + powerNotch +
             (reverseMode ? "（後退）" : "");
@@ -1927,6 +2335,10 @@ public static class TokaidoPhysics
             case 20: return 1.6f;                           // M250
             case 2: case 13: case 14: return 0.95f;         // EF210/EF66/EF510
             case 15: case 16: return 1.1f;                  // HD300/DD200
+            case 24: return 2.5f;                           // 223-2000
+            case 25: case 26: case 27: case 28: return 1.9f; // 103
+            case 29: case 30: return 1.0f;                  // EF210+14系
+            case 31: return 2.5f;                           // 323
             default: return 2.2f;
         }
     }
@@ -1951,7 +2363,8 @@ public static class TokaidoPhysics
         bool emergency)
     {
         bool freight = kind == 2 || kind == 13 || kind == 14 ||
-            kind == 15 || kind == 16 || kind == 20;
+            kind == 15 || kind == 16 || kind == 20 ||
+            kind == 29 || kind == 30;
         if (emergency) return freight ? 3.2f : 4.5f;
         if (brakeNotch <= 0) return 0f;
         float full = freight ? 2.4f : 3.5f;

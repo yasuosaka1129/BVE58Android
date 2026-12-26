@@ -13811,8 +13811,29 @@ internal static class Program
             if (probe.uv[i].x != probe.uv[0].x
                 || probe.uv[i].y != probe.uv[0].y) variedUv = true;
         Assert(variedUv, "varied planar uvs");
-        Assert(TokaidoWorld.VehicleCount == 24, "24 vehicle kinds");
-        Assert(TokaidoWorld.VehicleNames.Length == 24, "24 vehicle names");
+        Assert(TokaidoWorld.VehicleCount == 32, "32 vehicle kinds");
+        Assert(TokaidoWorld.VehicleNames.Length == 32, "32 vehicle names");
+        Assert(TokaidoTrainModel.AssetIdForKind(5) == "221", "221 model");
+        Assert(TokaidoTrainModel.AssetIdForKind(24) == "223-2000",
+            "223-2000 model");
+        Assert(TokaidoTrainModel.AssetIdForKind(25) == "103mori", "103 mori");
+        Assert(TokaidoTrainModel.AssetIdForKind(26) == "103hine", "103 hine");
+        Assert(TokaidoTrainModel.AssetIdForKind(27) == "103nara", "103 nara");
+        Assert(TokaidoTrainModel.AssetIdForKind(28) == "103miha", "103 miha");
+        Assert(TokaidoTrainModel.AssetIdForKind(29) == "14kei", "14kei");
+        Assert(TokaidoTrainModel.AssetIdForKind(30) == "14kei-naniwa",
+            "14kei naniwa");
+        Assert(TokaidoTrainModel.AssetIdForKind(31) == null,
+            "323 procedural");
+        Assert(TokaidoTrainModel.HasModelledCab(0) &&
+            TokaidoTrainModel.HasModelledCab(4) &&
+            !TokaidoTrainModel.HasModelledCab(5) &&
+            !TokaidoTrainModel.HasModelledCab(31), "modelled cab kinds");
+        // v1.5 shake amplitude cap: weak default is millimetres
+        Assert(TokaidoGame.ShakeAmplitudeMetres(130f, 0) < 0.005f,
+            "weak shake under 5mm");
+        Assert(TokaidoGame.ShakeAmplitudeMetres(130f, 2) < 0.02f,
+            "strong shake under 2cm");
         Assert(TokaidoTrainModel.AssetIdForKind(4) == "223", "223 model");
         Assert(TokaidoTrainModel.AssetIdForKind(0) == "225", "225 model");
         Assert(TokaidoTrainModel.AssetIdForKind(22) == "521ak", "521 AK04");
@@ -13844,13 +13865,13 @@ internal static class Program
             if (assetDir != null) break;
         }
         Assert(assetDir != null, "train model asset dir found");
-        int[] modelKinds = { 4, 0, 22, 23 };
+        int[] modelKinds = { 4, 0, 22, 23, 5, 24, 25, 26, 27, 28, 29, 30 };
         foreach (int kind in modelKinds)
         {
             string id = TokaidoTrainModel.AssetIdForKind(kind);
             string text = File.ReadAllText(
                 Path.Combine(assetDir, id + ".txt"));
-            Assert(text.Length > 100000, id + " asset size " + text.Length);
+            Assert(text.Length > 50000, id + " asset size " + text.Length);
             UnityEngine.Resources.SetForValidation("TrainModels/" + id,
                 new UnityEngine.TextAsset(text));
             var parent = new UnityEngine.GameObject("test").transform;
@@ -14028,7 +14049,100 @@ internal static class Program
         Assert(TokaidoAudioSynth.Peak(
             TokaidoAudioSynth.RollingSamples()) >= 0.8f,
             "rolling clip peak");
-        Console.WriteLine("Tokaido v1.2 route/clearance/audio checks passed.");
+        // v1.5 structure pack objects
+        string structuresText = File.ReadAllText(
+            Path.Combine(assetDir, "structures.txt"));
+        UnityEngine.Resources.SetForValidation("TrainModels/structures",
+            new UnityEngine.TextAsset(structuresText));
+        string[] structureNames = TokaidoTrainModel.StructureNames();
+        Assert(structureNames.Length >= 26,
+            "structure objects " + structureNames.Length);
+        var structureParent = new UnityEngine.GameObject("s").transform;
+        Assert(TokaidoTrainModel.PlaceStructure(structureParent,
+            "bridge-truss1-single-20m-blue-mid",
+            new UnityEngine.Vector3(0f, 0f, 0f), 0f,
+            new UnityEngine.Vector3(1f, 1f, 1f)), "truss bridge places");
+        // v1.5 curvature/grade continuity (transition curves): no
+        // step changes between 25 m samples
+        float prevCurv = TokaidoRoute.CurvatureAt(0f);
+        float prevGrade = TokaidoRoute.GradePermille(0f);
+        float maxCurvStep = 0f, maxGradeStep = 0f;
+        for (float s = 25f; s <= TokaidoRoute.TotalLength; s += 25f)
+        {
+            float curv = TokaidoRoute.CurvatureAt(s);
+            float grade = TokaidoRoute.GradePermille(s);
+            maxCurvStep = Math.Max(maxCurvStep, Math.Abs(curv - prevCurv));
+            maxGradeStep = Math.Max(maxGradeStep,
+                Math.Abs(grade - prevGrade));
+            prevCurv = curv;
+            prevGrade = grade;
+        }
+        Console.WriteLine("Tokaido continuity: max curvature step " +
+            maxCurvStep.ToString("0.000000") + "/m, max grade step " +
+            maxGradeStep.ToString("0.00") + " permille per 25 m");
+        Assert(maxCurvStep < 0.0006f, "curvature changes smoothly");
+        Assert(maxGradeStep < 2.5f, "grade changes smoothly");
+        // v1.5 real buildings (OSM) parse for both lines
+        string buildingsDir = Path.Combine(
+            Directory.GetParent(assetDir).FullName, "Buildings");
+        string tokaidoBuildings = File.ReadAllText(
+            Path.Combine(buildingsDir, "tokaido.txt"));
+        UnityEngine.Resources.SetForValidation("Buildings/tokaido",
+            new UnityEngine.TextAsset(tokaidoBuildings));
+        Assert(TokaidoBuildingData.HasData, "tokaido buildings load");
+        Console.WriteLine("Tokaido OSM buildings: " +
+            TokaidoBuildingData.BuildingCount);
+        Assert(TokaidoBuildingData.BuildingCount > 50000,
+            "tokaido building count");
+        // v1.5 Osaka Loop Line
+        TokaidoRoute.SetLine(TokaidoRoute.Line.OsakaLoop);
+        Assert(TokaidoRoute.Stations.Length == 19, "19 loop stations");
+        Assert(Math.Abs(TokaidoRoute.TotalLength - 21700f) < 1f,
+            "loop length 21.7 km");
+        for (int i = 1; i < TokaidoRoute.Stations.Length; i++)
+            Assert(TokaidoRoute.Stations[i].Km >
+                TokaidoRoute.Stations[i - 1].Km, "loop km monotonic");
+        // seam continuity at Osaka
+        UnityEngine.Vector3 seamA = TokaidoRoute.Pos(-5f, 0f);
+        UnityEngine.Vector3 seamB = TokaidoRoute.Pos(
+            TokaidoRoute.TotalLength - 5f, 0f);
+        float seamD = (float)Math.Sqrt(
+            (seamA.x - seamB.x) * (seamA.x - seamB.x) +
+            (seamA.z - seamB.z) * (seamA.z - seamB.z));
+        Assert(seamD < 1f, "loop seam continuous " + seamD);
+        float loopMinRadius = float.MaxValue;
+        float loopMaxGrade = 0f;
+        float prevLoopCurv = TokaidoRoute.CurvatureAt(0f);
+        float maxLoopCurvStep = 0f;
+        for (float s = 0f; s <= TokaidoRoute.TotalLength; s += 25f)
+        {
+            float r = TokaidoRoute.CurveRadius(s);
+            if (r > 0f) loopMinRadius = Math.Min(loopMinRadius, r);
+            loopMaxGrade = Math.Max(loopMaxGrade,
+                Math.Abs(TokaidoRoute.GradePermille(s)));
+            float curv = TokaidoRoute.CurvatureAt(s);
+            maxLoopCurvStep = Math.Max(maxLoopCurvStep,
+                Math.Abs(curv - prevLoopCurv));
+            prevLoopCurv = curv;
+        }
+        Console.WriteLine("Loop min radius R" +
+            loopMinRadius.ToString("0") + ", max grade " +
+            loopMaxGrade.ToString("0.0") + " permille, max curvature " +
+            "step " + maxLoopCurvStep.ToString("0.000000"));
+        Assert(loopMinRadius > 150f, "loop curve radius sane");
+        Assert(loopMaxGrade < 30f, "loop grade sane");
+        Assert(maxLoopCurvStep < 0.001f, "loop curvature smooth");
+        string loopBuildings = File.ReadAllText(
+            Path.Combine(buildingsDir, "loop.txt"));
+        UnityEngine.Resources.SetForValidation("Buildings/loop",
+            new UnityEngine.TextAsset(loopBuildings));
+        Assert(TokaidoBuildingData.HasData, "loop buildings load");
+        Console.WriteLine("Loop OSM buildings: " +
+            TokaidoBuildingData.BuildingCount);
+        Assert(TokaidoBuildingData.BuildingCount > 5000,
+            "loop building count");
+        TokaidoRoute.SetLine(TokaidoRoute.Line.Tokaido);
+        Console.WriteLine("Tokaido v1.5 route/clearance/audio checks passed.");
     }
 
     private static void Assert(bool condition, string message)

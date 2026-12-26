@@ -13,6 +13,7 @@ Shader "Tokaido/TrainModel"
         LOD 250
         Blend One Zero
         ZWrite On
+        Cull Off // interior faces visible from cab/saloon (v1.5)
         CGPROGRAM
         #pragma surface surf StandardSpecular fullforwardshadows addshadow
         #pragma target 3.0

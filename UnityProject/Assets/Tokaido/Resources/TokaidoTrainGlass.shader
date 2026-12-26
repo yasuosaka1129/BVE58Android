@@ -13,6 +13,7 @@ Shader "Tokaido/TrainGlass"
         LOD 250
         Blend SrcAlpha OneMinusSrcAlpha
         ZWrite Off
+        Cull Off // window glass seen from inside (v1.5)
         CGPROGRAM
         #pragma surface surf StandardSpecular fullforwardshadows alpha:fade
         #pragma target 3.0

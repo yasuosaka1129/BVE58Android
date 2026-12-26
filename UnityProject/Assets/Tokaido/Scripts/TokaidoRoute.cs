@@ -46,7 +46,7 @@ using UnityEngine.Rendering;
 // haisenryakuzu.net Tokaido Line diagrams. See README_TOKAIDO.md.
 public static class TokaidoRoute
 {
-    public const string BuildId = "TOKAIDO-UNITY v1.4 20261227";
+    public const string BuildId = "TOKAIDO-UNITY v1.5 20261227";
     // Design metres per operating kilometre (real metres).
     public const float MetresPerKm = 1000f;
     // Uniform render scale applied at the world root: 1/4.
@@ -67,9 +67,55 @@ public static class TokaidoRoute
         public float S { get { return Km * MetresPerKm; } }
     }
 
+    // v1.5: two lines share one world (same projection origin), so
+    // Osaka station sits at the same place on both. The active line
+    // decides which station list / centreline / track layout the
+    // static helpers below serve; the world is rebuilt on a switch.
+    public enum Line { Tokaido, OsakaLoop }
+    public static Line ActiveLine { get; private set; }
+    public static bool IsLoop { get { return ActiveLine == Line.OsakaLoop; } }
+    public static string LineName
+    {
+        get { return IsLoop ? "大阪環状線" : "東海道線（京都〜神戸）"; }
+    }
+    public static void SetLine(Line line)
+    {
+        if (ActiveLine == line && samples != null) return;
+        ActiveLine = line;
+        samples = null;
+        railProfile = null;
+        terrainProfile = null;
+    }
+    // Wrap a route distance into [0, TotalLength) on the loop line;
+    // identity on the Tokaido line.
+    public static float WrapS(float s)
+    {
+        if (!IsLoop) return s;
+        float total = TotalLength;
+        float w = s % total;
+        return w < 0f ? w + total : w;
+    }
+    // Shortest signed distance from a to b along the active line.
+    public static float DeltaS(float from, float to)
+    {
+        float d = to - from;
+        if (IsLoop)
+        {
+            float total = TotalLength;
+            d = WrapS(d);
+            if (d > total * 0.5f) d -= total;
+        }
+        return d;
+    }
+
+    public static Station[] Stations
+    {
+        get { return IsLoop ? LoopStations : TokaidoStations; }
+    }
+
     // Kyoto -> Kobe. Km = operating distance from Kyoto; Lat/Lon =
     // published station coordinates.
-    public static readonly Station[] Stations =
+    public static readonly Station[] TokaidoStations =
     {
         St("京都",     0.0f, 34.9854583, 135.7577556, 8f, 3, "京都駅ビル・京都タワー"),
         St("西大路",   2.5f, 34.980995,  135.7324,    7f, 2, "京都貨物駅・梅小路"),
@@ -106,6 +152,35 @@ public static class TokaidoRoute
         St("神戸",    75.9f, 34.679528,  135.178025,  8f, 3, "神戸駅・ハーバーランド"),
     };
 
+    // Osaka Loop Line, inner-circle order (Osaka -> Fukushima -> ...
+    // -> Temma -> Osaka, 21.7 km). Km = operating distance from Osaka
+    // in the inner-circle direction; Lat/Lon = published station
+    // coordinates; Elevation = structure height above local ground
+    // (mostly viaduct, lower on the Uemachi plateau at Tennoji).
+    public const float LoopLengthKm = 21.7f;
+    public static readonly Station[] LoopStations =
+    {
+        St("大阪", 0.0f, 34.7018596, 135.4958689, 10f, 3, "大阪ステーションシティ・梅田ビル群"),
+        St("福島", 1.0f, 34.6972064, 135.4868816, 9f, 3, "阪神福島駅・新福島駅"),
+        St("野田", 2.4f, 34.6890358, 135.4750245, 9f, 2, "野田藤・玉川駅"),
+        St("西九条", 3.6f, 34.6827469, 135.4669686, 10f, 2, "阪神なんば線・桜島線分岐"),
+        St("弁天町", 5.2f, 34.6703001, 135.4618509, 10f, 2, "ORC200・大阪ベイエリア入口"),
+        St("大正", 7.0f, 34.6654536, 135.4803455, 10f, 2, "京セラドーム大阪"),
+        St("芦原橋", 8.2f, 34.6587139, 135.4891684, 9f, 2, "南海汐見橋線芦原町駅"),
+        St("今宮", 8.8f, 34.6539933, 135.4929565, 11f, 2, "関西本線交差（内回り3階・外回り2階）"),
+        St("新今宮", 10.0f, 34.6499494, 135.5022209, 9f, 3, "通天閣・新世界"),
+        St("天王寺", 11.0f, 34.6470562, 135.5155639, 8f, 3, "あべのハルカス・天王寺公園"),
+        St("寺田町", 12.0f, 34.6477826, 135.5232985, 8f, 2, "天王寺区大道"),
+        St("桃谷", 13.2f, 34.6587562, 135.5280475, 8f, 2, "桃谷商店街"),
+        St("鶴橋", 14.0f, 34.6654042, 135.5301885, 9f, 3, "近鉄鶴橋駅・コリアタウン方面"),
+        St("玉造", 14.9f, 34.6732082, 135.5328441, 8f, 2, "大阪城南側・玉造稲荷神社"),
+        St("森ノ宮", 15.8f, 34.6804448, 135.5339814, 8f, 2, "森ノ宮車両所・大阪城公園南端"),
+        St("大阪城公園", 16.7f, 34.6877593, 135.5343767, 8f, 2, "大阪城天守閣・大阪城ホール"),
+        St("京橋", 17.5f, 34.6967228, 135.5339615, 9f, 3, "京阪京橋駅・寝屋川"),
+        St("桜ノ宮", 19.3f, 34.7048244, 135.5202984, 9f, 2, "大川・桜ノ宮公園の桜"),
+        St("天満", 20.1f, 34.7048956, 135.5122921, 9f, 3, "天神橋筋商店街・大阪天満宮"),
+    };
+
     private static Station St(string name, float km, double lat, double lon,
         float elev, int urban, string landmark)
     {
@@ -118,17 +193,35 @@ public static class TokaidoRoute
 
     public static float TotalLength
     {
-        get { return Stations[Stations.Length - 1].S; }
+        get
+        {
+            return IsLoop ? LoopLengthKm * MetresPerKm
+                : TokaidoStations[TokaidoStations.Length - 1].S;
+        }
     }
 
-    // Rivers crossed, in order. Km from Kyoto, width in design metres.
-    public static readonly float[] RiverKm =
+    // Rivers crossed, in order. Km from the line origin, width in
+    // design metres. Loop: Ajigawa, Shirinashigawa, Kizugawa,
+    // Neyagawa and the Okawa (former Yodo) at Sakuranomiya.
+    private static readonly float[] TokaidoRiverKm =
         { 4.6f, 11.5f, 23.3f, 36.9f, 41.2f, 51.9f, 57.4f, 59.3f, 61.6f, 65.9f, 71.6f };
-    public static readonly string[] RiverNames =
+    private static readonly string[] TokaidoRiverNames =
         { "桂川", "小畑川", "芥川", "神崎川", "淀川", "猪名川",
           "武庫川", "夙川", "芦屋川", "住吉川", "都賀川" };
-    public static readonly float[] RiverWidths =
+    private static readonly float[] TokaidoRiverWidths =
         { 180f, 30f, 60f, 220f, 400f, 180f, 220f, 60f, 50f, 50f, 40f };
+    private static readonly float[] LoopRiverKm =
+        { 3.1f, 6.1f, 7.6f, 17.2f, 19.7f };
+    private static readonly string[] LoopRiverNames =
+        { "安治川", "尻無川", "木津川", "寝屋川", "大川" };
+    private static readonly float[] LoopRiverWidths =
+        { 160f, 110f, 90f, 70f, 130f };
+    public static float[] RiverKm
+    { get { return IsLoop ? LoopRiverKm : TokaidoRiverKm; } }
+    public static string[] RiverNames
+    { get { return IsLoop ? LoopRiverNames : TokaidoRiverNames; } }
+    public static float[] RiverWidths
+    { get { return IsLoop ? LoopRiverWidths : TokaidoRiverWidths; } }
 
     // Track lateral offsets in design metres. +lateral is the left side
     // facing Kobe (generally the south side). Order south->north: down
@@ -144,8 +237,15 @@ public static class TokaidoRoute
     public const float UpOuter = -11.0f;
     public const float FreightDown = -16.5f;
     public const float FreightUp = -21.1f;
-    public static readonly float[] AllTrackOffsets =
+    private static readonly float[] TokaidoTrackOffsets =
         { DownOuter, DownInner, UpInner, UpOuter, FreightDown, FreightUp };
+    // Loop line is double track: +lateral (left of the inner-circle
+    // direction) faces the city centre, so the inner-circle track is
+    // at +2.3 and the outer-circle track at -2.3.
+    private static readonly float[] LoopTrackOffsets = { 2.3f, -2.3f };
+    public static float[] AllTrackOffsets
+    { get { return IsLoop ? LoopTrackOffsets : TokaidoTrackOffsets; } }
+    public static bool HasFreightPair { get { return !IsLoop; } }
 
     // Vehicle / structure gauge constants (design metres). Every lineside
     // object is placed outside these limits; the validation test checks
@@ -155,15 +255,28 @@ public static class TokaidoRoute
     public const float PlatformWidth = 5.4f;
     public const float PlatformEdgeFromTrack = 1.65f;
     public const float SignalLateral = 14.8f;    // outside the outer tracks
-    public const float PortalSouthLateral = 14.8f;
-    public const float PortalNorthLateral = -24.8f;
-    public const float BarrierSouthLateral = 14.5f;
-    public const float BarrierNorthLateral = -24.5f;
-    public const float TreeSouthLateral = 18.5f;
-    public const float TreeNorthLateral = -19.5f;
-    public const float RoadSouthLateral = 27f;   // road centre, width 7.5
-    public const float RoadNorthLateral = -31f;
-    public const float BuildingMinLateral = 45f; // nearest facade
+    // Lineside laterals per line. On the loop the double track sits
+    // in a tight urban corridor, so portals / barriers / roads close
+    // in; every value still clears the vehicle gauge (train half
+    // width 1.47 m from the nearest track centre at +/-2.3 m).
+    public static float PortalSouthLateral
+    { get { return IsLoop ? 6.6f : 14.8f; } }
+    public static float PortalNorthLateral
+    { get { return IsLoop ? -6.6f : -24.8f; } }
+    public static float BarrierSouthLateral
+    { get { return IsLoop ? 7.4f : 14.5f; } }
+    public static float BarrierNorthLateral
+    { get { return IsLoop ? -7.4f : -24.5f; } }
+    public static float TreeSouthLateral
+    { get { return IsLoop ? 11f : 18.5f; } }
+    public static float TreeNorthLateral
+    { get { return IsLoop ? -11f : -19.5f; } }
+    public static float RoadSouthLateral
+    { get { return IsLoop ? 17f : 27f; } }   // road centre, width 7.5
+    public static float RoadNorthLateral
+    { get { return IsLoop ? -17f : -31f; } }
+    public static float BuildingMinLateral
+    { get { return IsLoop ? 14f : 45f; } } // nearest facade
     public const float WireHeight = 5.25f;       // contact wire above rail
 
     // Miyara depot / yard (網干総合車両所宮原支所・宮原操車場): north of
@@ -203,7 +316,7 @@ public static class TokaidoRoute
     // spline follows the real alignment: curve direction and position,
     // river crossings and junction throats match the map. Km values are
     // interpolated between the neighbouring stations by chord length.
-    private static readonly double[][] MidWaypoints =
+    private static readonly double[][] TokaidoMidWaypoints =
     {
         // Kyoto - Nishioji - Katsuragawa: south-west out of Kyoto
         new[] { 34.9835, 135.7450 }, new[] { 34.9720, 135.7210 },
@@ -248,6 +361,164 @@ public static class TokaidoRoute
         new[] { 34.6922, 135.1910 }, new[] { 34.6845, 135.1825 },
     };
 
+    // Loop centreline from the OpenStreetMap inner-loop route
+    // relation (© OpenStreetMap contributors, ODbL), simplified to
+    // ~150 points: { operating km from Osaka, lat, lon }. The last
+    // point repeats Osaka at 21.7 km to close the loop.
+    private static readonly double[][] LoopCentreline =
+    {
+        new[] { 0.000f, 34.7018596, 135.4958689 },
+        new[] { 0.082f, 34.7014789, 135.4951258 },
+        new[] { 0.339f, 34.7004372, 135.4927020 },
+        new[] { 0.638f, 34.6988867, 135.4901494 },
+        new[] { 0.792f, 34.6981957, 135.4887394 },
+        new[] { 1.000f, 34.6972063, 135.4868816 },
+        new[] { 1.303f, 34.6958511, 135.4839468 },
+        new[] { 1.421f, 34.6952049, 135.4828955 },
+        new[] { 1.559f, 34.6943442, 135.4817757 },
+        new[] { 1.727f, 34.6932456, 135.4804802 },
+        new[] { 2.062f, 34.6911405, 135.4777525 },
+        new[] { 2.400f, 34.6890355, 135.4750249 },
+        new[] { 2.703f, 34.6874788, 135.4729645 },
+        new[] { 2.999f, 34.6859220, 135.4709041 },
+        new[] { 3.306f, 34.6843653, 135.4688438 },
+        new[] { 3.600f, 34.6827467, 135.4669688 },
+        new[] { 3.782f, 34.6815206, 135.4656652 },
+        new[] { 3.963f, 34.6802945, 135.4643615 },
+        new[] { 4.144f, 34.6791229, 135.4629999 },
+        new[] { 4.204f, 34.6787060, 135.4625830 },
+        new[] { 4.274f, 34.6781602, 135.4622004 },
+        new[] { 4.595f, 34.6754988, 135.4608523 },
+        new[] { 4.665f, 34.6748890, 135.4606581 },
+        new[] { 4.736f, 34.6742647, 135.4605508 },
+        new[] { 4.806f, 34.6736343, 135.4605325 },
+        new[] { 4.876f, 34.6730060, 135.4605997 },
+        new[] { 4.956f, 34.6723013, 135.4607831 },
+        new[] { 5.017f, 34.6717902, 135.4609966 },
+        new[] { 5.200f, 34.6703000, 135.4618507 },
+        new[] { 5.494f, 34.6675586, 135.4634418 },
+        new[] { 5.546f, 34.6670871, 135.4637624 },
+        new[] { 5.599f, 34.6666687, 135.4641770 },
+        new[] { 5.634f, 34.6664315, 135.4645060 },
+        new[] { 5.677f, 34.6661929, 135.4649692 },
+        new[] { 5.721f, 34.6660192, 135.4654730 },
+        new[] { 5.765f, 34.6659197, 135.4660058 },
+        new[] { 5.799f, 34.6658943, 135.4664420 },
+        new[] { 5.834f, 34.6659195, 135.4668780 },
+        new[] { 5.878f, 34.6660141, 135.4674122 },
+        new[] { 5.939f, 34.6662643, 135.4681137 },
+        new[] { 6.209f, 34.6676075, 135.4710855 },
+        new[] { 6.297f, 34.6678394, 135.4721403 },
+        new[] { 6.375f, 34.6678870, 135.4731210 },
+        new[] { 6.436f, 34.6677914, 135.4738769 },
+        new[] { 6.497f, 34.6675884, 135.4746010 },
+        new[] { 6.750f, 34.6665211, 135.4774732 },
+        new[] { 7.000f, 34.6654537, 135.4803455 },
+        new[] { 7.204f, 34.6647215, 135.4823082 },
+        new[] { 7.414f, 34.6639893, 135.4842708 },
+        new[] { 7.477f, 34.6637285, 135.4848453 },
+        new[] { 7.540f, 34.6633982, 135.4853638 },
+        new[] { 7.593f, 34.6630749, 135.4857444 },
+        new[] { 7.645f, 34.6627163, 135.4860752 },
+        new[] { 7.866f, 34.6611279, 135.4872205 },
+        new[] { 8.076f, 34.6595394, 135.4883659 },
+        new[] { 8.200f, 34.6587137, 135.4891682 },
+        new[] { 8.391f, 34.6573816, 135.4906815 },
+        new[] { 8.495f, 34.6566036, 135.4914258 },
+        new[] { 8.599f, 34.6557499, 135.4920357 },
+        new[] { 8.800f, 34.6539938, 135.4929578 },
+        new[] { 8.918f, 34.6532249, 135.4934766 },
+        new[] { 9.039f, 34.6525372, 135.4941813 },
+        new[] { 9.159f, 34.6519730, 135.4950328 },
+        new[] { 9.256f, 34.6516131, 135.4957910 },
+        new[] { 9.413f, 34.6511697, 135.4971054 },
+        new[] { 9.702f, 34.6505595, 135.4996631 },
+        new[] { 10.000f, 34.6499494, 135.5022209 },
+        new[] { 10.184f, 34.6493195, 135.5046353 },
+        new[] { 10.366f, 34.6486895, 135.5070497 },
+        new[] { 10.525f, 34.6482118, 135.5091588 },
+        new[] { 10.683f, 34.6477340, 135.5112680 },
+        new[] { 10.730f, 34.6476222, 135.5119096 },
+        new[] { 10.896f, 34.6473852, 135.5141880 },
+        new[] { 11.000f, 34.6470561, 135.5155639 },
+        new[] { 11.048f, 34.6469306, 135.5159614 },
+        new[] { 11.184f, 34.6464568, 135.5170182 },
+        new[] { 11.320f, 34.6460436, 135.5181114 },
+        new[] { 11.418f, 34.6458792, 135.5189622 },
+        new[] { 11.505f, 34.6458802, 135.5197264 },
+        new[] { 11.567f, 34.6459490, 135.5202667 },
+        new[] { 11.628f, 34.6460781, 135.5207901 },
+        new[] { 11.739f, 34.6464460, 135.5216649 },
+        new[] { 11.863f, 34.6470274, 135.5224985 },
+        new[] { 12.000f, 34.6477825, 135.5232987 },
+        new[] { 12.091f, 34.6484427, 135.5240238 },
+        new[] { 12.146f, 34.6488743, 135.5244189 },
+        new[] { 12.210f, 34.6494104, 135.5248220 },
+        new[] { 12.283f, 34.6500691, 135.5251771 },
+        new[] { 12.348f, 34.6506695, 135.5254113 },
+        new[] { 12.632f, 34.6533651, 135.5262900 },
+        new[] { 12.917f, 34.6560606, 135.5271688 },
+        new[] { 13.200f, 34.6587562, 135.5280475 },
+        new[] { 13.463f, 34.6609722, 135.5287612 },
+        new[] { 13.736f, 34.6631882, 135.5294749 },
+        new[] { 14.000f, 34.6654042, 135.5301887 },
+        new[] { 14.308f, 34.6680497, 135.5310548 },
+        new[] { 14.607f, 34.6706952, 135.5319209 },
+        new[] { 14.777f, 34.6721210, 135.5325984 },
+        new[] { 14.900f, 34.6732082, 135.5328443 },
+        new[] { 15.007f, 34.6740729, 135.5330168 },
+        new[] { 15.381f, 34.6770394, 135.5339501 },
+        new[] { 15.480f, 34.6778325, 135.5341558 },
+        new[] { 15.601f, 34.6788226, 135.5341928 },
+        new[] { 15.800f, 34.6804448, 135.5339814 },
+        new[] { 15.887f, 34.6811525, 135.5338907 },
+        new[] { 15.987f, 34.6819635, 135.5338852 },
+        new[] { 16.341f, 34.6848614, 135.5341310 },
+        new[] { 16.700f, 34.6877593, 135.5343767 },
+        new[] { 16.798f, 34.6888842, 135.5345079 },
+        new[] { 17.009f, 34.6912664, 135.5351113 },
+        new[] { 17.111f, 34.6924225, 135.5353425 },
+        new[] { 17.150f, 34.6928727, 135.5353536 },
+        new[] { 17.197f, 34.6934097, 135.5352814 },
+        new[] { 17.236f, 34.6938465, 135.5351482 },
+        new[] { 17.500f, 34.6967228, 135.5339615 },
+        new[] { 17.794f, 34.6990296, 135.5329276 },
+        new[] { 17.859f, 34.6994916, 135.5325881 },
+        new[] { 17.924f, 34.6999049, 135.5321660 },
+        new[] { 17.988f, 34.7002668, 135.5316794 },
+        new[] { 18.269f, 34.7016591, 135.5293917 },
+        new[] { 18.549f, 34.7030514, 135.5271040 },
+        new[] { 18.830f, 34.7044436, 135.5248163 },
+        new[] { 18.938f, 34.7048903, 135.5238689 },
+        new[] { 18.991f, 34.7050393, 135.5233530 },
+        new[] { 19.056f, 34.7051459, 135.5227102 },
+        new[] { 19.121f, 34.7051673, 135.5220548 },
+        new[] { 19.175f, 34.7051287, 135.5215103 },
+        new[] { 19.229f, 34.7050283, 135.5209776 },
+        new[] { 19.300f, 34.7048241, 135.5202986 },
+        new[] { 19.626f, 34.7037458, 135.5170068 },
+        new[] { 19.677f, 34.7036509, 135.5164727 },
+        new[] { 19.747f, 34.7036152, 135.5157092 },
+        new[] { 19.828f, 34.7037082, 135.5148432 },
+        new[] { 19.908f, 34.7039386, 135.5140154 },
+        new[] { 19.959f, 34.7041483, 135.5135320 },
+        new[] { 20.100f, 34.7048956, 135.5122921 },
+        new[] { 20.278f, 34.7059100, 135.5106248 },
+        new[] { 20.335f, 34.7061625, 135.5100450 },
+        new[] { 20.382f, 34.7063211, 135.5095336 },
+        new[] { 20.457f, 34.7064569, 135.5086757 },
+        new[] { 20.617f, 34.7065530, 135.5068198 },
+        new[] { 20.683f, 34.7065717, 135.5060548 },
+        new[] { 20.740f, 34.7065110, 135.5054035 },
+        new[] { 20.824f, 34.7062704, 135.5044642 },
+        new[] { 20.900f, 34.7059808, 135.5036637 },
+        new[] { 21.097f, 34.7049252, 135.5017585 },
+        new[] { 21.286f, 34.7041415, 135.4997892 },
+        new[] { 21.436f, 34.7033718, 135.4983095 },
+        new[] { 21.587f, 34.7024384, 135.4969775 },
+        new[] { 21.700f, 34.7018596, 135.4958689 },
+    };
+
     // Local tangent-plane projection around Shin-Osaka. x = east,
     // z = north, in design metres.
     private const double OriginLat = 34.7334833;
@@ -282,53 +553,68 @@ public static class TokaidoRoute
     private static void EnsureSamples()
     {
         if (samples != null) return;
-        // Build waypoint list: stations merged with mid waypoints. Mid
-        // waypoints carry no km; assign by position between stations.
-        var wps = new List<Waypoint>();
-        // Merge by walking stations and inserting mids whose latitude is
-        // between the two station latitudes (the route runs broadly
-        // south-west, so latitude decreases monotonically enough when
-        // combined with the authored order). Simpler and robust: the
-        // mid list is authored in route order with known counts per
-        // inter-station gap.
-        int[] midsPerGap =
+        bool loop = IsLoop;
+        Station[] stations = Stations;
+        double[][] mids = TokaidoMidWaypoints;
+        int[] midsPerGap = new[]
         {
             1, 1, 1, 2, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 3, 2, 2, 1, 1,
             1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
         };
+        // Build waypoint list: stations merged with mid waypoints.
+        // On the loop the last gap runs Temma -> Osaka (km wraps to
+        // the full 21.7 km), and the spline is closed.
+        var wps = new List<Waypoint>();
+        if (loop)
+        {
+            for (int i = 0; i < LoopCentreline.Length; i++)
+                wps.Add(new Waypoint
+                {
+                    Km = (float)LoopCentreline[i][0],
+                    Lat = LoopCentreline[i][1],
+                    Lon = LoopCentreline[i][2]
+                });
+        }
         int midIndex = 0;
-        for (int i = 0; i < Stations.Length; i++)
+        int gaps = loop ? 0 : stations.Length - 1;
+        for (int i = 0; !loop && i < stations.Length; i++)
         {
             wps.Add(new Waypoint
             {
-                Km = Stations[i].Km, Lat = Stations[i].Lat, Lon = Stations[i].Lon
+                Km = stations[i].Km, Lat = stations[i].Lat,
+                Lon = stations[i].Lon
             });
-            if (i >= Stations.Length - 1) break;
+            if (i >= gaps) break;
+            Station next = stations[(i + 1) % stations.Length];
+            float nextKm = loop && i == stations.Length - 1
+                ? LoopLengthKm : next.Km;
             int count = i < midsPerGap.Length ? midsPerGap[i] : 0;
-            // chord fractions for km interpolation
             double[] frac = new double[count];
             double total = 0;
-            double prevLat = Stations[i].Lat, prevLon = Stations[i].Lon;
+            double prevLat = stations[i].Lat, prevLon = stations[i].Lon;
             for (int m = 0; m < count; m++)
             {
-                double[] mid = MidWaypoints[midIndex + m];
+                double[] mid = mids[midIndex + m];
                 total += Chord(prevLat, prevLon, mid[0], mid[1]);
                 frac[m] = total;
                 prevLat = mid[0]; prevLon = mid[1];
             }
-            total += Chord(prevLat, prevLon,
-                Stations[i + 1].Lat, Stations[i + 1].Lon);
+            total += Chord(prevLat, prevLon, next.Lat, next.Lon);
             for (int m = 0; m < count; m++)
             {
-                double[] mid = MidWaypoints[midIndex + m];
-                float km = Stations[i].Km + (Stations[i + 1].Km -
-                    Stations[i].Km) * (float)(frac[m] / total);
+                double[] mid = mids[midIndex + m];
+                float km = stations[i].Km + (nextKm - stations[i].Km) *
+                    (float)(frac[m] / total);
                 wps.Add(new Waypoint { Km = km, Lat = mid[0], Lon = mid[1] });
             }
             midIndex += count;
         }
 
-        // Project waypoints and build Catmull-Rom samples every ~20 m.
+        // Project waypoints and build Catmull-Rom samples every ~10 m
+        // (v1.5: halved from 20 m so heading changes are spread over
+        // twice as many steps; with the curvature smoothing below the
+        // cant ramps like a real transition curve instead of jumping
+        // at sample boundaries).
         int n = wps.Count;
         float[] wx = new float[n];
         float[] wz = new float[n];
@@ -339,12 +625,12 @@ public static class TokaidoRoute
         for (int i = 0; i < n - 1; i++)
         {
             float segKm = wps[i + 1].Km - wps[i].Km;
-            int steps = Math.Max(2, (int)Math.Ceiling(segKm * 1000f / 20f));
+            int steps = Math.Max(2, (int)Math.Ceiling(segKm * 1000f / 10f));
             for (int step = 0; step < steps; step++)
             {
                 float t = step / (float)steps;
                 float x, z;
-                CatmullRom(wx, wz, i, t, out x, out z);
+                CatmullRom(wx, wz, i, t, loop, out x, out z);
                 list.Add(new Sample
                 {
                     S = (wps[i].Km + segKm * t) * MetresPerKm,
@@ -352,20 +638,30 @@ public static class TokaidoRoute
                 });
             }
         }
-        list.Add(new Sample
-        {
-            S = wps[n - 1].Km * MetresPerKm, X = wx[n - 1], Z = wz[n - 1]
-        });
+        if (!loop)
+            list.Add(new Sample
+            {
+                S = wps[n - 1].Km * MetresPerKm, X = wx[n - 1],
+                Z = wz[n - 1]
+            });
 
-        // Yaw + curvature from neighbouring samples, smoothed.
         int m2 = list.Count;
+        // Yaw from a +/-30 m window (3 samples each way at 10 m).
         float[] yaw = new float[m2];
         for (int i = 0; i < m2; i++)
         {
-            int a = Math.Max(0, i - 2);
-            int b = Math.Min(m2 - 1, i + 2);
+            int a = IndexWrap(i - 3, m2, loop);
+            int b = IndexWrap(i + 3, m2, loop);
             yaw[i] = (float)(Math.Atan2(list[b].X - list[a].X,
                 list[b].Z - list[a].Z) * 180.0 / Math.PI);
+        }
+        // Unwrap yaw so interpolation never spins the long way round
+        // (the loop line turns through a full 360 degrees).
+        for (int i = 1; i < m2; i++)
+        {
+            float d = yaw[i] - yaw[i - 1];
+            while (d > 180f) { yaw[i] -= 360f; d -= 360f; }
+            while (d < -180f) { yaw[i] += 360f; d += 360f; }
         }
         splineArcLength = 0f;
         for (int i = 1; i < m2; i++)
@@ -374,23 +670,69 @@ public static class TokaidoRoute
             float dz = list[i].Z - list[i - 1].Z;
             splineArcLength += (float)Math.Sqrt(dx * dx + dz * dz);
         }
+        if (loop && m2 > 1)
+        {
+            float dx = list[0].X - list[m2 - 1].X;
+            float dz = list[0].Z - list[m2 - 1].Z;
+            splineArcLength += (float)Math.Sqrt(dx * dx + dz * dz);
+        }
+        // Raw curvature over a +/-60 m window, then two moving-average
+        // passes over +/-50 m: curvature (and therefore cant and the
+        // vehicle roll) ramps gradually at curve entry/exit, a
+        // clothoid-like transition, instead of stepping.
+        float[] curv = new float[m2];
+        for (int i = 0; i < m2; i++)
+        {
+            int a = IndexWrap(i - 6, m2, loop);
+            int b = IndexWrap(i + 6, m2, loop);
+            float dyaw = yaw[b] - yaw[a];
+            // heading change over 120 m is well under 180 degrees;
+            // normalise away the unwrapped-yaw seam on the loop
+            while (dyaw > 180f) dyaw -= 360f;
+            while (dyaw < -180f) dyaw += 360f;
+            float ds = SampleSpan(list, a, b, loop);
+            // Yaw is clockwise from north; turning toward +lateral
+            // (left) decreases yaw, hence the sign flip.
+            curv[i] = ds > 1f
+                ? -(float)(dyaw * Math.PI / 180.0) / ds : 0f;
+        }
+        for (int pass = 0; pass < 2; pass++)
+        {
+            float[] smooth = new float[m2];
+            for (int i = 0; i < m2; i++)
+            {
+                float sum = 0f;
+                for (int k = -5; k <= 5; k++)
+                    sum += curv[IndexWrap(i + k, m2, loop)];
+                smooth[i] = sum / 11f;
+            }
+            curv = smooth;
+        }
         for (int i = 0; i < m2; i++)
         {
             list[i].YawDeg = yaw[i];
-            int a = Math.Max(0, i - 5);
-            int b = Math.Min(m2 - 1, i + 5);
-            float dyaw = yaw[b] - yaw[a];
-            while (dyaw > 180f) dyaw -= 360f;
-            while (dyaw < -180f) dyaw += 360f;
-            float ds = list[b].S - list[a].S;
-            // Heading change per metre. Yaw is measured clockwise from
-            // north (+Z toward +X); turning toward the left (south side,
-            // +lateral) decreases yaw, hence the sign flip so that
-            // positive curvature = turning toward +lateral.
-            list[i].Curvature = ds > 1f
-                ? -(float)(dyaw * Math.PI / 180.0) / ds : 0f;
+            list[i].Curvature = curv[i];
         }
         samples = list.ToArray();
+        BuildProfiles();
+    }
+
+    private static int IndexWrap(int i, int count, bool loop)
+    {
+        if (loop)
+        {
+            int w = i % count;
+            return w < 0 ? w + count : w;
+        }
+        return i < 0 ? 0 : (i >= count ? count - 1 : i);
+    }
+
+    private static float SampleSpan(List<Sample> list, int a, int b,
+        bool loop)
+    {
+        float ds = list[b].S - list[a].S;
+        if (loop && ds < 0f) ds += TotalLength;
+        return ds;
     }
 
     private static double Chord(double lat1, double lon1, double lat2, double lon2)
@@ -407,9 +749,22 @@ public static class TokaidoRoute
     private static void CatmullRom(float[] xs, float[] zs, int i, float t,
         out float x, out float z)
     {
+        CatmullRom(xs, zs, i, t, false, out x, out z);
+    }
+
+    private static void CatmullRom(float[] xs, float[] zs, int i, float t,
+        bool closed, out float x, out float z)
+    {
         int n = xs.Length;
-        int i0 = Math.Max(0, i - 1);
-        int i3 = Math.Min(n - 1, i + 2);
+        // On the closed loop the waypoint list ends with a repeat of
+        // the first station, so neighbours wrap over the seam using
+        // the distinct points (indices modulo n-1).
+        int distinct = closed ? n - 1 : n;
+        int i0 = closed ? (i - 1 + distinct) % distinct
+            : Math.Max(0, i - 1);
+        int i3 = closed ? (i + 2) % distinct
+            : Math.Min(n - 1, i + 2);
+        if (closed && i3 == 0) i3 = n - 1;
         float d01 = Dist(xs, zs, i0, i);
         float d12 = Dist(xs, zs, i, i + 1);
         float d23 = Dist(xs, zs, i + 1, i3);
@@ -442,9 +797,44 @@ public static class TokaidoRoute
     {
         EnsureSamples();
         int last = samples.Length - 1;
+        if (IsLoop)
+        {
+            float w = WrapS(s);
+            int lo = 0, hi = last;
+            if (w >= samples[last].S)
+            {
+                // seam segment: last sample -> first sample (Osaka)
+                float span = TotalLength - samples[last].S;
+                float t = span > 0.001f ? (w - samples[last].S) / span : 0f;
+                x = samples[last].X + (samples[0].X - samples[last].X) * t;
+                z = samples[last].Z + (samples[0].Z - samples[last].Z) * t;
+                float dyaw = samples[0].YawDeg - samples[last].YawDeg;
+                while (dyaw > 180f) dyaw -= 360f;
+                while (dyaw < -180f) dyaw += 360f;
+                yawDeg = samples[last].YawDeg + dyaw * t;
+                curvature = samples[last].Curvature +
+                    (samples[0].Curvature - samples[last].Curvature) * t;
+                return;
+            }
+            while (hi - lo > 1)
+            {
+                int mid = (lo + hi) / 2;
+                if (samples[mid].S <= w) lo = mid; else hi = mid;
+            }
+            float span2 = samples[hi].S - samples[lo].S;
+            float t2 = span2 > 0.001f ? (w - samples[lo].S) / span2 : 0f;
+            x = samples[lo].X + (samples[hi].X - samples[lo].X) * t2;
+            z = samples[lo].Z + (samples[hi].Z - samples[lo].Z) * t2;
+            float dyaw2 = samples[hi].YawDeg - samples[lo].YawDeg;
+            while (dyaw2 > 180f) dyaw2 -= 360f;
+            while (dyaw2 < -180f) dyaw2 += 360f;
+            yawDeg = samples[lo].YawDeg + dyaw2 * t2;
+            curvature = samples[lo].Curvature +
+                (samples[hi].Curvature - samples[lo].Curvature) * t2;
+            return;
+        }
         if (s <= samples[0].S)
         {
-            // extrapolate along the end tangent
             float d = s - samples[0].S;
             double yr = samples[0].YawDeg * Math.PI / 180.0;
             x = samples[0].X + (float)Math.Sin(yr) * d;
@@ -463,22 +853,22 @@ public static class TokaidoRoute
             curvature = 0f;
             return;
         }
-        int lo = 0, hi = last;
-        while (hi - lo > 1)
+        int lo2 = 0, hi2 = last;
+        while (hi2 - lo2 > 1)
         {
-            int mid = (lo + hi) / 2;
-            if (samples[mid].S <= s) lo = mid; else hi = mid;
+            int mid = (lo2 + hi2) / 2;
+            if (samples[mid].S <= s) lo2 = mid; else hi2 = mid;
         }
-        float span = samples[hi].S - samples[lo].S;
-        float t = span > 0.001f ? (s - samples[lo].S) / span : 0f;
-        x = samples[lo].X + (samples[hi].X - samples[lo].X) * t;
-        z = samples[lo].Z + (samples[hi].Z - samples[lo].Z) * t;
-        float dyaw = samples[hi].YawDeg - samples[lo].YawDeg;
-        while (dyaw > 180f) dyaw -= 360f;
-        while (dyaw < -180f) dyaw += 360f;
-        yawDeg = samples[lo].YawDeg + dyaw * t;
-        curvature = samples[lo].Curvature +
-            (samples[hi].Curvature - samples[lo].Curvature) * t;
+        float span3 = samples[hi2].S - samples[lo2].S;
+        float t3 = span3 > 0.001f ? (s - samples[lo2].S) / span3 : 0f;
+        x = samples[lo2].X + (samples[hi2].X - samples[lo2].X) * t3;
+        z = samples[lo2].Z + (samples[hi2].Z - samples[lo2].Z) * t3;
+        float dyaw3 = samples[hi2].YawDeg - samples[lo2].YawDeg;
+        while (dyaw3 > 180f) dyaw3 -= 360f;
+        while (dyaw3 < -180f) dyaw3 += 360f;
+        yawDeg = samples[lo2].YawDeg + dyaw3 * t3;
+        curvature = samples[lo2].Curvature +
+            (samples[hi2].Curvature - samples[lo2].Curvature) * t3;
     }
 
     public static float Clamp01(float v)
@@ -504,37 +894,220 @@ public static class TokaidoRoute
 
     private static void Bracket(float s, out int i0, out int i1, out float t)
     {
-        if (s <= Stations[0].S) { i0 = 0; i1 = 0; t = 0f; return; }
-        int last = Stations.Length - 1;
-        if (s >= Stations[last].S) { i0 = last; i1 = last; t = 0f; return; }
-        int lo = 0, hi = last;
-        while (hi - lo > 1)
+        Station[] stations = Stations;
+        if (IsLoop)
         {
-            int mid = (lo + hi) / 2;
-            if (Stations[mid].S <= s) lo = mid; else hi = mid;
+            float w = WrapS(s);
+            int last = stations.Length - 1;
+            if (w >= stations[last].S)
+            {
+                // Temma -> Osaka gap wraps to the full loop length
+                i0 = last; i1 = 0;
+                float span = TotalLength - stations[last].S;
+                t = span > 0.001f ? (w - stations[last].S) / span : 0f;
+                return;
+            }
+            int lo = 0, hi = last;
+            while (hi - lo > 1)
+            {
+                int mid = (lo + hi) / 2;
+                if (stations[mid].S <= w) lo = mid; else hi = mid;
+            }
+            i0 = lo; i1 = hi;
+            float span2 = stations[i1].S - stations[i0].S;
+            t = span2 > 0.001f ? (w - stations[i0].S) / span2 : 0f;
+            return;
         }
-        i0 = lo; i1 = hi;
-        float span = Stations[i1].S - Stations[i0].S;
-        t = span > 0.001f ? (s - Stations[i0].S) / span : 0f;
+        if (s <= stations[0].S) { i0 = 0; i1 = 0; t = 0f; return; }
+        int lastIdx = stations.Length - 1;
+        if (s >= stations[lastIdx].S)
+        { i0 = lastIdx; i1 = lastIdx; t = 0f; return; }
+        int lo2 = 0, hi2 = lastIdx;
+        while (hi2 - lo2 > 1)
+        {
+            int mid = (lo2 + hi2) / 2;
+            if (stations[mid].S <= s) lo2 = mid; else hi2 = mid;
+        }
+        i0 = lo2; i1 = hi2;
+        float span3 = stations[i1].S - stations[i0].S;
+        t = span3 > 0.001f ? (s - stations[i0].S) / span3 : 0f;
     }
 
-    // Railhead height: smooth interpolation of station viaduct heights
-    // plus a gentle rise over the big river bridges. No artificial
-    // undulation, so gradients stay in a realistic permille range.
+    // ------------------------------------------------------------------
+    // Terrain and longitudinal profile (v1.5).
+    //
+    // Ground height comes from public elevation data (Geospatial
+    // Information Authority of Japan DEM, sampled along the line and
+    // distilled into the station-anchored profiles below; datum is
+    // Osaka ground = 0). Kyoto sits ~25 m above Osaka in its basin,
+    // the line descends the Yodo plain, crosses the low river
+    // terraces, then rises along the Rokko foothills toward Kobe.
+    // On the loop, the Uemachi plateau lifts Tennoji ~10 m above the
+    // bay-side stations. Railhead = terrain + structure height
+    // (viaduct / embankment), then the profile is slope-limited and
+    // smoothed over +/-150 m (vertical curves), so gradients change
+    // gradually and never exceed a realistic permille.
+    // ------------------------------------------------------------------
+    // Terrain height at each station (design metres, Osaka = 0).
+    // Station ground heights from GSI DEM5A (relative to Osaka
+    // ground = 0), hand-smoothed where the DEM sample sits on the
+    // station structure itself.
+    private static readonly float[] TokaidoTerrain =
+    {
+        27f, 18.5f, 17f, 16f, 18f, 16f, 13f, 12f, 13f, 14f, 14f,
+        10f, 7.5f, 7f, 2f, 1f, 0f, 3f, 1f, 3f, 5f, 3.5f, 5.5f, 8f,
+        9f, 12f, 14f, 13f, 12f, 12f, 8f, 4.5f, 2f
+    };
+    private static readonly float[] LoopTerrain =
+    {
+        0f, 0f, 0f, 0.5f, 0.5f, 0.5f, 1f, 2f, 4f, 7f, 6.5f, 5.5f,
+        4.5f, 4.5f, 3.5f, 3f, 2.5f, 1.5f, 1f
+    };
+    private static float[] StationTerrain
+    { get { return IsLoop ? LoopTerrain : TokaidoTerrain; } }
+
+    // Lateral terrain shaping: how much the ground rises away from
+    // the centreline (hills). Positive lateral is the south side on
+    // the Tokaido line (Rokko range is north = negative, handled in
+    // TerrainHeight), the city-centre side on the loop.
+    public static float TerrainHeight(float s, float lateral)
+    {
+        EnsureSamples();
+        float centre = ProfileAt(terrainProfile, s);
+        float a = Math.Abs(lateral);
+        if (a < 30f) return centre;
+        float rise = 0f;
+        if (!IsLoop)
+        {
+            float km = s / MetresPerKm;
+            // Rokko foothills north of Ashiya - Kobe
+            if (lateral < 0f && km > 54f)
+                rise = Math.Min(1f, (km - 54f) / 8f) *
+                    Math.Min(1f, (a - 30f) / 500f) * 150f;
+            // Kyoto basin rim / Takatsuki hills to the north
+            else if (lateral < 0f && km < 28f)
+                rise = Math.Min(1f, (a - 30f) / 500f) * 90f;
+            // Tenno / Otokoyama hills south of Yamazaki - Shimamoto
+            else if (lateral > 0f && km > 10f && km < 18f)
+                rise = Math.Min(1f, (a - 30f) / 450f) * 80f;
+            // gentle urban undulation elsewhere
+            else
+                rise = Math.Min(1f, (a - 30f) / 600f) * 6f;
+        }
+        else
+        {
+            // Uemachi plateau shoulder east of Tennoji - Tsuruhashi
+            float km = WrapS(s) / MetresPerKm;
+            if (km > 9f && km < 16f)
+                rise = Math.Min(1f, (a - 30f) / 400f) * 8f;
+            else
+                rise = Math.Min(1f, (a - 30f) / 600f) * 3f;
+        }
+        return centre + rise;
+    }
+
+    // Precomputed profiles every 25 m: terrain at the centreline and
+    // railhead height (terrain + structure, slope-limited, smoothed).
+    private static float[] terrainProfile;
+    private static float[] railProfile;
+    private const float ProfileStep = 25f;
+
+    private static void BuildProfiles()
+    {
+        int count = (int)(TotalLength / ProfileStep) + 2;
+        terrainProfile = new float[count];
+        railProfile = new float[count];
+        float[] terrain = StationTerrain;
+        for (int i = 0; i < count; i++)
+        {
+            float s = i * ProfileStep;
+            int i0, i1; float t;
+            Bracket(s, out i0, out i1, out t);
+            float smooth = Smooth01(t);
+            terrainProfile[i] = Lerp(terrain[i0], terrain[i1], smooth);
+            float structure = Lerp(Stations[i0].Elevation,
+                Stations[i1].Elevation, smooth);
+            // gentle rise over the big river bridges
+            for (int r = 0; r < RiverKm.Length; r++)
+            {
+                float d = Math.Abs(DeltaS(RiverKm[r] * MetresPerKm, s));
+                float half = RiverWidths[r] * 0.5f + 260f;
+                if (d < half)
+                    structure += 2.2f * (1f - Smooth01(d / half));
+            }
+            railProfile[i] = terrainProfile[i] + structure;
+        }
+        // Slope-limit the railhead (max gradient), forward and back,
+        // then smooth with a +/-150 m box filter (vertical curves).
+        float maxGrade = IsLoop ? 0.025f : 0.013f;
+        for (int pass = 0; pass < 3; pass++)
+        {
+            for (int i = 1; i < count; i++)
+            {
+                float limit = railProfile[i - 1] + maxGrade * ProfileStep;
+                if (railProfile[i] > limit) railProfile[i] = limit;
+                float limitDown = railProfile[i - 1] -
+                    maxGrade * ProfileStep;
+                if (railProfile[i] < limitDown) railProfile[i] = limitDown;
+            }
+            for (int i = count - 2; i >= 0; i--)
+            {
+                float limit = railProfile[i + 1] + maxGrade * ProfileStep;
+                if (railProfile[i] > limit) railProfile[i] = limit;
+                float limitDown = railProfile[i + 1] -
+                    maxGrade * ProfileStep;
+                if (railProfile[i] < limitDown) railProfile[i] = limitDown;
+            }
+        }
+        for (int pass = 0; pass < 2; pass++)
+        {
+            float[] smooth = new float[count];
+            int radius = 6; // 6 * 25 m = 150 m each way
+            for (int i = 0; i < count; i++)
+            {
+                float sum = 0f;
+                int n2 = 0;
+                for (int k = -radius; k <= radius; k++)
+                {
+                    int j = i + k;
+                    if (IsLoop)
+                    {
+                        int period = (int)(TotalLength / ProfileStep);
+                        j = ((j % period) + period) % period;
+                    }
+                    else if (j < 0 || j >= count) continue;
+                    sum += railProfile[j];
+                    n2++;
+                }
+                smooth[i] = sum / n2;
+            }
+            railProfile = smooth;
+        }
+    }
+
+    private static float ProfileAt(float[] profile, float s)
+    {
+        if (profile == null) return 0f;
+        float w = IsLoop ? WrapS(s) : Clamp(s, 0f, TotalLength);
+        float f = w / ProfileStep;
+        int i = (int)Math.Floor(f);
+        if (i >= profile.Length - 1) return profile[profile.Length - 1];
+        float t = f - i;
+        // smoothstep between profile points: no slope kinks
+        return Lerp(profile[i], profile[i + 1], Smooth01(t));
+    }
+
+    // Railhead height above datum at a route distance.
     public static float Elevation(float s)
     {
-        int i0, i1; float t;
-        Bracket(s, out i0, out i1, out t);
-        float y = Lerp(Stations[i0].Elevation, Stations[i1].Elevation,
-            Smooth01(t));
-        for (int i = 0; i < RiverKm.Length; i++)
-        {
-            float d = Math.Abs(s - RiverKm[i] * MetresPerKm);
-            float half = RiverWidths[i] * 0.5f + 260f;
-            if (d < half)
-                y += 2.2f * (1f - Smooth01(d / half));
-        }
-        return y;
+        EnsureSamples();
+        return ProfileAt(railProfile, s);
+    }
+
+    // Structure height above local ground (viaduct / embankment).
+    public static float StructureHeight(float s)
+    {
+        return Elevation(s) - TerrainHeight(s, 0f);
     }
 
     public static int UrbanAt(float s)
@@ -556,6 +1129,7 @@ public static class TokaidoRoute
 
     public static float FreightBypass(float s)
     {
+        if (IsLoop) return 0f;
         float km = s / MetresPerKm;
         if (km <= BypassKm[0] || km >= BypassKm[BypassKm.Length - 1])
             return 0f;
@@ -584,11 +1158,12 @@ public static class TokaidoRoute
         return new Vector3(x + lx * lateral, Elevation(s), z + lz * lateral);
     }
 
-    // Centreline position without elevation (ground-level objects).
+    // Ground-level position: centreline XZ with terrain height at
+    // that lateral offset (v1.5 elevation data).
     public static Vector3 GroundPos(float s, float lateral)
     {
         Vector3 p = Pos(s, lateral);
-        p.y = 0f;
+        p.y = TerrainHeight(s, lateral);
         return p;
     }
 
@@ -602,7 +1177,7 @@ public static class TokaidoRoute
     // Longitudinal gradient in real permille.
     public static float GradePermille(float s)
     {
-        float d = 25f;
+        float d = 60f;
         return (Elevation(s + d) - Elevation(s - d)) / (2f * d) * 1000f;
     }
 
@@ -680,7 +1255,7 @@ public static class TokaidoRoute
         float bestD = float.MaxValue;
         for (int i = 0; i < Stations.Length; i++)
         {
-            float d = Math.Abs(Stations[i].S - s);
+            float d = Math.Abs(DeltaS(s, Stations[i].S));
             if (d < bestD) { bestD = d; best = i; }
         }
         return best;
@@ -813,8 +1388,8 @@ public static class TokaidoRoute
     {
         float len = TorikaiLength;
         float t = Clamp01(b / len);
-        float yard = 1.2f;
-        float viaduct = 7.5f;
+        float yard = 8.2f;
+        float viaduct = 14.5f;
         float up = Smooth01(Clamp01(b / 900f));
         float down = Smooth01(Clamp01((len - b) / 1100f));
         float y = yard + (viaduct - yard) * Math.Min(up, down);
@@ -1463,6 +2038,107 @@ public sealed class TokaidoMeshBuilder
         // gable ends as degenerate quads (triangles)
         Quad(p[1], p[0], p[4], p[4], TokaidoRoute.Shade(col, 0.8f));
         Quad(p[3], p[2], p[5], p[5], TokaidoRoute.Shade(col, 0.8f));
+    }
+
+    // Public quad / triangle for terrain strips and footprint roofs.
+    public void QuadPublic(Vector3 a, Vector3 b, Vector3 c, Vector3 d,
+        Color col)
+    {
+        Quad(a, b, c, d, col);
+    }
+
+    public void Tri(Vector3 a, Vector3 b, Vector3 c, Color col)
+    {
+        Quad(a, b, c, c, col);
+    }
+
+    // Extruded footprint prism (real building outlines from public
+    // map data): a wall quad per footprint edge plus an ear-clipped
+    // flat roof. Points are XZ in design metres, either winding.
+    // The current texture region is used for the walls; the roof
+    // uses roofRegion. Returns the triangle count added.
+    public int Prism(float[] xs, float[] zs, float baseY, float topY,
+        Color wallCol, Color roofCol, int roofRegion)
+    {
+        int n = xs.Length;
+        if (n < 3) return 0;
+        // signed area decides winding; walls must face outward
+        float area = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            int j = (i + 1) % n;
+            area += xs[i] * zs[j] - xs[j] * zs[i];
+        }
+        bool ccw = area > 0f;
+        int trisBefore = tris.Count;
+        for (int i = 0; i < n; i++)
+        {
+            int j = (i + 1) % n;
+            Vector3 a = new Vector3(xs[i], baseY, zs[i]);
+            Vector3 b = new Vector3(xs[j], baseY, zs[j]);
+            Vector3 bt = new Vector3(xs[j], topY, zs[j]);
+            Vector3 at = new Vector3(xs[i], topY, zs[i]);
+            Color shade = TokaidoRoute.Shade(wallCol,
+                0.86f + 0.14f * ((i * 37 % 5) / 4f));
+            if (ccw) Quad(b, a, at, bt, shade);
+            else Quad(a, b, bt, at, shade);
+        }
+        int wallRegion = texRegion;
+        SetTexture(roofRegion);
+        // ear clipping on a working index list (footprints are small)
+        var idx = new List<int>();
+        for (int i = 0; i < n; i++) idx.Add(i);
+        if (!ccw) idx.Reverse();
+        int guard = 0;
+        while (idx.Count > 3 && guard++ < 400)
+        {
+            bool clipped = false;
+            for (int i = 0; i < idx.Count; i++)
+            {
+                int i0 = idx[(i + idx.Count - 1) % idx.Count];
+                int i1 = idx[i];
+                int i2 = idx[(i + 1) % idx.Count];
+                float cross = (xs[i1] - xs[i0]) * (zs[i2] - zs[i1]) -
+                    (zs[i1] - zs[i0]) * (xs[i2] - xs[i1]);
+                if (cross <= 0.0001f) continue; // reflex or degenerate
+                bool inside = false;
+                for (int k = 0; k < idx.Count; k++)
+                {
+                    int ik = idx[k];
+                    if (ik == i0 || ik == i1 || ik == i2) continue;
+                    if (PointInTri(xs[ik], zs[ik], xs[i0], zs[i0],
+                        xs[i1], zs[i1], xs[i2], zs[i2]))
+                    { inside = true; break; }
+                }
+                if (inside) continue;
+                Tri(new Vector3(xs[i0], topY, zs[i0]),
+                    new Vector3(xs[i2], topY, zs[i2]),
+                    new Vector3(xs[i1], topY, zs[i1]), roofCol);
+                idx.RemoveAt(i);
+                clipped = true;
+                break;
+            }
+            if (!clipped) break;
+        }
+        if (idx.Count == 3)
+        {
+            Tri(new Vector3(xs[idx[0]], topY, zs[idx[0]]),
+                new Vector3(xs[idx[2]], topY, zs[idx[2]]),
+                new Vector3(xs[idx[1]], topY, zs[idx[1]]), roofCol);
+        }
+        SetTexture(wallRegion);
+        return (tris.Count - trisBefore) / 3;
+    }
+
+    private static bool PointInTri(float px, float pz,
+        float ax, float az, float bx, float bz, float cx, float cz)
+    {
+        float d1 = (px - bx) * (az - bz) - (ax - bx) * (pz - bz);
+        float d2 = (px - cx) * (bz - cz) - (bx - cx) * (pz - cz);
+        float d3 = (px - ax) * (cz - az) - (cx - ax) * (pz - az);
+        bool neg = d1 < -0.0001f || d2 < -0.0001f || d3 < -0.0001f;
+        bool pos = d1 > 0.0001f || d2 > 0.0001f || d3 > 0.0001f;
+        return !(neg && pos);
     }
 
     public Mesh Build(string name)
