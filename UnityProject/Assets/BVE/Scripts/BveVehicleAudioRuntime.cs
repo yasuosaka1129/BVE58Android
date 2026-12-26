@@ -103,6 +103,13 @@ namespace BVE.Unity
         // vehicle controller from the sampled rail tangents.
         private double currentCurvature;
         private float flangeVolume;
+        // MotorMaster speed->volume/pitch tables. [Motor] indices are
+        // sound bands mixed by speed, not mascon notches; treating them
+        // as notches left low speed nearly silent.
+        private BveMotorNoiseTables motorTables;
+        private readonly Dictionary<int, AudioSource> motorBandSources =
+            new Dictionary<int, AudioSource>();
+        private string motorDiagnostic = "モーター音: 未設定";
 
         public bool HasHornAudio
         {
@@ -154,6 +161,13 @@ namespace BVE.Unity
         public void Configure(IList<BveVehicleSoundEntry> entries,
             IBveScenarioTree tree)
         {
+            Configure(entries, tree, null);
+        }
+
+        public void Configure(IList<BveVehicleSoundEntry> entries,
+            IBveScenarioTree tree, BveMotorNoiseTables tables)
+        {
+            motorTables = tables;
             EnsureSources();
             StopAllCoroutines();
             StopAndClearSources();
@@ -225,14 +239,28 @@ namespace BVE.Unity
                         IsSection(entry, "Switch")) &&
                     jointEntries[entry.Key] != entry)
                     continue;
+                // Motor bands load before joint one-shots so the
+                // departure sound is ready when driving starts; within
+                // the motor section the sort below orders by band index
+                // so low-speed bands decode first.
                 int priority = IsSection(entry, "Horn") ? 0
                     : IsBrakeSection(entry) ? 1
-                    : IsJointSection(entry) ? 2 : 3;
+                    : IsSection(entry, "Motor") ? 2
+                    : IsJointSection(entry) ? 3 : 4;
                 jobs.Add(new KeyValuePair<int, BveVehicleSoundEntry>(priority, entry));
             }
             jobs.Sort(delegate(KeyValuePair<int, BveVehicleSoundEntry> a,
                 KeyValuePair<int, BveVehicleSoundEntry> b)
-            { return a.Key.CompareTo(b.Key); });
+            {
+                int byPriority = a.Key.CompareTo(b.Key);
+                if (byPriority != 0) return byPriority;
+                int aIndex, bIndex;
+                if (!Int32.TryParse(a.Value.Key, out aIndex))
+                    aIndex = Int32.MaxValue;
+                if (!Int32.TryParse(b.Value.Key, out bIndex))
+                    bIndex = Int32.MaxValue;
+                return aIndex.CompareTo(bIndex);
+            });
             StartCoroutine(LoadQueuedClips(jobs));
         }
 
@@ -614,6 +642,8 @@ namespace BVE.Unity
         {
             if (!paused) return;
             StopLoop(motorSource);
+            foreach (AudioSource band in motorBandSources.Values)
+                StopLoop(band);
             StopLoop(runSource);
             StopLoop(flangeSource);
             flangeVolume = 0f;
@@ -651,14 +681,33 @@ namespace BVE.Unity
             powerNotch = Mathf.Max(0, powerNotch);
             brakeNotch = Mathf.Max(0, brakeNotch);
 
-            AudioClip selectedMotor = SelectMotorClip(powerNotch);
-            if (powerNotch > 0 && selectedMotor != null)
-                SetLoopClip(motorSource, selectedMotor);
-            else
+            if (motorTables != null && motorTables.HasPowerTable)
+            {
                 StopLoop(motorSource);
-            motorSource.volume = powerNotch > 0
-                ? Mathf.Clamp01(0.35f + powerNotch * 0.13f) : 0f;
-            motorSource.pitch = Mathf.Clamp(0.8f + speedMps * 0.012f, 0.8f, 1.45f);
+                UpdateMotorBands(speedMps * 3.6f, powerNotch, brakeNotch);
+            }
+            else
+            {
+                // No MotorMaster table: fall back to a single loop. The
+                // [Motor] keys are still band indices, so pick by speed
+                // (lowest bands at departure) rather than by notch.
+                AudioClip selectedMotor = SelectMotorClipForSpeed(
+                    speedMps * 3.6f);
+                if (powerNotch > 0 && selectedMotor != null)
+                    SetLoopClip(motorSource, selectedMotor);
+                else
+                    StopLoop(motorSource);
+                motorSource.volume = powerNotch > 0
+                    ? Mathf.Clamp01(0.45f + powerNotch * 0.11f) : 0f;
+                motorSource.pitch = Mathf.Clamp(
+                    0.55f + speedMps * 0.03f, 0.55f, 1.6f);
+                motorDiagnostic = "モーター音: テーブルなし" +
+                    (powerNotch > 0 && selectedMotor != null
+                        ? " 帯域代替再生中 音量" +
+                          motorSource.volume.ToString("0.00") +
+                          " pitch" + motorSource.pitch.ToString("0.00")
+                        : " 停止中");
+            }
 
             currentSpeedMps = speedMps;
             // Without map RollingNoise commands (or before the first
@@ -674,7 +723,9 @@ namespace BVE.Unity
                 PlayBrakeSound(brakeNotch < previousBrakeNotch, brakeNotch == 0);
             previousBrakeNotch = brakeNotch;
 
-            runSource.volume = Mathf.Clamp01(0.25f + speedMps / 18f) * 0.7f;
+            // Rolling noise grows with speed; at departure it must not
+            // mask the motor bands.
+            runSource.volume = Mathf.Clamp01(speedMps / 14f) * 0.65f;
             runSource.pitch = Mathf.Clamp(0.75f + speedMps * 0.018f, 0.75f, 1.5f);
 
             // Flange squeal: without map FlangeNoise commands (or
@@ -724,28 +775,129 @@ namespace BVE.Unity
             }
         }
 
-        private AudioClip SelectMotorClip(int notch)
+        // Fallback band choice without a MotorMaster table: spread the
+        // defined band indices over 0-100 km/h so departure uses the
+        // lowest band instead of a high-speed one.
+        private AudioClip SelectMotorClipForSpeed(float speedKmh)
         {
-            if (motorSamples.Count == 0) return null;
-            SoundSample best = null;
-            int bestKey = Int32.MinValue;
+            var indexed = new List<KeyValuePair<int, AudioClip>>();
             for (int i = 0; i < motorSamples.Count; i++)
             {
-                int sampleNotch;
-                if (!Int32.TryParse(motorSamples[i].Key, out sampleNotch)) continue;
-                if (sampleNotch <= notch && sampleNotch >= bestKey)
-                {
-                    best = motorSamples[i];
-                    bestKey = sampleNotch;
-                }
+                int index;
+                if (motorSamples[i].Clip != null &&
+                    Int32.TryParse(motorSamples[i].Key, out index))
+                    indexed.Add(new KeyValuePair<int, AudioClip>(
+                        index, motorSamples[i].Clip));
             }
-            if (best == null)
+            if (indexed.Count == 0)
             {
                 for (int i = 0; i < motorSamples.Count; i++)
-                    if (motorSamples[i].Clip != null) return motorSamples[i].Clip;
+                    if (motorSamples[i].Clip != null)
+                        return motorSamples[i].Clip;
                 return null;
             }
-            return best.Clip;
+            indexed.Sort(delegate(KeyValuePair<int, AudioClip> a,
+                KeyValuePair<int, AudioClip> b)
+            { return a.Key.CompareTo(b.Key); });
+            float ratio = Mathf.Clamp01(speedKmh / 100f);
+            int pick = (int)Mathf.Min(indexed.Count - 1,
+                (int)(ratio * indexed.Count));
+            return indexed[pick].Value;
+        }
+
+        private AudioClip MotorClipForIndex(int index)
+        {
+            for (int i = 0; i < motorSamples.Count; i++)
+            {
+                int sampleIndex;
+                if (motorSamples[i].Clip != null &&
+                    Int32.TryParse(motorSamples[i].Key, out sampleIndex) &&
+                    sampleIndex == index)
+                    return motorSamples[i].Clip;
+            }
+            return null;
+        }
+
+        // MotorMaster mixing: every [Motor] band loops with the volume
+        // and pitch its table column gives at the current speed. Power
+        // tables apply under power, brake tables under electric brake;
+        // with neither notch the motor is silent.
+        private void UpdateMotorBands(float speedKmh, int powerNotch,
+            int brakeNotch)
+        {
+            BveMotorNoiseTable volumeTable = null;
+            BveMotorNoiseTable frequencyTable = null;
+            float notchFactor = 0f;
+            if (powerNotch > 0)
+            {
+                volumeTable = motorTables.PowerVolume;
+                frequencyTable = motorTables.PowerFrequency;
+                notchFactor = Mathf.Clamp01(0.45f + powerNotch * 0.11f);
+            }
+            else if (brakeNotch > 0 && speedKmh > 0.5f)
+            {
+                volumeTable = motorTables.BrakeVolume ??
+                    motorTables.PowerVolume;
+                frequencyTable = motorTables.BrakeFrequency ??
+                    motorTables.PowerFrequency;
+                notchFactor = Mathf.Clamp01(0.5f + brakeNotch * 0.06f);
+            }
+            float masterGain = 0.9f;
+            if (motorTables.HasMasterVolume)
+            {
+                double db = Math.Max(-30.0,
+                    Math.Min(0.0, motorTables.MasterVolumeDb));
+                // MasterVolume is authored against BVE's full mix; a
+                // literal -15 dB here buried the motor under the run
+                // sound, so apply half of it.
+                masterGain *= (float)Math.Pow(10.0, db * 0.5 / 20.0);
+            }
+
+            var active = new List<string>();
+            var seen = new HashSet<int>();
+            if (volumeTable != null && notchFactor > 0f)
+            {
+                foreach (int index in volumeTable.Indices)
+                {
+                    seen.Add(index);
+                    double tableVolume;
+                    if (!volumeTable.TryEvaluate(index, speedKmh, false,
+                            out tableVolume))
+                        continue;
+                    float volume = Mathf.Clamp01(
+                        (float)tableVolume * notchFactor * masterGain);
+                    AudioClip clip = MotorClipForIndex(index);
+                    AudioSource source;
+                    if (volume <= 0.003f || clip == null)
+                    {
+                        if (motorBandSources.TryGetValue(index, out source))
+                            StopLoop(source);
+                        continue;
+                    }
+                    if (!motorBandSources.TryGetValue(index, out source))
+                    {
+                        source = CreateSource("Motor Band " + index, true);
+                        motorBandSources[index] = source;
+                    }
+                    SetLoopClip(source, clip);
+                    source.volume = volume;
+                    double pitch = 1.0;
+                    if (frequencyTable != null)
+                        frequencyTable.TryEvaluate(index, speedKmh, true,
+                            out pitch);
+                    source.pitch = Mathf.Clamp((float)pitch, 0.05f, 2.5f);
+                    active.Add("帯域" + index + " 音量" +
+                        volume.ToString("0.00") + " pitch" +
+                        source.pitch.ToString("0.00"));
+                }
+            }
+            foreach (KeyValuePair<int, AudioSource> pair in motorBandSources)
+                if (!seen.Contains(pair.Key))
+                    StopLoop(pair.Value);
+            motorDiagnostic = "モーター音: " + (active.Count > 0
+                ? string.Join(", ", active.ToArray())
+                : (powerNotch > 0 || brakeNotch > 0
+                    ? "テーブル帯域なし/読込中" : "停止中"));
         }
 
         private void SetLoopClip(AudioSource source, AudioClip clip)
@@ -791,7 +943,15 @@ namespace BVE.Unity
         public string BuildDiagnosticSummary()
         {
             string playing = string.Empty;
-            if (motorSource != null && motorSource.isPlaying) playing += "モーター ";
+            bool motorPlaying = motorSource != null && motorSource.isPlaying;
+            if (!motorPlaying)
+                foreach (AudioSource band in motorBandSources.Values)
+                    if (band != null && band.isPlaying && band.volume > 0.003f)
+                    {
+                        motorPlaying = true;
+                        break;
+                    }
+            if (motorPlaying) playing += "モーター ";
             if (runSource != null && runSource.isPlaying) playing += "走行音 ";
             if (brakeSource != null && brakeSource.isPlaying) playing += "ブレーキ ";
             if (hornSource != null && hornSource.isPlaying) playing += "警笛 ";
@@ -801,6 +961,7 @@ namespace BVE.Unity
                 "件, 失敗 " + failedClipCount + "件" +
                 (playing.Length > 0 ? ", 再生中 " + playing.Trim() : ", 再生なし") +
                 (lastLoadError.Length > 0 ? ", 直近失敗: " + lastLoadError : string.Empty) +
+                "\n" + motorDiagnostic +
                 "\n" + BuildTrackNoiseDiagnostic() +
                 "\n" + BuildFlangeDiagnostic();
         }
@@ -1050,6 +1211,12 @@ namespace BVE.Unity
             {
                 motorSource.Stop();
                 motorSource.clip = null;
+            }
+            foreach (AudioSource band in motorBandSources.Values)
+            {
+                if (band == null) continue;
+                band.Stop();
+                band.clip = null;
             }
             if (runSource != null)
             {

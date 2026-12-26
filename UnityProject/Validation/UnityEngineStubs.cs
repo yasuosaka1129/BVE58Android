@@ -1061,6 +1061,62 @@ namespace UnityEngine.UIElements
     public enum Justify { FlexStart, Center, FlexEnd, SpaceBetween, SpaceAround, SpaceEvenly }
     public enum PickingMode { Position, Ignore }
     public enum LengthUnit { Pixel, Percent }
+    public enum Overflow { Visible, Hidden }
+    public enum AngleUnit { Degree, Gradian, Radian, Turn }
+
+    public struct Angle
+    {
+        public float value;
+        public AngleUnit unit;
+        public Angle(float value, AngleUnit unit = AngleUnit.Degree)
+        {
+            this.value = value;
+            this.unit = unit;
+        }
+    }
+
+    public struct Rotate
+    {
+        public Angle angle;
+        public Rotate(Angle angle) { this.angle = angle; }
+    }
+
+    public struct StyleRotate
+    {
+        public Rotate value;
+        public StyleRotate(Rotate value) { this.value = value; }
+        public static implicit operator StyleRotate(Rotate value)
+        {
+            return new StyleRotate(value);
+        }
+    }
+
+    public struct TransformOrigin
+    {
+        public Length x;
+        public Length y;
+        public float z;
+        public TransformOrigin(Length x, Length y, float z = 0f)
+        {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+    }
+
+    public struct StyleTransformOrigin
+    {
+        public TransformOrigin value;
+        public StyleTransformOrigin(TransformOrigin value)
+        {
+            this.value = value;
+        }
+        public static implicit operator StyleTransformOrigin(
+            TransformOrigin value)
+        {
+            return new StyleTransformOrigin(value);
+        }
+    }
 
     public struct Length
     {
@@ -1070,6 +1126,10 @@ namespace UnityEngine.UIElements
         {
             this.value = value;
             this.unit = unit;
+        }
+        public static implicit operator Length(float value)
+        {
+            return new Length(value, LengthUnit.Pixel);
         }
     }
 
@@ -1105,6 +1165,7 @@ namespace UnityEngine.UIElements
         public object flexShrink;
         public object borderTopLeftRadius, borderTopRightRadius;
         public object borderBottomLeftRadius, borderBottomRightRadius;
+        public object rotate, transformOrigin, overflow;
     }
 
     public class VisualElement
@@ -1170,5 +1231,7 @@ namespace UnityEngine.UIElements
     {
         public Texture image;
         public ScaleMode scaleMode;
+        public Rect uv;
+        public Color tintColor;
     }
 }

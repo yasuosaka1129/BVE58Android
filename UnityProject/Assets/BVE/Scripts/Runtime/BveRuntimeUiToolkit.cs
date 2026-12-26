@@ -99,6 +99,14 @@ public static class BveRuntimeUiToolkit
         Transform parent, string objectName, int sortingOrder,
         out PanelSettings panelSettings)
     {
+        return CreateDocument(parent, objectName, sortingOrder,
+            PanelScaleMode.ScaleWithScreenSize, out panelSettings);
+    }
+
+    public static UIDocument CreateDocument(
+        Transform parent, string objectName, int sortingOrder,
+        PanelScaleMode scaleMode, out PanelSettings panelSettings)
+    {
         if (parent == null)
             throw new ArgumentNullException(nameof(parent));
 
@@ -126,7 +134,7 @@ public static class BveRuntimeUiToolkit
         EnsureTheme(panelSettings);
 
         panelSettings.name = objectName + " Panel";
-        panelSettings.scaleMode = PanelScaleMode.ScaleWithScreenSize;
+        panelSettings.scaleMode = scaleMode;
         panelSettings.referenceResolution = new Vector2Int(1920, 1080);
         panelSettings.screenMatchMode = PanelScreenMatchMode.Expand;
         panelSettings.sortingOrder = sortingOrder;

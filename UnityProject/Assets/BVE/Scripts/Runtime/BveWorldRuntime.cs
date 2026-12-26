@@ -2084,7 +2084,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
                     Application.persistentDataPath, "bve-audio-cache"),
                 audioDiagnostics);
         loadResult.Diagnostics.AddRange(audioDiagnostics);
-        controller.AudioRuntime.Configure(playable, scenarioTree);
+        controller.AudioRuntime.Configure(playable, scenarioTree,
+            loadResult.VehicleSound.MotorNoiseTables);
         int hornCount = 0, motorCount = 0, runCount = 0, jointCount = 0,
             flangeCount = 0;
         for (int i = 0; i < playable.Count; i++)

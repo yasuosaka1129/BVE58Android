@@ -60,6 +60,23 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private string lastStatusRawText;
     private string lastStatusWrappedText;
     private float lastStatusWrapUnits = -1f;
+    // Panel2 artwork lives in its own UI Toolkit document below the HUD
+    // (sortingOrder 10 < HUD 30 < graphics settings 45). IMGUI OnGUI is
+    // always drawn after UI Toolkit panels regardless of sortingOrder,
+    // so the old IMGUI panel and its black bars covered the HUD and the
+    // settings menu; only the settings button showed through the cab
+    // window. Keeping every layer in UI Toolkit makes the order exact.
+    private UIDocument toolkitPanelDocument;
+    private PanelSettings toolkitPanelPanelSettings;
+    private VisualElement toolkitPanelRoot;
+    private VisualElement toolkitPanelClip;
+    private Image toolkitPanelBackground;
+    private Image[] toolkitPanelElements;
+    private VisualElement[] toolkitPanelBlackBars;
+    private Label toolkitBasicPanelLabel;
+    private string toolkitPanelLayoutSignature;
+    private bool toolkitPanelNightMode;
+    private bool toolkitPanelNightKnown;
 #endif
 
     private bool UsesLetterboxedWideLayout
@@ -251,6 +268,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                     (panelConfig.Diagnostics.Count - diagnosticCount) + " 件";
         }
 #if UNITY_2021_3_OR_NEWER
+        BuildToolkitPanel();
         BuildToolkitHud();
         UpdateToolkitHud();
 #endif
@@ -1328,10 +1346,26 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private void DrawPanel2DigitalGauge(int index, BvePanel2Element element,
         float panelLeft, float panelTop, float scale, double value)
     {
+        Texture2D texture = UpdateDigitalGaugeTexture(index, element, value);
+        if (texture == null)
+            return;
+        float radius = (float)(Math.Abs(element.Radius) * scale);
+        float centerX = panelLeft + (float)element.LocationX * scale;
+        float centerY = panelTop + (float)element.LocationY * scale;
+        GUI.DrawTexture(new Rect(centerX - radius, centerY - radius,
+            radius * 2f, radius * 2f), texture);
+    }
+
+    // Shared by the IMGUI fallback and the UI Toolkit panel: renders the
+    // digital-gauge arc into a cached texture, regenerating only when the
+    // displayed angle moves.
+    private Texture2D UpdateDigitalGaugeTexture(int index,
+        BvePanel2Element element, double value)
+    {
         if (element == null || element.Radius == 0.0 ||
             digitalGaugeTextures == null || digitalGaugePixelBuffers == null ||
             index < 0 || index >= digitalGaugeTextures.Length)
-            return;
+            return null;
 
         double steppedValue = QuantizeDigitalGaugeValue(value, element.Step);
         double ratio = (steppedValue - element.Minimum) /
@@ -1386,12 +1420,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             texture.Apply(false, false);
             digitalGaugeRenderedAngles[index] = currentAngle;
         }
-
-        float radius = (float)(Math.Abs(element.Radius) * scale);
-        float centerX = panelLeft + (float)element.LocationX * scale;
-        float centerY = panelTop + (float)element.LocationY * scale;
-        GUI.DrawTexture(new Rect(centerX - radius, centerY - radius,
-            radius * 2f, radius * 2f), texture);
+        return texture;
     }
 
     internal static double QuantizeDigitalGaugeValue(double value, double step)
@@ -1745,6 +1774,331 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     }
 
 #if UNITY_2021_3_OR_NEWER
+    // Panel2 artwork as UI Toolkit elements in a document below the HUD.
+    // ConstantPixelSize makes one UI unit one screen pixel, so the
+    // existing pixel-space layout (TryComputePanel2Layout) applies as-is.
+    private void BuildToolkitPanel()
+    {
+        try
+        {
+            toolkitPanelDocument = BveRuntimeUiToolkit.CreateDocument(
+                transform, "BVE Cab Panel", 10,
+                PanelScaleMode.ConstantPixelSize,
+                out toolkitPanelPanelSettings);
+            toolkitPanelRoot = toolkitPanelDocument.rootVisualElement;
+            toolkitPanelRoot.pickingMode = PickingMode.Ignore;
+            toolkitPanelRoot.style.position = Position.Absolute;
+            toolkitPanelRoot.style.left = 0;
+            toolkitPanelRoot.style.right = 0;
+            toolkitPanelRoot.style.top = 0;
+            toolkitPanelRoot.style.bottom = 0;
+            toolkitPanelRoot.style.paddingLeft = 0;
+            toolkitPanelRoot.style.paddingRight = 0;
+            toolkitPanelRoot.style.paddingTop = 0;
+            toolkitPanelRoot.style.paddingBottom = 0;
+
+            toolkitPanelBlackBars = new VisualElement[4];
+            for (int i = 0; i < toolkitPanelBlackBars.Length; i++)
+            {
+                var bar = new VisualElement();
+                bar.pickingMode = PickingMode.Ignore;
+                bar.style.position = Position.Absolute;
+                bar.style.backgroundColor = new Color(0f, 0f, 0f, 1f);
+                toolkitPanelBlackBars[i] = bar;
+                toolkitPanelRoot.Add(bar);
+            }
+
+            toolkitPanelClip = new VisualElement();
+            toolkitPanelClip.pickingMode = PickingMode.Ignore;
+            toolkitPanelClip.style.position = Position.Absolute;
+            toolkitPanelClip.style.overflow = Overflow.Hidden;
+            toolkitPanelRoot.Add(toolkitPanelClip);
+
+            toolkitPanelBackground = CreatePanelImage();
+            toolkitPanelClip.Add(toolkitPanelBackground);
+
+            int elementCount = panel2Config == null
+                ? 0 : panel2Config.Elements.Count;
+            toolkitPanelElements = new Image[elementCount];
+            var order = new List<int>();
+            for (int i = 0; i < elementCount; i++)
+                order.Add(i);
+            order.Sort(delegate(int a, int b)
+            {
+                return panel2Config.Elements[a].Layer.CompareTo(
+                    panel2Config.Elements[b].Layer);
+            });
+            for (int i = 0; i < order.Count; i++)
+            {
+                Image image = CreatePanelImage();
+                toolkitPanelElements[order[i]] = image;
+                toolkitPanelClip.Add(image);
+            }
+
+            toolkitBasicPanelLabel = BveRuntimeUiToolkit.CreateLabel(
+                string.Empty, 16, false);
+            toolkitBasicPanelLabel.pickingMode = PickingMode.Ignore;
+            toolkitBasicPanelLabel.style.position = Position.Absolute;
+            toolkitBasicPanelLabel.style.backgroundColor =
+                new Color(0.02f, 0.035f, 0.05f, 0.9f);
+            toolkitBasicPanelLabel.style.paddingLeft = 12;
+            toolkitBasicPanelLabel.style.paddingRight = 12;
+            toolkitBasicPanelLabel.style.paddingTop = 10;
+            toolkitBasicPanelLabel.style.paddingBottom = 10;
+            toolkitPanelRoot.Add(toolkitBasicPanelLabel);
+            toolkitPanelLayoutSignature = null;
+            toolkitPanelNightKnown = false;
+        }
+        catch (Exception ex)
+        {
+            lastDiagnostic = "運転台パネルUIの初期化に失敗: " + ex.Message;
+            Debug.LogException(ex);
+        }
+    }
+
+    private static Image CreatePanelImage()
+    {
+        var image = new Image();
+        image.pickingMode = PickingMode.Ignore;
+        image.scaleMode = ScaleMode.StretchToFill;
+        image.tintColor = Color.white;
+        image.style.position = Position.Absolute;
+        image.style.flexShrink = 0;
+        image.style.display = DisplayStyle.None;
+        return image;
+    }
+
+    private static void SetElementRect(VisualElement element, Rect rect)
+    {
+        element.style.left = rect.x;
+        element.style.top = rect.y;
+        element.style.width = Math.Max(0f, rect.width);
+        element.style.height = Math.Max(0f, rect.height);
+        element.style.display = rect.width > 0f && rect.height > 0f
+            ? DisplayStyle.Flex : DisplayStyle.None;
+    }
+
+    private void UpdateToolkitPanel()
+    {
+        if (toolkitPanelRoot == null)
+            return;
+        if (controller == null || controller.MotionState == null || !cabView)
+        {
+            toolkitPanelRoot.style.display = DisplayStyle.None;
+            return;
+        }
+        toolkitPanelRoot.style.display = DisplayStyle.Flex;
+
+        Texture2D background;
+        float scale, left, top;
+        Rect panelRect;
+        bool hasPanel = TryComputePanel2Layout(out background, out scale,
+            out left, out top, out panelRect);
+        if (!hasPanel)
+        {
+            // Basic-instrument fallback as a label above the scenery but
+            // below the HUD, with the fallback reason included.
+            for (int i = 0; i < toolkitPanelBlackBars.Length; i++)
+                toolkitPanelBlackBars[i].style.display = DisplayStyle.None;
+            toolkitPanelClip.style.display = DisplayStyle.None;
+            float panelWidth = Math.Min(420f, Screen.width - 16f);
+            float panelX = (Screen.width - panelWidth) * 0.5f;
+            float panelHeight = 190f;
+            float panelY = Screen.height - panelHeight - 12f;
+            SetElementRect(toolkitBasicPanelLabel,
+                new Rect(panelX, panelY, panelWidth, panelHeight));
+            double speedMps = Math.Abs(controller.MotionState.SpeedMps);
+            string title = panel2Config == null
+                ? "運転台計器（基本表示）" : "運転台計器（Panel2画像未読込）";
+            double signedCurrent;
+            string currentText = TryGetSignedPanelCurrent(
+                controller.HasPowerCurrent, controller.PowerCurrentA,
+                controller.HasBrakeCurrent, controller.BrakeCurrentA,
+                controller.HasCurrentTelemetrySource, out signedCurrent)
+                ? "電流 " + signedCurrent.ToString("0") + " A"
+                : "電流 --";
+            toolkitBasicPanelLabel.text = title + "\n速度 " +
+                (speedMps * 3.6).ToString("0.0") + " km/h   " + currentText +
+                (string.IsNullOrEmpty(panelTextureDiagnostic)
+                    ? string.Empty : "\n" + panelTextureDiagnostic);
+            toolkitPanelLayoutSignature = null;
+            return;
+        }
+        toolkitBasicPanelLabel.style.display = DisplayStyle.None;
+        toolkitPanelClip.style.display = DisplayStyle.Flex;
+
+        bool nightMode = IsPanelNightTime();
+        string signature = Screen.width + "x" + Screen.height + "|" +
+            scale.ToString("0.0000") + "|" + left.ToString("0.0") + "|" +
+            top.ToString("0.0") + "|" + panelRect.x.ToString("0.0") + "," +
+            panelRect.y.ToString("0.0") + "," +
+            panelRect.width.ToString("0.0") + "," +
+            panelRect.height.ToString("0.0") + "|" + nightMode;
+        bool layoutChanged = signature != toolkitPanelLayoutSignature;
+        bool nightChanged = !toolkitPanelNightKnown ||
+            nightMode != toolkitPanelNightMode;
+        toolkitPanelLayoutSignature = signature;
+        toolkitPanelNightMode = nightMode;
+        toolkitPanelNightKnown = true;
+
+        float localLeft = left - panelRect.x;
+        float localTop = top - panelRect.y;
+        if (layoutChanged)
+        {
+            // Black bars hide everything outside the panel rectangle;
+            // the HUD slide strips and diagnostics sit on them.
+            SetElementRect(toolkitPanelBlackBars[0],
+                new Rect(0f, 0f, panelRect.x, Screen.height));
+            float rightBarX = panelRect.x + panelRect.width;
+            SetElementRect(toolkitPanelBlackBars[1],
+                new Rect(rightBarX, 0f, Screen.width - rightBarX,
+                    Screen.height));
+            SetElementRect(toolkitPanelBlackBars[2],
+                new Rect(panelRect.x, 0f, panelRect.width, panelRect.y));
+            float bottomBarY = panelRect.y + panelRect.height;
+            SetElementRect(toolkitPanelBlackBars[3],
+                new Rect(panelRect.x, bottomBarY, panelRect.width,
+                    Screen.height - bottomBarY));
+            SetElementRect(toolkitPanelClip, panelRect);
+            toolkitPanelClip.style.display = DisplayStyle.Flex;
+            if (background != null)
+            {
+                toolkitPanelBackground.image = background;
+                SetElementRect(toolkitPanelBackground,
+                    new Rect(localLeft, localTop,
+                        background.width * scale, background.height * scale));
+            }
+            else
+            {
+                toolkitPanelBackground.style.display = DisplayStyle.None;
+            }
+        }
+
+        if (panel2Config == null || toolkitPanelElements == null)
+            return;
+        for (int i = 0; i < panel2Config.Elements.Count &&
+             i < toolkitPanelElements.Length; i++)
+        {
+            BvePanel2Element element = panel2Config.Elements[i];
+            Image image = toolkitPanelElements[i];
+            if (element == null || image == null)
+                continue;
+            double subjectValue;
+            if (!TryGetPanelSubjectValue(element.Subject, out subjectValue))
+            {
+                image.style.display = DisplayStyle.None;
+                continue;
+            }
+            if (element.Type == BvePanel2ElementType.DigitalGauge)
+            {
+                Texture2D gauge = UpdateDigitalGaugeTexture(
+                    i, element, subjectValue);
+                if (gauge == null)
+                {
+                    image.style.display = DisplayStyle.None;
+                    continue;
+                }
+                if (image.image != gauge)
+                    image.image = gauge;
+                float radius = (float)(Math.Abs(element.Radius) * scale);
+                SetElementRect(image, new Rect(
+                    localLeft + (float)element.LocationX * scale - radius,
+                    localTop + (float)element.LocationY * scale - radius,
+                    radius * 2f, radius * 2f));
+                continue;
+            }
+
+            string imagePath = SelectPanelImage(element.DaytimeImagePath,
+                element.NighttimeImagePath, nightMode);
+            Texture2D texture = null;
+            if (!string.IsNullOrEmpty(imagePath))
+            {
+                string textureKey = BuildPanelTextureKey(imagePath,
+                    element.TransparentColor);
+                panelTextures.TryGetValue(textureKey, out texture);
+            }
+            if (texture == null)
+            {
+                image.style.display = DisplayStyle.None;
+                continue;
+            }
+            if (layoutChanged || nightChanged || image.image != texture)
+                image.image = texture;
+
+            if (element.Type == BvePanel2ElementType.PilotLamp)
+            {
+                if (subjectValue < 1.0)
+                {
+                    image.style.display = DisplayStyle.None;
+                    continue;
+                }
+                SetElementRect(image, new Rect(
+                    localLeft + (float)element.LocationX * scale,
+                    localTop + (float)element.LocationY * scale,
+                    texture.width * scale, texture.height * scale));
+            }
+            else if (element.Type == BvePanel2ElementType.Needle)
+            {
+                if (needleAngles == null || i >= needleAngles.Length)
+                {
+                    image.style.display = DisplayStyle.None;
+                    continue;
+                }
+                double sourceOriginX = element.HasOrigin
+                    ? element.OriginX : texture.width * 0.5;
+                double sourceOriginY = element.HasOrigin
+                    ? element.OriginY : texture.height * 0.5;
+                float radiusScale = 1f;
+                if (element.Radius > 0.0 && sourceOriginY > 0.0)
+                    radiusScale = (float)(element.Radius / sourceOriginY);
+                float imageScale = scale * radiusScale;
+                float centerX = localLeft + (float)element.LocationX * scale;
+                float centerY = localTop + (float)element.LocationY * scale;
+                float originX = (float)sourceOriginX * imageScale;
+                float originY = (float)sourceOriginY * imageScale;
+                image.tintColor = ParsePanelColor(element.Color);
+                SetElementRect(image, new Rect(centerX - originX,
+                    centerY - originY, texture.width * imageScale,
+                    texture.height * imageScale));
+                image.style.transformOrigin = new TransformOrigin(
+                    new Length(originX, LengthUnit.Pixel),
+                    new Length(originY, LengthUnit.Pixel));
+                // Positive rotation is clockwise in both IMGUI
+                // RotateAroundPivot and UI Toolkit rotate.
+                image.style.rotate = new StyleRotate(new Rotate(
+                    new Angle((float)needleAngles[i], AngleUnit.Degree)));
+            }
+            else if (element.Type == BvePanel2ElementType.DigitalNumber)
+            {
+                if (element.Interval <= 0.0 || texture.height <= 0)
+                {
+                    image.style.display = DisplayStyle.None;
+                    continue;
+                }
+                int frame = (int)Math.Floor(subjectValue);
+                int frameCount =
+                    (int)Math.Floor(texture.height / element.Interval);
+                if (frame < 0 || frame >= frameCount)
+                {
+                    image.style.display = DisplayStyle.None;
+                    continue;
+                }
+                float frameHeight = (float)element.Interval;
+                float yMin = 1f - ((frame + 1) * frameHeight / texture.height);
+                image.uv = new Rect(0f, yMin, 1f,
+                    frameHeight / texture.height);
+                SetElementRect(image, new Rect(
+                    localLeft + (float)element.LocationX * scale,
+                    localTop + (float)element.LocationY * scale,
+                    texture.width * scale, frameHeight * scale));
+            }
+            else
+            {
+                image.style.display = DisplayStyle.None;
+            }
+        }
+    }
+
     private void BuildToolkitHud()
     {
         try
@@ -1992,6 +2346,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     private void UpdateToolkitHud()
     {
+        UpdateToolkitPanel();
         if (toolkitHudRoot == null) return;
         if (controller == null || controller.MotionState == null)
         {
@@ -2127,6 +2482,16 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     private void OnDestroyToolkitHud()
     {
+        if (toolkitPanelPanelSettings != null)
+            Destroy(toolkitPanelPanelSettings);
+        toolkitPanelPanelSettings = null;
+        toolkitPanelDocument = null;
+        toolkitPanelRoot = null;
+        toolkitPanelClip = null;
+        toolkitPanelBackground = null;
+        toolkitPanelElements = null;
+        toolkitPanelBlackBars = null;
+        toolkitBasicPanelLabel = null;
         if (toolkitPanelSettings != null)
             Destroy(toolkitPanelSettings);
         toolkitPanelSettings = null;
@@ -2238,17 +2603,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
 #endif
 #if UNITY_2021_3_OR_NEWER
-    // Unity 2021+ uses UI Toolkit for the HUD, but the BVE Panel2 artwork is
-    // still a 2D immediate-mode overlay. Keep this renderer enabled so that
-    // the real background, needles, lamps and digital instruments are
-    // visible. The panel is laid out in full-screen coordinates (height
-    // fit with black side bars); the toolkit HUD draws above it.
-    private void OnGUI()
-    {
-        if (controller == null || controller.MotionState == null || !cabView)
-            return;
-        DrawCabInstrumentPanel();
-    }
+    // Unity 2021+ draws the Panel2 artwork as UI Toolkit elements in a
+    // document below the HUD (see BuildToolkitPanel). There is no IMGUI
+    // overlay: OnGUI always renders after UI Toolkit panels, so an IMGUI
+    // panel covered the HUD, slide strips, diagnostics and settings menu.
 #endif
 
     private static void DrawSideSlideControl(Rect area, string title,

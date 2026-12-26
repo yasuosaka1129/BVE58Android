@@ -120,6 +120,8 @@ internal static class Program
             TestCabInstrumentFormatting();
             TestPanel2ConfigParser();
             TestRuntimeUiToolkitThemeFallback();
+            TestMotorNoiseTable();
+            TestPutBetweenPlatformMargin();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -128,6 +130,134 @@ internal static class Program
             Console.Error.WriteLine(exception);
             return 1;
         }
+    }
+
+
+    private static void TestMotorNoiseTable()
+    {
+        // Hankyu 7300 MotorMaster tables (abridged): band 1 is the
+        // low-speed chopper sound, band 3 takes over near 29 km/h and
+        // gear bands live at indices 10-13.
+        string volumeText =
+            "bvets motor noise table 0.01,,,,,,,,,,,,,,\n" +
+            "#,0,1,2,3,4,5,6,7,,,10,11,12,13\n" +
+            "0,0.5,0,,0,0,,,,,,0,0,0,0\n" +
+            "2,,0.7,,,,,,,,,,,,\n" +
+            "4,1,0.9,,,,,,,,,,,,\n" +
+            "10,,1,,,,,,,,,,,,\n" +
+            "20,,0.5,,0.5,,,,,,,,,,\n" +
+            "25,,0.1,,,,,,,,,,,,\n" +
+            "29,,,,1,,,,,,,,,,\n" +
+            "130,1,,,,0.6,,,,,,,,,0.1\n";
+        string frequencyText =
+            "bvets motor noise table 0.01,,,,,,,,,,,,,,\n" +
+            "#,0,1,2,3,4,5,6,7,,,10,11,12,13\n" +
+            "0,1,0,0,0,0,,,,,,0,0,0,0\n" +
+            "18,,1,,,,,,,,,,,,\n" +
+            "25,,,,1,,,,,,,,,,\n" +
+            "73,,,,,1,,,,,,,,,\n";
+        BVE.Unity.Import.BveMotorNoiseTable volume =
+            BVE.Unity.Import.BveMotorNoiseTable.Parse(volumeText);
+        BVE.Unity.Import.BveMotorNoiseTable frequency =
+            BVE.Unity.Import.BveMotorNoiseTable.Parse(frequencyText);
+        double value;
+        Assert(volume.TryEvaluate(1, 0.0, false, out value) &&
+            Math.Abs(value) < 1e-9, "motor band1 silent at standstill");
+        Assert(volume.TryEvaluate(1, 3.0, false, out value) &&
+            Math.Abs(value - 0.8) < 1e-9,
+            "motor band1 volume interpolates at low speed");
+        Assert(volume.TryEvaluate(1, 10.0, false, out value) &&
+            Math.Abs(value - 1.0) < 1e-9, "motor band1 full at 10 km/h");
+        Assert(volume.TryEvaluate(3, 20.0, false, out value) &&
+            Math.Abs(value - 0.5) < 1e-9, "motor band3 crossfade");
+        Assert(volume.TryEvaluate(1, 200.0, false, out value) &&
+            Math.Abs(value - 0.1) < 1e-9, "motor volume clamps past table");
+        Assert(!volume.TryEvaluate(99, 10.0, false, out value),
+            "unknown motor band has no column");
+        Assert(frequency.TryEvaluate(1, 9.0, true, out value) &&
+            Math.Abs(value - 0.5) < 1e-9,
+            "motor band1 pitch is proportional to speed");
+        Assert(frequency.TryEvaluate(1, 36.0, true, out value) &&
+            Math.Abs(value - 2.0) < 1e-9,
+            "motor frequency extrapolates past last breakpoint");
+        Assert(frequency.TryEvaluate(0, 50.0, true, out value) &&
+            Math.Abs(value - 1.0) < 1e-9,
+            "shock band keeps pitch 1");
+    }
+
+
+    private static void TestPutBetweenPlatformMargin()
+    {
+        // Hankyu island-platform centre piece (form3cr): the slab spans
+        // x=3.2..7.2 m from the first track and carries unreferenced
+        // dummy vertices at x=0/1. Between tracks 12.47 m apart it must
+        // stay clear of both running tracks and meet the far edge piece
+        // (x=9.27..10.97), not stretch across the first track centre.
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 100.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(1, states, 10.0, out geometry),
+            "reference rail for PutBetween platform test was rejected");
+        var betweenStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, LateralOffset = 12.47 },
+            new BveRailState { TrackPosition = 100.0, LateralOffset = 12.47 }
+        };
+        BveTrackRailGeometry betweenGeometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            2, betweenStates, 10.0, out betweenGeometry),
+            "second rail for PutBetween platform test was rejected");
+
+        var source = new BveStructureModelLoadResult { IsValid = true };
+        source.Root = new UnityEngine.GameObject("source");
+        var template = new UnityEngine.GameObject("template");
+        UnityEngine.Mesh mesh = new UnityEngine.Mesh();
+        mesh.vertices = new[]
+        {
+            new UnityEngine.Vector3(3.2f, 1.05f, 0.0f),
+            new UnityEngine.Vector3(7.2f, 1.05f, 0.0f),
+            new UnityEngine.Vector3(3.2f, 1.05f, 25.1f),
+            new UnityEngine.Vector3(7.2f, 1.05f, 25.1f),
+            new UnityEngine.Vector3(0.0f, 0.0f, 0.0f),
+            new UnityEngine.Vector3(1.0f, 1.0f, 1.0f)
+        };
+        mesh.subMeshCount = 1;
+        mesh.SetTriangles(new[] { 0, 1, 2, 1, 3, 2 }, 0, false);
+        template.AddComponent<UnityEngine.MeshFilter>().sharedMesh = mesh;
+        template.AddComponent<UnityEngine.MeshRenderer>().sharedMaterials =
+            new[] { new UnityEngine.Material(
+                UnityEngine.Shader.Find("Standard")) };
+        source.Models[3] = new List<UnityEngine.GameObject> { template };
+
+        var placements = new BveStructurePlacementCatalog();
+        placements.TrackKeyToRailIndex[""] = 1;
+        placements.TrackKeyToRailIndex["2"] = 2;
+        placements.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 3,
+            RailIndex = 1,
+            IsBetween = true,
+            RailKey = "",
+            RailKey2 = "2",
+            BetweenFlag = 1,
+            TrackPosition = 50.0
+        });
+        BveStructureModelLoadResult placed =
+            BveStructurePlacementSceneBuilder.Build(source, placements,
+                new List<BveTrackRailGeometry> { geometry, betweenGeometry });
+        Assert(placed.Models.ContainsKey(3) && placed.Models[3].Count == 1,
+            "PutBetween platform placement was not created");
+        UnityEngine.Vector3[] deformed = placed.Models[3][0]
+            .GetComponent<UnityEngine.MeshFilter>().sharedMesh.vertices;
+        Assert(Math.Abs(deformed[0].x - 3.2f) < 1e-4,
+            "PutBetween platform near edge moved into the track: " +
+            deformed[0].x);
+        Assert(Math.Abs(deformed[1].x - 9.27f) < 1e-4,
+            "PutBetween platform far edge did not keep its margin: " +
+            deformed[1].x);
     }
 
     private static void TestScenarioListModel()

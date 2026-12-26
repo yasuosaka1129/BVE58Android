@@ -1310,8 +1310,29 @@ public static class BveStructurePlacementSceneBuilder
             }
             Vector3[] vertices = filter.sharedMesh.vertices;
             if (vertices == null || vertices.Length == 0) continue;
+            // Some route models carry unreferenced dummy vertices (for
+            // example at x=0 and x=1) next to the real geometry. They must
+            // not widen the lateral range used for the deformation, so
+            // only face-referenced vertices count when triangles exist.
+            bool[] referenced = null;
+            int subMeshCount = filter.sharedMesh.subMeshCount;
+            for (int subMesh = 0; subMesh < subMeshCount; subMesh++)
+            {
+                int[] triangles = filter.sharedMesh.GetTriangles(subMesh);
+                if (triangles == null || triangles.Length == 0) continue;
+                if (referenced == null)
+                    referenced = new bool[vertices.Length];
+                for (int t = 0; t < triangles.Length; t++)
+                {
+                    int index = triangles[t];
+                    if (index >= 0 && index < vertices.Length)
+                        referenced[index] = true;
+                }
+            }
             for (int vertexIndex = 0; vertexIndex < vertices.Length; vertexIndex++)
             {
+                if (referenced != null && !referenced[vertexIndex])
+                    continue;
                 float x = vertices[vertexIndex].x;
                 if (!IsFinite(x))
                 {
@@ -1440,9 +1461,36 @@ public static class BveStructurePlacementSceneBuilder
                 separation.Z * verticalAxis.Z;
             if (placement.BetweenFlag == 1)
                 verticalSeparation = 0.0;
-            separation = lateralAxis * lateralSeparation +
-                verticalAxis * verticalSeparation;
-            BveRouteVector3 world = p1 + separation * u + up1 * vertex.y;
+            // Island-platform centre pieces are authored in absolute
+            // metres from the first track: for example the Hankyu
+            // form3cr slab spans x=3.2..7.2 and its edge pieces sit at
+            // x=1.5..3.5 from each track. Mapping the model X range onto
+            // the two track centres stretched that slab across the
+            // running track (the reported platform intrusion). When the
+            // model lies entirely on the same side as the second track,
+            // keep the near margin from the first track and put the far
+            // end the same margin inside the second track, stretching
+            // only the middle. Models crossing the first track keep the
+            // range-to-centres mapping.
+            double lateralTarget;
+            double verticalFactor = u;
+            bool rightSideModel = minX >= 0.0 && lateralSeparation > 0.0;
+            bool leftSideModel = maxX <= 0.0 && lateralSeparation < 0.0;
+            if (rightSideModel || leftSideModel)
+            {
+                double nearX = rightSideModel ? minX : maxX;
+                double farX = rightSideModel ? maxX : minX;
+                double t = (vertex.x - nearX) / (farX - nearX);
+                lateralTarget = nearX + t * (lateralSeparation - 2.0 * nearX);
+                verticalFactor = t;
+            }
+            else
+            {
+                lateralTarget = lateralSeparation * u;
+            }
+            separation = lateralAxis * lateralTarget +
+                verticalAxis * (verticalSeparation * verticalFactor);
+            BveRouteVector3 world = p1 + separation + up1 * vertex.y;
             transformed[i] = new Vector3(
                 (float)world.X, (float)world.Y, (float)world.Z);
         }

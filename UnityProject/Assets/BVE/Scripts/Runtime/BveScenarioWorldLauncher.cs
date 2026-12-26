@@ -399,7 +399,9 @@ public static class BveScenarioWorldLauncher
                         string.Equals(result.VehicleSound.Entries[i].Section,
                             "Motor", System.StringComparison.OrdinalIgnoreCase))
                         hasMotor = true;
-            if (!hasMotor && result.Vehicle != null)
+            if (result.Vehicle != null &&
+                (!hasMotor || result.VehicleSound == null ||
+                 result.VehicleSound.MotorNoiseTables == null))
             {
                 string[] atsKeys = { "Ats", "Ats64", "Ats32" };
                 for (int i = 0; i < atsKeys.Length; i++)
@@ -412,13 +414,18 @@ public static class BveScenarioWorldLauncher
                     BveVehicleSoundConfigLoader.Result motor =
                         BveVehicleSoundConfigLoader.LoadMotorMaster(
                             scenarioTree, atsReference.ResolvedPath);
-                    if (motor.Entries.Count == 0) continue;
+                    if (motor.Entries.Count == 0 &&
+                        motor.MotorNoiseTables == null) continue;
                     if (result.VehicleSound == null)
                         result.VehicleSound = motor;
                     else
                     {
-                        result.VehicleSound.Entries.AddRange(motor.Entries);
+                        if (!hasMotor)
+                            result.VehicleSound.Entries.AddRange(motor.Entries);
                         result.VehicleSound.Diagnostics.AddRange(motor.Diagnostics);
+                        if (result.VehicleSound.MotorNoiseTables == null)
+                            result.VehicleSound.MotorNoiseTables =
+                                motor.MotorNoiseTables;
                     }
                     result.Diagnostics.AddRange(motor.Diagnostics);
                     break;

@@ -17,6 +17,10 @@ public static class BveVehicleSoundConfigLoader
         public readonly List<BveVehicleSoundEntry> Entries =
             new List<BveVehicleSoundEntry>();
         public readonly List<string> Diagnostics = new List<string>();
+        // MotorMaster speed->volume/pitch tables, when the vehicle
+        // defines them in MParameter.txt. The [Motor] indices are sound
+        // bands mixed by these tables, not mascon notches.
+        public BveMotorNoiseTables MotorNoiseTables;
         public bool Success { get { return Entries.Count > 0; } }
     }
 
@@ -43,11 +47,137 @@ public static class BveVehicleSoundConfigLoader
         int slash = normalized.LastIndexOf('/');
         string directory = slash >= 0 ? normalized.Substring(0, slash + 1) : string.Empty;
         Result loaded = LoadInternal(tree, directory + "MParameter.txt", "Motor");
+        loaded.MotorNoiseTables = LoadMotorNoiseTables(
+            tree, directory + "MParameter.txt", loaded.Diagnostics);
         if (loaded.Entries.Count > 0)
             loaded.Diagnostics.Add(
                 "モーター音をATSプラグインのMParameter.txtから読み込みました: " +
                 loaded.Entries.Count + " 件");
         return loaded;
+    }
+
+    // Reads the [Power]/[Brake] Volume/Frequency CSV tables and the
+    // [SoundMixing] MasterVolume from MParameter.txt. Without these the
+    // [Motor] band indices were mistaken for mascon notches, so at low
+    // speed a high-speed band played quietly at a fixed pitch and the
+    // chopper/VVVF sound that should dominate departure was silent.
+    private static BveMotorNoiseTables LoadMotorNoiseTables(
+        IBveScenarioTree tree, string parameterPath,
+        List<string> diagnostics)
+    {
+        try
+        {
+            byte[] bytes = tree.ReadAllBytes(parameterPath);
+            if (bytes == null || bytes.Length == 0 ||
+                bytes.Length > MaximumConfigBytes)
+                return null;
+            string text = BveTextEncodingDecoder.DecodeAuto(
+                bytes, "windows-31j");
+            BveVehicleSoundConfigParser.Result parsed =
+                BveVehicleSoundConfigParser.Parse(text, parameterPath);
+            var tables = new BveMotorNoiseTables();
+            for (int i = 0; i < parsed.Entries.Count; i++)
+            {
+                BveVehicleSoundEntry entry = parsed.Entries[i];
+                if (entry == null)
+                    continue;
+                if (string.Equals(entry.Section, "SoundMixing",
+                        StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(entry.Key, "MasterVolume",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    double master;
+                    if (double.TryParse(entry.OriginalPath,
+                            System.Globalization.NumberStyles.Float,
+                            System.Globalization.CultureInfo.InvariantCulture,
+                            out master))
+                    {
+                        tables.MasterVolumeDb = master;
+                        tables.HasMasterVolume = true;
+                    }
+                    continue;
+                }
+                bool power = string.Equals(entry.Section, "Power",
+                    StringComparison.OrdinalIgnoreCase);
+                bool brake = string.Equals(entry.Section, "Brake",
+                    StringComparison.OrdinalIgnoreCase);
+                if (!power && !brake)
+                    continue;
+                bool volume = string.Equals(entry.Key, "Volume",
+                    StringComparison.OrdinalIgnoreCase);
+                bool frequency = string.Equals(entry.Key, "Frequency",
+                    StringComparison.OrdinalIgnoreCase);
+                if (!volume && !frequency)
+                    continue;
+                BveMotorNoiseTable table = LoadMotorNoiseTableFile(
+                    tree, parameterPath, entry.OriginalPath, diagnostics);
+                if (table == null)
+                    continue;
+                if (power && volume) tables.PowerVolume = table;
+                else if (power && frequency) tables.PowerFrequency = table;
+                else if (brake && volume) tables.BrakeVolume = table;
+                else tables.BrakeFrequency = table;
+            }
+            return tables.HasPowerTable ? tables : null;
+        }
+        catch (Exception ex)
+        {
+            if (diagnostics != null)
+                diagnostics.Add(
+                    "モーター音テーブルを読み込めません: " + ex.Message);
+            return null;
+        }
+    }
+
+    private static BveMotorNoiseTable LoadMotorNoiseTableFile(
+        IBveScenarioTree tree, string parameterPath, string relativePath,
+        List<string> diagnostics)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath))
+            return null;
+        var references = new List<BveScenarioReference>
+        {
+            new BveScenarioReference { Path = relativePath, Weight = 1f }
+        };
+        List<BveResolvedReference> resolved;
+        IBveScenarioSelectiveTree selectiveTree =
+            tree as IBveScenarioSelectiveTree;
+        if (selectiveTree != null)
+        {
+            resolved = BveScenarioReferenceResolver.Resolve(
+                parameterPath, references, selectiveTree);
+        }
+        else
+        {
+            var available = new HashSet<string>(
+                StringComparer.OrdinalIgnoreCase);
+            foreach (string path in tree.EnumerateFilesRecursively())
+            {
+                string normalized;
+                if (BveScenarioReferenceResolver.TryNormalizeTreePath(
+                        path, out normalized))
+                    available.Add(normalized);
+            }
+            resolved = BveScenarioReferenceResolver.Resolve(
+                parameterPath, references, available);
+        }
+        if (resolved.Count == 0 || resolved[0] == null ||
+            !resolved[0].Exists ||
+            string.IsNullOrEmpty(resolved[0].ResolvedPath))
+        {
+            if (diagnostics != null)
+                diagnostics.Add(
+                    "モーター音テーブルが見つかりません: " + relativePath);
+            return null;
+        }
+        byte[] bytes = tree.ReadAllBytes(resolved[0].ResolvedPath);
+        if (bytes == null || bytes.Length == 0 ||
+            bytes.Length > MaximumConfigBytes)
+            return null;
+        string text = BveTextEncodingDecoder.DecodeAuto(
+            bytes, "windows-31j");
+        BveMotorNoiseTable table = BveMotorNoiseTable.Parse(text);
+        return table.ColumnCount > 0 ? table : null;
     }
 
     private static Result LoadInternal(
