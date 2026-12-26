@@ -359,6 +359,26 @@ public sealed class TokaidoWorld : MonoBehaviour
                 matte.Ribbon(pa, pb, 2.4f, 0f, C(0.62f, 0.62f, 0.6f));
             }
         }
+        // city-block ground patches: pavements, car parks, small parks
+        // between the roads and the buildings, so the ground reads as a
+        // built-up surface from every viewpoint.
+        for (int side = 0; side < 2; side++)
+        {
+            float sign = side == 0 ? 1f : -1f;
+            for (float s = s0; s < s1; s += 24f)
+            {
+                if (NearRiver(s + 12f, 8f)) continue;
+                if (side == 1 && s > 27f * 60f && s < 41.4f * 60f) continue;
+                float lat = sign * rng.Range(40f, 52f);
+                Vector3 a = TokaidoRoute.Pos(s, lat); a.y = 0.03f;
+                Vector3 b = TokaidoRoute.Pos(s + 24f, lat); b.y = 0.03f;
+                Color patch = rng.Chance(0.3f) ? C(0.4f, 0.52f, 0.34f)
+                    : rng.Chance(0.5f) ? C(0.5f, 0.5f, 0.5f)
+                    : C(0.56f, 0.54f, 0.5f);
+                matte.Ribbon(a, b, rng.Range(16f, 26f), 0f,
+                    TokaidoRoute.Shade(patch, rng.Range(0.9f, 1.08f)));
+            }
+        }
         // one cross street per chunk
         float cs = s0 + 30f + rng.Range(0f, 60f);
         if (!NearRiver(cs, 10f))
@@ -490,17 +510,21 @@ public sealed class TokaidoWorld : MonoBehaviour
                     (freight ? TokaidoRoute.FreightBypass(s + 10f) : 0f);
                 Vector3 a = TokaidoRoute.Pos(s, latA);
                 Vector3 b = TokaidoRoute.Pos(s + 10f, latB);
-                // ballast
+                float cant = TokaidoRoute.CantRollDeg(s + 5f);
+                // ballast (canted with the track)
                 matte.Ribbon(a, b, 4.3f, -0.22f,
-                    freight ? C(0.4f, 0.38f, 0.35f) : C(0.44f, 0.43f, 0.41f));
-                // rails (shiny steel)
+                    freight ? C(0.4f, 0.38f, 0.35f) : C(0.44f, 0.43f, 0.41f),
+                    cant);
+                // rails (shiny steel), inside rail lower on curves
                 for (int r = 0; r < 2; r++)
                 {
                     float off = r == 0 ? -0.72f : 0.72f;
                     Vector3 ra = TokaidoRoute.Pos(s, latA + off);
                     Vector3 rb = TokaidoRoute.Pos(s + 10f, latB + off);
-                    shiny.Ribbon(ra, rb, 0.11f, 0.06f, C(0.82f, 0.85f, 0.88f));
-                    matte.Ribbon(ra, rb, 0.16f, -0.04f, C(0.3f, 0.28f, 0.26f));
+                    ra.y += TokaidoRoute.CantHeight(s, off);
+                    rb.y += TokaidoRoute.CantHeight(s + 10f, off);
+                    shiny.Ribbon(ra, rb, 0.11f, 0.06f, C(0.86f, 0.89f, 0.92f));
+                    matte.Ribbon(ra, rb, 0.17f, -0.05f, C(0.3f, 0.28f, 0.26f));
                 }
             }
             // sleepers
@@ -512,7 +536,10 @@ public sealed class TokaidoWorld : MonoBehaviour
                 matte.Box(new Vector3(p.x, p.y - 0.1f, p.z),
                     new Vector3(2.5f, 0.16f, 0.55f),
                     TokaidoRoute.YawAt(s, lat),
-                    freight ? C(0.32f, 0.27f, 0.22f) : C(0.38f, 0.36f, 0.34f));
+                    -TokaidoRoute.PitchDegAt(s),
+                    TokaidoRoute.CantRollDeg(s),
+                    freight ? C(0.32f, 0.27f, 0.22f) : C(0.38f, 0.36f, 0.34f),
+                    true);
             }
         }
         // crossovers near major stations (inner <-> outer, both directions)
@@ -539,8 +566,9 @@ public sealed class TokaidoWorld : MonoBehaviour
                             t1 * t1 * (3f - 2f * t1));
                         Vector3 a = TokaidoRoute.Pos(startS + t0 * 30f, lat0);
                         Vector3 b = TokaidoRoute.Pos(startS + t1 * 30f, lat1);
-                        shiny.Ribbon(a, b, 1.5f, 0.03f, C(0.7f, 0.73f, 0.76f));
-                        matte.Ribbon(a, b, 3.6f, -0.16f, C(0.42f, 0.4f, 0.38f));
+                        float xc = TokaidoRoute.CantRollDeg(startS + t0 * 30f);
+                        shiny.Ribbon(a, b, 1.5f, 0.03f, C(0.7f, 0.73f, 0.76f), xc);
+                        matte.Ribbon(a, b, 3.6f, -0.16f, C(0.42f, 0.4f, 0.38f), xc);
                     }
                 }
             }
@@ -691,15 +719,18 @@ public sealed class TokaidoWorld : MonoBehaviour
                     continue; // Osaka Freight Terminal (Torikai)
                 if (side == 1 && mid > 33.4f * 60f && mid < 35.2f * 60f)
                     continue; // Suita Freight Terminal
-                float lat = sign * rng.Range(34f, 58f);
-                if (NearStation(mid, 30f) && Math.Abs(lat) < 44f)
-                    lat = sign * rng.Range(52f, 76f);
+                // Facades stay at least ~34m from the track centre so
+                // buildings never block the external camera or loom over
+                // the line (v1.0 grey-box-in-the-face problem).
+                float lat = sign * rng.Range(48f, 70f);
+                if (NearStation(mid, 34f))
+                    lat = sign * rng.Range(62f, 88f);
                 BuildOneBuilding(matte, emissive, glass, mid, lat, urban,
                     ref rng);
                 // second row behind, taller in city centres
                 if (rng.Chance(urban >= 2 ? 0.85f : 0.45f))
                 {
-                    float lat2 = sign * rng.Range(72f, 118f);
+                    float lat2 = sign * rng.Range(88f, 132f);
                     if (!(side == 1 && mid > 27.4f * 60f && mid < 41.2f * 60f))
                         BuildOneBuilding(matte, emissive, glass,
                             mid + rng.Range(-6f, 6f), lat2, urban, ref rng);
@@ -717,8 +748,8 @@ public sealed class TokaidoWorld : MonoBehaviour
         float width = rng.Range(11f, 24f);
         float depth = rng.Range(10f, 20f);
         float height;
-        if (urban >= 3) height = rng.Range(16f, 46f);
-        else if (urban == 2) height = rng.Range(10f, 28f);
+        if (urban >= 3) height = rng.Range(13f, 34f);
+        else if (urban == 2) height = rng.Range(9f, 22f);
         else if (urban == 1) height = rng.Range(6f, 16f);
         else height = rng.Range(5f, 10f);
         if (Math.Abs(lateral) > 70f) height *= rng.Range(1.1f, 1.7f);
@@ -770,7 +801,7 @@ public sealed class TokaidoWorld : MonoBehaviour
             }
         }
         // ground-floor shopfront glow in town
-        if (urban >= 2 && Math.Abs(lateral) < 62f)
+        if (urban >= 2 && Math.Abs(lateral) < 76f)
         {
             Vector3 sp = Offset(p, yaw, faceSign * (depth * 0.5f + 0.12f),
                 1.5f, 0f);
@@ -875,7 +906,7 @@ public sealed class TokaidoWorld : MonoBehaviour
             if (!rng.Chance(density)) continue;
             if (NearRiver(s, 4f) && rng.Chance(0.4f)) { /* riverside trees ok */ }
             float sign = rng.Chance(0.5f) ? 1f : -1f;
-            float lat = sign * rng.Range(20f, 30f);
+            float lat = sign * rng.Range(23f, 33f);
             if (sign < 0f && s > 27.4f * 60f && s < 41.2f * 60f) continue;
             Vector3 p = TokaidoRoute.Pos(s, lat);
             float h = rng.Range(3.2f, 5.6f);
@@ -1020,8 +1051,8 @@ public sealed class TokaidoWorld : MonoBehaviour
             }
         }
         // station building (south side) with glass front
-        Vector3 sb = TokaidoRoute.Pos(ss, 19f);
-        float sbH = major ? 13f : 7.5f;
+        Vector3 sb = TokaidoRoute.Pos(ss, 36f);
+        float sbH = major ? 11f : 7f;
         matte.Box(new Vector3(sb.x, sbH * 0.5f, sb.z),
             new Vector3(13f, sbH, major ? 54f : 34f), yaw,
             major ? C(0.72f, 0.72f, 0.74f) : C(0.78f, 0.74f, 0.68f));
@@ -1050,7 +1081,7 @@ public sealed class TokaidoWorld : MonoBehaviour
             float lat = side == 0 ? 4.6f : -4.6f;
             Vector3 stair = TokaidoRoute.Pos(ss, lat);
             matte.Box(new Vector3(stair.x, (deckY + stair.y) * 0.5f, stair.z),
-                new Vector3(3.4f, deckY - stair.y, 5f), yaw,
+                new Vector3(2.6f, deckY - stair.y, 4.2f), yaw,
                 C(0.66f, 0.66f, 0.64f));
             Vector3 win = TokaidoRoute.Pos(ss, lat);
             glass.Box(new Vector3(win.x, deckY + 0.85f, win.z),
@@ -1327,27 +1358,30 @@ public sealed class TokaidoWorld : MonoBehaviour
             var carRoot = new GameObject("Car" + i);
             carRoot.transform.SetParent(parent, false);
             var matte = new TokaidoMeshBuilder();
+            var paint = new TokaidoMeshBuilder();
             var emissive = new TokaidoMeshBuilder();
             var glass = new TokaidoMeshBuilder();
             if (IsFreightKind(kind))
             {
                 if (kind == 20)
                 {
-                    // M250 Super Rail Cargo: powered container cars
-                    BuildWagon(matte, i);
+                    BuildWagon(matte, paint, i);
                     if (i == 0 || i == carCount - 1)
-                        BuildM250Cab(matte, emissive, glass, i == 0);
+                        BuildM250Cab(matte, paint, emissive, glass, i == 0);
                 }
-                else if (i == 0) BuildLocomotive(matte, emissive, glass, kind);
-                else BuildWagon(matte, i);
+                else if (i == 0)
+                    BuildLocomotive(matte, paint, emissive, glass, kind);
+                else BuildWagon(matte, paint, i);
             }
             else
             {
-                BuildPassengerCar(matte, emissive, glass, kind,
-                    i == 0, i == carCount - 1);
+                BuildPassengerCar(matte, paint, emissive, glass, kind,
+                    i == 0, i == carCount - 1, i);
             }
             TokaidoMaterials.MeshObject("Body", carRoot.transform, matte,
                 TokaidoMaterials.Matte, true);
+            TokaidoMaterials.MeshObject("Paint", carRoot.transform, paint,
+                TokaidoMaterials.Paint, true);
             TokaidoMaterials.MeshObject("Lights", carRoot.transform, emissive,
                 TokaidoMaterials.Emissive, false);
             TokaidoMaterials.MeshObject("Windows", carRoot.transform, glass,
@@ -1357,290 +1391,769 @@ public sealed class TokaidoWorld : MonoBehaviour
         return cars;
     }
 
+    private static readonly Color DarkGlass = new Color(0.1f, 0.17f, 0.26f, 0.96f);
+    private static readonly Color SideGlass = new Color(0.14f, 0.24f, 0.36f, 0.96f);
+    private static readonly Color UnderGrey = C(0.2f, 0.21f, 0.23f);
+    private static readonly Color BogieBlack = C(0.11f, 0.11f, 0.13f);
+    private static readonly Color RoofGrey = C(0.66f, 0.67f, 0.69f);
+
+    // Detailed bogie: sideframes, bolster, air springs, axleboxes, coil
+    // springs, brake discs and flanged wheels (discs, not boxes).
+    private static void BuildBogie(TokaidoMeshBuilder matte, float z,
+        bool powered)
+    {
+        for (int side = 0; side < 2; side++)
+        {
+            float x = side == 0 ? 0.98f : -0.98f;
+            // sideframe with a dropped centre
+            matte.Box(new Vector3(x, 0.52f, z), new Vector3(0.22f, 0.42f, 2.7f),
+                0f, BogieBlack);
+            matte.Box(new Vector3(x, 0.34f, z), new Vector3(0.24f, 0.3f, 1.1f),
+                0f, BogieBlack);
+            for (int w = 0; w < 2; w++)
+            {
+                float wz = z + (w == 0 ? -0.92f : 0.92f);
+                // wheel + hub + brake disc
+                matte.Cylinder(new Vector3(side == 0 ? 0.72f : -0.72f, 0.42f, wz),
+                    0.42f, 0.14f, 0, 14, C(0.16f, 0.16f, 0.18f));
+                matte.Cylinder(new Vector3(side == 0 ? 0.8f : -0.8f, 0.42f, wz),
+                    0.17f, 0.2f, 0, 10, C(0.3f, 0.31f, 0.33f));
+                matte.Cylinder(new Vector3(side == 0 ? 0.58f : -0.58f, 0.42f, wz),
+                    0.3f, 0.07f, 0, 12, C(0.42f, 0.43f, 0.45f));
+                // axlebox + coil spring stack
+                matte.Box(new Vector3(x, 0.42f, wz),
+                    new Vector3(0.3f, 0.44f, 0.5f), 0f, C(0.18f, 0.18f, 0.2f));
+                for (int coil = 0; coil < 3; coil++)
+                    matte.Cylinder(new Vector3(x, 0.68f + coil * 0.11f, wz),
+                        0.17f, 0.07f, 1, 10, C(0.36f, 0.37f, 0.39f));
+            }
+            // air spring bellows
+            matte.Cylinder(new Vector3(side == 0 ? 0.82f : -0.82f, 0.86f, z),
+                0.34f, 0.34f, 1, 12, C(0.14f, 0.14f, 0.16f));
+        }
+        // bolster + traction motor / gearbox on powered bogies
+        matte.Box(new Vector3(0f, 0.78f, z), new Vector3(2.0f, 0.34f, 0.9f),
+            0f, BogieBlack);
+        if (powered)
+        {
+            matte.Cylinder(new Vector3(0f, 0.48f, z - 0.45f), 0.34f, 1.5f,
+                0, 12, C(0.24f, 0.25f, 0.27f));
+            matte.Box(new Vector3(0.45f, 0.48f, z + 0.55f),
+                new Vector3(0.8f, 0.62f, 0.8f), 0f, C(0.26f, 0.27f, 0.29f));
+        }
+        // axles
+        for (int w = 0; w < 2; w++)
+            matte.Cylinder(new Vector3(0f, 0.42f, z + (w == 0 ? -0.92f : 0.92f)),
+                0.09f, 1.5f, 0, 8, C(0.34f, 0.35f, 0.37f));
+    }
+
+    // Single-arm pantograph (225/223/321/207 and most modern stock) or
+    // diamond pantograph (older / limited-express stock), with base
+    // insulators and a contact strip with end horns.
+    private static void BuildPantograph(TokaidoMeshBuilder matte, float z,
+        bool singleArm, float roofY)
+    {
+        Color frame = C(0.22f, 0.23f, 0.25f);
+        for (int i = 0; i < 4; i++)
+        {
+            float ix = (i % 2 == 0) ? 0.62f : -0.62f;
+            float iz = z + (i < 2 ? -0.85f : 0.85f);
+            matte.Cylinder(new Vector3(ix, roofY + 0.12f, iz), 0.11f, 0.24f,
+                1, 8, C(0.5f, 0.36f, 0.3f));
+        }
+        matte.Box(new Vector3(0f, roofY + 0.26f, z),
+            new Vector3(1.5f, 0.1f, 2.0f), 0f, frame);
+        float topY = 5.18f;
+        if (singleArm)
+        {
+            // lower arm rises diagonally, upper arm folds back to the strip
+            for (int side = 0; side < 2; side++)
+            {
+                float x = side == 0 ? 0.55f : -0.55f;
+                matte.Beam(new Vector3(x, roofY + 0.3f, z - 0.85f),
+                    new Vector3(x * 0.7f, 4.45f, z + 0.55f), 0.11f, frame);
+                matte.Beam(new Vector3(x * 0.7f, 4.45f, z + 0.55f),
+                    new Vector3(x * 0.8f, topY - 0.12f, z - 0.15f), 0.09f, frame);
+            }
+            matte.Beam(new Vector3(-0.4f, 4.45f, z + 0.55f),
+                new Vector3(0.4f, 4.45f, z + 0.55f), 0.09f, frame);
+            // balance rod
+            matte.Beam(new Vector3(0f, roofY + 0.35f, z + 0.8f),
+                new Vector3(0f, 4.5f, z + 0.5f), 0.06f, frame);
+        }
+        else
+        {
+            for (int side = 0; side < 2; side++)
+            {
+                float x = side == 0 ? 0.62f : -0.62f;
+                matte.Beam(new Vector3(x, roofY + 0.3f, z - 0.95f),
+                    new Vector3(x, 4.35f, z), 0.09f, frame);
+                matte.Beam(new Vector3(x, roofY + 0.3f, z + 0.95f),
+                    new Vector3(x, 4.35f, z), 0.09f, frame);
+                matte.Beam(new Vector3(x, 4.35f, z),
+                    new Vector3(x * 0.85f, topY - 0.1f, z - 0.55f), 0.08f, frame);
+                matte.Beam(new Vector3(x, 4.35f, z),
+                    new Vector3(x * 0.85f, topY - 0.1f, z + 0.55f), 0.08f, frame);
+            }
+        }
+        // contact strip with horns
+        matte.Box(new Vector3(0f, topY, z), new Vector3(1.95f, 0.09f, 0.42f),
+            0f, C(0.16f, 0.16f, 0.18f));
+        for (int side = 0; side < 2; side++)
+        {
+            float x = side == 0 ? 1.02f : -1.02f;
+            matte.Beam(new Vector3(x * 0.92f, topY, z),
+                new Vector3(x, topY - 0.22f, z), 0.07f, frame);
+        }
+    }
+
     private static void BuildPassengerCar(TokaidoMeshBuilder matte,
-        TokaidoMeshBuilder emissive, TokaidoMeshBuilder glass, int kind,
-        bool head, bool tail)
+        TokaidoMeshBuilder paint, TokaidoMeshBuilder emissive,
+        TokaidoMeshBuilder glass, int kind, bool head, bool tail, int carIndex)
     {
         VehicleSpec spec = SpecFor(kind);
         Color body = spec.Body;
         Color stripe = spec.Stripe;
         Color stripe2 = spec.Stripe2;
+        bool stainless = kind == 1 || kind == 3 || kind == 21;
+        bool singleArm = kind == 0 || kind == 1 || kind == 3 || kind == 4 ||
+            kind == 5 || kind == 7 || kind == 8;
         float len = CarLength - 0.5f;
-        // body shell, skirt, roof
-        matte.Box(new Vector3(0f, 2.05f, 0f), new Vector3(2.9f, 2.5f, len),
+        float hl = len * 0.5f;
+
+        // --- body shell with chamfered edges and a rounded roof ---
+        paint.Box(new Vector3(0f, 2.08f, 0f), new Vector3(2.88f, 2.42f, len),
             0f, body);
-        matte.Box(new Vector3(0f, 0.62f, 0f), new Vector3(2.7f, 0.55f, len),
-            0f, C(0.32f, 0.33f, 0.35f));
-        matte.Box(new Vector3(0f, 3.42f, 0f), new Vector3(2.55f, 0.3f, len),
-            0f, C(0.72f, 0.73f, 0.75f));
-        // roof AC units + pantograph on middle cars
-        matte.Box(new Vector3(0f, 3.72f, 0f), new Vector3(1.7f, 0.32f, 4.6f),
-            0f, C(0.62f, 0.63f, 0.65f));
-        if (!head && !tail && spec.Pantograph)
-        {
-            matte.Beam(new Vector3(-0.7f, 3.6f, -1.6f),
-                new Vector3(0f, 5.15f, 0f), 0.09f, C(0.25f, 0.25f, 0.27f));
-            matte.Beam(new Vector3(0.7f, 3.6f, -1.6f),
-                new Vector3(0f, 5.15f, 0f), 0.09f, C(0.25f, 0.25f, 0.27f));
-            matte.Beam(new Vector3(-0.7f, 3.6f, 1.6f),
-                new Vector3(0f, 5.15f, 0f), 0.09f, C(0.25f, 0.25f, 0.27f));
-            matte.Beam(new Vector3(0.7f, 3.6f, 1.6f),
-                new Vector3(0f, 5.15f, 0f), 0.09f, C(0.25f, 0.25f, 0.27f));
-            matte.Box(new Vector3(0f, 5.22f, 0f),
-                new Vector3(1.9f, 0.1f, 0.5f), 0f, C(0.2f, 0.2f, 0.22f));
-        }
-        // side stripes, window band, doors
+        // lower bodyside taper + skirt
+        paint.TaperBox(new Vector3(0f, 0.98f, 0f),
+            new Vector3(2.88f, 0.5f, len), 1f, 1f, 1f, 0f, body);
+        matte.Box(new Vector3(0f, 0.66f, 0f), new Vector3(2.62f, 0.42f, len * 0.98f),
+            0f, UnderGrey);
         for (int side = 0; side < 2; side++)
         {
-            float x = side == 0 ? 1.47f : -1.47f;
-            matte.Box(new Vector3(x, 1.28f, 0f), new Vector3(0.06f, 0.5f, len),
+            float x = side == 0 ? 1.4f : -1.4f;
+            // chamfer strips along the cantrail and solebar
+            paint.Box(new Vector3(x, 3.24f, 0f), new Vector3(0.3f, 0.3f, len),
+                0f, 0f, 45f, body, true);
+            paint.Box(new Vector3(x, 0.92f, 0f), new Vector3(0.26f, 0.26f, len),
+                0f, 0f, 45f, TokaidoRoute.Shade(body, 0.92f), true);
+            // rain gutter
+            matte.Box(new Vector3(side == 0 ? 1.47f : -1.47f, 3.34f, 0f),
+                new Vector3(0.09f, 0.1f, len), 0f, RoofGrey);
+        }
+        matte.ArcRoof(new Vector3(0f, 3.3f, 0f), 2.62f, len, 0.34f, RoofGrey);
+        // roof walkway strips + AC unit with fan grilles
+        matte.Box(new Vector3(0f, 3.62f, 0f), new Vector3(1.85f, 0.3f, 4.9f),
+            0f, C(0.6f, 0.61f, 0.63f));
+        matte.Box(new Vector3(0f, 3.79f, 0f), new Vector3(1.7f, 0.06f, 4.6f),
+            0f, C(0.5f, 0.51f, 0.53f));
+        for (int f = 0; f < 3; f++)
+            matte.Cylinder(new Vector3(0f, 3.84f, -1.5f + f * 1.5f), 0.52f,
+                0.07f, 1, 14, C(0.34f, 0.35f, 0.37f));
+        for (int side = 0; side < 2; side++)
+            matte.Box(new Vector3(side == 0 ? 0.95f : -0.95f, 3.5f, 0f),
+                new Vector3(0.07f, 0.16f, len * 0.9f), 0f,
+                C(0.56f, 0.57f, 0.59f));
+        if (!head && !tail && spec.Pantograph && carIndex % 2 == 1)
+            BuildPantograph(matte, hl * 0.52f, singleArm, 3.55f);
+        if (spec.Pantograph && (head || tail) && carIndex == 1)
+            BuildPantograph(matte, 0f, singleArm, 3.55f);
+
+        // --- underfloor equipment ---
+        matte.Box(new Vector3(0f, 0.52f, -1.8f), new Vector3(2.1f, 0.62f, 3.4f),
+            0f, UnderGrey);
+        matte.Box(new Vector3(0.5f, 0.5f, 1.6f), new Vector3(1.2f, 0.58f, 2.6f),
+            0f, C(0.26f, 0.27f, 0.29f));
+        matte.Cylinder(new Vector3(-0.72f, 0.52f, 2.4f), 0.3f, 2.4f, 2, 12,
+            C(0.38f, 0.39f, 0.41f));
+        matte.Cylinder(new Vector3(0.78f, 0.52f, -3.6f), 0.26f, 1.8f, 2, 12,
+            C(0.34f, 0.35f, 0.37f));
+        for (int i = 0; i < 5; i++)
+            matte.Box(new Vector3(0f, 0.44f, -3.2f + i * 0.5f),
+                new Vector3(2.2f, 0.1f, 0.24f), 0f, C(0.3f, 0.31f, 0.33f));
+
+        // --- sides: stripes, window band, doors, details ---
+        for (int side = 0; side < 2; side++)
+        {
+            float x = side == 0 ? 1.455f : -1.455f;
+            float xo = side == 0 ? 1.48f : -1.48f;
+            // main + secondary stripe, wrapping the lower bodyside
+            paint.Box(new Vector3(x, 1.3f, 0f), new Vector3(0.07f, 0.52f, len),
                 0f, stripe);
-            matte.Box(new Vector3(x, 1.62f, 0f), new Vector3(0.06f, 0.18f, len),
+            paint.Box(new Vector3(x, 1.66f, 0f), new Vector3(0.07f, 0.2f, len),
                 0f, stripe2);
-            glass.Box(new Vector3(x, 2.55f, 0f),
-                new Vector3(0.06f, 0.95f, len * 0.94f), 0f,
-                C(0.22f, 0.34f, 0.46f));
-            // window pillars
-            for (float z = -len * 0.45f; z <= len * 0.45f; z += 1.55f)
-                matte.Box(new Vector3(x, 2.55f, z),
-                    new Vector3(0.08f, 0.95f, 0.22f), 0f, body);
-            // plug doors per side (4: 207/321, 3: 221/223/225,
-            // 2: limited express, 1: sleeper)
+            paint.Box(new Vector3(x, 1.0f, 0f), new Vector3(0.07f, 0.1f, len),
+                0f, TokaidoRoute.Shade(stripe, 0.75f));
+            if (stainless)
+                for (int rib = 0; rib < 4; rib++)
+                    matte.Box(new Vector3(x, 1.92f + rib * 0.14f, 0f),
+                        new Vector3(0.05f, 0.05f, len * 0.98f), 0f,
+                        C(0.62f, 0.64f, 0.66f));
+            // continuous dark window band with framed individual windows
+            glass.Box(new Vector3(x, 2.58f, 0f),
+                new Vector3(0.07f, 0.92f, len * 0.95f), 0f, SideGlass);
+            matte.Box(new Vector3(xo, 3.07f, 0f),
+                new Vector3(0.05f, 0.09f, len * 0.95f), 0f,
+                C(0.28f, 0.29f, 0.31f));
+            matte.Box(new Vector3(xo, 2.09f, 0f),
+                new Vector3(0.05f, 0.09f, len * 0.95f), 0f,
+                C(0.28f, 0.29f, 0.31f));
+            for (float z = -hl * 0.92f; z <= hl * 0.92f; z += 1.32f)
+                paint.Box(new Vector3(xo, 2.58f, z),
+                    new Vector3(0.06f, 0.92f, 0.2f), 0f, body);
+            // doors: recessed pocket, twin leaves, windows, stripe through
             for (int d = 0; d < spec.Doors; d++)
             {
                 float frac = spec.Doors == 1 ? 0f
                     : -0.4f + 0.8f * d / (spec.Doors - 1);
                 float z = len * frac;
-                matte.Box(new Vector3(x, 1.95f, z),
-                    new Vector3(0.09f, 2.15f, 1.35f), 0f,
-                    TokaidoRoute.Shade(body, 0.94f));
-                glass.Box(new Vector3(x, 2.5f, z),
-                    new Vector3(0.11f, 0.85f, 0.95f), 0f,
-                    C(0.26f, 0.4f, 0.52f));
-                matte.Box(new Vector3(x, 1.95f, z),
-                    new Vector3(0.12f, 2.15f, 0.07f), 0f, C(0.4f, 0.4f, 0.42f));
+                matte.Box(new Vector3(x, 1.98f, z),
+                    new Vector3(0.06f, 2.24f, 1.5f), 0f, C(0.3f, 0.31f, 0.33f));
+                for (int leaf = 0; leaf < 2; leaf++)
+                {
+                    float lz = z + (leaf == 0 ? -0.35f : 0.35f);
+                    paint.Box(new Vector3(xo, 1.98f, lz),
+                        new Vector3(0.07f, 2.16f, 0.68f), 0f,
+                        TokaidoRoute.Shade(body, 0.96f));
+                    glass.Box(new Vector3(xo, 2.56f, lz),
+                        new Vector3(0.09f, 0.82f, 0.5f), 0f, SideGlass);
+                    paint.Box(new Vector3(xo, 1.3f, lz),
+                        new Vector3(0.09f, 0.52f, 0.68f), 0f, stripe);
+                    paint.Box(new Vector3(xo, 1.66f, lz),
+                        new Vector3(0.09f, 0.2f, 0.68f), 0f, stripe2);
+                }
+                matte.Box(new Vector3(xo, 1.98f, z),
+                    new Vector3(0.1f, 2.16f, 0.06f), 0f, C(0.24f, 0.25f, 0.27f));
+                // door pocket rails + warning lamp
+                matte.Box(new Vector3(xo, 3.12f, z),
+                    new Vector3(0.06f, 0.08f, 1.9f), 0f, C(0.4f, 0.41f, 0.43f));
+                emissive.Box(new Vector3(xo, 3.2f, z),
+                    new Vector3(0.07f, 0.12f, 0.3f), 0f, C(1f, 0.55f, 0.15f));
             }
-            // destination indicator
-            emissive.Box(new Vector3(x, 3.12f, len * 0.32f),
-                new Vector3(0.08f, 0.34f, 1.5f), 0f, C(1f, 0.66f, 0.2f));
+            // destination LED (black housing, orange dots), car number,
+            // JR-style logo plate, inspection marks
+            matte.Box(new Vector3(xo, 3.16f, hl * 0.62f),
+                new Vector3(0.07f, 0.36f, 1.6f), 0f, C(0.08f, 0.08f, 0.1f));
+            for (int dot = 0; dot < 6; dot++)
+                emissive.Box(new Vector3(xo, 3.16f, hl * 0.62f - 0.6f + dot * 0.24f),
+                    new Vector3(0.09f, 0.2f, 0.15f), 0f, C(1f, 0.62f, 0.14f));
+            matte.Box(new Vector3(xo, 1.86f, -hl * 0.86f),
+                new Vector3(0.06f, 0.3f, 0.95f), 0f, C(0.16f, 0.17f, 0.2f));
+            paint.Box(new Vector3(xo, 2.02f, hl * 0.88f),
+                new Vector3(0.06f, 0.34f, 0.62f), 0f, C(0.1f, 0.34f, 0.72f));
+            emissive.Box(new Vector3(xo, 2.02f, hl * 0.88f),
+                new Vector3(0.08f, 0.16f, 0.44f), 0f, C(0.95f, 0.96f, 0.98f));
         }
-        // cab ends
+
+        // --- gangway bellows at inner ends, couplers ---
+        for (int end = 0; end < 2; end++)
+        {
+            float zSign = end == 0 ? 1f : -1f;
+            bool cabEnd = (end == 0 && head) || (end == 1 && tail);
+            if (!cabEnd)
+            {
+                for (int rib = 0; rib < 3; rib++)
+                    matte.Box(new Vector3(0f, 2.05f,
+                        zSign * (hl + 0.08f + rib * 0.09f)),
+                        new Vector3(1.24f - rib * 0.05f, 2.3f - rib * 0.06f, 0.09f),
+                        0f, C(0.18f, 0.18f, 0.2f));
+                glass.Box(new Vector3(0f, 2.5f, zSign * (hl + 0.3f)),
+                    new Vector3(0.72f, 0.85f, 0.06f), 0f, DarkGlass);
+            }
+            // coupler + air hoses
+            matte.Box(new Vector3(0f, 0.82f, zSign * (hl + 0.32f)),
+                new Vector3(0.34f, 0.3f, 0.66f), 0f, BogieBlack);
+            matte.Beam(new Vector3(0.42f, 1.05f, zSign * hl),
+                new Vector3(0.3f, 0.55f, zSign * (hl + 0.4f)), 0.09f,
+                C(0.14f, 0.14f, 0.16f));
+            matte.Beam(new Vector3(-0.42f, 1.05f, zSign * hl),
+                new Vector3(-0.3f, 0.55f, zSign * (hl + 0.4f)), 0.09f,
+                C(0.14f, 0.14f, 0.16f));
+        }
+
+        // --- cab ends ---
         if (head || tail)
         {
             float zSign = head ? 1f : -1f;
-            float z = zSign * (len * 0.5f);
+            float z = zSign * hl;
             if (spec.CabStyle == 1)
             {
-                // streamlined nose (281/271/683/HOT7000/283/285 etc.)
-                matte.Box(new Vector3(0f, 1.75f, z + zSign * 0.85f),
-                    new Vector3(2.7f, 1.9f, 1.8f), 0f, body);
-                matte.Box(new Vector3(0f, 2.85f, z + zSign * 0.45f),
-                    new Vector3(2.8f, 1.1f, 1.0f), 0f, body);
-                matte.Box(new Vector3(0f, 1.15f, z + zSign * 1.55f),
-                    new Vector3(2.3f, 0.9f, 0.8f), 0f, stripe);
+                // streamlined nose in tapering layers
+                paint.TaperBox(new Vector3(0f, 1.72f, z + zSign * 0.95f),
+                    new Vector3(2.82f, 1.95f, 2.0f), zSign, 0.78f, 0.72f,
+                    -0.24f, body);
+                paint.TaperBox(new Vector3(0f, 2.78f, z + zSign * 0.55f),
+                    new Vector3(2.84f, 1.15f, 1.25f), zSign, 0.84f, 0.8f,
+                    -0.1f, body);
+                paint.TaperBox(new Vector3(0f, 1.08f, z + zSign * 1.5f),
+                    new Vector3(2.5f, 0.85f, 1.1f), zSign, 0.72f, 0.66f,
+                    -0.14f, stripe);
+                // sloped wraparound windshield
+                glass.Box(new Vector3(0f, 2.82f, z + zSign * 1.12f),
+                    new Vector3(2.3f, 1.02f, 0.1f), 0f,
+                    zSign * 24f, DarkGlass, false);
+                paint.Box(new Vector3(0f, 2.82f, z + zSign * 1.16f),
+                    new Vector3(0.14f, 1.05f, 0.12f), 0f, zSign * 24f, body, true);
             }
             else
             {
-                matte.Box(new Vector3(0f, 2.1f, z + zSign * 0.28f),
-                    new Vector3(2.86f, 2.55f, 0.6f), 0f, body);
+                // flat cab front with a slight brow over the windshield
+                paint.Box(new Vector3(0f, 2.1f, z + zSign * 0.2f),
+                    new Vector3(2.86f, 2.5f, 0.44f), 0f, body);
+                paint.Box(new Vector3(0f, 3.3f, z + zSign * 0.34f),
+                    new Vector3(2.7f, 0.22f, 0.6f), 0f, body);
                 if (spec.CabStyle == 0)
-                    // through gangway bellows
-                    matte.Box(new Vector3(0f, 2.05f, z + zSign * 0.62f),
-                        new Vector3(1.15f, 2.2f, 0.14f), 0f,
-                        C(0.22f, 0.22f, 0.24f));
+                {
+                    // through gangway door with window and frame
+                    matte.Box(new Vector3(0f, 2.02f, z + zSign * 0.46f),
+                        new Vector3(1.18f, 2.26f, 0.12f), 0f,
+                        C(0.2f, 0.2f, 0.22f));
+                    paint.Box(new Vector3(0f, 2.02f, z + zSign * 0.52f),
+                        new Vector3(1.02f, 2.12f, 0.08f), 0f,
+                        TokaidoRoute.Shade(body, 0.94f));
+                    glass.Box(new Vector3(0f, 2.62f, z + zSign * 0.57f),
+                        new Vector3(0.72f, 0.88f, 0.07f), 0f, DarkGlass);
+                    matte.Box(new Vector3(0.42f, 1.95f, z + zSign * 0.58f),
+                        new Vector3(0.07f, 0.5f, 0.07f), 0f,
+                        C(0.55f, 0.56f, 0.58f));
+                }
+                // two-pane windshield with centre pillar
+                for (int side = 0; side < 2; side++)
+                {
+                    float x = side == 0 ? 0.78f : -0.78f;
+                    if (spec.CabStyle == 0 && Math.Abs(x) < 1f)
+                        x = side == 0 ? 0.95f : -0.95f;
+                    glass.Box(new Vector3(x, 2.78f, z + zSign * 0.44f),
+                        new Vector3(spec.CabStyle == 0 ? 0.82f : 1.32f, 1.0f, 0.09f),
+                        0f, DarkGlass);
+                }
+                paint.Box(new Vector3(0f, 2.78f, z + zSign * 0.45f),
+                    new Vector3(0.16f, 1.04f, 0.1f), 0f, body);
             }
-            glass.Box(new Vector3(0f, 2.75f, z + zSign * 0.62f),
-                new Vector3(2.3f, 1.05f, 0.1f), 0f, C(0.16f, 0.26f, 0.38f));
-            matte.Box(new Vector3(0f, 1.35f, z + zSign * 0.62f),
-                new Vector3(2.86f, 0.55f, 0.1f), 0f, stripe);
-            emissive.Box(new Vector3(0f, 3.28f, z + zSign * 0.62f),
-                new Vector3(1.5f, 0.36f, 0.1f), 0f, C(1f, 0.66f, 0.2f));
+            float faceZ = z + zSign * (spec.CabStyle == 1 ? 1.98f : 0.46f);
+            // stripe band across the front + skirt plough
+            paint.Box(new Vector3(0f, 1.3f, faceZ),
+                new Vector3(spec.CabStyle == 1 ? 1.95f : 2.86f, 0.52f, 0.1f),
+                0f, stripe);
+            paint.Box(new Vector3(0f, 1.66f, faceZ),
+                new Vector3(spec.CabStyle == 1 ? 2.05f : 2.86f, 0.2f, 0.1f),
+                0f, stripe2);
+            matte.TaperBox(new Vector3(0f, 0.52f, z + zSign * 0.42f),
+                new Vector3(2.55f, 0.72f, 0.85f), zSign, 0.82f, 0.7f, -0.08f,
+                C(0.28f, 0.29f, 0.31f));
+            // destination LED above the windshield
+            float ledZ = z + zSign * (spec.CabStyle == 1 ? 1.24f : 0.48f);
+            matte.Box(new Vector3(0f, 3.34f, ledZ),
+                new Vector3(1.62f, 0.38f, 0.1f), 0f, C(0.08f, 0.08f, 0.1f));
+            for (int dot = 0; dot < 6; dot++)
+                emissive.Box(new Vector3(-0.62f + dot * 0.25f, 3.34f,
+                    ledZ + zSign * 0.04f), new Vector3(0.17f, 0.22f, 0.08f),
+                    0f, C(1f, 0.62f, 0.14f));
+            // head / tail light clusters with round lenses
             for (int side = 0; side < 2; side++)
             {
-                float x = side == 0 ? 1.05f : -1.05f;
-                emissive.Box(new Vector3(x, 1.95f, z + zSign * 0.64f),
-                    new Vector3(0.5f, 0.34f, 0.1f), 0f,
-                    head ? C(1f, 0.96f, 0.82f) : C(1f, 0.2f, 0.16f));
+                float x = side == 0 ? 1.08f : -1.08f;
+                matte.Box(new Vector3(x, 1.98f, faceZ),
+                    new Vector3(0.62f, 0.42f, 0.12f), 0f, C(0.14f, 0.14f, 0.16f));
+                emissive.Cylinder(new Vector3(x - 0.16f, 1.98f,
+                    faceZ + zSign * 0.07f), 0.13f, 0.08f, 2, 12,
+                    head ? C(1f, 0.96f, 0.82f) : C(1f, 0.18f, 0.14f));
+                emissive.Cylinder(new Vector3(x + 0.16f, 1.98f,
+                    faceZ + zSign * 0.07f), 0.11f, 0.08f, 2, 12,
+                    head ? C(1f, 0.9f, 0.7f) : C(0.85f, 0.14f, 0.12f));
+                // handrail beside the cab door
+                matte.Beam(new Vector3(side == 0 ? 1.42f : -1.42f, 1.1f,
+                    z + zSign * 0.3f),
+                    new Vector3(side == 0 ? 1.42f : -1.42f, 2.9f,
+                    z + zSign * 0.3f), 0.06f, C(0.6f, 0.61f, 0.63f));
             }
-            // gangway / skirt
-            matte.Box(new Vector3(0f, 0.55f, z + zSign * 0.4f),
-                new Vector3(2.4f, 0.7f, 0.5f), 0f, C(0.3f, 0.3f, 0.32f));
-        }
-        // bogies and wheels
-        for (int b = 0; b < 2; b++)
-        {
-            float z = b == 0 ? -len * 0.36f : len * 0.36f;
-            matte.Box(new Vector3(0f, 0.42f, z), new Vector3(2.2f, 0.5f, 2.6f),
-                0f, C(0.16f, 0.16f, 0.18f));
-            for (int w = 0; w < 4; w++)
+            // wipers resting on the windshield
+            for (int side = 0; side < 2; side++)
             {
-                float wx = (w % 2 == 0) ? 0.78f : -0.78f;
-                float wz = z + (w < 2 ? -0.85f : 0.85f);
-                matte.Box(new Vector3(wx, 0.34f, wz),
-                    new Vector3(0.18f, 0.68f, 0.68f), 0f, C(0.1f, 0.1f, 0.11f));
+                float x = side == 0 ? 0.72f : -0.72f;
+                float wz = z + zSign * (spec.CabStyle == 1 ? 1.22f : 0.52f);
+                matte.Beam(new Vector3(x, 2.34f, wz),
+                    new Vector3(x + (side == 0 ? -0.34f : 0.34f), 3.14f, wz),
+                    0.055f, C(0.12f, 0.12f, 0.14f));
             }
+            // number plate
+            matte.Box(new Vector3(0.95f, 0.98f, faceZ),
+                new Vector3(0.8f, 0.26f, 0.08f), 0f, C(0.16f, 0.17f, 0.2f));
         }
+
+        BuildBogie(matte, -len * 0.36f, carIndex % 2 == 0);
+        BuildBogie(matte, len * 0.36f, carIndex % 2 == 1);
     }
 
     private static void BuildM250Cab(TokaidoMeshBuilder matte,
-        TokaidoMeshBuilder emissive, TokaidoMeshBuilder glass, bool head)
+        TokaidoMeshBuilder paint, TokaidoMeshBuilder emissive,
+        TokaidoMeshBuilder glass, bool head)
     {
         float zSign = head ? 1f : -1f;
-        float z = zSign * (CarLength * 0.5f - 0.4f);
-        matte.Box(new Vector3(0f, 2.2f, z), new Vector3(2.85f, 2.7f, 1.1f),
-            0f, C(0.88f, 0.89f, 0.9f));
-        matte.Box(new Vector3(0f, 1.4f, z + zSign * 0.58f),
-            new Vector3(2.85f, 0.6f, 0.1f), 0f, C(0.75f, 0.2f, 0.18f));
-        glass.Box(new Vector3(0f, 2.9f, z + zSign * 0.58f),
-            new Vector3(2.25f, 0.95f, 0.1f), 0f, C(0.16f, 0.26f, 0.38f));
-        emissive.Box(new Vector3(0f, 3.42f, z + zSign * 0.58f),
-            new Vector3(1.4f, 0.32f, 0.1f), 0f, C(1f, 0.66f, 0.2f));
+        float z = zSign * (CarLength * 0.5f - 0.55f);
+        paint.TaperBox(new Vector3(0f, 2.18f, z),
+            new Vector3(2.85f, 2.72f, 1.5f), zSign, 0.86f, 0.9f, -0.06f,
+            C(0.88f, 0.89f, 0.9f));
+        paint.Box(new Vector3(0f, 1.36f, z + zSign * 0.78f),
+            new Vector3(2.5f, 0.6f, 0.1f), 0f, C(0.75f, 0.2f, 0.18f));
+        glass.Box(new Vector3(0f, 2.92f, z + zSign * 0.74f),
+            new Vector3(2.25f, 0.95f, 0.1f), 0f, zSign * 14f, DarkGlass, false);
+        matte.Box(new Vector3(0f, 3.44f, z + zSign * 0.6f),
+            new Vector3(1.5f, 0.34f, 0.1f), 0f, C(0.08f, 0.08f, 0.1f));
+        for (int dot = 0; dot < 5; dot++)
+            emissive.Box(new Vector3(-0.5f + dot * 0.25f, 3.44f,
+                z + zSign * 0.66f), new Vector3(0.17f, 0.2f, 0.08f), 0f,
+                C(1f, 0.62f, 0.14f));
+        for (int side = 0; side < 2; side++)
+            emissive.Cylinder(new Vector3(side == 0 ? 1.02f : -1.02f, 1.95f,
+                z + zSign * 0.8f), 0.15f, 0.09f, 2, 12, C(1f, 0.96f, 0.82f));
+        matte.ArcRoof(new Vector3(0f, 3.5f, z - zSign * 0.4f), 2.5f, 1.8f,
+            0.3f, RoofGrey);
     }
 
     private static void BuildLocomotive(TokaidoMeshBuilder matte,
-        TokaidoMeshBuilder emissive, TokaidoMeshBuilder glass, int kind)
+        TokaidoMeshBuilder paint, TokaidoMeshBuilder emissive,
+        TokaidoMeshBuilder glass, int kind)
     {
         bool shunter = kind == 15 || kind == 16; // HD300 / DD200
         float len = shunter ? CarLength * 0.72f : CarLength - 0.6f;
+        float hl = len * 0.5f;
         Color body = kind == 13 ? C(0.14f, 0.3f, 0.58f)      // EF66-100 blue
             : kind == 14 ? C(0.72f, 0.16f, 0.14f)             // EF510 red
             : kind == 15 ? C(0.3f, 0.55f, 0.42f)              // HD300 green
             : kind == 16 ? C(0.62f, 0.2f, 0.18f)              // DD200 red
             : C(0.16f, 0.34f, 0.62f);                         // EF210 blue
-        matte.Box(new Vector3(0f, 2.15f, 0f), new Vector3(2.9f, 2.7f, len),
+        Color band = kind == 14 ? C(0.92f, 0.92f, 0.94f)
+            : kind == 13 ? C(0.85f, 0.86f, 0.88f) : C(0.92f, 0.92f, 0.94f);
+
+        // main hood / body with chamfers and roof
+        paint.Box(new Vector3(0f, 2.18f, 0f), new Vector3(2.88f, 2.62f, len),
             0f, body);
-        matte.Box(new Vector3(0f, 3.62f, 0f), new Vector3(2.6f, 0.3f, len),
-            0f, C(0.55f, 0.57f, 0.6f));
-        matte.Box(new Vector3(0f, 0.6f, 0f), new Vector3(2.7f, 0.6f, len),
-            0f, C(0.2f, 0.2f, 0.22f));
         for (int side = 0; side < 2; side++)
         {
-            float x = side == 0 ? 1.47f : -1.47f;
-            matte.Box(new Vector3(x, 1.5f, 0f), new Vector3(0.06f, 0.45f, len),
-                0f, C(0.92f, 0.92f, 0.94f));
-            for (float z = -len * 0.4f; z <= len * 0.4f; z += 1.9f)
-                matte.Box(new Vector3(x, 2.7f, z),
-                    new Vector3(0.07f, 0.9f, 1.2f), 0f, C(0.12f, 0.2f, 0.34f));
+            float x = side == 0 ? 1.4f : -1.4f;
+            paint.Box(new Vector3(x, 3.42f, 0f), new Vector3(0.3f, 0.3f, len),
+                0f, 0f, 45f, body, true);
+            float xo = side == 0 ? 1.455f : -1.455f;
+            paint.Box(new Vector3(xo, 1.52f, 0f), new Vector3(0.07f, 0.46f, len),
+                0f, band);
+            paint.Box(new Vector3(xo, 2.02f, 0f), new Vector3(0.07f, 0.14f, len),
+                0f, TokaidoRoute.Shade(body, 0.7f));
+            // bodyside grilles / louvres and access doors
+            for (float z = -hl * 0.78f; z <= hl * 0.78f; z += 1.85f)
+            {
+                matte.Box(new Vector3(xo, 2.78f, z),
+                    new Vector3(0.06f, 0.92f, 1.35f), 0f, C(0.13f, 0.2f, 0.32f));
+                for (int louvre = 0; louvre < 4; louvre++)
+                    matte.Box(new Vector3(xo, 2.48f + louvre * 0.2f, z),
+                        new Vector3(0.08f, 0.07f, 1.3f), 0f,
+                        C(0.3f, 0.38f, 0.5f));
+            }
+            // walkway + handrail stanchions
+            matte.Box(new Vector3(side == 0 ? 1.52f : -1.52f, 1.02f, 0f),
+                new Vector3(0.24f, 0.08f, len), 0f, C(0.3f, 0.31f, 0.33f));
+            for (float z = -hl * 0.9f; z <= hl * 0.9f; z += 1.5f)
+                matte.Beam(new Vector3(side == 0 ? 1.58f : -1.58f, 1.05f, z),
+                    new Vector3(side == 0 ? 1.58f : -1.58f, 1.95f, z), 0.05f,
+                    C(0.62f, 0.63f, 0.65f));
+            matte.Beam(new Vector3(side == 0 ? 1.58f : -1.58f, 1.95f, -hl * 0.92f),
+                new Vector3(side == 0 ? 1.58f : -1.58f, 1.95f, hl * 0.92f),
+                0.05f, C(0.62f, 0.63f, 0.65f));
+            // number plate
+            matte.Box(new Vector3(xo, 2.2f, hl * 0.8f),
+                new Vector3(0.06f, 0.34f, 1.15f), 0f, C(0.14f, 0.15f, 0.18f));
         }
+        matte.ArcRoof(new Vector3(0f, 3.48f, 0f), 2.6f, len, 0.3f, RoofGrey);
+        matte.Box(new Vector3(0f, 0.62f, 0f), new Vector3(2.66f, 0.52f, len),
+            0f, UnderGrey);
+        // roof equipment: resistor grids / fans / exhaust
+        for (int i = 0; i < 3; i++)
+        {
+            matte.Box(new Vector3(0f, 3.78f, -3.2f + i * 3.2f),
+                new Vector3(1.8f, 0.26f, 2.4f), 0f, C(0.5f, 0.51f, 0.53f));
+            matte.Cylinder(new Vector3(0f, 3.94f, -3.2f + i * 3.2f), 0.62f,
+                0.08f, 1, 14, C(0.32f, 0.33f, 0.35f));
+        }
+
+        // cab ends
         for (int end = 0; end < 2; end++)
         {
             float zSign = end == 0 ? 1f : -1f;
-            float z = zSign * len * 0.5f;
-            glass.Box(new Vector3(0f, 2.85f, z + zSign * 0.06f),
-                new Vector3(2.2f, 0.95f, 0.1f), 0f, C(0.16f, 0.26f, 0.38f));
+            float z = zSign * hl;
+            paint.TaperBox(new Vector3(0f, 2.2f, z + zSign * 0.24f),
+                new Vector3(2.86f, 2.6f, 0.55f), zSign, 0.94f, 0.97f, 0f, body);
             for (int side = 0; side < 2; side++)
             {
-                float x = side == 0 ? 1.02f : -1.02f;
-                emissive.Box(new Vector3(x, 1.9f, z + zSign * 0.08f),
-                    new Vector3(0.48f, 0.4f, 0.1f), 0f, C(1f, 0.96f, 0.82f));
+                float x = side == 0 ? 0.66f : -0.66f;
+                glass.Box(new Vector3(x, 2.92f, z + zSign * 0.54f),
+                    new Vector3(1.12f, 0.92f, 0.09f), 0f, DarkGlass);
+                matte.Beam(new Vector3(x, 2.52f, z + zSign * 0.6f),
+                    new Vector3(x + (side == 0 ? -0.3f : 0.3f), 3.28f,
+                    z + zSign * 0.6f), 0.05f, C(0.12f, 0.12f, 0.14f));
+                float lx = side == 0 ? 1.08f : -1.08f;
+                matte.Box(new Vector3(lx, 2.0f, z + zSign * 0.54f),
+                    new Vector3(0.58f, 0.4f, 0.12f), 0f, C(0.14f, 0.14f, 0.16f));
+                emissive.Cylinder(new Vector3(lx, 2.0f, z + zSign * 0.62f),
+                    0.15f, 0.09f, 2, 12, C(1f, 0.96f, 0.82f));
+                emissive.Cylinder(new Vector3(lx, 1.58f, z + zSign * 0.6f),
+                    0.1f, 0.09f, 2, 10, C(1f, 0.2f, 0.16f));
             }
+            paint.Box(new Vector3(0f, 1.52f, z + zSign * 0.54f),
+                new Vector3(2.7f, 0.46f, 0.1f), 0f, band);
+            matte.TaperBox(new Vector3(0f, 0.55f, z + zSign * 0.4f),
+                new Vector3(2.6f, 0.75f, 0.8f), zSign, 0.85f, 0.72f, -0.08f,
+                C(0.26f, 0.27f, 0.29f));
+            // coupler + hoses + multiple-unit jumper
+            matte.Box(new Vector3(0f, 0.85f, zSign * (hl + 0.55f)),
+                new Vector3(0.36f, 0.32f, 0.7f), 0f, BogieBlack);
+            matte.Beam(new Vector3(0.5f, 1.15f, zSign * hl),
+                new Vector3(0.34f, 0.58f, zSign * (hl + 0.62f)), 0.09f,
+                C(0.14f, 0.14f, 0.16f));
+            matte.Beam(new Vector3(-0.5f, 1.15f, zSign * hl),
+                new Vector3(-0.34f, 0.58f, zSign * (hl + 0.62f)), 0.09f,
+                C(0.14f, 0.14f, 0.16f));
         }
+
         if (shunter)
         {
-            // centre cab, bonnets, warning stripes, exhaust stack
-            matte.Box(new Vector3(0f, 3.15f, 0f),
-                new Vector3(2.5f, 1.15f, 2.6f), 0f, body);
-            glass.Box(new Vector3(0f, 3.35f, 1.32f),
-                new Vector3(2.1f, 0.75f, 0.1f), 0f, C(0.16f, 0.26f, 0.38f));
-            glass.Box(new Vector3(0f, 3.35f, -1.32f),
-                new Vector3(2.1f, 0.75f, 0.1f), 0f, C(0.16f, 0.26f, 0.38f));
-            matte.Box(new Vector3(0f, 3.95f, -1.8f),
-                new Vector3(0.7f, 0.7f, 0.7f), 0f, C(0.25f, 0.25f, 0.27f));
+            // centre cab with all-round glazing, bonnets, exhaust stack,
+            // warning-striped buffer beams
+            paint.Box(new Vector3(0f, 3.3f, 0f), new Vector3(2.55f, 1.35f, 2.7f),
+                0f, body);
+            matte.ArcRoof(new Vector3(0f, 3.95f, 0f), 2.45f, 2.9f, 0.26f,
+                RoofGrey);
             for (int end = 0; end < 2; end++)
             {
                 float zs = end == 0 ? 1f : -1f;
-                matte.Box(new Vector3(0f, 0.75f, zs * len * 0.52f),
-                    new Vector3(2.7f, 0.7f, 0.24f), 0f, C(0.95f, 0.75f, 0.15f));
+                glass.Box(new Vector3(0f, 3.5f, zs * 1.37f),
+                    new Vector3(2.15f, 0.8f, 0.09f), 0f, DarkGlass);
+                matte.Box(new Vector3(0f, 0.78f, zs * (hl + 0.1f)),
+                    new Vector3(2.75f, 0.72f, 0.26f), 0f, C(0.95f, 0.75f, 0.15f));
+                for (int stripeI = 0; stripeI < 4; stripeI++)
+                    matte.Box(new Vector3(-0.95f + stripeI * 0.63f, 0.78f,
+                        zs * (hl + 0.25f)), new Vector3(0.3f, 0.72f, 0.06f),
+                        0f, 0f, 32f, C(0.16f, 0.16f, 0.18f), false);
             }
+            for (int side = 0; side < 2; side++)
+                glass.Box(new Vector3(side == 0 ? 1.29f : -1.29f, 3.5f, 0f),
+                    new Vector3(0.09f, 0.8f, 2.2f), 0f, DarkGlass);
+            matte.Cylinder(new Vector3(0f, 4.05f, -2.1f), 0.3f, 0.85f, 1, 12,
+                C(0.24f, 0.25f, 0.27f));
+            emissive.Box(new Vector3(0f, 4.35f, 0f),
+                new Vector3(0.34f, 0.24f, 0.34f), 0f, C(1f, 0.6f, 0.15f));
         }
-        // pantographs (electric locomotives only)
-        for (int p = 0; p < (shunter ? 0 : 2); p++)
+        else
         {
-            float z = p == 0 ? -3.4f : 3.4f;
-            matte.Beam(new Vector3(-0.7f, 3.8f, z - 1.2f),
-                new Vector3(0f, 5.15f, z), 0.09f, C(0.22f, 0.22f, 0.24f));
-            matte.Beam(new Vector3(0.7f, 3.8f, z + 1.2f),
-                new Vector3(0f, 5.15f, z), 0.09f, C(0.22f, 0.22f, 0.24f));
-            matte.Box(new Vector3(0f, 5.22f, z), new Vector3(1.9f, 0.1f, 0.5f),
-                0f, C(0.18f, 0.18f, 0.2f));
+            BuildPantograph(matte, -3.5f, kind == 2 || kind == 14, 3.72f);
+            BuildPantograph(matte, 3.5f, kind == 2 || kind == 14, 3.72f);
         }
-        for (int b = 0; b < 3; b++)
+
+        // three powered bogies (EF class) / two for shunters
+        if (shunter)
         {
-            float z = -len * 0.38f + b * len * 0.38f;
-            matte.Box(new Vector3(0f, 0.42f, z), new Vector3(2.2f, 0.5f, 2.8f),
-                0f, C(0.14f, 0.14f, 0.16f));
+            BuildBogie(matte, -len * 0.34f, true);
+            BuildBogie(matte, len * 0.34f, true);
         }
+        else
+        {
+            BuildBogie(matte, -len * 0.38f, true);
+            BuildBogie(matte, 0f, true);
+            BuildBogie(matte, len * 0.38f, true);
+        }
+        // fuel / battery boxes and air reservoirs
+        matte.Cylinder(new Vector3(0.7f, 0.5f, 1.9f), 0.32f, 2.6f, 2, 12,
+            C(0.36f, 0.37f, 0.39f));
+        matte.Box(new Vector3(-0.55f, 0.52f, -1.9f),
+            new Vector3(1.4f, 0.6f, 2.8f), 0f, UnderGrey);
     }
 
-    private static void BuildWagon(TokaidoMeshBuilder matte, int index)
+    private static void BuildWagon(TokaidoMeshBuilder matte,
+        TokaidoMeshBuilder paint, int index)
     {
         float len = CarLength - 0.7f;
-        matte.Box(new Vector3(0f, 0.85f, 0f), new Vector3(2.7f, 0.5f, len),
-            0f, C(0.3f, 0.3f, 0.32f));
+        float hl = len * 0.5f;
+        // underframe with solebars, brake cylinder and reservoir
+        matte.Box(new Vector3(0f, 0.88f, 0f), new Vector3(2.66f, 0.34f, len),
+            0f, C(0.26f, 0.27f, 0.29f));
+        for (int side = 0; side < 2; side++)
+            matte.Box(new Vector3(side == 0 ? 1.36f : -1.36f, 0.72f, 0f),
+                new Vector3(0.14f, 0.5f, len), 0f, C(0.2f, 0.21f, 0.23f));
+        matte.Cylinder(new Vector3(0.6f, 0.55f, 0f), 0.28f, 2.2f, 2, 12,
+            C(0.34f, 0.35f, 0.37f));
+        matte.Box(new Vector3(-0.6f, 0.55f, 1.8f),
+            new Vector3(1.0f, 0.5f, 1.6f), 0f, UnderGrey);
         Color[] containerColors =
         {
             C(0.2f, 0.45f, 0.75f), C(0.75f, 0.4f, 0.18f), C(0.35f, 0.6f, 0.4f),
-            C(0.7f, 0.7f, 0.72f), C(0.55f, 0.3f, 0.55f)
+            C(0.7f, 0.7f, 0.72f), C(0.55f, 0.3f, 0.55f), C(0.78f, 0.68f, 0.28f)
         };
         for (int i = 0; i < 2; i++)
         {
             float z = i == 0 ? -len * 0.26f : len * 0.26f;
+            float clen = len * 0.46f;
             Color col = containerColors[(index + i) % containerColors.Length];
-            matte.Box(new Vector3(0f, 2.15f, z),
-                new Vector3(2.55f, 2.1f, len * 0.46f), 0f, col);
-            for (float rib = -len * 0.2f; rib <= len * 0.2f; rib += 0.9f)
-            {
+            paint.Box(new Vector3(0f, 2.18f, z),
+                new Vector3(2.52f, 2.18f, clen), 0f, col);
+            // corrugated sides, corner posts, door end with locking rods
+            for (float rib = -clen * 0.44f; rib <= clen * 0.44f; rib += 0.62f)
                 for (int side = 0; side < 2; side++)
-                {
-                    float x = side == 0 ? 1.29f : -1.29f;
-                    matte.Box(new Vector3(x, 2.15f, z + rib),
-                        new Vector3(0.06f, 2f, 0.16f), 0f,
-                        TokaidoRoute.Shade(col, 0.82f));
-                }
+                    paint.Box(new Vector3(side == 0 ? 1.28f : -1.28f, 2.18f,
+                        z + rib), new Vector3(0.07f, 2.1f, 0.2f), 0f,
+                        TokaidoRoute.Shade(col, 0.84f));
+            for (int side = 0; side < 2; side++)
+            {
+                paint.Box(new Vector3(side == 0 ? 1.28f : -1.28f, 3.22f, z),
+                    new Vector3(0.08f, 0.14f, clen), 0f,
+                    TokaidoRoute.Shade(col, 0.78f));
+                paint.Box(new Vector3(side == 0 ? 1.28f : -1.28f, 1.16f, z),
+                    new Vector3(0.08f, 0.16f, clen), 0f,
+                    TokaidoRoute.Shade(col, 0.78f));
+                // white data panel
+                matte.Box(new Vector3(side == 0 ? 1.3f : -1.3f, 2.5f,
+                    z - clen * 0.3f), new Vector3(0.05f, 0.62f, 1.1f), 0f,
+                    C(0.92f, 0.93f, 0.94f));
             }
+            for (int end = 0; end < 2; end++)
+            {
+                float ez = z + (end == 0 ? -clen * 0.5f : clen * 0.5f);
+                for (int rod = 0; rod < 4; rod++)
+                    matte.Beam(new Vector3(-0.9f + rod * 0.6f, 1.2f, ez),
+                        new Vector3(-0.9f + rod * 0.6f, 3.16f, ez), 0.07f,
+                        C(0.42f, 0.43f, 0.45f));
+                matte.Box(new Vector3(0f, 2.18f, ez),
+                    new Vector3(0.08f, 2.18f, 0.08f), 0f,
+                    TokaidoRoute.Shade(col, 0.7f));
+            }
+            // twist locks
+            for (int side = 0; side < 2; side++)
+                for (int end = 0; end < 2; end++)
+                    matte.Box(new Vector3(side == 0 ? 1.15f : -1.15f, 1.08f,
+                        z + (end == 0 ? -clen * 0.46f : clen * 0.46f)),
+                        new Vector3(0.24f, 0.2f, 0.24f), 0f, BogieBlack);
         }
-        for (int b = 0; b < 2; b++)
+        // couplers and hoses
+        for (int end = 0; end < 2; end++)
         {
-            float z = b == 0 ? -len * 0.36f : len * 0.36f;
-            matte.Box(new Vector3(0f, 0.4f, z), new Vector3(2.1f, 0.45f, 2.4f),
-                0f, C(0.15f, 0.15f, 0.17f));
+            float zSign = end == 0 ? 1f : -1f;
+            matte.Box(new Vector3(0f, 0.85f, zSign * (hl + 0.3f)),
+                new Vector3(0.34f, 0.3f, 0.62f), 0f, BogieBlack);
+            matte.Beam(new Vector3(0.45f, 1.05f, zSign * hl),
+                new Vector3(0.3f, 0.55f, zSign * (hl + 0.38f)), 0.09f,
+                C(0.14f, 0.14f, 0.16f));
         }
+        BuildBogie(matte, -len * 0.36f, false);
+        BuildBogie(matte, len * 0.36f, false);
+    }
+
+    // Rail-head height at a route distance / lateral offset, including
+    // the depot connection and Torikai branch descents.
+    public static float TrackYAt(float s, float lateral, float fixedY)
+    {
+        if (fixedY >= 0f) return fixedY;
+        float y = TokaidoRoute.Elevation(s);
+        if (s > 36.8f * 60f && s < 38.7f * 60f && lateral < -10f)
+        {
+            float t = (s - 36.8f * 60f) / (1.9f * 60f);
+            y = TokaidoRoute.Lerp(y, 1.1f, Smooth01(t));
+        }
+        else if (lateral < -40f && s > 27f * 60f && s < 31.4f * 60f)
+        {
+            float t = TokaidoRoute.Clamp01((-lateral - 40f) / 110f);
+            y = TokaidoRoute.Lerp(y, 1.2f, Smooth01(t));
+        }
+        return y;
+    }
+
+    private static Vector3 PathPos(float s, Func<float, float> lateralAt,
+        float fixedY)
+    {
+        float lateral = lateralAt(s);
+        Vector3 p = TokaidoRoute.Pos(s, lateral);
+        p.y = TrackYAt(s, lateral, fixedY);
+        return p;
+    }
+
+    // Cant roll (degrees, +S convention) from the actual path the train
+    // follows, so the depot / Torikai branch curves cant too, not only
+    // the main line. Also returns signed path curvature.
+    public static float PathCantRollDeg(float centreS,
+        Func<float, float> lateralAt, float fixedY, out float curvature)
+    {
+        Vector3 a = PathPos(centreS - 22f, lateralAt, fixedY);
+        Vector3 b = PathPos(centreS, lateralAt, fixedY);
+        Vector3 c = PathPos(centreS + 22f, lateralAt, fixedY);
+        float yawA = (float)(Math.Atan2(b.x - a.x, b.z - a.z) * 180.0 / Math.PI);
+        float yawB = (float)(Math.Atan2(c.x - b.x, c.z - b.z) * 180.0 / Math.PI);
+        float dyaw = yawB - yawA;
+        while (dyaw > 180f) dyaw -= 360f;
+        while (dyaw < -180f) dyaw += 360f;
+        curvature = (float)(dyaw * Math.PI / 180.0) / 22f;
+        // Blend with the main-line cant so track and vehicle agree.
+        float pathRoll = TokaidoRoute.Clamp(-curvature * 1500f, -4.6f, 4.6f);
+        float routeRoll = TokaidoRoute.CantRollDeg(centreS);
+        return pathRoll * 0.65f + routeRoll * 0.35f;
     }
 
     // Place a consist along the route. frontS is the leading end in the
     // direction of travel; lateralAt gives the track offset at a distance.
+    // Each car is pitched by the gradient between its two bogies and
+    // rolled by the curve cant, plus speed-dependent body roll,
+    // acceleration squat / brake dive and joint vibration.
     public static void PlaceCars(List<Transform> cars, float frontS,
         Func<float, float> lateralAt, int direction)
     {
-        PlaceCars(cars, frontS, lateralAt, direction, -1f);
+        PlaceCars(cars, frontS, lateralAt, direction, -1f, 0f, 0f);
     }
 
     public static void PlaceCars(List<Transform> cars, float frontS,
         Func<float, float> lateralAt, int direction, float fixedY)
     {
+        PlaceCars(cars, frontS, lateralAt, direction, fixedY, 0f, 0f);
+    }
+
+    public static void PlaceCars(List<Transform> cars, float frontS,
+        Func<float, float> lateralAt, int direction, float fixedY,
+        float speedKmh, float accelKmhPerSec)
+    {
+        float speedFactor = TokaidoRoute.Clamp01(Math.Abs(speedKmh) / 110f);
         for (int i = 0; i < cars.Count; i++)
         {
             float centreS = frontS - direction * (CarLength * 0.5f + i * CarLength);
-            float lateral = lateralAt(centreS);
-            Vector3 p = TokaidoRoute.Pos(centreS, lateral);
-            if (fixedY >= 0f) p.y = fixedY;
-            else if (centreS > 36.8f * 60f && centreS < 38.7f * 60f &&
-                     lateral < -10f)
-            {
-                float t = (centreS - 36.8f * 60f) / (1.9f * 60f);
-                p.y = TokaidoRoute.Lerp(p.y, 1.1f, Smooth01(t));
-            }
-            else if (lateral < -40f && centreS > 27f * 60f &&
-                     centreS < 31.4f * 60f)
-            {
-                // Torikai branch: elevated line descending to the terminal.
-                float t = TokaidoRoute.Clamp01((-lateral - 40f) / 110f);
-                p.y = TokaidoRoute.Lerp(p.y, 1.2f, Smooth01(t));
-            }
-            cars[i].position = p;
-            float yaw = TokaidoRoute.YawAt(centreS, lateral);
-            if (direction < 0) yaw += 180f;
-            cars[i].rotation = Quaternion.Euler(0f, yaw, 0f);
+            float bogie = CarLength * 0.36f;
+            float frontBogieS = centreS + direction * bogie;
+            float rearBogieS = centreS - direction * bogie;
+            Vector3 pf = PathPos(frontBogieS, lateralAt, fixedY);
+            Vector3 pr = PathPos(rearBogieS, lateralAt, fixedY);
+            Vector3 centre = new Vector3(
+                (pf.x + pr.x) * 0.5f, (pf.y + pr.y) * 0.5f,
+                (pf.z + pr.z) * 0.5f);
+            // joint / track-irregularity vibration, grows with speed
+            centre.y += (float)Math.Sin(centreS * 2.3f + i * 1.7f) *
+                0.022f * speedFactor;
+            cars[i].position = centre;
+
+            Vector3 forward = TokaidoRoute.Normalize(new Vector3(
+                pf.x - pr.x, pf.y - pr.y, pf.z - pr.z));
+            // acceleration squat (nose up) / brake dive (nose down)
+            float squat = TokaidoRoute.Clamp(accelKmhPerSec * 0.055f,
+                -0.75f, 0.75f);
+            forward = TokaidoRoute.Normalize(new Vector3(forward.x,
+                forward.y + (float)Math.Tan(squat * Math.PI / 180.0),
+                forward.z));
+
+            float curvature;
+            float roll = PathCantRollDeg(centreS, lateralAt, fixedY,
+                out curvature);
+            // centrifugal body roll outward, on top of the cant
+            float v = Math.Abs(speedKmh) / 3.6f * 0.6f; // game m/s
+            float outward = TokaidoRoute.Clamp(
+                v * v * Math.Abs(curvature) * 2.4f, 0f, 1.7f);
+            roll += (roll < 0f ? outward : -outward) * speedFactor;
+            roll += (float)Math.Sin(centreS * 1.65f + i * 2.3f) *
+                0.14f * speedFactor;
+            Vector3 up = TokaidoRoute.RolledUp(centreS, lateralAt(centreS),
+                direction, roll);
+            cars[i].rotation = Quaternion.LookRotation(forward, up);
         }
     }
 
@@ -1685,7 +2198,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         PlaceCars(train.Cars, train.S, delegate(float s)
         {
             return lateral + (freight ? TokaidoRoute.FreightBypass(s) : 0f);
-        }, train.Direction);
+        }, train.Direction, -1f, train.SpeedKmh, 0f);
     }
 
     private void TickOtherTrains(float dt, float playerS)

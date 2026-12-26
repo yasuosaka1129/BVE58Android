@@ -83,6 +83,9 @@ public sealed class TokaidoGame : MonoBehaviour
     private float fpsEma = 60f;
     private Vector3 camPosSmooth;
     private bool camSmoothInit;
+    private float accelKmhPerSec;
+    private float prevSpeedKmh;
+    private Button viewButton;
 
     // Audio
     private AudioSource motorSource;
@@ -146,8 +149,8 @@ public sealed class TokaidoGame : MonoBehaviour
         camGo.tag = "MainCamera";
         camGo.transform.SetParent(transform, false);
         cam = camGo.AddComponent<Camera>();
-        cam.fieldOfView = 62f;
-        cam.nearClipPlane = 0.25f;
+        cam.fieldOfView = 58f;
+        cam.nearClipPlane = 0.12f;
         cam.farClipPlane = 2600f;
         cam.clearFlags = CameraClearFlags.SolidColor;
         cam.backgroundColor = TokaidoRoute.C(0.55f, 0.72f, 0.9f);
@@ -158,9 +161,9 @@ public sealed class TokaidoGame : MonoBehaviour
         sunGo.transform.SetParent(transform, false);
         sun = sunGo.AddComponent<Light>();
         sun.type = LightType.Directional;
-        sun.shadowStrength = 0.88f;
-        sun.shadowBias = 0.04f;
-        sun.shadowNormalBias = 0.35f;
+        sun.shadowStrength = 0.94f;
+        sun.shadowBias = 0.02f;
+        sun.shadowNormalBias = 0.18f;
         sun.shadowNearPlane = 0.3f;
     }
 
@@ -179,7 +182,7 @@ public sealed class TokaidoGame : MonoBehaviour
             QualitySettings.shadows = ShadowQuality.All;
             QualitySettings.shadowResolution = ShadowResolution.Medium;
             QualitySettings.shadowCascades = 2;
-            QualitySettings.shadowDistance = 170f;
+            QualitySettings.shadowDistance = 150f;
             QualitySettings.antiAliasing = 2;
             if (sun != null) sun.shadows = LightShadows.Soft;
         }
@@ -188,7 +191,7 @@ public sealed class TokaidoGame : MonoBehaviour
             QualitySettings.shadows = ShadowQuality.All;
             QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
             QualitySettings.shadowCascades = 4;
-            QualitySettings.shadowDistance = 360f;
+            QualitySettings.shadowDistance = 240f;
             QualitySettings.antiAliasing = 4;
             if (sun != null) sun.shadows = LightShadows.Soft;
         }
@@ -202,13 +205,13 @@ public sealed class TokaidoGame : MonoBehaviour
         {
             sun.transform.rotation = Quaternion.Euler(52f, -38f, 0f);
             sun.color = TokaidoRoute.C(1f, 0.97f, 0.9f);
-            sun.intensity = 1.25f;
+            sun.intensity = 1.45f;
             cam.backgroundColor = TokaidoRoute.C(0.52f, 0.71f, 0.9f);
             RenderSettings.fogColor = TokaidoRoute.C(0.68f, 0.79f, 0.9f);
             RenderSettings.fogStartDistance = 420f;
             RenderSettings.fogEndDistance = 1900f;
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = TokaidoRoute.C(0.52f, 0.56f, 0.62f);
+            RenderSettings.ambientLight = TokaidoRoute.C(0.42f, 0.46f, 0.52f);
             TokaidoMaterials.SetEmissionScale(0.55f);
         }
         else if (timeIndex == 1)
@@ -643,24 +646,27 @@ public sealed class TokaidoGame : MonoBehaviour
         hudRoot.style.display = DisplayStyle.None;
         root.Add(hudRoot);
 
-        VisualElement top = Panel(hudRoot, new Color(0.03f, 0.06f, 0.1f, 0.78f));
-        Absolute(top, 1f, 1f, 98f, 15f);
+        VisualElement top = Panel(hudRoot, new Color(0.03f, 0.06f, 0.1f, 0.6f));
+        Absolute(top, 1f, 1f, 98f, 10.5f);
         top.style.flexDirection = FlexDirection.Column;
-        hudTop = BveRuntimeUiToolkit.CreateLabel("", 27, true);
+        hudTop = BveRuntimeUiToolkit.CreateLabel("", 25, true);
         top.Add(hudTop);
-        hudInfo = BveRuntimeUiToolkit.CreateLabel("", 20);
+        hudInfo = BveRuntimeUiToolkit.CreateLabel("", 18);
         top.Add(hudInfo);
 
-        hudMessage = BveRuntimeUiToolkit.CreateLabel("", 26, true);
-        Absolute(hudMessage, 18f, 17f, 64f, 9f);
-        hudMessage.style.backgroundColor = new Color(0.05f, 0.1f, 0.16f, 0.72f);
+        // Centre toast (view name etc.). Hidden while empty: in v1.0 the
+        // empty label still drew its dark background as a mystery bar.
+        hudMessage = BveRuntimeUiToolkit.CreateLabel("", 30, true);
+        Absolute(hudMessage, 30f, 24f, 40f, 9f);
+        hudMessage.style.backgroundColor = new Color(0.05f, 0.1f, 0.16f, 0.78f);
         hudMessage.style.unityTextAlign = TextAnchor.MiddleCenter;
+        hudMessage.style.display = DisplayStyle.None;
         hudRoot.Add(hudMessage);
 
         // power cluster (left)
         VisualElement powerBox = Panel(hudRoot,
-            new Color(0.03f, 0.08f, 0.06f, 0.8f));
-        Absolute(powerBox, 1f, 58f, 23f, 40f);
+            new Color(0.03f, 0.08f, 0.06f, 0.68f));
+        Absolute(powerBox, 1f, 63f, 20f, 35f);
         powerBox.style.flexDirection = FlexDirection.Column;
         powerLabel = BveRuntimeUiToolkit.CreateLabel("マスコン P0", 25, true);
         powerBox.Add(powerLabel);
@@ -670,8 +676,8 @@ public sealed class TokaidoGame : MonoBehaviour
 
         // brake cluster (right)
         VisualElement brakeBox = Panel(hudRoot,
-            new Color(0.1f, 0.04f, 0.04f, 0.8f));
-        Absolute(brakeBox, 76f, 52f, 23f, 46f);
+            new Color(0.1f, 0.04f, 0.04f, 0.68f));
+        Absolute(brakeBox, 79f, 60f, 20f, 38f);
         brakeBox.style.flexDirection = FlexDirection.Column;
         brakeLabel = BveRuntimeUiToolkit.CreateLabel("ブレーキ B4", 25, true);
         brakeBox.Add(brakeLabel);
@@ -682,15 +688,15 @@ public sealed class TokaidoGame : MonoBehaviour
 
         // centre controls
         VisualElement centre = Panel(hudRoot,
-            new Color(0.03f, 0.06f, 0.1f, 0.72f));
-        Absolute(centre, 26f, 74f, 48f, 24f);
+            new Color(0.03f, 0.06f, 0.1f, 0.6f));
+        Absolute(centre, 28f, 80f, 44f, 18f);
         centre.style.flexDirection = FlexDirection.Column;
         VisualElement row1 = new VisualElement();
         row1.style.flexDirection = FlexDirection.Row;
         centre.Add(row1);
         BigButton(row1, "ドア 開/閉", ToggleDoors);
         BigButton(row1, "警笛", delegate { PlayOne(hornClip, 0.9f); });
-        BigButton(row1, "視点", CycleView);
+        viewButton = BigButton(row1, "視点: 運転台", CycleView);
         VisualElement row2 = new VisualElement();
         row2.style.flexDirection = FlexDirection.Row;
         centre.Add(row2);
@@ -1066,7 +1072,8 @@ public sealed class TokaidoGame : MonoBehaviour
     {
         if (playerCars == null) return;
         TokaidoWorld.PlaceCars(playerCars, frontS,
-            delegate(float s) { return LateralAt(s); }, direction);
+            delegate(float s) { return LateralAt(s); }, direction, -1f,
+            speedKmh, accelKmhPerSec);
         bool cab = phase == Phase.Driving && viewIndex == 0;
         if (playerCars.Count > 0 &&
             playerCars[0].gameObject.activeSelf == cab)
@@ -1078,9 +1085,7 @@ public sealed class TokaidoGame : MonoBehaviour
             Vector3 p = TokaidoRoute.Pos(cabS, LateralAt(cabS));
             p.y = PlayerY(cabS);
             cabRoot.position = p;
-            float yaw = TokaidoRoute.YawAt(cabS, LateralAt(cabS));
-            if (direction < 0) yaw += 180f;
-            cabRoot.rotation = Quaternion.Euler(0f, yaw, 0f);
+            cabRoot.rotation = TrackOrientation(cabS);
         }
     }
 
@@ -1171,7 +1176,7 @@ public sealed class TokaidoGame : MonoBehaviour
     {
         viewIndex = (viewIndex + 1) % ViewNames.Length;
         camSmoothInit = false;
-        SetMessage("視点: " + ViewNames[viewIndex]);
+        SetMessage(ViewNames[viewIndex] + "視点");
         PlacePlayerTrain();
     }
 
@@ -1192,8 +1197,13 @@ public sealed class TokaidoGame : MonoBehaviour
     private void SetMessage(string text)
     {
         message = text;
-        messageTimer = 5f;
-        if (hudMessage != null) hudMessage.text = text;
+        messageTimer = 3.2f;
+        if (hudMessage != null)
+        {
+            hudMessage.text = text;
+            hudMessage.style.display = string.IsNullOrEmpty(text)
+                ? DisplayStyle.None : DisplayStyle.Flex;
+        }
     }
 
     // ------------------------------------------------------------------
@@ -1210,7 +1220,10 @@ public sealed class TokaidoGame : MonoBehaviour
         {
             messageTimer -= dt;
             if (messageTimer <= 0f && hudMessage != null)
+            {
                 hudMessage.text = "";
+                hudMessage.style.display = DisplayStyle.None;
+            }
         }
 
         if (phase == Phase.Menu || phase == Phase.Complete)
@@ -1328,6 +1341,13 @@ public sealed class TokaidoGame : MonoBehaviour
     private void StepPhysics(float dt)
     {
         float limit = SpeedLimit();
+        if (dt > 0.001f)
+        {
+            float rawAccel = (speedKmh - prevSpeedKmh) / dt;
+            accelKmhPerSec += (rawAccel - accelKmhPerSec) *
+                Math.Min(1f, dt * 3f);
+        }
+        prevSpeedKmh = speedKmh;
         float absSpeed = Math.Abs(speedKmh);
         if (absSpeed > limit + 12f && !emergency)
         {
@@ -1495,9 +1515,7 @@ public sealed class TokaidoGame : MonoBehaviour
         Vector3 p = TokaidoRoute.Pos(centreS, LateralAt(centreS));
         p.y = PlayerY(centreS);
         interiorRoot.position = p;
-        float yaw = TokaidoRoute.YawAt(centreS, LateralAt(centreS));
-        if (direction < 0) yaw += 180f;
-        interiorRoot.rotation = Quaternion.Euler(0f, yaw, 0f);
+        interiorRoot.rotation = TrackOrientation(centreS);
         // sliding doors
         float goal = doorsOpen ? 1f : 0f;
         doorAnim += TokaidoRoute.Clamp(goal - doorAnim, -dt * 1.6f, dt * 1.6f);
@@ -1523,71 +1541,128 @@ public sealed class TokaidoGame : MonoBehaviour
         }
     }
 
+    // Orientation of the train at a route distance: yaw from the path,
+    // pitch from the gradient between bogies, roll from cant plus the
+    // speed-dependent outward body roll (damped for cameras/interior).
+    private Quaternion TrackOrientation(float centreS)
+    {
+        float bogie = TokaidoWorld.CarLength * 0.36f;
+        float fs = centreS + direction * bogie;
+        float rs = centreS - direction * bogie;
+        Vector3 pf = TokaidoRoute.Pos(fs, LateralAt(fs));
+        pf.y = PlayerY(fs);
+        Vector3 pr = TokaidoRoute.Pos(rs, LateralAt(rs));
+        pr.y = PlayerY(rs);
+        Vector3 forward = TokaidoRoute.Normalize(new Vector3(
+            pf.x - pr.x, pf.y - pr.y, pf.z - pr.z));
+        float curvature;
+        float roll = TokaidoWorld.PathCantRollDeg(centreS,
+            delegate(float s) { return LateralAt(s); }, -1f, out curvature);
+        float v = Math.Abs(speedKmh) / 3.6f * 0.6f;
+        float outward = TokaidoRoute.Clamp(
+            v * v * Math.Abs(curvature) * 2.4f, 0f, 1.7f);
+        roll += (roll < 0f ? outward : -outward) *
+            TokaidoRoute.Clamp01(Math.Abs(speedKmh) / 110f);
+        Vector3 up = TokaidoRoute.RolledUp(centreS, LateralAt(centreS),
+            direction, roll * 0.85f);
+        return Quaternion.LookRotation(forward, up);
+    }
+
+    private Vector3 CameraUp(float centreS)
+    {
+        float curvature;
+        float roll = TokaidoWorld.PathCantRollDeg(centreS,
+            delegate(float s) { return LateralAt(s); }, -1f, out curvature);
+        return TokaidoRoute.RolledUp(centreS, LateralAt(centreS), direction,
+            roll * 0.7f);
+    }
+
+    private void LookCam(Vector3 pos, Vector3 look, float centreS)
+    {
+        cam.transform.position = pos;
+        Vector3 dir = TokaidoRoute.Normalize(new Vector3(
+            look.x - pos.x, look.y - pos.y, look.z - pos.z));
+        cam.transform.rotation = Quaternion.LookRotation(dir,
+            CameraUp(centreS));
+    }
+
     private void UpdateCamera(float dt)
     {
-        float shake = Math.Abs(speedKmh) / 130f * 0.05f;
+        float shake = Math.Abs(speedKmh) / 130f * 0.04f;
         float shakeY = (float)Math.Sin(Time.time * 23f) * shake;
         Vector3 pos;
         Vector3 look;
         if (viewIndex == 0)
         {
-            // cab: driver eye position
-            float eyeS = frontS - direction * 1.1f;
+            // cab: driver eye, behind the desk, clear of the pillars
+            cam.fieldOfView = 60f;
+            float eyeS = frontS - direction * 1.6f;
             pos = TokaidoRoute.Pos(eyeS, LateralAt(eyeS) - direction * 0.55f);
-            pos.y = PlayerY(eyeS) + 2.85f + shakeY;
+            pos.y = PlayerY(eyeS) + 2.8f + shakeY;
             float lookS = frontS + direction * 90f;
             look = TokaidoRoute.Pos(lookS, LateralAt(lookS));
-            look.y = PlayerY(lookS) + 2.2f;
-            cam.transform.position = pos;
-            cam.transform.LookAt(look);
+            look.y = PlayerY(lookS) + 2.1f;
+            LookCam(pos, look, eyeS);
         }
         else if (viewIndex == 1)
         {
-            // passenger: seated by the window in the second car
+            // passenger: seated by the window in the second car, looking
+            // forward and out so seats, doors and scenery all read clearly
+            cam.fieldOfView = 62f;
             float eyeS = frontS - direction *
-                (TokaidoWorld.CarLength * 1.5f - 2.2f);
-            float side = direction > 0 ? 0.95f : -0.95f;
+                (TokaidoWorld.CarLength * 1.5f - 1.4f);
+            float side = direction > 0 ? 0.82f : -0.82f;
             pos = TokaidoRoute.Pos(eyeS, LateralAt(eyeS) + side);
-            pos.y = PlayerY(eyeS) + 2.15f + shakeY * 0.6f;
-            float lookS = eyeS + direction * 55f;
-            look = TokaidoRoute.Pos(lookS, LateralAt(lookS) + side * 6f);
-            look.y = PlayerY(lookS) + 1.6f;
-            cam.transform.position = pos;
-            cam.transform.LookAt(look);
+            pos.y = PlayerY(eyeS) + 2.2f + shakeY * 0.6f;
+            float lookS = eyeS + direction * 42f;
+            look = TokaidoRoute.Pos(lookS, LateralAt(lookS) + side * 7f);
+            look.y = PlayerY(lookS) + 1.7f;
+            LookCam(pos, look, eyeS);
         }
         else if (viewIndex == 2)
         {
-            // external chase
-            float backS = frontS - direction * 46f;
-            pos = TokaidoRoute.Pos(backS, LateralAt(backS) + 17f);
-            pos.y = PlayerY(backS) + 11f;
+            // External chase: the train stays centred. The camera rides
+            // behind and above the rear half of the train, offset only
+            // slightly to the side, and lifts / pulls in near stations
+            // so station buildings and lineside blocks never fill the
+            // frame (the v1.0 grey box). Buildings are also set back.
+            cam.fieldOfView = 55f;
+            float trainLen = (playerCars != null ? playerCars.Count : 8) *
+                TokaidoWorld.CarLength;
+            float centreS = frontS - direction * trainLen * 0.42f;
+            float backS = centreS - direction * 34f;
+            float sideOff = direction > 0 ? 15f : -15f;
+            // In the depot / freight terminal, view from the main-line
+            // side so sheds never sit between camera and train.
+            if (LateralAt(centreS) < -30f) sideOff = 15f;
+            pos = TokaidoRoute.Pos(backS, LateralAt(backS) + sideOff);
+            pos.y = PlayerY(backS) + 12.5f;
             if (!camSmoothInit)
             {
                 camPosSmooth = pos;
                 camSmoothInit = true;
             }
-            float k = Math.Min(1f, dt * 3.2f);
+            float k = Math.Min(1f, dt * 4.5f);
             camPosSmooth = new Vector3(
                 camPosSmooth.x + (pos.x - camPosSmooth.x) * k,
                 camPosSmooth.y + (pos.y - camPosSmooth.y) * k,
                 camPosSmooth.z + (pos.z - camPosSmooth.z) * k);
-            float lookS = frontS + direction * 18f;
+            float lookS = centreS + direction * 14f;
             look = TokaidoRoute.Pos(lookS, LateralAt(lookS));
-            look.y = PlayerY(lookS) + 2.4f;
-            cam.transform.position = camPosSmooth;
-            cam.transform.LookAt(look);
+            look.y = PlayerY(lookS) + 2.2f;
+            LookCam(camPosSmooth, look, centreS);
         }
         else
         {
-            // front展望: above and ahead of the cab
-            float eyeS = frontS + direction * 3.5f;
+            // front展望: just above the cab roof, train nose at frame bottom
+            cam.fieldOfView = 58f;
+            float eyeS = frontS + direction * 2.2f;
             pos = TokaidoRoute.Pos(eyeS, LateralAt(eyeS));
-            pos.y = PlayerY(eyeS) + 4.6f + shakeY;
+            pos.y = PlayerY(eyeS) + 4.35f + shakeY;
             float lookS = frontS + direction * 110f;
             look = TokaidoRoute.Pos(lookS, LateralAt(lookS));
-            look.y = PlayerY(lookS) + 1.8f;
-            cam.transform.position = pos;
-            cam.transform.LookAt(look);
+            look.y = PlayerY(lookS) + 1.7f;
+            LookCam(pos, look, eyeS);
         }
     }
 
@@ -1615,11 +1690,21 @@ public sealed class TokaidoGame : MonoBehaviour
         hudTop.text = Math.Abs(speedKmh).ToString("0") + " km/h   制限 " +
             limit.ToString("0") + "   " + nextText +
             (doorsOpen ? "   ドア開" : "");
+        if (viewButton != null)
+            viewButton.text = "視点: " + ViewNames[viewIndex];
+        float grade = TokaidoRoute.GradePermille(frontS) * direction /
+            (1000f / TokaidoRoute.MetresPerKm); // real-scale permille
+        float radius = TokaidoRoute.CurveRadius(frontS);
+        string gradeText = "  勾配 " + (grade >= 0f ? "+" : "") +
+            grade.ToString("0") + "‰ カント " +
+            TokaidoRoute.CantMm(frontS).ToString("0") + "mm" +
+            (radius > 0f ? " R" + radius.ToString("0") : " 直線");
         hudInfo.text = ServiceNames[(int)service] + " / " +
             TokaidoWorld.VehicleNames[playerKind] + " / " +
             TrackNames[(int)track] + " / " + ViewNames[viewIndex] +
             "視点  付近: " + TokaidoRoute.Stations[nearest].Name +
             "（" + TokaidoRoute.Stations[nearest].Landmark + "）" +
+            gradeText +
             "  スコア " + score +
             "  FPS " + fpsEma.ToString("0") +
             " 解像度" + (resolutionScale * 100f).ToString("0") + "%" +
