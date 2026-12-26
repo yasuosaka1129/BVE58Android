@@ -190,7 +190,7 @@ public sealed class BveSound3DRuntime : MonoBehaviour
             double lateral = Math.Sqrt(
                 placement.X * placement.X + dz * dz);
             slot.Source.volume = (float)(gain * MasterVolume);
-            slot.Source.stereoPan = lateral > 0.001
+            slot.Source.panStereo = lateral > 0.001
                 ? Mathf.Clamp((float)(placement.X / lateral), -0.8f, 0.8f)
                 : 0f;
             if (gain > loudestGain)

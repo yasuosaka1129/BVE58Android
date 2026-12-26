@@ -9,8 +9,17 @@ using UnityEngine.Networking;
 namespace BVE.Unity
 {
     /// <summary>
-    /// Initial BVE vehicle audio playback for [Horn], [Motor], and [Run].
-    /// Full BVE sound timing, pitch curves, and sound-position commands are not implemented yet.
+    /// BVE vehicle audio playback for [Horn], [Motor], [Run] rolling
+    /// bands and [Joint]/[Switch] one-shots. The map drives the last
+    /// two: RollingNoise.Change(index) selects the [Run] band loop and
+    /// JointNoise.Play(index) fires the [Joint] clip at its distance
+    /// (Hankyu 普通1130: 75 Change / 108 Play commands; every vehicle
+    /// defines bands 1/2/3/5/7 and joint keys 0/10/11/20-25/30-33,
+    /// only the 6000系 also defines band 0). Run bands are decoded
+    /// lazily when first selected (one band is several MB of WAV;
+    /// the full set is tens of MB), joint clips are small and load
+    /// with the initial queue. Full BVE sound timing, pitch curves,
+    /// flange noise and sound-position commands are not implemented.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class BveVehicleAudioRuntime : MonoBehaviour
@@ -25,6 +34,7 @@ namespace BVE.Unity
         private AudioSource motorSource;
         private AudioSource runSource;
         private AudioSource brakeSource;
+        private AudioSource jointSource;
         private readonly Dictionary<string, AudioClip> brakeClips =
             new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
         private IBveScenarioTree scenarioTree;
@@ -38,11 +48,39 @@ namespace BVE.Unity
         private AudioClip hornSecondaryBeginClip;
         private AudioClip hornSecondaryEndClip;
         private readonly List<SoundSample> motorSamples = new List<SoundSample>();
-        private AudioClip runClip;
+        // [Run] bands and [Joint]/[Switch] clips by numeric key.
+        // Entries are registered synchronously in Configure so band
+        // selection never depends on the one-clip-per-frame queue.
+        private readonly Dictionary<string, BveVehicleSoundEntry> runEntries =
+            new Dictionary<string, BveVehicleSoundEntry>(
+                StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, AudioClip> runClips =
+            new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> runLoadingKeys =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, BveVehicleSoundEntry> jointEntries =
+            new Dictionary<string, BveVehicleSoundEntry>(
+                StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, AudioClip> jointClips =
+            new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
+        // Identical files referenced by several keys (Hankyu Run0=Run4,
+        // Run2=Run6) decode once and share the clip.
+        private readonly Dictionary<string, AudioClip> clipsByPath =
+            new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<AudioClip> ownedClips =
+            new HashSet<AudioClip>();
         private bool hornHeld;
         private bool configured;
-        private bool runLoadRequested;
-        private string runKeyToLoad;
+        private string lowestRunKey;
+        private int currentRunIndex = -1;
+        private float currentSpeedMps;
+        private readonly BveTrackNoiseScheduler trackNoiseScheduler =
+            new BveTrackNoiseScheduler();
+        private Func<double> trackPositionProvider;
+        private bool trackNoiseConfigured;
+        private int jointPlayedCount;
+        private int jointMissedCount;
+        private string lastJointKey = string.Empty;
 
         public bool HasHornAudio
         {
@@ -55,6 +93,12 @@ namespace BVE.Unity
 
         private void Awake()
         {
+            EnsureSources();
+        }
+
+        private void EnsureSources()
+        {
+            if (hornSource != null) return;
             hornSource = CreateSource("Horn Audio", false);
             // CreateSource starts muted; motor/run volumes are driven by
             // UpdateTrainState but the horn needs a fixed audible level.
@@ -63,6 +107,8 @@ namespace BVE.Unity
             runSource = CreateSource("Running Audio", true);
             brakeSource = CreateSource("Brake Audio", false);
             brakeSource.volume = 0.85f;
+            jointSource = CreateSource("Joint Audio", false);
+            jointSource.volume = 0.8f;
         }
 
         private AudioSource CreateSource(string sourceName, bool loop)
@@ -85,11 +131,11 @@ namespace BVE.Unity
         public void Configure(IList<BveVehicleSoundEntry> entries,
             IBveScenarioTree tree)
         {
+            EnsureSources();
             StopAllCoroutines();
             StopAndClearSources();
             ReleaseLoadedClips();
             hornHeld = false;
-            runLoadRequested = false;
             configured = true;
             scenarioTree = tree;
             previousBrakeNotch = -1;
@@ -97,20 +143,56 @@ namespace BVE.Unity
             loadedClipCount = 0;
             failedClipCount = 0;
             lastLoadError = string.Empty;
+            currentRunIndex = -1;
+            currentSpeedMps = 0f;
+            trackNoiseConfigured = false;
+            trackPositionProvider = null;
+            jointPlayedCount = 0;
+            jointMissedCount = 0;
+            lastJointKey = string.Empty;
+            runEntries.Clear();
+            jointEntries.Clear();
+            lowestRunKey = SelectRunKey(entries);
 
             if (entries == null) return;
-            runKeyToLoad = SelectRunKey(entries);
-            // Load in priority order (horn, brake, run, motor) one clip
-            // per frame so decoding never stalls driving start.
+            // Register [Run] bands and [Joint]/[Switch] entries now;
+            // band clips decode lazily on first selection, joint
+            // clips join the load queue below. [Joint] wins over the
+            // older [Switch] spelling when a pack defines both.
+            for (int i = 0; i < entries.Count; i++)
+            {
+                BveVehicleSoundEntry entry = entries[i];
+                if (entry == null || !entry.Exists ||
+                    String.IsNullOrEmpty(entry.ResolvedPath))
+                    continue;
+                if (IsSection(entry, "Run"))
+                {
+                    if (!runEntries.ContainsKey(entry.Key))
+                        runEntries[entry.Key] = entry;
+                }
+                else if (IsSection(entry, "Joint"))
+                    jointEntries[entry.Key] = entry;
+                else if (IsSection(entry, "Switch") &&
+                    !jointEntries.ContainsKey(entry.Key))
+                    jointEntries[entry.Key] = entry;
+            }
+            // Load in priority order (horn, brake, joint, motor) one
+            // clip per frame so decoding never stalls driving start.
+            // [Run] bands are excluded: they load on selection.
             var jobs = new List<KeyValuePair<int, BveVehicleSoundEntry>>();
             for (int i = 0; i < entries.Count; i++)
             {
                 BveVehicleSoundEntry entry = entries[i];
                 if (entry == null || !entry.Exists || String.IsNullOrEmpty(entry.ResolvedPath))
                     continue;
+                if (IsSection(entry, "Run")) continue;
+                if ((IsSection(entry, "Joint") ||
+                        IsSection(entry, "Switch")) &&
+                    jointEntries[entry.Key] != entry)
+                    continue;
                 int priority = IsSection(entry, "Horn") ? 0
                     : IsBrakeSection(entry) ? 1
-                    : IsSection(entry, "Run") ? 2 : 3;
+                    : IsJointSection(entry) ? 2 : 3;
                 jobs.Add(new KeyValuePair<int, BveVehicleSoundEntry>(priority, entry));
             }
             jobs.Sort(delegate(KeyValuePair<int, BveVehicleSoundEntry> a,
@@ -154,17 +236,12 @@ namespace BVE.Unity
                 {
                     RequestClip(entry, "Brake", entry.Section + "/" + entry.Key);
                 }
-                else if (String.Equals(entry.Section, "Run", StringComparison.OrdinalIgnoreCase))
+                else if (IsJointSection(entry))
                 {
-                    // Run keys are rolling-noise bands selected by the map;
-                    // until band switching exists, load only the lowest band
-                    // (each band can be tens of seconds of stereo audio).
-                    if (entry.Key == runKeyToLoad && !runLoadRequested)
-                    {
-                        runLoadRequested = true;
-                        RequestClip(entry, "Run", entry.Key);
-                    }
+                    RequestClip(entry, "Joint", entry.Key);
                 }
+                // [Run] bands are registered in Configure and decoded
+                // lazily by EnsureRunBandLoaded on first selection.
             }
         }
 
@@ -225,6 +302,159 @@ namespace BVE.Unity
             return best;
         }
 
+        /// <summary>
+        /// Connects the map's RollingNoise.Change / JointNoise.Play
+        /// commands. The band in effect at the start position applies
+        /// immediately; Update() then follows the train position.
+        /// </summary>
+        public void ConfigureTrackNoise(
+            IList<BveTrackNoiseEvent> trackNoiseEvents,
+            Func<double> positionProvider,
+            double startTrackPosition)
+        {
+            EnsureSources();
+            trackNoiseScheduler.Configure(
+                trackNoiseEvents, startTrackPosition);
+            trackPositionProvider = positionProvider;
+            trackNoiseConfigured = positionProvider != null &&
+                trackNoiseScheduler.EventCount > 0;
+            if (trackNoiseScheduler.CurrentRollingIndex >= 0)
+                SetRollingBand(trackNoiseScheduler.CurrentRollingIndex);
+        }
+
+        private void Update()
+        {
+            if (!configured || !trackNoiseConfigured) return;
+            double position;
+            try
+            {
+                position = trackPositionProvider();
+            }
+            catch (Exception)
+            {
+                return;
+            }
+            // Decode the next band ahead of its switch point; a band
+            // is several MB of WAV and decoding it on the switch
+            // frame would hitch. Hankyu switches as close as 10 m
+            // apart, so this only helps the first visit to each band.
+            BveTrackNoiseEvent nextRolling =
+                trackNoiseScheduler.NextRollingEvent;
+            if (nextRolling != null &&
+                nextRolling.TrackPosition - position <= 800.0)
+            {
+                string nextKey = nextRolling.Index.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture);
+                EnsureRunBandLoaded(runEntries.ContainsKey(nextKey)
+                    ? nextKey : lowestRunKey);
+            }
+            List<BveTrackNoiseEvent> due =
+                trackNoiseScheduler.Advance(position);
+            if (trackNoiseScheduler.CurrentRollingIndex >= 0 &&
+                trackNoiseScheduler.CurrentRollingIndex != currentRunIndex)
+                SetRollingBand(trackNoiseScheduler.CurrentRollingIndex);
+            for (int i = 0; i < due.Count; i++)
+                PlayJoint(due[i].Index);
+        }
+
+        /// <summary>
+        /// Selects the [Run] band the map asked for. A band the
+        /// vehicle does not define (Hankyu band 0 outside the 6000系)
+        /// falls back to the lowest defined band instead of silence;
+        /// the HUD diagnostic shows when that substitution is active.
+        /// </summary>
+        public void SetRollingBand(int index)
+        {
+            if (index < 0) return;
+            currentRunIndex = index;
+            string key = index.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+            if (runEntries.ContainsKey(key))
+                EnsureRunBandLoaded(key);
+            else if (lowestRunKey != null)
+                EnsureRunBandLoaded(lowestRunKey);
+        }
+
+        /// <summary>Plays one [Joint]/[Switch] clip now.</summary>
+        public void PlayJoint(int index)
+        {
+            EnsureSources();
+            string key = index.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+            lastJointKey = key;
+            AudioClip clip;
+            if (!jointClips.TryGetValue(key, out clip) || clip == null)
+            {
+                EnsureJointClipLoaded(key);
+                jointClips.TryGetValue(key, out clip);
+            }
+            if (clip == null)
+            {
+                jointMissedCount++;
+                return;
+            }
+            // A joint passed at a crawl is barely audible in BVE;
+            // volume and pitch rise with speed (approximation, the
+            // exact curve can only be judged on a real device).
+            if (currentSpeedMps < 0.3f) return;
+            jointSource.volume = Mathf.Clamp(
+                0.35f + currentSpeedMps / 25f, 0.35f, 0.95f);
+            jointSource.pitch = Mathf.Clamp(
+                0.9f + currentSpeedMps * 0.008f, 0.9f, 1.25f);
+            jointSource.PlayOneShot(clip);
+            jointPlayedCount++;
+        }
+
+        private void EnsureRunBandLoaded(string key)
+        {
+            if (key == null || runClips.ContainsKey(key) ||
+                runLoadingKeys.Contains(key))
+                return;
+            BveVehicleSoundEntry entry;
+            if (!runEntries.TryGetValue(key, out entry)) return;
+            runLoadingKeys.Add(key);
+            RequestClip(entry, "Run", key);
+        }
+
+        private void EnsureJointClipLoaded(string key)
+        {
+            if (key == null || jointClips.ContainsKey(key)) return;
+            BveVehicleSoundEntry entry;
+            if (!jointEntries.TryGetValue(key, out entry)) return;
+            RequestClip(entry, "Joint", key);
+        }
+
+        // The clip for the band the map selected, or the lowest
+        // loaded band while the selected one is still decoding or
+        // undefined for this vehicle.
+        private AudioClip ResolveRunClip()
+        {
+            AudioClip clip;
+            if (currentRunIndex >= 0 &&
+                runClips.TryGetValue(
+                    currentRunIndex.ToString(
+                        System.Globalization.CultureInfo
+                            .InvariantCulture),
+                    out clip) &&
+                clip != null)
+                return clip;
+            if (lowestRunKey != null &&
+                runClips.TryGetValue(lowestRunKey, out clip))
+                return clip;
+            foreach (AudioClip candidate in runClips.Values)
+                if (candidate != null) return candidate;
+            return null;
+        }
+
+        private string PlayingRunKey()
+        {
+            AudioClip clip = ResolveRunClip();
+            if (clip == null) return null;
+            foreach (KeyValuePair<string, AudioClip> pair in runClips)
+                if (pair.Value == clip) return pair.Key;
+            return null;
+        }
+
         /// <summary>Silences loops while the simulation is paused.</summary>
         public void SetPaused(bool paused)
         {
@@ -233,6 +463,7 @@ namespace BVE.Unity
             StopLoop(runSource);
             if (hornSource != null) hornSource.Stop();
             if (brakeSource != null) brakeSource.Stop();
+            if (jointSource != null) jointSource.Stop();
             hornHeld = false;
         }
 
@@ -273,8 +504,14 @@ namespace BVE.Unity
                 ? Mathf.Clamp01(0.35f + powerNotch * 0.13f) : 0f;
             motorSource.pitch = Mathf.Clamp(0.8f + speedMps * 0.012f, 0.8f, 1.45f);
 
-            if (speedMps > 0.8f && runClip != null)
-                SetLoopClip(runSource, runClip);
+            currentSpeedMps = speedMps;
+            // Without map RollingNoise commands (or before the first
+            // Change), fall back to the lowest defined band.
+            if (currentRunIndex < 0 && lowestRunKey != null)
+                EnsureRunBandLoaded(lowestRunKey);
+            AudioClip selectedRun = ResolveRunClip();
+            if (speedMps > 0.8f && selectedRun != null)
+                SetLoopClip(runSource, selectedRun);
             else
                 StopLoop(runSource);
             if (previousBrakeNotch >= 0 && brakeNotch != previousBrakeNotch)
@@ -358,6 +595,12 @@ namespace BVE.Unity
                 StringComparison.OrdinalIgnoreCase);
         }
 
+        private static bool IsJointSection(BveVehicleSoundEntry entry)
+        {
+            return IsSection(entry, "Joint") ||
+                IsSection(entry, "Switch");
+        }
+
         private static bool IsBrakeSection(BveVehicleSoundEntry entry)
         {
             return IsSection(entry, "Brake") ||
@@ -376,13 +619,67 @@ namespace BVE.Unity
             return "音声: 読込 " + loadedClipCount + "/" + requestedClipCount +
                 "件, 失敗 " + failedClipCount + "件" +
                 (playing.Length > 0 ? ", 再生中 " + playing.Trim() : ", 再生なし") +
-                (lastLoadError.Length > 0 ? ", 直近失敗: " + lastLoadError : string.Empty);
+                (lastLoadError.Length > 0 ? ", 直近失敗: " + lastLoadError : string.Empty) +
+                "\n" + BuildTrackNoiseDiagnostic();
+        }
+
+        // One screenshot must tell apart: which band the map selected,
+        // which band is actually looping (fallback while decoding or
+        // when the vehicle lacks the band), and whether joint sounds
+        // are firing.
+        private string BuildTrackNoiseDiagnostic()
+        {
+            if (runEntries.Count == 0 && jointEntries.Count == 0)
+                return "走行・継目音: 車両に[Run]/[Joint]定義なし";
+            string bandText;
+            if (currentRunIndex < 0)
+                bandText = "帯域 未指定(最低帯域" +
+                    (lowestRunKey ?? "なし") + ")";
+            else
+            {
+                string key = currentRunIndex.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture);
+                string playingKey = PlayingRunKey();
+                bandText = "帯域" + key;
+                if (!runEntries.ContainsKey(key))
+                    bandText += "は車両に未定義→帯域" +
+                        (playingKey ?? "なし") + "で代替";
+                else if (playingKey == key)
+                    bandText += runSource != null && runSource.isPlaying
+                        ? " 再生中" : " 読込済み(停止中)";
+                else if (runLoadingKeys.Contains(key))
+                    bandText += " 読込中(現在は帯域" +
+                        (playingKey ?? "なし") + ")";
+                else
+                    bandText += " 未読込";
+            }
+            string nextJoint = string.Empty;
+            BveTrackNoiseEvent next = trackNoiseConfigured
+                ? trackNoiseScheduler.NextJointEvent : null;
+            if (next != null)
+                nextJoint = ", 次の継目 @" +
+                    next.TrackPosition.ToString("0") + "m";
+            return "走行・継目音: " + bandText +
+                " (読込 " + runClips.Count + "/" + runEntries.Count +
+                "帯域), 継目 再生" + jointPlayedCount + "件" +
+                (jointMissedCount > 0
+                    ? "・未定義" + jointMissedCount + "件" : string.Empty) +
+                (lastJointKey.Length > 0
+                    ? " 直近" + lastJointKey : string.Empty) +
+                nextJoint;
         }
 
         private void RequestClip(BveVehicleSoundEntry entry, string target, string key)
         {
-            requestedClipCount++;
             string path = entry.ResolvedPath;
+            AudioClip cached;
+            if (path != null && clipsByPath.TryGetValue(path, out cached) &&
+                cached != null)
+            {
+                AssignClip(cached, target, key);
+                return;
+            }
+            requestedClipCount++;
             if (String.Equals(Path.GetExtension(path), ".wav",
                     StringComparison.OrdinalIgnoreCase))
             {
@@ -395,16 +692,16 @@ namespace BVE.Unity
                 }
                 catch (Exception ex)
                 {
-                    failedClipCount++;
-                    lastLoadError = Path.GetFileName(path) + ": " + ex.Message;
+                    NoteLoadFailure(target, key,
+                        Path.GetFileName(path) + ": " + ex.Message);
                     return;
                 }
                 BveWavDecoder.Result decoded;
                 string diagnostic;
                 if (!BveWavDecoder.TryDecode(bytes, out decoded, out diagnostic))
                 {
-                    failedClipCount++;
-                    lastLoadError = Path.GetFileName(path) + ": " + diagnostic;
+                    NoteLoadFailure(target, key,
+                        Path.GetFileName(path) + ": " + diagnostic);
                     return;
                 }
                 AudioClip clip = AudioClip.Create(
@@ -412,14 +709,29 @@ namespace BVE.Unity
                     decoded.Frames, decoded.Channels, decoded.SampleRate, false);
                 clip.SetData(decoded.Samples, 0);
                 loadedClipCount++;
-                AssignClip(clip, target, key);
+                AssignClip(clip, target, key, path);
                 return;
             }
             StartCoroutine(LoadClip(path, target, key));
         }
 
-        private void AssignClip(AudioClip clip, string target, string key)
+        private void NoteLoadFailure(string target, string key, string message)
         {
+            failedClipCount++;
+            lastLoadError = message;
+            if (target == "Run" && key != null)
+                runLoadingKeys.Remove(key);
+        }
+
+        private void AssignClip(AudioClip clip, string target, string key,
+            string path = null)
+        {
+            if (clip != null)
+            {
+                ownedClips.Add(clip);
+                if (!String.IsNullOrEmpty(path))
+                    clipsByPath[path] = clip;
+            }
             if (target == "HornBegin")
             {
                 hornBeginClip = clip;
@@ -434,7 +746,13 @@ namespace BVE.Unity
             }
             else if (target == "HornSecondaryEnd")
                 hornSecondaryEndClip = clip;
-            else if (target == "Run") runClip = clip;
+            else if (target == "Run" && key != null)
+            {
+                runClips[key] = clip;
+                runLoadingKeys.Remove(key);
+            }
+            else if (target == "Joint" && key != null)
+                jointClips[key] = clip;
             else if (target == "Motor")
                 motorSamples.Add(new SoundSample { Key = key ?? String.Empty, Clip = clip });
             else if (target == "Brake" && key != null)
@@ -461,21 +779,21 @@ namespace BVE.Unity
                 yield return request.SendWebRequest();
                 if (request.result != UnityWebRequest.Result.Success)
                 {
-                    failedClipCount++;
-                    lastLoadError = Path.GetFileName(path) + ": " + request.error;
+                    NoteLoadFailure(target, key,
+                        Path.GetFileName(path) + ": " + request.error);
                     yield break;
                 }
 
                 AudioClip clip = DownloadHandlerAudioClip.GetContent(request);
                 if (clip == null)
                 {
-                    failedClipCount++;
-                    lastLoadError = Path.GetFileName(path) + ": デコード失敗";
+                    NoteLoadFailure(target, key,
+                        Path.GetFileName(path) + ": デコード失敗");
                     yield break;
                 }
                 clip.name = Path.GetFileNameWithoutExtension(path);
                 loadedClipCount++;
-                AssignClip(clip, target, key);
+                AssignClip(clip, target, key, path);
             }
         }
 
@@ -511,30 +829,31 @@ namespace BVE.Unity
                 brakeSource.Stop();
                 brakeSource.clip = null;
             }
+            if (jointSource != null)
+            {
+                jointSource.Stop();
+                jointSource.clip = null;
+            }
         }
 
         private void ReleaseLoadedClips()
         {
-            if (hornBeginClip != null) Destroy(hornBeginClip);
-            if (hornEndClip != null) Destroy(hornEndClip);
-            if (hornSecondaryBeginClip != null) Destroy(hornSecondaryBeginClip);
-            if (hornSecondaryEndClip != null) Destroy(hornSecondaryEndClip);
-            if (runClip != null) Destroy(runClip);
-            for (int i = 0; i < motorSamples.Count; i++)
-            {
-                if (motorSamples[i] != null && motorSamples[i].Clip != null)
-                    Destroy(motorSamples[i].Clip);
-            }
+            // Clips can be shared between keys (same file), so destroy
+            // each owned clip exactly once via the ownership set.
+            foreach (AudioClip clip in ownedClips)
+                if (clip != null) Destroy(clip);
+            ownedClips.Clear();
+            clipsByPath.Clear();
 
             hornBeginClip = null;
             hornEndClip = null;
             hornSecondaryBeginClip = null;
             hornSecondaryEndClip = null;
-            runClip = null;
             motorSamples.Clear();
-            foreach (AudioClip clip in brakeClips.Values)
-                if (clip != null) Destroy(clip);
             brakeClips.Clear();
+            runClips.Clear();
+            runLoadingKeys.Clear();
+            jointClips.Clear();
         }
 
         private void OnDestroy()

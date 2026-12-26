@@ -7113,6 +7113,113 @@ internal static class Program
             "a backward jump did not re-arm later announcements");
         Assert(scheduler.Advance(double.NaN).Count == 0,
             "an invalid position fired a map sound event");
+
+        // Track noise: RollingNoise.Change selects the [Run] band,
+        // JointNoise.Play fires [Joint] keys, floor(rand(6)+20)
+        // evaluates into 20-25, FlangeNoise is not collected yet and
+        // an unevaluable argument is diagnosed, not guessed.
+        BveRouteDocument noiseRoute = BveRouteTextParser.Parse(
+            "L53/hankyu_new/Map1130_common.txt",
+            "BveTs Map 2.02:utf-8\n" +
+            "0;\tRollingNoise.Change(7);\n" +
+            "100;\tJointNoise.Play(0);\n" +
+            "200;\tJointNoise.Play(floor(rand(6)+20));\n" +
+            "300;\tRollingNoise.Change(0);\n" +
+            "400;\tFlangeNoise.Change(1);\n" +
+            "500;\tJointNoise.Play(bogus);\n" +
+            "600;\tJointNoise.Play(32);\n");
+        BveMapSoundCatalog noiseCatalog =
+            BveMapSoundLoader.Load(noiseRoute, tree);
+        Assert(noiseCatalog.TrackNoiseEvents.Count == 5 &&
+            noiseCatalog.RollingNoiseChangeCount == 2 &&
+            noiseCatalog.JointNoisePlayCount == 3 &&
+            noiseCatalog.TrackNoiseEvents[0].Kind ==
+                BveTrackNoiseKind.Rolling &&
+            noiseCatalog.TrackNoiseEvents[0].Index == 7 &&
+            noiseCatalog.TrackNoiseEvents[2].Index >= 20 &&
+            noiseCatalog.TrackNoiseEvents[2].Index <= 25 &&
+            noiseCatalog.Diagnostics.Exists(delegate(string message)
+            {
+                return message != null &&
+                    message.Contains("JointNoise.Play") &&
+                    message.Contains("bogus");
+            }),
+            "RollingNoise/JointNoise commands were not collected");
+
+        // Scheduler: the band in effect at the start applies at once,
+        // joints behind the start never fire, crossing fires once,
+        // teleports re-derive the band without burst-firing joints.
+        var noiseScheduler = new BveTrackNoiseScheduler();
+        noiseScheduler.Configure(noiseCatalog.TrackNoiseEvents, 150.0);
+        Assert(noiseScheduler.CurrentRollingIndex == 7 &&
+            noiseScheduler.NextRollingEvent != null &&
+            noiseScheduler.NextRollingEvent.Index == 0 &&
+            noiseScheduler.NextRollingEvent.TrackPosition == 300.0 &&
+            noiseScheduler.NextJointEvent != null &&
+            noiseScheduler.NextJointEvent.TrackPosition == 200.0 &&
+            noiseScheduler.Advance(199.0).Count == 0,
+            "track noise scheduler lost the initial band or fired early");
+        List<BveTrackNoiseEvent> jointDue = noiseScheduler.Advance(250.0);
+        Assert(jointDue.Count == 1 && jointDue[0].Index >= 20 &&
+            jointDue[0].Index <= 25 &&
+            noiseScheduler.Advance(350.0).Count == 0 &&
+            noiseScheduler.CurrentRollingIndex == 0,
+            "joint play or rolling band change did not fire at its distance");
+        Assert(noiseScheduler.Advance(20000.0).Count == 0 &&
+            noiseScheduler.CurrentRollingIndex == 0 &&
+            noiseScheduler.NextJointEvent == null &&
+            noiseScheduler.Advance(50.0).Count == 0 &&
+            noiseScheduler.CurrentRollingIndex == 7 &&
+            noiseScheduler.Advance(100.0).Count == 1,
+            "track noise teleport/backward jump handling is wrong");
+
+        // Vehicle runtime: bands decode lazily on selection, an
+        // undefined band falls back to the lowest defined one, joint
+        // clips play by key, and the HUD line names all three states.
+        var audioTree = new SelectiveInMemoryScenarioTree();
+        byte[] bandWav = BuildTestWav(1, 22050, 8,
+            new byte[] { 128, 160, 192, 224 });
+        audioTree.AddBytes("Vehicle/Run1.wav", bandWav);
+        audioTree.AddBytes("Vehicle/Run7.wav", bandWav);
+        audioTree.AddBytes("Vehicle/Joint21.wav", bandWav);
+        var audioObject = new UnityEngine.GameObject("Track Noise Audio");
+        BVE.Unity.BveVehicleAudioRuntime audio =
+            audioObject.AddComponent<BVE.Unity.BveVehicleAudioRuntime>();
+        audio.Configure(new List<BVE.Unity.Import.BveVehicleSoundEntry>
+        {
+            new BVE.Unity.Import.BveVehicleSoundEntry
+            {
+                Section = "Run", Key = "1", Exists = true,
+                ResolvedPath = "Vehicle/Run1.wav"
+            },
+            new BVE.Unity.Import.BveVehicleSoundEntry
+            {
+                Section = "Run", Key = "7", Exists = true,
+                ResolvedPath = "Vehicle/Run7.wav"
+            },
+            new BVE.Unity.Import.BveVehicleSoundEntry
+            {
+                Section = "Switch", Key = "21", Exists = true,
+                ResolvedPath = "Vehicle/Joint21.wav"
+            }
+        }, audioTree);
+        audio.SetRollingBand(7);
+        audio.UpdateTrainState(12f, 0, 0);
+        audio.PlayJoint(21);
+        string summary = audio.BuildDiagnosticSummary();
+        Assert(summary.Contains("走行・継目音: 帯域7") &&
+            summary.Contains("読込 1/2帯域") &&
+            summary.Contains("継目 再生1件") &&
+            summary.Contains("直近21"),
+            "track noise HUD diagnostic is wrong: " + summary);
+        audio.SetRollingBand(0);
+        summary = audio.BuildDiagnosticSummary();
+        Assert(summary.Contains("帯域0は車両に未定義") &&
+            summary.Contains("帯域1で代替"),
+            "undefined rolling band did not fall back: " + summary);
+        audio.PlayJoint(99);
+        Assert(audio.BuildDiagnosticSummary().Contains("未定義1件"),
+            "undefined joint key was not counted in the HUD diagnostic");
     }
 
     private static UnityEngine.GameObject CreateBackgroundTestTemplate(string name)

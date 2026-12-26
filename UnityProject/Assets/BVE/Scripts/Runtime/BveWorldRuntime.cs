@@ -1970,11 +1970,13 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 "車両サウンド: Sound設定が読み込めていないため無音です。");
             return;
         }
-        // Cache only what the runtime can play today (horn, motor and the
-        // lowest rolling-noise band); a full pack is tens of MB of ATS and
-        // handle sounds that nothing plays yet.
+        // Cache only what the runtime can play today (horn, motor,
+        // brake, every [Run] rolling band and [Joint]/[Switch]
+        // one-shots); a full pack is tens of MB of ATS and handle
+        // sounds that nothing plays yet. Run bands decode lazily on
+        // RollingNoise.Change selection, so listing them all here
+        // does not decode tens of MB at driving start.
         var entries = loadResult.VehicleSound.Entries;
-        string runKey = BVE.Unity.BveVehicleAudioRuntime.SelectRunKey(entries);
         var playable = new List<BVE.Unity.Import.BveVehicleSoundEntry>();
         for (int i = 0; i < entries.Count; i++)
         {
@@ -1985,15 +1987,18 @@ public sealed class BveWorldRuntime : MonoBehaviour
             bool motor = string.Equals(entry.Section, "Motor",
                 StringComparison.OrdinalIgnoreCase);
             bool run = string.Equals(entry.Section, "Run",
-                    StringComparison.OrdinalIgnoreCase) &&
-                entry.Key == runKey;
+                StringComparison.OrdinalIgnoreCase);
+            bool joint = string.Equals(entry.Section, "Joint",
+                    StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(entry.Section, "Switch",
+                    StringComparison.OrdinalIgnoreCase);
             bool brake = string.Equals(entry.Section, "Brake",
                     StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(entry.Section, "Brake Handle",
                     StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(entry.Section, "AirSpring",
                     StringComparison.OrdinalIgnoreCase);
-            if (horn || motor || run || brake) playable.Add(entry);
+            if (horn || motor || run || joint || brake) playable.Add(entry);
         }
         if (playable.Count == 0)
         {
@@ -2018,7 +2023,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 audioDiagnostics);
         loadResult.Diagnostics.AddRange(audioDiagnostics);
         controller.AudioRuntime.Configure(playable, scenarioTree);
-        int hornCount = 0, motorCount = 0, runCount = 0;
+        int hornCount = 0, motorCount = 0, runCount = 0, jointCount = 0;
         for (int i = 0; i < playable.Count; i++)
         {
             if (!playable[i].Exists) continue;
@@ -2028,10 +2033,15 @@ public sealed class BveWorldRuntime : MonoBehaviour
                     StringComparison.OrdinalIgnoreCase)) motorCount++;
             else if (string.Equals(playable[i].Section, "Run",
                     StringComparison.OrdinalIgnoreCase)) runCount++;
+            else if (string.Equals(playable[i].Section, "Joint",
+                    StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(playable[i].Section, "Switch",
+                    StringComparison.OrdinalIgnoreCase)) jointCount++;
         }
         loadResult.Diagnostics.Add(
             "車両サウンド: 警笛" + hornCount + "件・モーター" + motorCount +
-            "件・走行音" + runCount + "件を再生対象に設定しました。");
+            "件・走行音" + runCount + "帯域・継目音" + jointCount +
+            "件を再生対象に設定しました。");
     }
 
     public bool TryStartDriving(
@@ -2179,6 +2189,28 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 loadResult.RouteSafetyEvents, loadResult.SignalAspects);
             controller.ConfigureStationStops(loadResult.StationStops);
             ConfigureVehicleAudio(controller, loadResult, scenarioTree);
+            // RollingNoise.Change / JointNoise.Play drive the vehicle
+            // [Run] bands and [Joint] one-shots by distance.
+            if (controller.AudioRuntime != null &&
+                loadResult.MapSounds != null &&
+                loadResult.MapSounds.TrackNoiseEvents.Count > 0)
+            {
+                controller.AudioRuntime.ConfigureTrackNoise(
+                    loadResult.MapSounds.TrackNoiseEvents,
+                    delegate
+                    {
+                        return controller.CurrentPose == null
+                            ? trainStartTrackPosition
+                            : controller.CurrentPose.TrackPosition;
+                    },
+                    trainStartTrackPosition);
+                loadResult.Diagnostics.Add(
+                    "走行・継目音: RollingNoise.Change " +
+                    loadResult.MapSounds.RollingNoiseChangeCount +
+                    "件・JointNoise.Play " +
+                    loadResult.MapSounds.JointNoisePlayCount +
+                    "件を車両サウンドに接続しました。");
+            }
             // Map sounds (announcements) are independent of the vehicle
             // audio runtime so their playback/failure state can be told
             // apart from motor/run/horn in the HUD diagnostic.

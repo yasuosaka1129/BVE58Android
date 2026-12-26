@@ -48,6 +48,35 @@ public sealed class BveSound3DPlacement
     public int SourceOrder;
 }
 
+/// <summary>Which vehicle-sound section a map track-noise command drives.</summary>
+public enum BveTrackNoiseKind
+{
+    // RollingNoise.Change(index): selects the [Run] band loop.
+    Rolling,
+    // JointNoise.Play(index): plays one [Joint] (older packs: [Switch])
+    // one-shot when the train passes the command distance.
+    Joint
+}
+
+/// <summary>
+/// One RollingNoise.Change / JointNoise.Play command at an absolute
+/// route distance. Index is the evaluated integer argument: Hankyu
+/// 普通1130 uses literals (Change(7), Play(0)) and
+/// Play(floor(rand(6)+20)) for random joint sounds, which the loader
+/// evaluates once with the route variable processor (fixed-seed rand,
+/// the same policy as scenery placement).
+/// </summary>
+[Serializable]
+public sealed class BveTrackNoiseEvent
+{
+    public BveTrackNoiseKind Kind;
+    public int Index;
+    public double TrackPosition;
+    public string SourcePath;
+    public int LineNumber;
+    public int SourceOrder;
+}
+
 /// <summary>
 /// Distance attenuation for Sound3D ground sounds. The list radius is
 /// the full-volume radius; beyond it the gain falls off smoothly
@@ -111,7 +140,32 @@ public sealed class BveMapSoundCatalog
             StringComparer.OrdinalIgnoreCase);
     public readonly List<BveSound3DPlacement> Sound3DPlacements =
         new List<BveSound3DPlacement>();
+    // RollingNoise.Change / JointNoise.Play commands, sorted by
+    // distance. These select vehicle [Run] bands and fire vehicle
+    // [Joint] one-shots, so the vehicle audio runtime consumes them.
+    public readonly List<BveTrackNoiseEvent> TrackNoiseEvents =
+        new List<BveTrackNoiseEvent>();
     public readonly List<string> Diagnostics = new List<string>();
+
+    public int RollingNoiseChangeCount
+    {
+        get { return CountTrackNoise(BveTrackNoiseKind.Rolling); }
+    }
+
+    public int JointNoisePlayCount
+    {
+        get { return CountTrackNoise(BveTrackNoiseKind.Joint); }
+    }
+
+    private int CountTrackNoise(BveTrackNoiseKind kind)
+    {
+        int count = 0;
+        for (int i = 0; i < TrackNoiseEvents.Count; i++)
+            if (TrackNoiseEvents[i] != null &&
+                TrackNoiseEvents[i].Kind == kind)
+                count++;
+        return count;
+    }
 
     public int PlayableEventCount
     {
@@ -298,6 +352,7 @@ public static class BveMapSoundLoader
 
         ParsePlayEvents(route, result);
         ParseSound3DPlacements(route, result);
+        ParseTrackNoiseEvents(route, result);
         return result;
     }
 
@@ -555,6 +610,87 @@ public static class BveMapSoundLoader
         });
     }
 
+    // RollingNoise.Change(index) selects the vehicle [Run] band from
+    // that distance on; JointNoise.Play(index) plays the vehicle
+    // [Joint] one-shot at that distance. Hankyu 普通1130 declares 75
+    // Change commands (bands 0/2/3/5/7) and 108 Play commands (keys
+    // 0/10/11/30/32/33 plus floor(rand(6)+20) for 20-25) in its common
+    // map, and every vehicle in the scenario defines those bands/keys
+    // except band 0, which only the 6000系 defines (the others comment
+    // it out). FlangeNoise.Change is deliberately not collected yet:
+    // flange volume depends on curve state, which this runtime does
+    // not model, so collecting it would only fake playback.
+    private static void ParseTrackNoiseEvents(
+        BveRouteDocument route, BveMapSoundCatalog result)
+    {
+        var badExpressions = new HashSet<string>(
+            StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < route.Commands.Count; i++)
+        {
+            BveRouteCommand command = route.Commands[i];
+            if (command == null) continue;
+            BveTrackNoiseKind kind;
+            string label;
+            if (string.Equals(command.CommandName, "RollingNoise.Change",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                kind = BveTrackNoiseKind.Rolling;
+                label = "RollingNoise.Change";
+            }
+            else if (string.Equals(command.CommandName, "JointNoise.Play",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                kind = BveTrackNoiseKind.Joint;
+                label = "JointNoise.Play";
+            }
+            else continue;
+
+            if (double.IsNaN(command.TrackPosition) ||
+                double.IsInfinity(command.TrackPosition) ||
+                command.TrackPosition < 0.0)
+            {
+                result.Diagnostics.Add(Source(command) + " " + label +
+                    " の距離程が不正です。");
+                continue;
+            }
+            string expression = command.HasParentheses &&
+                command.Arguments != null && command.Arguments.Count >= 1
+                ? command.Arguments[0] : null;
+            double value;
+            if (string.IsNullOrWhiteSpace(expression) ||
+                !BveRouteVariableProcessor.TryEvaluateNumericExpression(
+                    expression, out value) ||
+                double.IsNaN(value) || double.IsInfinity(value) ||
+                value < 0.0 || value > 999.0)
+            {
+                if (badExpressions.Add(label + "(" +
+                        (expression ?? string.Empty) + ")"))
+                    result.Diagnostics.Add(Source(command) + " " + label +
+                        " の引数を評価できません: " +
+                        (expression ?? "(なし)"));
+                continue;
+            }
+            result.TrackNoiseEvents.Add(new BveTrackNoiseEvent
+            {
+                Kind = kind,
+                Index = (int)Math.Floor(value),
+                TrackPosition = command.TrackPosition,
+                SourcePath = command.SourcePath ??
+                    route.SourcePath ?? string.Empty,
+                LineNumber = command.LineNumber,
+                SourceOrder = i
+            });
+        }
+
+        result.TrackNoiseEvents.Sort(delegate(
+            BveTrackNoiseEvent a, BveTrackNoiseEvent b)
+        {
+            int byPosition = a.TrackPosition.CompareTo(b.TrackPosition);
+            return byPosition != 0 ? byPosition
+                : a.SourceOrder.CompareTo(b.SourceOrder);
+        });
+    }
+
     private static bool TryParseFinite(string text, out double value)
     {
         return double.TryParse(text, NumberStyles.Float,
@@ -773,6 +909,137 @@ public sealed class BveMapSoundEventScheduler
         while (nextIndex < events.Count &&
                events[nextIndex].TrackPosition <= position)
             nextIndex++;
+    }
+}
+
+/// <summary>
+/// Tracks RollingNoise.Change state and fires JointNoise.Play events
+/// as the train passes their distances. Rolling noise is state, not
+/// an event: the band in effect at the start position (the last
+/// Change at or behind it, e.g. Change(7) at 0 m for a 5875 m start)
+/// applies immediately, and a teleport re-derives it. Joint plays
+/// are events: ones at or behind the start never fire late, a
+/// forward jump of more than <see cref="MaximumAdvanceMeters"/> is a
+/// teleport and does not burst-fire, and a backward jump re-arms
+/// later joints (mirroring BveMapSoundEventScheduler).
+/// </summary>
+public sealed class BveTrackNoiseScheduler
+{
+    public const double MaximumAdvanceMeters = 2000.0;
+
+    private readonly List<BveTrackNoiseEvent> events =
+        new List<BveTrackNoiseEvent>();
+    private int nextIndex;
+    private double lastPosition;
+    private bool configured;
+
+    /// <summary>Band selected by the map, or -1 before any Change.</summary>
+    public int CurrentRollingIndex { get; private set; }
+
+    public int EventCount
+    {
+        get { return events.Count; }
+    }
+
+    /// <summary>
+    /// Next RollingNoise.Change still ahead, so the runtime can
+    /// decode that band before the switch instead of hitching on it.
+    /// </summary>
+    public BveTrackNoiseEvent NextRollingEvent
+    {
+        get
+        {
+            for (int i = nextIndex; i < events.Count; i++)
+                if (events[i].Kind == BveTrackNoiseKind.Rolling)
+                    return events[i];
+            return null;
+        }
+    }
+
+    /// <summary>Next JointNoise.Play still ahead, for diagnostics.</summary>
+    public BveTrackNoiseEvent NextJointEvent
+    {
+        get
+        {
+            for (int i = nextIndex; i < events.Count; i++)
+                if (events[i].Kind == BveTrackNoiseKind.Joint)
+                    return events[i];
+            return null;
+        }
+    }
+
+    public BveTrackNoiseScheduler()
+    {
+        CurrentRollingIndex = -1;
+    }
+
+    public void Configure(
+        IList<BveTrackNoiseEvent> trackNoiseEvents, double startPosition)
+    {
+        events.Clear();
+        if (trackNoiseEvents != null)
+            for (int i = 0; i < trackNoiseEvents.Count; i++)
+                if (trackNoiseEvents[i] != null)
+                    events.Add(trackNoiseEvents[i]);
+        events.Sort(delegate(BveTrackNoiseEvent a, BveTrackNoiseEvent b)
+        {
+            int byPosition = a.TrackPosition.CompareTo(b.TrackPosition);
+            return byPosition != 0 ? byPosition
+                : a.SourceOrder.CompareTo(b.SourceOrder);
+        });
+        lastPosition = startPosition;
+        configured = true;
+        SeekTo(startPosition);
+    }
+
+    /// <summary>
+    /// Returns JointNoise.Play events crossed since the previous
+    /// position. Read CurrentRollingIndex after the call for the band
+    /// now in effect.
+    /// </summary>
+    public List<BveTrackNoiseEvent> Advance(double position)
+    {
+        var due = new List<BveTrackNoiseEvent>();
+        if (!configured || double.IsNaN(position) ||
+            double.IsInfinity(position))
+            return due;
+
+        if (position < lastPosition - 1.0 ||
+            position - lastPosition > MaximumAdvanceMeters)
+        {
+            // Teleport/restart: re-derive the rolling band at the new
+            // position and resume joints from ahead of the train.
+            lastPosition = position;
+            SeekTo(position);
+            return due;
+        }
+        if (position <= lastPosition) return due;
+
+        while (nextIndex < events.Count &&
+               events[nextIndex].TrackPosition <= position)
+        {
+            BveTrackNoiseEvent noiseEvent = events[nextIndex];
+            if (noiseEvent.Kind == BveTrackNoiseKind.Rolling)
+                CurrentRollingIndex = noiseEvent.Index;
+            else
+                due.Add(noiseEvent);
+            nextIndex++;
+        }
+        lastPosition = position;
+        return due;
+    }
+
+    private void SeekTo(double position)
+    {
+        nextIndex = 0;
+        CurrentRollingIndex = -1;
+        while (nextIndex < events.Count &&
+               events[nextIndex].TrackPosition <= position)
+        {
+            if (events[nextIndex].Kind == BveTrackNoiseKind.Rolling)
+                CurrentRollingIndex = events[nextIndex].Index;
+            nextIndex++;
+        }
     }
 }
 
