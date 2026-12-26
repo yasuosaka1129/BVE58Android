@@ -742,6 +742,36 @@ internal static class Program
             declarationsBeforeDistance.Diagnostics.Count == 0,
             "valid BVE declarations before the first distance marker were rejected");
 
+        // Legacy With context: a bare .Load under With Structure /
+        // With Sound normalises to the BVE5 list-load spelling,
+        // while .Rail chains under With Track are left untouched.
+        BveRouteDocument withLoad = BveRouteTextParser.Parse(
+            "with-load.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "With Structure; .Load('Structures.csv');\n" +
+            "With Sound\n" +
+            ".Load('Sounds.csv')\n" +
+            "With Track\n" +
+            "0; .Rail(0).Curve(500)\n");
+        Assert(withLoad.Commands.Exists(delegate(BveRouteCommand c)
+            {
+                return c.CommandName == "Structure.Load";
+            }) &&
+            withLoad.Commands.Exists(delegate(BveRouteCommand c)
+            {
+                return c.CommandName == "Sound.Load";
+            }) &&
+            withLoad.Commands.Exists(delegate(BveRouteCommand c)
+            {
+                return c.CommandName == "Rail";
+            }) &&
+            !withLoad.Commands.Exists(delegate(BveRouteCommand c)
+            {
+                return c.CommandName == "Load" ||
+                    c.CommandName == "Track.Rail";
+            }),
+            "legacy With .Load was not normalised: " + string.Join(",", withLoad.Commands.ConvertAll(delegate(BveRouteCommand c){return c.CommandName;}).ToArray()));
+
         BveRouteDocument malformedChain = BveRouteTextParser.Parse(
             "malformed-chain.map",
             "BveTs Map 2.02:utf-8\n" +
@@ -5192,6 +5222,26 @@ internal static class Program
         Assert(parsed.IsValid, "mesh builder fixture did not parse: " +
             string.Join(" | ", parsed.Diagnostics));
 
+        // Vertex alpha written as 0 for every vertex (unused-alpha
+        // exporter output) must not make the model invisible; a
+        // partial zero keeps its fade meaning.
+        BveXModel allZeroAlpha = BveXModelParser.Parse(
+            fixture.Replace("0; 1;0;0;1;; 1; 0;1;0;1;;",
+                    "0; 1;0;0;0;; 1; 0;1;0;0;;")
+                .Replace("2; 0;0;1;1;; 3; 1;1;1;0.5;;",
+                    "2; 0;0;1;0;; 3; 1;1;1;0;;"));
+        Assert(allZeroAlpha.IsValid &&
+            allZeroAlpha.Meshes[0].VertexColors.Count == 4 &&
+            allZeroAlpha.Meshes[0].VertexColors.TrueForAll(
+                delegate(BveXColor c) { return c.Alpha == 1f; }),
+            "all-zero vertex alpha was not read back as opaque");
+        BveXModel partialZeroAlpha = BveXModelParser.Parse(
+            fixture.Replace("3; 1;1;1;0.5;;", "3; 1;1;1;0;;"));
+        Assert(partialZeroAlpha.IsValid &&
+            partialZeroAlpha.Meshes[0].VertexColors[3].Alpha == 0f &&
+            partialZeroAlpha.Meshes[0].VertexColors[0].Alpha == 1f,
+            "partial vertex alpha zero lost its fade meaning");
+
         BveXUnityMeshResult built = BveXUnityMeshBuilder.Build(
             parsed.Meshes[0], "Platform");
         Assert(built.IsValid && built.Mesh != null,
@@ -7116,8 +7166,9 @@ internal static class Program
 
         // Track noise: RollingNoise.Change selects the [Run] band,
         // JointNoise.Play fires [Joint] keys, floor(rand(6)+20)
-        // evaluates into 20-25, FlangeNoise is not collected yet and
-        // an unevaluable argument is diagnosed, not guessed.
+        // evaluates into 20-25, FlangeNoise.Change selects the
+        // [Flange] loop and an unevaluable argument is diagnosed,
+        // not guessed.
         BveRouteDocument noiseRoute = BveRouteTextParser.Parse(
             "L53/hankyu_new/Map1130_common.txt",
             "BveTs Map 2.02:utf-8\n" +
@@ -7130,9 +7181,10 @@ internal static class Program
             "600;\tJointNoise.Play(32);\n");
         BveMapSoundCatalog noiseCatalog =
             BveMapSoundLoader.Load(noiseRoute, tree);
-        Assert(noiseCatalog.TrackNoiseEvents.Count == 5 &&
+        Assert(noiseCatalog.TrackNoiseEvents.Count == 6 &&
             noiseCatalog.RollingNoiseChangeCount == 2 &&
             noiseCatalog.JointNoisePlayCount == 3 &&
+            noiseCatalog.FlangeNoiseChangeCount == 1 &&
             noiseCatalog.TrackNoiseEvents[0].Kind ==
                 BveTrackNoiseKind.Rolling &&
             noiseCatalog.TrackNoiseEvents[0].Index == 7 &&
@@ -7149,9 +7201,15 @@ internal static class Program
         // Scheduler: the band in effect at the start applies at once,
         // joints behind the start never fire, crossing fires once,
         // teleports re-derive the band without burst-firing joints.
+        // The flange index is state like the rolling band: -1 before
+        // its Change at 400 m, 1 after it, re-derived on teleport.
         var noiseScheduler = new BveTrackNoiseScheduler();
         noiseScheduler.Configure(noiseCatalog.TrackNoiseEvents, 150.0);
-        Assert(noiseScheduler.CurrentRollingIndex == 7 &&
+        Assert(noiseScheduler.CurrentFlangeIndex == -1 &&
+            noiseScheduler.NextFlangeEvent != null &&
+            noiseScheduler.NextFlangeEvent.Index == 1 &&
+            noiseScheduler.NextFlangeEvent.TrackPosition == 400.0 &&
+            noiseScheduler.CurrentRollingIndex == 7 &&
             noiseScheduler.NextRollingEvent != null &&
             noiseScheduler.NextRollingEvent.Index == 0 &&
             noiseScheduler.NextRollingEvent.TrackPosition == 300.0 &&
@@ -7163,15 +7221,37 @@ internal static class Program
         Assert(jointDue.Count == 1 && jointDue[0].Index >= 20 &&
             jointDue[0].Index <= 25 &&
             noiseScheduler.Advance(350.0).Count == 0 &&
-            noiseScheduler.CurrentRollingIndex == 0,
-            "joint play or rolling band change did not fire at its distance");
+            noiseScheduler.CurrentRollingIndex == 0 &&
+            noiseScheduler.CurrentFlangeIndex == -1 &&
+            noiseScheduler.Advance(450.0).Count == 0 &&
+            noiseScheduler.CurrentFlangeIndex == 1,
+            "joint play or rolling/flange change did not fire at its distance");
         Assert(noiseScheduler.Advance(20000.0).Count == 0 &&
             noiseScheduler.CurrentRollingIndex == 0 &&
+            noiseScheduler.CurrentFlangeIndex == 1 &&
             noiseScheduler.NextJointEvent == null &&
             noiseScheduler.Advance(50.0).Count == 0 &&
             noiseScheduler.CurrentRollingIndex == 7 &&
+            noiseScheduler.CurrentFlangeIndex == -1 &&
             noiseScheduler.Advance(100.0).Count == 1,
             "track noise teleport/backward jump handling is wrong");
+
+        // Flange gain: silent on straight track and at a stand,
+        // louder on tighter curves and at speed, capped at 75%;
+        // pitch is 1.0 at the 45 km/h reference speed.
+        Assert(BveFlangeNoiseGain.ComputeVolume(0.0, 12.5) == 0.0 &&
+            BveFlangeNoiseGain.ComputeVolume(1.0 / 300.0, 0.0) == 0.0 &&
+            BveFlangeNoiseGain.ComputeVolume(1.0 / 1200.0, 12.5) == 0.0 &&
+            BveFlangeNoiseGain.ComputeVolume(1.0 / 200.0, 12.5) ==
+                BveFlangeNoiseGain.MaximumVolume &&
+            BveFlangeNoiseGain.ComputeVolume(1.0 / 300.0, 12.5) >
+                BveFlangeNoiseGain.ComputeVolume(1.0 / 600.0, 12.5) &&
+            BveFlangeNoiseGain.ComputeVolume(-1.0 / 300.0, 12.5) ==
+                BveFlangeNoiseGain.ComputeVolume(1.0 / 300.0, 12.5) &&
+            BveFlangeNoiseGain.ComputeVolume(double.NaN, 12.5) == 0.0 &&
+            Math.Abs(BveFlangeNoiseGain.ComputePitch(12.5) - 1.0) < 1e-9 &&
+            BveFlangeNoiseGain.ComputePitch(0.0) == 0.5,
+            "flange noise gain/pitch model is wrong");
 
         // Vehicle runtime: bands decode lazily on selection, an
         // undefined band falls back to the lowest defined one, joint
@@ -7182,6 +7262,7 @@ internal static class Program
         audioTree.AddBytes("Vehicle/Run1.wav", bandWav);
         audioTree.AddBytes("Vehicle/Run7.wav", bandWav);
         audioTree.AddBytes("Vehicle/Joint21.wav", bandWav);
+        audioTree.AddBytes("Vehicle/Flange0.wav", bandWav);
         var audioObject = new UnityEngine.GameObject("Track Noise Audio");
         BVE.Unity.BveVehicleAudioRuntime audio =
             audioObject.AddComponent<BVE.Unity.BveVehicleAudioRuntime>();
@@ -7201,6 +7282,11 @@ internal static class Program
             {
                 Section = "Switch", Key = "21", Exists = true,
                 ResolvedPath = "Vehicle/Joint21.wav"
+            },
+            new BVE.Unity.Import.BveVehicleSoundEntry
+            {
+                Section = "Flange", Key = "0", Exists = true,
+                ResolvedPath = "Vehicle/Flange0.wav"
             }
         }, audioTree);
         audio.SetRollingBand(7);
@@ -7220,6 +7306,28 @@ internal static class Program
         audio.PlayJoint(99);
         Assert(audio.BuildDiagnosticSummary().Contains("未定義1件"),
             "undefined joint key was not counted in the HUD diagnostic");
+
+        // Flange: an index the vehicle does not define falls back to
+        // the lowest defined loop; on an R300 curve at speed the HUD
+        // line names the radius and a non-zero volume, and on
+        // straight track it reports silence by design.
+        audio.SetFlangeBand(1);
+        audio.SetCurveCurvature(1.0 / 300.0);
+        for (int i = 0; i < 40; i++)
+            audio.UpdateTrainState(12.5f, 0, 0);
+        summary = audio.BuildDiagnosticSummary();
+        Assert(summary.Contains("フランジ音: 帯域1は車両に未定義") &&
+            summary.Contains("帯域0で代替") &&
+            summary.Contains("R約300m") &&
+            !summary.Contains("音量0%"),
+            "flange HUD diagnostic is wrong: " + summary);
+        audio.SetCurveCurvature(0.0);
+        for (int i = 0; i < 80; i++)
+            audio.UpdateTrainState(12.5f, 0, 0);
+        summary = audio.BuildDiagnosticSummary();
+        Assert(summary.Contains("直線(無音)") &&
+            summary.Contains("音量0%"),
+            "flange did not fall silent on straight track: " + summary);
     }
 
     private static UnityEngine.GameObject CreateBackgroundTestTemplate(string name)
@@ -13479,6 +13587,20 @@ internal static class Program
         Assert(Math.Abs(controller.Root.transform.position.x - 40f) < 1e-6 &&
             Math.Abs(controller.Root.transform.rotation.w - 1f) < 1e-6,
             "background did not follow camera position only");
+
+        // Track-heading yaw: the panorama follows the direction of
+        // travel (Hankyu 普通1130 has turned ~72 degrees by the
+        // umedaback switch), never the camera look rotation. The
+        // stub Quaternion.Euler returns identity, so assert the
+        // heading state and its HUD summary instead of the rotation.
+        controller.SetTrackHeading(72.0 * Math.PI / 180.0);
+        Assert(Math.Abs(controller.TrackHeadingDegrees - 72.0) < 1e-9 &&
+            controller.BuildMaterialDiagnosticsSummary()
+                .Contains("方位72度"),
+            "background did not adopt the track heading yaw");
+        controller.SetTrackHeading(double.NaN);
+        Assert(Math.Abs(controller.TrackHeadingDegrees - 72.0) < 1e-9,
+            "invalid track heading moved the background");
         UnityEngine.Object.Destroy(controller.Root);
         UnityEngine.Object.Destroy(template);
         UnityEngine.Object.Destroy(cameraObject);

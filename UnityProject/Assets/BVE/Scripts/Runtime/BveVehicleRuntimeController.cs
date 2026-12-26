@@ -37,6 +37,10 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public BveRouteSignalRuntime RouteSignalRuntime { get; private set; }
     public BveSignalSceneController SignalSceneController { get; private set; }
     public BveBackgroundSceneController BackgroundSceneController { get; private set; }
+    // Signed curve curvature [1/m] at the train (0 = straight),
+    // derived from the sampled rail tangents each step; drives the
+    // [Flange] squeal volume.
+    public double CurrentCurveCurvature { get; private set; }
     public BveStationStopRuntime StationStopRuntime { get; private set; }
     public BveRouteTimetableStop NextStationStop
     {
@@ -676,7 +680,11 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     {
         BackgroundSceneController = backgroundController;
         if (BackgroundSceneController != null && CurrentPose != null)
+        {
             BackgroundSceneController.ApplyTrackPosition(CurrentPose.TrackPosition);
+            BackgroundSceneController.SetTrackHeading(
+                Math.Atan2(CurrentPose.Forward.X, CurrentPose.Forward.Z));
+        }
     }
 
     public void ConfigureStationStops(
@@ -874,7 +882,14 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         MotionState = nextState;
         CurrentPose = nextPose;
         if (BackgroundSceneController != null)
+        {
             BackgroundSceneController.ApplyTrackPosition(nextPose.TrackPosition);
+            // The background panorama is authored relative to the
+            // direction of travel, so its yaw follows the track
+            // heading (not the camera look direction).
+            BackgroundSceneController.SetTrackHeading(
+                Math.Atan2(nextPose.Forward.X, nextPose.Forward.Z));
+        }
         if (StationStopRuntime != null)
             StationStopRuntime.Update(
                 nextPose.TrackPosition, LastTravelDirection,
@@ -905,8 +920,11 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         VehicleObject.transform.rotation = Quaternion.LookRotation(
             ToUnity(nextPose.Forward), ToUnity(nextPose.Up));
         if (AudioRuntime != null)
+        {
+            AudioRuntime.SetCurveCurvature(CurrentCurveCurvature);
             AudioRuntime.UpdateTrainState(
                 (float)MotionState.SpeedMps, PowerNotch, BrakeNotch);
+        }
         return true;
     }
 
@@ -926,8 +944,24 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     private double EstimateLateralAcceleration(
         double trackPosition, double speedMps, int travelDirection)
     {
+        double curvature = EstimateCurveCurvature(trackPosition);
+        CurrentCurveCurvature = curvature;
+        if (speedMps <= 0.0) return 0.0;
+        double directionSign = travelDirection < 0 ? -1.0 : 1.0;
+        double lateral = speedMps * speedMps * curvature * directionSign;
+        if (double.IsNaN(lateral) || double.IsInfinity(lateral))
+            return 0.0;
+        return Math.Max(-12.0, Math.Min(12.0, lateral));
+    }
+
+    // Signed curvature [1/m] from the heading change between the
+    // rail samples bracketing the train. The sampled tangents
+    // already include curve transitions, so this rises smoothly
+    // through a transition instead of stepping at Curve.Begin.
+    private double EstimateCurveCurvature(double trackPosition)
+    {
         if (RailGeometry == null || RailGeometry.Samples == null ||
-            RailGeometry.Samples.Count < 3 || speedMps <= 0.0)
+            RailGeometry.Samples.Count < 3)
             return 0.0;
 
         int low = 0;
@@ -960,11 +994,9 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             a.Tangent.Y * b.Tangent.Y + a.Tangent.Z * b.Tangent.Z;
         double signedAngle = Math.Atan2(cross.Y, dot);
         double curvature = signedAngle / distance;
-        double directionSign = travelDirection < 0 ? -1.0 : 1.0;
-        double lateral = speedMps * speedMps * curvature * directionSign;
-        if (double.IsNaN(lateral) || double.IsInfinity(lateral))
+        if (double.IsNaN(curvature) || double.IsInfinity(curvature))
             return 0.0;
-        return Math.Max(-12.0, Math.Min(12.0, lateral));
+        return curvature;
     }
 
     private bool ApplyPose()

@@ -1971,11 +1971,11 @@ public sealed class BveWorldRuntime : MonoBehaviour
             return;
         }
         // Cache only what the runtime can play today (horn, motor,
-        // brake, every [Run] rolling band and [Joint]/[Switch]
-        // one-shots); a full pack is tens of MB of ATS and handle
-        // sounds that nothing plays yet. Run bands decode lazily on
-        // RollingNoise.Change selection, so listing them all here
-        // does not decode tens of MB at driving start.
+        // brake, every [Run] rolling band, [Joint]/[Switch]
+        // one-shots and [Flange] loops); a full pack is tens of MB
+        // of ATS and handle sounds that nothing plays yet. Run bands
+        // and flange loops decode lazily on selection, so listing
+        // them all here does not decode tens of MB at driving start.
         var entries = loadResult.VehicleSound.Entries;
         var playable = new List<BVE.Unity.Import.BveVehicleSoundEntry>();
         for (int i = 0; i < entries.Count; i++)
@@ -1998,7 +1998,10 @@ public sealed class BveWorldRuntime : MonoBehaviour
                     StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(entry.Section, "AirSpring",
                     StringComparison.OrdinalIgnoreCase);
-            if (horn || motor || run || joint || brake) playable.Add(entry);
+            bool flange = string.Equals(entry.Section, "Flange",
+                StringComparison.OrdinalIgnoreCase);
+            if (horn || motor || run || joint || brake || flange)
+                playable.Add(entry);
         }
         if (playable.Count == 0)
         {
@@ -2023,7 +2026,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 audioDiagnostics);
         loadResult.Diagnostics.AddRange(audioDiagnostics);
         controller.AudioRuntime.Configure(playable, scenarioTree);
-        int hornCount = 0, motorCount = 0, runCount = 0, jointCount = 0;
+        int hornCount = 0, motorCount = 0, runCount = 0, jointCount = 0,
+            flangeCount = 0;
         for (int i = 0; i < playable.Count; i++)
         {
             if (!playable[i].Exists) continue;
@@ -2037,11 +2041,14 @@ public sealed class BveWorldRuntime : MonoBehaviour
                     StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(playable[i].Section, "Switch",
                     StringComparison.OrdinalIgnoreCase)) jointCount++;
+            else if (string.Equals(playable[i].Section, "Flange",
+                    StringComparison.OrdinalIgnoreCase)) flangeCount++;
         }
         loadResult.Diagnostics.Add(
             "車両サウンド: 警笛" + hornCount + "件・モーター" + motorCount +
             "件・走行音" + runCount + "帯域・継目音" + jointCount +
-            "件を再生対象に設定しました。");
+            "件・フランジ音" + flangeCount +
+            "帯域を再生対象に設定しました。");
     }
 
     public bool TryStartDriving(
@@ -2189,8 +2196,9 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 loadResult.RouteSafetyEvents, loadResult.SignalAspects);
             controller.ConfigureStationStops(loadResult.StationStops);
             ConfigureVehicleAudio(controller, loadResult, scenarioTree);
-            // RollingNoise.Change / JointNoise.Play drive the vehicle
-            // [Run] bands and [Joint] one-shots by distance.
+            // RollingNoise.Change / JointNoise.Play /
+            // FlangeNoise.Change drive the vehicle [Run] bands,
+            // [Joint] one-shots and [Flange] loop by distance.
             if (controller.AudioRuntime != null &&
                 loadResult.MapSounds != null &&
                 loadResult.MapSounds.TrackNoiseEvents.Count > 0)
@@ -2209,6 +2217,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
                     loadResult.MapSounds.RollingNoiseChangeCount +
                     "件・JointNoise.Play " +
                     loadResult.MapSounds.JointNoisePlayCount +
+                    "件・FlangeNoise.Change " +
+                    loadResult.MapSounds.FlangeNoiseChangeCount +
                     "件を車両サウンドに接続しました。");
             }
             // Map sounds (announcements) are independent of the vehicle

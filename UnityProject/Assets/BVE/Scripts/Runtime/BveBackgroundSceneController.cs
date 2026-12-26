@@ -5,9 +5,14 @@ using UnityEngine;
 /// <summary>
 /// Selects the BVE background model that is active at the train's route
 /// position. Background meshes are cloned from hidden Structure List
-/// templates. The root follows the camera position only (never its
-/// rotation) so a sky-dome/background stays camera-centred while keeping
-/// its world orientation, and its cloned materials render in the
+/// templates. The root follows the camera position and the track
+/// heading yaw (never the camera look rotation): a BVE background is
+/// a panorama cylinder (Hankyu taka_finebm2.x: radius ~600 m, height
+/// -24..236 m) authored relative to the direction of travel, so on a
+/// route whose heading turns (Hankyu 普通1130 turns ~86 degrees
+/// end to end, ~72 degrees by the umedaback switch at 19975 m) a
+/// world-fixed yaw would swing the authored mountains/cityscape
+/// around to the side. Its cloned materials render in the
 /// Background queue without writing depth so they can never paint over
 /// or occlude near scenery.
 /// </summary>
@@ -21,6 +26,15 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
         new Dictionary<string, GameObject>(StringComparer.OrdinalIgnoreCase);
 
     private Transform followTarget;
+    // Track heading yaw [radians], atan2(forward.x, forward.z) in
+    // route-local coordinates; 0 until the vehicle controller feeds
+    // the first pose.
+    private double trackHeadingRadians;
+
+    public double TrackHeadingDegrees
+    {
+        get { return trackHeadingRadians * 180.0 / Math.PI; }
+    }
 
     public GameObject Root { get; private set; }
     public string ActiveStructureKey { get; private set; }
@@ -58,8 +72,9 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
             root.AddComponent<BveBackgroundSceneController>();
         controller.Root = root;
         // Do not parent the dome to the camera: that would also inherit
-        // camera rotation and swing the sky with every head movement.
-        // LateUpdate copies the camera position only.
+        // camera look rotation and swing the sky with every head
+        // movement. LateUpdate copies the camera position and applies
+        // the track-heading yaw only.
         controller.followTarget = parent;
         controller.SyncToFollowTarget();
 
@@ -228,20 +243,37 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
         SyncToFollowTarget();
     }
 
+    /// <summary>
+    /// Feeds the track heading [radians] at the train. The panorama
+    /// yaw follows it so the authored scenery stays in the same
+    /// direction relative to travel through curves; looking around
+    /// with the camera does not move it.
+    /// </summary>
+    public void SetTrackHeading(double headingRadians)
+    {
+        if (double.IsNaN(headingRadians) ||
+            double.IsInfinity(headingRadians))
+            return;
+        trackHeadingRadians = headingRadians;
+        SyncToFollowTarget();
+    }
+
     private void LateUpdate()
     {
         SyncToFollowTarget();
     }
 
     /// <summary>
-    /// Keeps the background centred on the camera without inheriting its
-    /// rotation. Public so hosts/tests can force a sync outside LateUpdate.
+    /// Keeps the background centred on the camera, yawed to the track
+    /// heading but never inheriting the camera look rotation. Public
+    /// so hosts/tests can force a sync outside LateUpdate.
     /// </summary>
     public void SyncToFollowTarget()
     {
         if (followTarget == null) return;
         transform.position = followTarget.position;
-        transform.rotation = Quaternion.identity;
+        transform.rotation = Quaternion.Euler(
+            0f, (float)TrackHeadingDegrees, 0f);
     }
 
     /// <summary>
@@ -302,6 +334,7 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
                 return "背景材質: " + ActiveStructureKey +
                     " tex=" + textureName +
                     " queue=" + material.renderQueue +
+                    " 方位" + TrackHeadingDegrees.ToString("0") + "度" +
                     " shader=" + (material.shader == null
                         ? "(なし)" : material.shader.name);
             }

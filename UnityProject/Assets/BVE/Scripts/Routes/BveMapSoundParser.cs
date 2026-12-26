@@ -55,11 +55,16 @@ public enum BveTrackNoiseKind
     Rolling,
     // JointNoise.Play(index): plays one [Joint] (older packs: [Switch])
     // one-shot when the train passes the command distance.
-    Joint
+    Joint,
+    // FlangeNoise.Change(index): selects the [Flange] squeal loop;
+    // its volume/pitch follow curve curvature and speed at runtime
+    // (silent on straight track), like Rolling it is state.
+    Flange
 }
 
 /// <summary>
-/// One RollingNoise.Change / JointNoise.Play command at an absolute
+/// One RollingNoise.Change / JointNoise.Play / FlangeNoise.Change
+/// command at an absolute
 /// route distance. Index is the evaluated integer argument: Hankyu
 /// 普通1130 uses literals (Change(7), Play(0)) and
 /// Play(floor(rand(6)+20)) for random joint sounds, which the loader
@@ -120,6 +125,57 @@ public static class BveSound3DGain
     }
 }
 
+/// <summary>
+/// Flange squeal gain/pitch model. BVE plays the [Flange] loop at a
+/// pitch proportional to speed (the recording corresponds to
+/// 45 km/h) and a volume that grows as the curve tightens and is
+/// silent on straight track; openBVE documents a 75% volume cap.
+/// The exact BVE curve is not published, so this is a documented
+/// approximation: full curvature factor at R200 or tighter, fading
+/// to silence at R1200 (Hankyu 普通1130 radii run R160-R5000, with
+/// about 3.1 km of R&lt;500 in its 18.5 km), and a speed factor that
+/// reaches full at 45 km/h. Judging the balance needs a real device.
+/// </summary>
+public static class BveFlangeNoiseGain
+{
+    public const double MaximumVolume = 0.75;
+    // Curvature [1/m] at/below which the squeal is silent (R1200).
+    public const double SilentCurvature = 1.0 / 1200.0;
+    // Curvature [1/m] at/above which the curvature factor is full.
+    public const double FullCurvature = 1.0 / 200.0;
+    // Speed [km/h] the [Flange] recording corresponds to.
+    public const double ReferenceSpeedKmh = 45.0;
+
+    public static double ComputeVolume(
+        double curvaturePerMeter, double speedMps)
+    {
+        if (double.IsNaN(curvaturePerMeter) ||
+            double.IsInfinity(curvaturePerMeter) ||
+            double.IsNaN(speedMps) || double.IsInfinity(speedMps))
+            return 0.0;
+        double curvature = Math.Abs(curvaturePerMeter);
+        if (curvature <= SilentCurvature || speedMps <= 0.0)
+            return 0.0;
+        double curvatureFactor = Math.Min(1.0,
+            (curvature - SilentCurvature) /
+            (FullCurvature - SilentCurvature));
+        double speedKmh = Math.Abs(speedMps) * 3.6;
+        // Audible from a crawl on tight curves, full by the
+        // reference speed; below ~3 km/h it fades out entirely.
+        double speedFactor = Math.Max(0.0, Math.Min(1.0,
+            (speedKmh - 3.0) / (ReferenceSpeedKmh - 3.0)));
+        return MaximumVolume * curvatureFactor * speedFactor;
+    }
+
+    public static double ComputePitch(double speedMps)
+    {
+        if (double.IsNaN(speedMps) || double.IsInfinity(speedMps))
+            return 1.0;
+        double pitch = Math.Abs(speedMps) * 3.6 / ReferenceSpeedKmh;
+        return Math.Max(0.5, Math.Min(2.0, pitch));
+    }
+}
+
 [Serializable]
 public sealed class BveMapSoundCatalog
 {
@@ -140,9 +196,10 @@ public sealed class BveMapSoundCatalog
             StringComparer.OrdinalIgnoreCase);
     public readonly List<BveSound3DPlacement> Sound3DPlacements =
         new List<BveSound3DPlacement>();
-    // RollingNoise.Change / JointNoise.Play commands, sorted by
-    // distance. These select vehicle [Run] bands and fire vehicle
-    // [Joint] one-shots, so the vehicle audio runtime consumes them.
+    // RollingNoise.Change / JointNoise.Play / FlangeNoise.Change
+    // commands, sorted by distance. These select vehicle [Run]
+    // bands, fire vehicle [Joint] one-shots and select the vehicle
+    // [Flange] loop, so the vehicle audio runtime consumes them.
     public readonly List<BveTrackNoiseEvent> TrackNoiseEvents =
         new List<BveTrackNoiseEvent>();
     public readonly List<string> Diagnostics = new List<string>();
@@ -155,6 +212,11 @@ public sealed class BveMapSoundCatalog
     public int JointNoisePlayCount
     {
         get { return CountTrackNoise(BveTrackNoiseKind.Joint); }
+    }
+
+    public int FlangeNoiseChangeCount
+    {
+        get { return CountTrackNoise(BveTrackNoiseKind.Flange); }
     }
 
     private int CountTrackNoise(BveTrackNoiseKind kind)
@@ -612,14 +674,17 @@ public static class BveMapSoundLoader
 
     // RollingNoise.Change(index) selects the vehicle [Run] band from
     // that distance on; JointNoise.Play(index) plays the vehicle
-    // [Joint] one-shot at that distance. Hankyu 普通1130 declares 75
-    // Change commands (bands 0/2/3/5/7) and 108 Play commands (keys
-    // 0/10/11/30/32/33 plus floor(rand(6)+20) for 20-25) in its common
-    // map, and every vehicle in the scenario defines those bands/keys
-    // except band 0, which only the 6000系 defines (the others comment
-    // it out). FlangeNoise.Change is deliberately not collected yet:
-    // flange volume depends on curve state, which this runtime does
-    // not model, so collecting it would only fake playback.
+    // [Joint] one-shot at that distance; FlangeNoise.Change(index)
+    // selects the vehicle [Flange] squeal loop from that distance
+    // on (volume/pitch follow curvature and speed, see
+    // BveFlangeNoiseGain). Hankyu 普通1130 declares 75 Rolling
+    // Change commands (bands 0/2/3/5/7), 108 Joint Play commands
+    // (keys 0/10/11/30/32/33 plus floor(rand(6)+20) for 20-25) and
+    // 69 Flange Change commands (67x index 0, 2x index 1 at
+    // 16675 m / 23880 m) in its common map. Every Hankyu vehicle
+    // sound file defines [Flange] 0 (29 files) and 12 also define
+    // [Flange] 1, so an undefined flange index falls back to the
+    // lowest defined one, like rolling bands.
     private static void ParseTrackNoiseEvents(
         BveRouteDocument route, BveMapSoundCatalog result)
     {
@@ -642,6 +707,12 @@ public static class BveMapSoundLoader
             {
                 kind = BveTrackNoiseKind.Joint;
                 label = "JointNoise.Play";
+            }
+            else if (string.Equals(command.CommandName, "FlangeNoise.Change",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                kind = BveTrackNoiseKind.Flange;
+                label = "FlangeNoise.Change";
             }
             else continue;
 
@@ -913,15 +984,16 @@ public sealed class BveMapSoundEventScheduler
 }
 
 /// <summary>
-/// Tracks RollingNoise.Change state and fires JointNoise.Play events
-/// as the train passes their distances. Rolling noise is state, not
-/// an event: the band in effect at the start position (the last
-/// Change at or behind it, e.g. Change(7) at 0 m for a 5875 m start)
-/// applies immediately, and a teleport re-derives it. Joint plays
-/// are events: ones at or behind the start never fire late, a
-/// forward jump of more than <see cref="MaximumAdvanceMeters"/> is a
-/// teleport and does not burst-fire, and a backward jump re-arms
-/// later joints (mirroring BveMapSoundEventScheduler).
+/// Tracks RollingNoise.Change / FlangeNoise.Change state and fires
+/// JointNoise.Play events as the train passes their distances.
+/// Rolling and flange noise are state, not events: the index in
+/// effect at the start position (the last Change at or behind it,
+/// e.g. Change(7) at 0 m for a 5875 m start) applies immediately,
+/// and a teleport re-derives it. Joint plays are events: ones at
+/// or behind the start never fire late, a forward jump of more
+/// than <see cref="MaximumAdvanceMeters"/> is a teleport and does
+/// not burst-fire, and a backward jump re-arms later joints
+/// (mirroring BveMapSoundEventScheduler).
 /// </summary>
 public sealed class BveTrackNoiseScheduler
 {
@@ -935,6 +1007,9 @@ public sealed class BveTrackNoiseScheduler
 
     /// <summary>Band selected by the map, or -1 before any Change.</summary>
     public int CurrentRollingIndex { get; private set; }
+
+    /// <summary>Flange index selected by the map, or -1 before any Change.</summary>
+    public int CurrentFlangeIndex { get; private set; }
 
     public int EventCount
     {
@@ -956,6 +1031,21 @@ public sealed class BveTrackNoiseScheduler
         }
     }
 
+    /// <summary>
+    /// Next FlangeNoise.Change still ahead, so the runtime can
+    /// decode that loop before the switch instead of hitching on it.
+    /// </summary>
+    public BveTrackNoiseEvent NextFlangeEvent
+    {
+        get
+        {
+            for (int i = nextIndex; i < events.Count; i++)
+                if (events[i].Kind == BveTrackNoiseKind.Flange)
+                    return events[i];
+            return null;
+        }
+    }
+
     /// <summary>Next JointNoise.Play still ahead, for diagnostics.</summary>
     public BveTrackNoiseEvent NextJointEvent
     {
@@ -971,6 +1061,7 @@ public sealed class BveTrackNoiseScheduler
     public BveTrackNoiseScheduler()
     {
         CurrentRollingIndex = -1;
+        CurrentFlangeIndex = -1;
     }
 
     public void Configure(
@@ -994,8 +1085,8 @@ public sealed class BveTrackNoiseScheduler
 
     /// <summary>
     /// Returns JointNoise.Play events crossed since the previous
-    /// position. Read CurrentRollingIndex after the call for the band
-    /// now in effect.
+    /// position. Read CurrentRollingIndex / CurrentFlangeIndex
+    /// after the call for the indices now in effect.
     /// </summary>
     public List<BveTrackNoiseEvent> Advance(double position)
     {
@@ -1021,6 +1112,8 @@ public sealed class BveTrackNoiseScheduler
             BveTrackNoiseEvent noiseEvent = events[nextIndex];
             if (noiseEvent.Kind == BveTrackNoiseKind.Rolling)
                 CurrentRollingIndex = noiseEvent.Index;
+            else if (noiseEvent.Kind == BveTrackNoiseKind.Flange)
+                CurrentFlangeIndex = noiseEvent.Index;
             else
                 due.Add(noiseEvent);
             nextIndex++;
@@ -1033,11 +1126,14 @@ public sealed class BveTrackNoiseScheduler
     {
         nextIndex = 0;
         CurrentRollingIndex = -1;
+        CurrentFlangeIndex = -1;
         while (nextIndex < events.Count &&
                events[nextIndex].TrackPosition <= position)
         {
             if (events[nextIndex].Kind == BveTrackNoiseKind.Rolling)
                 CurrentRollingIndex = events[nextIndex].Index;
+            else if (events[nextIndex].Kind == BveTrackNoiseKind.Flange)
+                CurrentFlangeIndex = events[nextIndex].Index;
             nextIndex++;
         }
     }

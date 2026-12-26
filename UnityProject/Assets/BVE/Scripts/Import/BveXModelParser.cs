@@ -2485,6 +2485,25 @@ public static class BveXModelParser
             diagnostic = At(t, p, "MeshVertexColors が閉じていません。");
             return false;
         }
+        // Some exporters write an unused vertex alpha as 0 for every
+        // vertex; taken literally the transparent shader would make
+        // the whole model invisible. Only the all-zero case is read
+        // back as opaque: a partial zero (intentional fade) and a
+        // material diffuse alpha of 0 (intentional invisibility)
+        // keep their meaning. No model in the Hankyu/Osaka-monorail
+        // packs has alpha-0 vertices (0 of 11,193 .x files), so this
+        // is purely defensive for other packs.
+        bool anyAssigned = false;
+        bool allAssignedAlphaZero = true;
+        for (int i = 0; i < colors.Length; i++)
+        {
+            if (!assigned[i]) continue;
+            anyAssigned = true;
+            if (colors[i].Alpha != 0f) allAssignedAlphaZero = false;
+        }
+        if (anyAssigned && allAssignedAlphaZero)
+            for (int i = 0; i < colors.Length; i++)
+                if (assigned[i]) colors[i].Alpha = 1f;
         mesh.VertexColors.AddRange(colors);
         return true;
     }

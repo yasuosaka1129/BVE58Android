@@ -10,16 +10,22 @@ namespace BVE.Unity
 {
     /// <summary>
     /// BVE vehicle audio playback for [Horn], [Motor], [Run] rolling
-    /// bands and [Joint]/[Switch] one-shots. The map drives the last
-    /// two: RollingNoise.Change(index) selects the [Run] band loop and
+    /// bands, [Joint]/[Switch] one-shots and the [Flange] curve
+    /// squeal loop. The map drives the last three:
+    /// RollingNoise.Change(index) selects the [Run] band loop,
     /// JointNoise.Play(index) fires the [Joint] clip at its distance
-    /// (Hankyu 普通1130: 75 Change / 108 Play commands; every vehicle
-    /// defines bands 1/2/3/5/7 and joint keys 0/10/11/20-25/30-33,
-    /// only the 6000系 also defines band 0). Run bands are decoded
-    /// lazily when first selected (one band is several MB of WAV;
-    /// the full set is tens of MB), joint clips are small and load
-    /// with the initial queue. Full BVE sound timing, pitch curves,
-    /// flange noise and sound-position commands are not implemented.
+    /// and FlangeNoise.Change(index) selects the [Flange] loop,
+    /// whose volume/pitch follow curve curvature and speed
+    /// (BveFlangeNoiseGain; silent on straight track). Hankyu
+    /// 普通1130: 75 Rolling Change / 108 Joint Play / 69 Flange
+    /// Change commands; every vehicle defines bands 1/2/3/5/7 and
+    /// joint keys 0/10/11/20-25/30-33 (only the 6000系 also defines
+    /// band 0) and [Flange] 0, 12 of 29 sound files also [Flange] 1.
+    /// Run bands and flange loops are decoded lazily when first
+    /// selected (one band is several MB of WAV; the full set is
+    /// tens of MB), joint clips are small and load with the initial
+    /// queue. Full BVE sound timing, exact pitch curves and
+    /// sound-position commands are not implemented.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class BveVehicleAudioRuntime : MonoBehaviour
@@ -35,6 +41,7 @@ namespace BVE.Unity
         private AudioSource runSource;
         private AudioSource brakeSource;
         private AudioSource jointSource;
+        private AudioSource flangeSource;
         private readonly Dictionary<string, AudioClip> brakeClips =
             new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
         private IBveScenarioTree scenarioTree;
@@ -63,6 +70,15 @@ namespace BVE.Unity
                 StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, AudioClip> jointClips =
             new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
+        // [Flange] loops by numeric key, registered like [Run] bands
+        // and decoded lazily on first selection.
+        private readonly Dictionary<string, BveVehicleSoundEntry> flangeEntries =
+            new Dictionary<string, BveVehicleSoundEntry>(
+                StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, AudioClip> flangeClips =
+            new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> flangeLoadingKeys =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // Identical files referenced by several keys (Hankyu Run0=Run4,
         // Run2=Run6) decode once and share the clip.
         private readonly Dictionary<string, AudioClip> clipsByPath =
@@ -81,6 +97,12 @@ namespace BVE.Unity
         private int jointPlayedCount;
         private int jointMissedCount;
         private string lastJointKey = string.Empty;
+        private string lowestFlangeKey;
+        private int currentFlangeIndex = -1;
+        // Signed curve curvature [1/m] at the train, fed by the
+        // vehicle controller from the sampled rail tangents.
+        private double currentCurvature;
+        private float flangeVolume;
 
         public bool HasHornAudio
         {
@@ -109,6 +131,7 @@ namespace BVE.Unity
             brakeSource.volume = 0.85f;
             jointSource = CreateSource("Joint Audio", false);
             jointSource.volume = 0.8f;
+            flangeSource = CreateSource("Flange Audio", true);
         }
 
         private AudioSource CreateSource(string sourceName, bool loop)
@@ -150,9 +173,14 @@ namespace BVE.Unity
             jointPlayedCount = 0;
             jointMissedCount = 0;
             lastJointKey = string.Empty;
+            currentFlangeIndex = -1;
+            currentCurvature = 0.0;
+            flangeVolume = 0f;
             runEntries.Clear();
             jointEntries.Clear();
+            flangeEntries.Clear();
             lowestRunKey = SelectRunKey(entries);
+            lowestFlangeKey = SelectSectionKey(entries, "Flange");
 
             if (entries == null) return;
             // Register [Run] bands and [Joint]/[Switch] entries now;
@@ -175,17 +203,24 @@ namespace BVE.Unity
                 else if (IsSection(entry, "Switch") &&
                     !jointEntries.ContainsKey(entry.Key))
                     jointEntries[entry.Key] = entry;
+                else if (IsSection(entry, "Flange"))
+                {
+                    if (!flangeEntries.ContainsKey(entry.Key))
+                        flangeEntries[entry.Key] = entry;
+                }
             }
             // Load in priority order (horn, brake, joint, motor) one
             // clip per frame so decoding never stalls driving start.
-            // [Run] bands are excluded: they load on selection.
+            // [Run] bands and [Flange] loops are excluded: they load
+            // on selection.
             var jobs = new List<KeyValuePair<int, BveVehicleSoundEntry>>();
             for (int i = 0; i < entries.Count; i++)
             {
                 BveVehicleSoundEntry entry = entries[i];
                 if (entry == null || !entry.Exists || String.IsNullOrEmpty(entry.ResolvedPath))
                     continue;
-                if (IsSection(entry, "Run")) continue;
+                if (IsSection(entry, "Run") ||
+                    IsSection(entry, "Flange")) continue;
                 if ((IsSection(entry, "Joint") ||
                         IsSection(entry, "Switch")) &&
                     jointEntries[entry.Key] != entry)
@@ -302,10 +337,38 @@ namespace BVE.Unity
             return best;
         }
 
+        // Lowest numeric key defined in a section (the fallback when
+        // the map selects an index this vehicle does not define).
+        internal static string SelectSectionKey(
+            IList<BveVehicleSoundEntry> entries, string section)
+        {
+            string best = null;
+            int bestValue = Int32.MaxValue;
+            if (entries != null)
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    BveVehicleSoundEntry entry = entries[i];
+                    if (entry == null || !entry.Exists ||
+                        !String.Equals(entry.Section, section,
+                            StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    int value;
+                    if (!Int32.TryParse(entry.Key, out value))
+                        value = Int32.MaxValue - 1;
+                    if (value < bestValue)
+                    {
+                        bestValue = value;
+                        best = entry.Key;
+                    }
+                }
+            return best;
+        }
+
         /// <summary>
-        /// Connects the map's RollingNoise.Change / JointNoise.Play
-        /// commands. The band in effect at the start position applies
-        /// immediately; Update() then follows the train position.
+        /// Connects the map's RollingNoise.Change / JointNoise.Play /
+        /// FlangeNoise.Change commands. The indices in effect at the
+        /// start position apply immediately; Update() then follows
+        /// the train position.
         /// </summary>
         public void ConfigureTrackNoise(
             IList<BveTrackNoiseEvent> trackNoiseEvents,
@@ -320,6 +383,8 @@ namespace BVE.Unity
                 trackNoiseScheduler.EventCount > 0;
             if (trackNoiseScheduler.CurrentRollingIndex >= 0)
                 SetRollingBand(trackNoiseScheduler.CurrentRollingIndex);
+            if (trackNoiseScheduler.CurrentFlangeIndex >= 0)
+                SetFlangeBand(trackNoiseScheduler.CurrentFlangeIndex);
         }
 
         private void Update()
@@ -348,11 +413,24 @@ namespace BVE.Unity
                 EnsureRunBandLoaded(runEntries.ContainsKey(nextKey)
                     ? nextKey : lowestRunKey);
             }
+            BveTrackNoiseEvent nextFlange =
+                trackNoiseScheduler.NextFlangeEvent;
+            if (nextFlange != null &&
+                nextFlange.TrackPosition - position <= 800.0)
+            {
+                string nextKey = nextFlange.Index.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture);
+                EnsureFlangeLoaded(flangeEntries.ContainsKey(nextKey)
+                    ? nextKey : lowestFlangeKey);
+            }
             List<BveTrackNoiseEvent> due =
                 trackNoiseScheduler.Advance(position);
             if (trackNoiseScheduler.CurrentRollingIndex >= 0 &&
                 trackNoiseScheduler.CurrentRollingIndex != currentRunIndex)
                 SetRollingBand(trackNoiseScheduler.CurrentRollingIndex);
+            if (trackNoiseScheduler.CurrentFlangeIndex >= 0 &&
+                trackNoiseScheduler.CurrentFlangeIndex != currentFlangeIndex)
+                SetFlangeBand(trackNoiseScheduler.CurrentFlangeIndex);
             for (int i = 0; i < due.Count; i++)
                 PlayJoint(due[i].Index);
         }
@@ -373,6 +451,40 @@ namespace BVE.Unity
                 EnsureRunBandLoaded(key);
             else if (lowestRunKey != null)
                 EnsureRunBandLoaded(lowestRunKey);
+        }
+
+        /// <summary>
+        /// Selects the [Flange] loop the map asked for. An index the
+        /// vehicle does not define (Hankyu index 1 outside the 12
+        /// sound files that define it) falls back to the lowest
+        /// defined loop instead of silence; the HUD diagnostic shows
+        /// when that substitution is active.
+        /// </summary>
+        public void SetFlangeBand(int index)
+        {
+            if (index < 0) return;
+            currentFlangeIndex = index;
+            string key = index.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+            if (flangeEntries.ContainsKey(key))
+                EnsureFlangeLoaded(key);
+            else if (lowestFlangeKey != null)
+                EnsureFlangeLoaded(lowestFlangeKey);
+        }
+
+        /// <summary>
+        /// Feeds the signed curve curvature [1/m] at the train
+        /// (0 = straight). The vehicle controller derives it from
+        /// the sampled rail tangents; flange volume follows it in
+        /// UpdateTrainState.
+        /// </summary>
+        public void SetCurveCurvature(double curvaturePerMeter)
+        {
+            if (double.IsNaN(curvaturePerMeter) ||
+                double.IsInfinity(curvaturePerMeter))
+                currentCurvature = 0.0;
+            else
+                currentCurvature = curvaturePerMeter;
         }
 
         /// <summary>Plays one [Joint]/[Switch] clip now.</summary>
@@ -414,6 +526,48 @@ namespace BVE.Unity
             if (!runEntries.TryGetValue(key, out entry)) return;
             runLoadingKeys.Add(key);
             RequestClip(entry, "Run", key);
+        }
+
+        private void EnsureFlangeLoaded(string key)
+        {
+            if (key == null || flangeClips.ContainsKey(key) ||
+                flangeLoadingKeys.Contains(key))
+                return;
+            BveVehicleSoundEntry entry;
+            if (!flangeEntries.TryGetValue(key, out entry)) return;
+            flangeLoadingKeys.Add(key);
+            RequestClip(entry, "Flange", key);
+        }
+
+        // The clip for the flange index the map selected, or the
+        // lowest loaded loop while the selected one is still
+        // decoding or undefined for this vehicle.
+        private AudioClip ResolveFlangeClip()
+        {
+            AudioClip clip;
+            if (currentFlangeIndex >= 0 &&
+                flangeClips.TryGetValue(
+                    currentFlangeIndex.ToString(
+                        System.Globalization.CultureInfo
+                            .InvariantCulture),
+                    out clip) &&
+                clip != null)
+                return clip;
+            if (lowestFlangeKey != null &&
+                flangeClips.TryGetValue(lowestFlangeKey, out clip))
+                return clip;
+            foreach (AudioClip candidate in flangeClips.Values)
+                if (candidate != null) return candidate;
+            return null;
+        }
+
+        private string PlayingFlangeKey()
+        {
+            AudioClip clip = ResolveFlangeClip();
+            if (clip == null) return null;
+            foreach (KeyValuePair<string, AudioClip> pair in flangeClips)
+                if (pair.Value == clip) return pair.Key;
+            return null;
         }
 
         private void EnsureJointClipLoaded(string key)
@@ -461,6 +615,8 @@ namespace BVE.Unity
             if (!paused) return;
             StopLoop(motorSource);
             StopLoop(runSource);
+            StopLoop(flangeSource);
+            flangeVolume = 0f;
             if (hornSource != null) hornSource.Stop();
             if (brakeSource != null) brakeSource.Stop();
             if (jointSource != null) jointSource.Stop();
@@ -520,6 +676,29 @@ namespace BVE.Unity
 
             runSource.volume = Mathf.Clamp01(0.25f + speedMps / 18f) * 0.7f;
             runSource.pitch = Mathf.Clamp(0.75f + speedMps * 0.018f, 0.75f, 1.5f);
+
+            // Flange squeal: without map FlangeNoise commands (or
+            // before the first Change) fall back to the lowest
+            // defined loop, like rolling bands. Volume is smoothed
+            // per call so sample-to-sample curvature steps do not
+            // click; the loop keeps running at zero volume on
+            // straight track instead of restarting at every curve.
+            if (currentFlangeIndex < 0 && lowestFlangeKey != null)
+                EnsureFlangeLoaded(lowestFlangeKey);
+            float flangeTarget = (float)BveFlangeNoiseGain.ComputeVolume(
+                currentCurvature, speedMps);
+            flangeVolume = Mathf.Lerp(flangeVolume, flangeTarget, 0.12f);
+            if (flangeTarget <= 0f && flangeVolume < 0.005f)
+                flangeVolume = 0f;
+            AudioClip selectedFlange = ResolveFlangeClip();
+            if (speedMps > 0.3f && selectedFlange != null &&
+                flangeVolume > 0f)
+                SetLoopClip(flangeSource, selectedFlange);
+            else if (speedMps <= 0.3f)
+                StopLoop(flangeSource);
+            flangeSource.volume = flangeVolume;
+            flangeSource.pitch =
+                (float)BveFlangeNoiseGain.ComputePitch(speedMps);
         }
 
         private void PlayBrakeSound(bool releasing, bool fullyReleased)
@@ -616,11 +795,14 @@ namespace BVE.Unity
             if (runSource != null && runSource.isPlaying) playing += "走行音 ";
             if (brakeSource != null && brakeSource.isPlaying) playing += "ブレーキ ";
             if (hornSource != null && hornSource.isPlaying) playing += "警笛 ";
+            if (flangeSource != null && flangeSource.isPlaying &&
+                flangeVolume > 0.01f) playing += "フランジ ";
             return "音声: 読込 " + loadedClipCount + "/" + requestedClipCount +
                 "件, 失敗 " + failedClipCount + "件" +
                 (playing.Length > 0 ? ", 再生中 " + playing.Trim() : ", 再生なし") +
                 (lastLoadError.Length > 0 ? ", 直近失敗: " + lastLoadError : string.Empty) +
-                "\n" + BuildTrackNoiseDiagnostic();
+                "\n" + BuildTrackNoiseDiagnostic() +
+                "\n" + BuildFlangeDiagnostic();
         }
 
         // One screenshot must tell apart: which band the map selected,
@@ -667,6 +849,49 @@ namespace BVE.Unity
                 (lastJointKey.Length > 0
                     ? " 直近" + lastJointKey : string.Empty) +
                 nextJoint;
+        }
+
+        // One screenshot must tell apart: which flange index the map
+        // selected, whether this vehicle defines it, the curve
+        // radius the runtime thinks it is on, and the resulting
+        // volume (straight track is silent by design).
+        private string BuildFlangeDiagnostic()
+        {
+            if (flangeEntries.Count == 0)
+                return "フランジ音: 車両に[Flange]定義なし";
+            string bandText;
+            if (currentFlangeIndex < 0)
+                bandText = "帯域 未指定(最低帯域" +
+                    (lowestFlangeKey ?? "なし") + ")";
+            else
+            {
+                string key = currentFlangeIndex.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture);
+                string playingKey = PlayingFlangeKey();
+                bandText = "帯域" + key;
+                if (!flangeEntries.ContainsKey(key))
+                    bandText += "は車両に未定義→帯域" +
+                        (playingKey ?? "なし") + "で代替";
+                else if (flangeLoadingKeys.Contains(key))
+                    bandText += " 読込中";
+                else if (playingKey == key)
+                    bandText += " 読込済み";
+                else
+                    bandText += " 未読込";
+            }
+            double curvature = Math.Abs(currentCurvature);
+            string curveText = curvature <=
+                    BveFlangeNoiseGain.SilentCurvature
+                ? "直線(無音)"
+                : "R約" + Math.Round(1.0 / curvature).ToString(
+                    System.Globalization.CultureInfo.InvariantCulture) +
+                    "m";
+            return "フランジ音: " + bandText +
+                " (読込 " + flangeClips.Count + "/" +
+                flangeEntries.Count + "帯域), " + curveText +
+                ", 音量" + Math.Round(flangeVolume * 100f).ToString(
+                    System.Globalization.CultureInfo.InvariantCulture) +
+                "%";
         }
 
         private void RequestClip(BveVehicleSoundEntry entry, string target, string key)
@@ -721,6 +946,8 @@ namespace BVE.Unity
             lastLoadError = message;
             if (target == "Run" && key != null)
                 runLoadingKeys.Remove(key);
+            if (target == "Flange" && key != null)
+                flangeLoadingKeys.Remove(key);
         }
 
         private void AssignClip(AudioClip clip, string target, string key,
@@ -753,6 +980,11 @@ namespace BVE.Unity
             }
             else if (target == "Joint" && key != null)
                 jointClips[key] = clip;
+            else if (target == "Flange" && key != null)
+            {
+                flangeClips[key] = clip;
+                flangeLoadingKeys.Remove(key);
+            }
             else if (target == "Motor")
                 motorSamples.Add(new SoundSample { Key = key ?? String.Empty, Clip = clip });
             else if (target == "Brake" && key != null)
@@ -834,6 +1066,11 @@ namespace BVE.Unity
                 jointSource.Stop();
                 jointSource.clip = null;
             }
+            if (flangeSource != null)
+            {
+                flangeSource.Stop();
+                flangeSource.clip = null;
+            }
         }
 
         private void ReleaseLoadedClips()
@@ -854,6 +1091,8 @@ namespace BVE.Unity
             runClips.Clear();
             runLoadingKeys.Clear();
             jointClips.Clear();
+            flangeClips.Clear();
+            flangeLoadingKeys.Clear();
         }
 
         private void OnDestroy()

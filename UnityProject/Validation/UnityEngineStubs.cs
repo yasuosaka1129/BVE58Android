@@ -943,6 +943,12 @@ namespace UnityEngine
         {
             return Math.Max(min, Math.Min(max, value));
         }
+        // UnityEngine.Mathf.Lerp(float, float, float): linear
+        // interpolation with t clamped to [0, 1] (official API).
+        public static float Lerp(float a, float b, float t)
+        {
+            return a + (b - a) * Clamp01(t);
+        }
     }
 
     public static class Debug

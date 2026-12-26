@@ -72,6 +72,14 @@ public static class BveRouteTextParser
         string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         bool headerFound = false;
         double currentPosition = 0.0;
+        // Legacy "With <context>" declaration (BVE2/4-era syntax,
+        // absent from the official BVE5.8 map format and from the
+        // Hankyu/Osaka-monorail packs: 0 occurrences). Tracked only
+        // so a following bare ".Load(...)" can be normalised to
+        // "<context>.Load(...)" for the list-loading contexts;
+        // chained segments such as ".Rail(0).Curve(0)" under
+        // "With Track" must not be rewritten.
+        string withContext = null;
         IDictionary<string, string> routeVariables = sharedVariables ??
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -115,6 +123,23 @@ public static class BveRouteTextParser
                 }
                 statement = BveRouteVariableProcessor.ExpandNumericVariables(
                     statement, routeVariables);
+
+                if (statement.StartsWith("With ",
+                        StringComparison.OrdinalIgnoreCase) &&
+                    statement.IndexOf('(') < 0)
+                {
+                    string context = statement.Substring(5).Trim();
+                    if (context.Length > 0 &&
+                        context.IndexOfAny(new[] { ' ', '\t', '.' }) < 0)
+                        withContext = context;
+                }
+                else if (withContext != null &&
+                    IsListLoadContext(withContext) &&
+                    statement.StartsWith(".Load(",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    statement = withContext + statement;
+                }
 
                 // Distance statements are numeric expressions in real maps:
                 // "9981;", "16765-66;", "$Cab16+7;", "15760+rand(150);".
@@ -219,6 +244,22 @@ public static class BveRouteTextParser
             document.Diagnostics.Add("解析できる路線コマンドがありません。");
 
         return document;
+    }
+
+    // Contexts whose bare ".Load(...)" under a legacy With
+    // declaration means the same list load as the BVE5 spelling.
+    private static bool IsListLoadContext(string context)
+    {
+        return string.Equals(context, "Structure",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(context, "Signal",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(context, "Sound",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(context, "Sound3D",
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(context, "Station",
+                StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
