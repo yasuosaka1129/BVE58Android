@@ -911,6 +911,7 @@ namespace UnityEngine
         public Matrix4x4[] bindposes = new Matrix4x4[0];
         public List<Vector3> Vertices = new List<Vector3>();
         public List<Vector2> Uvs = new List<Vector2>();
+        public List<Vector2> Uvs2 = new List<Vector2>();
         public List<Vector3> Normals = new List<Vector3>();
         public List<Color> Colors = new List<Color>();
         public List<List<int>> SubmeshTriangles = new List<List<int>>();
@@ -923,6 +924,11 @@ namespace UnityEngine
         {
             get { return Uvs.ToArray(); }
             set { Uvs = value == null ? new List<Vector2>() : new List<Vector2>(value); }
+        }
+        public Vector2[] uv2
+        {
+            get { return Uvs2.ToArray(); }
+            set { Uvs2 = value == null ? new List<Vector2>() : new List<Vector2>(value); }
         }
         public Color[] colors
         {
@@ -958,7 +964,11 @@ namespace UnityEngine
             }
         }
         public void SetVertices(List<Vector3> values) { Vertices = new List<Vector3>(values); }
-        public void SetUVs(int channel, List<Vector2> values) { Uvs = new List<Vector2>(values); }
+        public void SetUVs(int channel, List<Vector2> values)
+        {
+            if (channel == 1) Uvs2 = new List<Vector2>(values);
+            else Uvs = new List<Vector2>(values);
+        }
         public void SetNormals(List<Vector3> values) { Normals = new List<Vector3>(values); }
         public void SetColors(List<Color> values) { Colors = new List<Color>(values); }
         public void SetTriangles(List<int> values, int submesh, bool calculateBounds)

@@ -3,8 +3,8 @@ Shader "Tokaido/TrainModel"
     Properties
     {
         [MainTexture] _MainTex ("Atlas", 2D) = "white" {}
-        _SpecColor ("Specular", Color) = (0.35,0.38,0.42,1)
-        _Glossiness ("Smoothness", Range(0,1)) = 0.45
+        _SpecColor ("Specular", Color) = (0.5,0.54,0.6,1)
+        _Glossiness ("Smoothness", Range(0,1)) = 0.62
         _EmissionScale ("Emission Scale", Float) = 1.6
     }
     SubShader

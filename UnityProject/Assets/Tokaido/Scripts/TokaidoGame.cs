@@ -43,7 +43,9 @@ public sealed class TokaidoGame : MonoBehaviour
     private int direction = 1;
     private int qualityIndex = 2; // Snapdragon 8s Gen 4: high default
     private int timeIndex = 0;
-    private int timeScaleIndex = 2;     // 4x default (real 75.9 km route)
+    private int timeScaleIndex = 0;     // 1x default: displayed speed
+    // must feel like the displayed speed (v1.4 user feedback: at the
+    // old 4x default the scenery passed at 4x the speedometer value)
     private int volumeIndex = 4;        // 80%
 
     private float TimeScale { get { return TimeScales[timeScaleIndex]; } }
@@ -153,6 +155,7 @@ public sealed class TokaidoGame : MonoBehaviour
             TokaidoRoute.WorldScale, TokaidoRoute.WorldScale,
             TokaidoRoute.WorldScale);
         worldRoot = rootGo.transform;
+        TokaidoMaterials.ConfigureTextureSize(qualityIndex == 2 ? 2048 : 1024);
         world = rootGo.AddComponent<TokaidoWorld>();
         world.Initialize(ViewDistanceForQuality());
         BuildCabInterior();
@@ -179,7 +182,7 @@ public sealed class TokaidoGame : MonoBehaviour
         camGo.tag = "MainCamera";
         camGo.transform.SetParent(transform, false);
         cam = camGo.AddComponent<Camera>();
-        cam.fieldOfView = 58f;
+        cam.fieldOfView = 50f;
         cam.nearClipPlane = 0.03f;
         cam.farClipPlane = 2600f;
         cam.clearFlags = CameraClearFlags.SolidColor;
@@ -235,13 +238,14 @@ public sealed class TokaidoGame : MonoBehaviour
         {
             sun.transform.rotation = Quaternion.Euler(52f, -38f, 0f);
             sun.color = TokaidoRoute.C(1f, 0.97f, 0.9f);
-            sun.intensity = 1.45f;
+            sun.intensity = 1.3f;
+            sun.shadowStrength = 0.82f;
             cam.backgroundColor = TokaidoRoute.C(0.52f, 0.71f, 0.9f);
             RenderSettings.fogColor = TokaidoRoute.C(0.68f, 0.79f, 0.9f);
             RenderSettings.fogStartDistance = 420f;
             RenderSettings.fogEndDistance = 1900f;
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = TokaidoRoute.C(0.42f, 0.46f, 0.52f);
+            RenderSettings.ambientLight = TokaidoRoute.C(0.5f, 0.54f, 0.6f);
             TokaidoMaterials.SetEmissionScale(0.55f);
         }
         else if (timeIndex == 1)
@@ -249,6 +253,7 @@ public sealed class TokaidoGame : MonoBehaviour
             sun.transform.rotation = Quaternion.Euler(13f, -74f, 0f);
             sun.color = TokaidoRoute.C(1f, 0.62f, 0.36f);
             sun.intensity = 1.05f;
+            sun.shadowStrength = 0.7f;
             cam.backgroundColor = TokaidoRoute.C(0.96f, 0.62f, 0.42f);
             RenderSettings.fogColor = TokaidoRoute.C(0.94f, 0.68f, 0.5f);
             RenderSettings.fogStartDistance = 320f;
@@ -262,6 +267,7 @@ public sealed class TokaidoGame : MonoBehaviour
             sun.transform.rotation = Quaternion.Euler(38f, 120f, 0f);
             sun.color = TokaidoRoute.C(0.55f, 0.65f, 0.9f);
             sun.intensity = 0.32f;
+            sun.shadowStrength = 0.4f;
             cam.backgroundColor = TokaidoRoute.C(0.03f, 0.05f, 0.1f);
             RenderSettings.fogColor = TokaidoRoute.C(0.05f, 0.07f, 0.12f);
             RenderSettings.fogStartDistance = 220f;
@@ -620,7 +626,8 @@ public sealed class TokaidoGame : MonoBehaviour
             "制限速度を超えるとATSが非常ブレーキをかけます。" +
             "視点ボタンで運転台/客室/外部/前面展望を切替。" +
             "貨物・入庫・鳥飼シナリオは指定位置に停車すると完了です。" +
-            "実距離75.9kmのため時間加速（既定4倍）で走ります。" +
+            "実距離75.9kmです。時間加速は既定1倍（実時間）で、" +
+            "HUDの時間加速ボタンで2/4/8倍にできます。" +
             "速度表示は実速度km/hです。", 18);
         how.style.whiteSpace = WhiteSpace.Normal;
         body.Add(how);
@@ -774,7 +781,7 @@ public sealed class TokaidoGame : MonoBehaviour
         VisualElement row2 = new VisualElement();
         row2.style.flexDirection = FlexDirection.Row;
         centre.Add(row2);
-        hudTimeScaleButton = BigButton(row2, "時間加速 x4", delegate
+        hudTimeScaleButton = BigButton(row2, "時間加速 x1", delegate
         {
             timeScaleIndex = (timeScaleIndex + 1) % TimeScales.Length;
             UpdateHud(true);
@@ -897,7 +904,7 @@ public sealed class TokaidoGame : MonoBehaviour
         timeButton.text = TimeNames[timeIndex] + "  ▸";
         if (timeScaleButton != null)
             timeScaleButton.text = "x" + TimeScale.ToString("0") +
-                "（既定4倍）  ▸";
+                "（既定1倍）  ▸";
         if (volumeButton != null)
             volumeButton.text = (MasterVolume * 100f).ToString("0") + "%  ▸";
 
@@ -1506,12 +1513,10 @@ public sealed class TokaidoGame : MonoBehaviour
 
         float accel = 0f;
         if (!doorsOpen && powerNotch > 0 && brakeNotch == 0)
-        {
-            float taper = Math.Max(0.3f, 1f - absSpeed / 260f);
-            accel += powerNotch * 0.55f * taper; // km/h per second
-        }
-        float brakeDecel = emergency ? 5.5f : brakeNotch * 0.55f;
-        accel -= brakeDecel;
+            accel += TokaidoPhysics.PowerAccelKmhPerSec(
+                playerKind, powerNotch, absSpeed);
+        accel -= TokaidoPhysics.BrakeDecelKmhPerSec(
+            playerKind, brakeNotch, emergency);
         accel -= 0.06f + absSpeed * 0.0012f; // drag
         float dirSign = reverseMode ? -1f : 1f;
         if (!(speedKmh == 0f && accel <= 0f && powerNotch == 0))
@@ -1719,7 +1724,7 @@ public sealed class TokaidoGame : MonoBehaviour
             TokaidoTrainModel.IsModelKind(playerKind))
         {
             // cab: eye from the Blender cab camera of the model itself
-            cam.fieldOfView = 62f;
+            cam.fieldOfView = 52f;
             Vector3 eye = TokaidoTrainModel.CabEyeForKind(playerKind);
             float centreS = frontS - direction *
                 (TokaidoWorld.CarLength * 0.5f);
@@ -1733,7 +1738,7 @@ public sealed class TokaidoGame : MonoBehaviour
             TokaidoTrainModel.IsModelKind(playerKind))
         {
             // passenger: eye from the Blender saloon camera, second car
-            cam.fieldOfView = 64f;
+            cam.fieldOfView = 48f;
             Vector3 eye =
                 TokaidoTrainModel.PassengerEyeForKind(playerKind);
             float centreS = frontS - direction *
@@ -1747,7 +1752,7 @@ public sealed class TokaidoGame : MonoBehaviour
         else if (viewIndex == 0)
         {
             // cab: driver eye behind the desk, clear of the pillars
-            cam.fieldOfView = 60f;
+            cam.fieldOfView = 50f;
             float eyeS = frontS - direction * 1.6f;
             pos = PlayerPosAt(eyeS);
             pos += RightAt(eyeS) * (-0.55f * direction);
@@ -1761,7 +1766,7 @@ public sealed class TokaidoGame : MonoBehaviour
         {
             // passenger: aisle-side seat in the second car, clear of
             // seats, luggage racks and standing passengers
-            cam.fieldOfView = 62f;
+            cam.fieldOfView = 53f;
             float eyeS = frontS - direction *
                 (TokaidoWorld.CarLength * 1.5f - 2f);
             float side = direction > 0 ? 0.55f : -0.55f;
@@ -1807,7 +1812,7 @@ public sealed class TokaidoGame : MonoBehaviour
         else
         {
             // front展望: just above the cab roof
-            cam.fieldOfView = 58f;
+            cam.fieldOfView = 50f;
             float eyeS = frontS + direction * 2.4f;
             pos = PlayerPosAt(eyeS);
             pos.y += 4.5f + shakeY;
@@ -1836,7 +1841,8 @@ public sealed class TokaidoGame : MonoBehaviour
             : "次: " + target.Label + " あと " +
               Math.Max(0f, (target.S - frontS) * direction).ToString("0") + "m";
         hudTop.text = Math.Abs(speedKmh).ToString("0") + " km/h   制限 " +
-            limit.ToString("0") + "   " + nextText +
+            limit.ToString("0") + "   時間加速x" +
+            TimeScale.ToString("0") + "   " + nextText +
             (doorsOpen ? "   ドア開" : "");
         if (viewButton != null)
             viewButton.text = "視点: " + ViewNames[viewIndex];
@@ -1878,5 +1884,77 @@ public sealed class TokaidoGame : MonoBehaviour
         powerLabel.text = "マスコン P" + powerNotch +
             (reverseMode ? "（後退）" : "");
         brakeLabel.text = emergency ? "非常ブレーキ" : "ブレーキ B" + brakeNotch;
+    }
+}
+
+// Pure speed/physics conversions, shared by the game and the local
+// validation test so the numbers the player feels are the numbers
+// that are checked. All distances are design metres (= real metres);
+// the world root renders them at 1/4, which does not change timing:
+// at time acceleration 1x and a displayed 100 km/h the train covers
+// 1000 design metres in exactly 36 wall-clock seconds.
+public static class TokaidoPhysics
+{
+    // Design metres travelled in one wall-clock second.
+    public static float MetresPerWallSecond(float speedKmh, float timeScale)
+    {
+        return speedKmh / 3.6f * timeScale;
+    }
+
+    // Wall-clock seconds to cover a design distance at a displayed
+    // speed and time acceleration.
+    public static float WallSecondsFor(float metres, float speedKmh,
+        float timeScale)
+    {
+        float rate = MetresPerWallSecond(speedKmh, timeScale);
+        return rate > 0.0001f ? metres / rate : float.MaxValue;
+    }
+
+    // Starting acceleration at full power, km/h per second, by kind
+    // (223/225/321/207系 about 2.5, 221系 2.1, 521系 2.0, limited
+    // express 1.6-2.0, diesel 1.5, freight locos 0.8-1.1).
+    public static float StartAccelKmhPerSec(int kind)
+    {
+        switch (kind)
+        {
+            case 0: case 1: case 3: case 4: return 2.5f;   // 225/321/207/223
+            case 5: return 2.1f;                            // 221
+            case 22: case 23: return 2.0f;                  // 521
+            case 6: case 7: case 8: case 9: case 10:
+            case 11: case 17: case 19: case 21: return 1.8f; // limited exp.
+            case 12: return 1.7f;                           // HOT7000
+            case 18: return 1.5f;                           // キハ189
+            case 20: return 1.6f;                           // M250
+            case 2: case 13: case 14: return 0.95f;         // EF210/EF66/EF510
+            case 15: case 16: return 1.1f;                  // HD300/DD200
+            default: return 2.2f;
+        }
+    }
+
+    // Power acceleration for a notch (1..5) at a speed: full starting
+    // acceleration up to about 55 km/h, then tapering as tractive
+    // effort falls, like a real VVVF EMU.
+    public static float PowerAccelKmhPerSec(int kind, int notch,
+        float absSpeedKmh)
+    {
+        if (notch <= 0) return 0f;
+        float taper = 1f;
+        if (absSpeedKmh > 55f)
+            taper = Math.Max(0.32f, 1f - (absSpeedKmh - 55f) / 210f);
+        return StartAccelKmhPerSec(kind) * (notch / 5f) * taper;
+    }
+
+    // Service brake deceleration: B8 is about 3.5 km/h/s on an EMU
+    // (real full-service rate), less on a freight train; emergency
+    // about 4.5 km/h/s.
+    public static float BrakeDecelKmhPerSec(int kind, int brakeNotch,
+        bool emergency)
+    {
+        bool freight = kind == 2 || kind == 13 || kind == 14 ||
+            kind == 15 || kind == 16 || kind == 20;
+        if (emergency) return freight ? 3.2f : 4.5f;
+        if (brakeNotch <= 0) return 0f;
+        float full = freight ? 2.4f : 3.5f;
+        return full * brakeNotch / 8f;
     }
 }

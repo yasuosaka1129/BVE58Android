@@ -167,6 +167,7 @@ public sealed class TokaidoWorld : MonoBehaviour
     private void BuildSignals()
     {
         var matte = new TokaidoMeshBuilder();
+        matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
         for (float s = 400f; s < TokaidoRoute.TotalLength; s += 500f)
         {
             for (int d = 0; d < 2; d++)
@@ -185,6 +186,24 @@ public sealed class TokaidoWorld : MonoBehaviour
                     new Vector3(0.22f, 4.4f, 0.22f), yaw, C(0.32f, 0.34f, 0.36f));
                 matte.Box(new Vector3(basePos.x, basePos.y + 4.6f, basePos.z),
                     new Vector3(0.55f, 1.5f, 0.35f), yaw, C(0.1f, 0.1f, 0.11f));
+                // back plate, lamp hoods and a maintenance ladder
+                Vector3 backPlate = Offset(basePos, yaw, 0f, 4.6f,
+                    dir > 0 ? 0.24f : -0.24f);
+                matte.Box(backPlate, new Vector3(0.78f, 1.72f, 0.06f),
+                    yaw, C(0.14f, 0.14f, 0.15f));
+                for (int i = 0; i < 3; i++)
+                {
+                    Vector3 hood = Offset(basePos, yaw, 0f,
+                        5.24f - i * 0.45f, dir > 0 ? -0.34f : 0.34f);
+                    matte.Box(hood, new Vector3(0.4f, 0.07f, 0.34f),
+                        yaw, C(0.12f, 0.12f, 0.13f));
+                }
+                for (float ly = 0.6f; ly < 4.2f; ly += 0.42f)
+                {
+                    Vector3 rung = Offset(basePos, yaw, 0.24f, ly, 0f);
+                    matte.Box(rung, new Vector3(0.36f, 0.05f, 0.05f),
+                        yaw, C(0.4f, 0.42f, 0.44f));
+                }
                 for (int i = 0; i < 3; i++)
                 {
                     Vector3 lp = Offset(basePos, yaw, 0f,
@@ -277,7 +296,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         var water = new TokaidoMeshBuilder();
         var rng = new TokaidoRoute.Rng(idx * 7919 + 13);
 
-        BuildGroundAndRoads(matte, water, s0, s1, ref rng);
+        BuildGroundAndRoads(matte, emissive, water, s0, s1, ref rng);
         BuildTrackBed(matte, s0, s1);
         BuildTracks(matte, shiny, s0, s1);
         BuildCatenary(matte, s0, s1);
@@ -347,9 +366,11 @@ public sealed class TokaidoWorld : MonoBehaviour
     }
 
     private void BuildGroundAndRoads(TokaidoMeshBuilder matte,
-        TokaidoMeshBuilder water, float s0, float s1,
+        TokaidoMeshBuilder emissive, TokaidoMeshBuilder water,
+        float s0, float s1,
         ref TokaidoRoute.Rng rng)
     {
+        matte.SetTexture(TokaidoMeshBuilder.TexGround);
         for (float s = s0; s < s1; s += 40f)
         {
             int urban = TokaidoRoute.UrbanAt(s + 20f);
@@ -387,8 +408,11 @@ public sealed class TokaidoWorld : MonoBehaviour
                 Vector3 ra = TokaidoRoute.GroundPos(s, lat);
                 Vector3 rb = TokaidoRoute.GroundPos(s + 40f, lat);
                 ra.y = 0.05f; rb.y = 0.05f;
-                matte.Ribbon(ra, rb, 7.5f, 0f, C(0.23f, 0.23f, 0.25f));
+                matte.SetTexture(TokaidoMeshBuilder.TexAsphalt);
+                matte.Ribbon(ra, rb, 7.5f, 0f, C(0.34f, 0.34f, 0.36f));
+                matte.SetTexture(TokaidoMeshBuilder.TexPlain);
                 matte.Ribbon(ra, rb, 0.25f, 0.03f, C(0.85f, 0.85f, 0.8f));
+                matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
                 float plat = lat + (side == 0 ? 5f : -5f);
                 Vector3 pa = TokaidoRoute.GroundPos(s, plat);
                 Vector3 pb = TokaidoRoute.GroundPos(s + 40f, plat);
@@ -396,6 +420,7 @@ public sealed class TokaidoWorld : MonoBehaviour
                 matte.Ribbon(pa, pb, 2.4f, 0f, C(0.62f, 0.62f, 0.6f));
             }
         }
+        matte.SetTexture(TokaidoMeshBuilder.TexGround);
         // city-block ground patches between roads and buildings
         for (int side = 0; side < 2; side++)
         {
@@ -414,6 +439,43 @@ public sealed class TokaidoWorld : MonoBehaviour
                     TokaidoRoute.Shade(patch, rng.Range(0.94f, 1.04f)));
             }
         }
+        // street lamps along the south road and utility poles on the
+        // north side, both well clear of the vehicle gauge
+        matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
+        for (float s = Math.Max(s0, (float)Math.Ceiling(s0 / 50f) * 50f);
+             s < s1; s += 50f)
+        {
+            if (NearRiver(s, 15f)) continue;
+            Vector3 lamp = TokaidoRoute.GroundPos(s,
+                TokaidoRoute.RoadSouthLateral + 4.6f);
+            float lampYaw = TokaidoRoute.YawAt(s, 0f);
+            matte.Box(new Vector3(lamp.x, 4.5f, lamp.z),
+                new Vector3(0.22f, 9f, 0.22f), lampYaw, C(0.42f, 0.44f, 0.46f));
+            Vector3 arm = Offset(lamp, lampYaw, -1.6f, 8.9f, 0f);
+            matte.Box(arm, new Vector3(3.2f, 0.18f, 0.18f), lampYaw,
+                C(0.42f, 0.44f, 0.46f));
+            Vector3 head = Offset(lamp, lampYaw, -3.1f, 8.75f, 0f);
+            emissive.SetTexture(TokaidoMeshBuilder.TexPlain);
+            emissive.Box(head, new Vector3(0.9f, 0.22f, 0.5f), lampYaw,
+                C(1f, 0.93f, 0.78f));
+            // guardrail posts between road and buildings
+            Vector3 rail = TokaidoRoute.GroundPos(s + 25f,
+                TokaidoRoute.RoadSouthLateral + 4.2f);
+            matte.Box(new Vector3(rail.x, 0.55f, rail.z),
+                new Vector3(0.14f, 0.5f, 50f), lampYaw,
+                C(0.78f, 0.8f, 0.82f));
+            if (NorthSideClear(s) && !NearStation(s, 80f))
+            {
+                Vector3 pole = TokaidoRoute.GroundPos(s + 25f,
+                    TokaidoRoute.RoadNorthLateral - 5.2f);
+                matte.Box(new Vector3(pole.x, 5.5f, pole.z),
+                    new Vector3(0.34f, 11f, 0.34f), lampYaw,
+                    C(0.4f, 0.36f, 0.32f));
+                matte.Box(new Vector3(pole.x, 10.2f, pole.z),
+                    new Vector3(2.6f, 0.16f, 0.16f), lampYaw,
+                    C(0.4f, 0.36f, 0.32f));
+            }
+        }
         // occasional road overbridge: deck clears catenary portals,
         // piers stand outside the barriers, never in the tracks
         float cs = s0 + 60f + rng.Range(0f, 280f);
@@ -423,6 +485,7 @@ public sealed class TokaidoWorld : MonoBehaviour
             Vector3 c = TokaidoRoute.Pos(cs, -5f);
             float yaw = TokaidoRoute.YawAt(cs, 0f);
             float deckY = c.y + 7.6f;
+            matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
             matte.Box(new Vector3(c.x, deckY, c.z),
                 new Vector3(96f, 0.7f, 8.5f), yaw, C(0.55f, 0.56f, 0.58f));
             for (int side = 0; side < 2; side++)
@@ -443,6 +506,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         // sea / port water south of the Kobe end, clear of buildings
         if (s0 > 72500f)
         {
+            water.SetTexture(TokaidoMeshBuilder.TexWater);
             Vector3 a = TokaidoRoute.GroundPos(s0, 245f); a.y = 0.12f;
             Vector3 b = TokaidoRoute.GroundPos(s1, 245f); b.y = 0.12f;
             water.Ribbon(a, b, 190f, 0f, C(0.12f, 0.32f, 0.48f));
@@ -451,11 +515,13 @@ public sealed class TokaidoWorld : MonoBehaviour
 
     private void BuildTrackBed(TokaidoMeshBuilder matte, float s0, float s1)
     {
+        matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
         for (float s = s0; s < s1; s += 25f)
         {
             float mid = s + 12.5f;
             float elev = TokaidoRoute.Elevation(mid);
             float yaw = TokaidoRoute.YawAt(mid, 0f);
+            matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
             // bed spans south barrier to north barrier
             Vector3 c = TokaidoRoute.Pos(mid, -5f);
             if (NearRiver(mid, 6f))
@@ -516,9 +582,11 @@ public sealed class TokaidoWorld : MonoBehaviour
             else
             {
                 // embankment with grass slopes and retaining walls
+                matte.SetTexture(TokaidoMeshBuilder.TexGround);
                 matte.Box(new Vector3(c.x, elev * 0.5f - 0.4f, c.z),
                     new Vector3(39f, elev + 0.8f, 25.4f), yaw,
                     C(0.45f, 0.52f, 0.36f));
+                matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
                 for (int side = 0; side < 2; side++)
                 {
                     float lat = side == 0 ? 14.2f : -24.2f;
@@ -549,6 +617,7 @@ public sealed class TokaidoWorld : MonoBehaviour
     private void BuildTracks(TokaidoMeshBuilder matte,
         TokaidoMeshBuilder shiny, float s0, float s1)
     {
+        shiny.SetTexture(TokaidoMeshBuilder.TexPlain);
         float[] offsets = TokaidoRoute.AllTrackOffsets;
         for (int t = 0; t < offsets.Length; t++)
         {
@@ -562,6 +631,7 @@ public sealed class TokaidoWorld : MonoBehaviour
                 Vector3 a = TokaidoRoute.Pos(s, latA);
                 Vector3 b = TokaidoRoute.Pos(s + 20f, latB);
                 float cant = TokaidoRoute.CantRollDeg(s + 10f);
+                matte.SetTexture(TokaidoMeshBuilder.TexBallast);
                 matte.Ribbon(a, b, 4.3f, -0.22f,
                     freight ? C(0.4f, 0.38f, 0.35f) : C(0.44f, 0.43f, 0.41f),
                     cant);
@@ -573,10 +643,15 @@ public sealed class TokaidoWorld : MonoBehaviour
                     ra.y += TokaidoRoute.CantHeight(s, off);
                     rb.y += TokaidoRoute.CantHeight(s + 20f, off);
                     shiny.Ribbon(ra, rb, 0.11f, 0.06f, C(0.86f, 0.89f, 0.92f));
-                    matte.Ribbon(ra, rb, 0.17f, -0.05f, C(0.3f, 0.28f, 0.26f));
+                    // rusty rail web / foot under the polished head
+                    matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
+                    matte.Ribbon(ra, rb, 0.17f, -0.05f, C(0.42f, 0.3f, 0.22f));
                 }
             }
-            // sleepers
+            // sleepers (concrete on passenger lines, wood on freight)
+            matte.SetTexture(freight
+                ? TokaidoMeshBuilder.TexWood
+                : TokaidoMeshBuilder.TexConcrete);
             for (float s = s0; s < s1; s += 6f)
             {
                 float lat = offsets[t] +
@@ -618,6 +693,7 @@ public sealed class TokaidoWorld : MonoBehaviour
                         Vector3 b = TokaidoRoute.Pos(startS + t1 * 90f, lat1);
                         float xc = TokaidoRoute.CantRollDeg(startS + t0 * 90f);
                         shiny.Ribbon(a, b, 1.5f, 0.03f, C(0.7f, 0.73f, 0.76f), xc);
+                        matte.SetTexture(TokaidoMeshBuilder.TexBallast);
                         matte.Ribbon(a, b, 3.6f, -0.16f, C(0.42f, 0.4f, 0.38f), xc);
                     }
                 }
@@ -627,6 +703,7 @@ public sealed class TokaidoWorld : MonoBehaviour
 
     private void BuildCatenary(TokaidoMeshBuilder matte, float s0, float s1)
     {
+        matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
         float[] offsets = TokaidoRoute.AllTrackOffsets;
         for (int t = 0; t < offsets.Length; t++)
         {
@@ -643,6 +720,18 @@ public sealed class TokaidoWorld : MonoBehaviour
                     C(0.18f, 0.18f, 0.19f));
                 matte.Ribbon(a, b, 0.05f, TokaidoRoute.WireHeight + 0.8f,
                     C(0.22f, 0.22f, 0.23f));
+                // droppers between messenger and contact wire
+                for (int h = 1; h < 4; h++)
+                {
+                    float hs = s + h * 6.25f;
+                    float hLat = offsets[t] +
+                        (freight ? TokaidoRoute.FreightBypass(hs) : 0f);
+                    Vector3 hp = TokaidoRoute.Pos(hs, hLat);
+                    matte.Beam(
+                        new Vector3(hp.x, hp.y + TokaidoRoute.WireHeight + 0.8f, hp.z),
+                        new Vector3(hp.x, hp.y + TokaidoRoute.WireHeight, hp.z),
+                        0.035f, C(0.25f, 0.25f, 0.26f));
+                }
             }
         }
         // portal gantries every 50 m; posts outside the vehicle gauge.
@@ -685,6 +774,19 @@ public sealed class TokaidoWorld : MonoBehaviour
         matte.Beam(
             new Vector3(beamA.x, beamA.y - 0.85f, beamA.z),
             new Vector3(beamB.x, beamB.y - 0.85f, beamB.z), 0.2f, steel);
+        // lattice diagonals between the two portal chords
+        float span = Math.Abs(northLat - southLat);
+        int braces = Math.Max(2, (int)(span / 6f));
+        for (int i = 0; i < braces; i++)
+        {
+            float t0 = i / (float)braces, t1 = (i + 1) / (float)braces;
+            Vector3 p0 = TokaidoRoute.Pos(s,
+                TokaidoRoute.Lerp(southLat, northLat, t0));
+            Vector3 p1 = TokaidoRoute.Pos(s,
+                TokaidoRoute.Lerp(southLat, northLat, t1));
+            matte.Beam(new Vector3(p0.x, p0.y + 5.85f, p0.z),
+                new Vector3(p1.x, p1.y + 6.7f, p1.z), 0.09f, steel);
+        }
         for (int i = 0; i < tracks.Length; i++)
         {
             int t = tracks[i];
@@ -699,6 +801,7 @@ public sealed class TokaidoWorld : MonoBehaviour
 
     private void BuildBarriers(TokaidoMeshBuilder matte, float s0, float s1)
     {
+        matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
         for (float s = s0; s < s1; s += 25f)
         {
             float mid = s + 12.5f;
@@ -733,15 +836,18 @@ public sealed class TokaidoWorld : MonoBehaviour
             if (rs < s0 || rs >= s1) continue; // built once, centre chunk
             Vector3 c = TokaidoRoute.GroundPos(rs, -40f);
             float yaw = TokaidoRoute.YawAt(rs, 0f);
+            water.SetTexture(TokaidoMeshBuilder.TexWater);
             water.Box(new Vector3(c.x, 0.18f, c.z),
                 new Vector3(1100f, 0.25f, width), yaw, C(0.14f, 0.36f, 0.52f));
             for (int side = 0; side < 2; side++)
             {
                 float off = (width * 0.5f + 9f) * (side == 0 ? 1f : -1f);
                 Vector3 bank = Offset(c, yaw, 0f, 0f, off);
+                matte.SetTexture(TokaidoMeshBuilder.TexGround);
                 matte.Box(new Vector3(bank.x, 0.55f, bank.z),
                     new Vector3(1100f, 1.1f, 16f), yaw, C(0.5f, 0.58f, 0.38f));
                 Vector3 path = Offset(c, yaw, 0f, 0f, off * 0.86f);
+                matte.SetTexture(TokaidoMeshBuilder.TexAsphalt);
                 matte.Box(new Vector3(path.x, 1.15f, path.z),
                     new Vector3(1100f, 0.12f, 3.5f), yaw, C(0.68f, 0.66f, 0.6f));
             }
@@ -749,6 +855,7 @@ public sealed class TokaidoWorld : MonoBehaviour
             if (width > 100f)
             {
                 Vector3 bc = TokaidoRoute.GroundPos(rs, 78f);
+                matte.SetTexture(TokaidoMeshBuilder.TexAsphalt);
                 matte.Box(new Vector3(bc.x, 6.2f, bc.z),
                     new Vector3(11f, 0.8f, width + 90f), yaw,
                     C(0.52f, 0.53f, 0.55f));
@@ -861,11 +968,27 @@ public sealed class TokaidoWorld : MonoBehaviour
         float yaw = TokaidoRoute.YawAt(s, lateral) + rng.Range(-3f, 3f);
         Color col = BuildingPalette[rng.Int(0, BuildingPalette.Length)];
         col = TokaidoRoute.Shade(col, rng.Range(0.88f, 1.08f));
+        // facade by use: office curtain wall in dense centres,
+        // homes with balconies elsewhere, factories/warehouses low
+        int facade;
+        if (urban >= 3) facade = rng.Chance(0.55f)
+            ? TokaidoMeshBuilder.TexFacadeOffice
+            : TokaidoMeshBuilder.TexFacadeHome;
+        else if (urban == 2) facade = rng.Chance(0.25f)
+            ? TokaidoMeshBuilder.TexFacadeOffice
+            : TokaidoMeshBuilder.TexFacadeHome;
+        else facade = rng.Chance(0.3f)
+            ? TokaidoMeshBuilder.TexFacadeFactory
+            : TokaidoMeshBuilder.TexFacadeHome;
+        bool office = facade == TokaidoMeshBuilder.TexFacadeOffice;
+        matte.SetTexture(facade, yaw);
         matte.Box(new Vector3(p.x, height * 0.5f, p.z),
             new Vector3(depth, height, width), yaw, col);
+        matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
         matte.Box(new Vector3(p.x, height + 0.25f, p.z),
             new Vector3(depth + 0.5f, 0.5f, width + 0.5f), yaw,
             TokaidoRoute.Shade(col, 0.72f));
+        matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
         int roofBoxes = rng.Int(1, 4);
         for (int i = 0; i < roofBoxes; i++)
         {
@@ -877,6 +1000,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         }
         if (urban <= 1 && height < 14f)
         {
+            matte.SetTexture(TokaidoMeshBuilder.TexRoof);
             matte.Roof(new Vector3(p.x, height + 0.4f, p.z),
                 depth + 1f, width + 1f, rng.Range(2f, 3.4f), yaw,
                 rng.Chance(0.5f) ? C(0.36f, 0.3f, 0.28f) : C(0.3f, 0.36f, 0.42f));
@@ -887,10 +1011,14 @@ public sealed class TokaidoWorld : MonoBehaviour
         {
             float y = 1.9f + f * 3.1f;
             if (y > height - 0.8f) break;
-            Vector3 wp = Offset(p, yaw, faceSign * (depth * 0.5f + 0.07f),
-                y, 0f);
-            glass.Box(wp, new Vector3(0.14f, 1.5f, width * 0.86f), yaw,
-                C(0.32f, 0.45f, 0.58f));
+            if (office)
+            {
+                Vector3 wp = Offset(p, yaw, faceSign * (depth * 0.5f + 0.07f),
+                    y, 0f);
+                glass.SetTexture(TokaidoMeshBuilder.TexFacadeOffice, yaw);
+                glass.Box(wp, new Vector3(0.14f, 1.5f, width * 0.86f), yaw,
+                    C(0.32f, 0.45f, 0.58f));
+            }
             int lit = rng.Int(0, 4);
             for (int i = 0; i < lit; i++)
             {
@@ -901,6 +1029,7 @@ public sealed class TokaidoWorld : MonoBehaviour
                     C(1f, 0.86f, 0.58f));
             }
         }
+        emissive.SetTexture(TokaidoMeshBuilder.TexPlain);
         if (urban >= 2 && Math.Abs(lateral) < 95f)
         {
             Vector3 sp = Offset(p, yaw, faceSign * (depth * 0.5f + 0.12f),
@@ -928,10 +1057,13 @@ public sealed class TokaidoWorld : MonoBehaviour
             float yaw = TokaidoRoute.YawAt(s, lat);
             Color col = BuildingPalette[(int)Landmarks[i, 3] %
                 BuildingPalette.Length];
+            matte.SetTexture(TokaidoMeshBuilder.TexFacadeOffice, yaw);
             matte.Box(new Vector3(p.x, h * 0.5f, p.z),
                 new Vector3(34f, h, 40f), yaw, col);
+            matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
             matte.Box(new Vector3(p.x, h + 1.2f, p.z),
                 new Vector3(22f, 2.4f, 26f), yaw, TokaidoRoute.Shade(col, 0.8f));
+            glass.SetTexture(TokaidoMeshBuilder.TexFacadeOffice, yaw);
             float faceSign = lat > 0f ? -1f : 1f;
             for (float y = 4f; y < h - 2f; y += 3.4f)
             {
@@ -946,6 +1078,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         float ks = 150f;
         if (ks >= s0 && ks < s1)
         {
+            matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
             Vector3 p = TokaidoRoute.GroundPos(ks, 128f);
             matte.Box(new Vector3(p.x, 52f, p.z),
                 new Vector3(4.5f, 104f, 4.5f), 0f, C(0.9f, 0.9f, 0.92f));
@@ -965,6 +1098,7 @@ public sealed class TokaidoWorld : MonoBehaviour
                 if (s >= s1) break;
                 Vector3 p = TokaidoRoute.GroundPos(s, 118f);
                 float yaw = TokaidoRoute.YawAt(s, 118f);
+                matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
                 Color crane = C(0.75f, 0.32f, 0.24f);
                 for (int leg = 0; leg < 2; leg++)
                 {
@@ -999,12 +1133,14 @@ public sealed class TokaidoWorld : MonoBehaviour
             if (sign > 0f && s > 72500f) continue;
             Vector3 p = TokaidoRoute.GroundPos(s, lat);
             float h = rng.Range(4.2f, 7f);
+            matte.SetTexture(TokaidoMeshBuilder.TexWood);
             matte.Box(new Vector3(p.x, h * 0.32f, p.z),
                 new Vector3(0.36f, h * 0.64f, 0.36f), 0f, C(0.36f, 0.27f, 0.2f));
             Color leaf = rng.Chance(0.18f)
                 ? C(0.92f, 0.62f, 0.68f)
                 : C(rng.Range(0.2f, 0.34f), rng.Range(0.42f, 0.58f),
                     rng.Range(0.2f, 0.3f));
+            matte.SetTexture(TokaidoMeshBuilder.TexFoliage);
             matte.Box(new Vector3(p.x, h, p.z),
                 new Vector3(rng.Range(3f, 4.2f), rng.Range(2.4f, 3.6f),
                     rng.Range(3f, 4.2f)), rng.Range(0f, 45f), leaf);
@@ -1017,6 +1153,7 @@ public sealed class TokaidoWorld : MonoBehaviour
     private void BuildMountains(TokaidoMeshBuilder matte, float s0, float s1,
         ref TokaidoRoute.Rng rng)
     {
+        matte.SetTexture(TokaidoMeshBuilder.TexFoliage);
         for (float s = s0; s < s1; s += 160f)
         {
             float mid = s + 80f;
@@ -1056,6 +1193,8 @@ public sealed class TokaidoWorld : MonoBehaviour
         float ss = station.S;
         float yaw = TokaidoRoute.YawAt(ss, 0f);
         bool major = station.Urban >= 3;
+        emissive.SetTexture(TokaidoMeshBuilder.TexPlain);
+        glass.SetTexture(TokaidoMeshBuilder.TexFacadeOffice, yaw);
         // real platform lengths: 240 m at major stations, 210 m else
         float platLen = major ? 240f : 210f;
         // two island platforms (down pair / up pair). Platform width
@@ -1071,20 +1210,33 @@ public sealed class TokaidoWorld : MonoBehaviour
             {
                 Vector3 a = TokaidoRoute.Pos(ss + d, lat);
                 Vector3 b = TokaidoRoute.Pos(ss + d + 20f, lat);
+                matte.SetTexture(TokaidoMeshBuilder.TexPlatform);
                 matte.Ribbon(a, b, TokaidoRoute.PlatformWidth, 1.1f,
-                    C(0.72f, 0.72f, 0.7f));
+                    C(0.78f, 0.78f, 0.76f));
+                matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
                 matte.Ribbon(a, b, TokaidoRoute.PlatformWidth, 0.55f,
                     C(0.62f, 0.62f, 0.6f));
+                // white safety line inside the tactile paving
+                for (int e = 0; e < 2; e++)
+                {
+                    float lineLat = lat + (e == 0 ? -1.95f : 1.95f);
+                    Vector3 la = TokaidoRoute.Pos(ss + d, lineLat);
+                    Vector3 lb = TokaidoRoute.Pos(ss + d + 20f, lineLat);
+                    matte.SetTexture(TokaidoMeshBuilder.TexPlain);
+                    matte.Ribbon(la, lb, 0.14f, 1.13f, C(0.94f, 0.94f, 0.92f));
+                }
                 // yellow tactile paving near both edges
                 for (int e = 0; e < 2; e++)
                 {
                     float edgeLat = lat + (e == 0 ? -2.25f : 2.25f);
                     Vector3 ea = TokaidoRoute.Pos(ss + d, edgeLat);
                     Vector3 eb = TokaidoRoute.Pos(ss + d + 20f, edgeLat);
+                    matte.SetTexture(TokaidoMeshBuilder.TexTactile);
                     matte.Ribbon(ea, eb, 0.42f, 1.14f, C(0.95f, 0.8f, 0.2f));
                 }
             }
             // canopy roof on centre columns, clear of both trains
+            matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
             for (float d = -platLen * 0.39f; d < platLen * 0.39f; d += 20f)
             {
                 Vector3 a = TokaidoRoute.Pos(ss + d, lat);
@@ -1112,7 +1264,28 @@ public sealed class TokaidoWorld : MonoBehaviour
                 emissive.Box(new Vector3(col.x, col.y + 4.68f, col.z),
                     new Vector3(0.5f, 0.12f, 1.8f), colYaw, C(1f, 0.94f, 0.8f));
             }
+            // platform clock + departure board on the centre line
+            {
+                Vector3 clockP = TokaidoRoute.Pos(ss + platLen * 0.12f, lat);
+                float clockYaw = TokaidoRoute.YawAt(ss + platLen * 0.12f, lat);
+                matte.SetTexture(TokaidoMeshBuilder.TexPlain);
+                matte.Cylinder(new Vector3(clockP.x, clockP.y + 3.9f, clockP.z),
+                    0.42f, 0.16f, 0, 16, C(0.94f, 0.94f, 0.92f));
+                matte.Box(new Vector3(clockP.x, clockP.y + 3.9f, clockP.z),
+                    new Vector3(0.05f, 0.3f, 0.05f), clockYaw,
+                    C(0.12f, 0.12f, 0.13f));
+                Vector3 board = TokaidoRoute.Pos(ss - platLen * 0.12f, lat);
+                float boardYaw = TokaidoRoute.YawAt(ss - platLen * 0.12f, lat);
+                matte.Box(new Vector3(board.x, board.y + 3.8f, board.z),
+                    new Vector3(0.18f, 1.1f, 4.4f), boardYaw,
+                    C(0.1f, 0.11f, 0.13f));
+                for (int row = 0; row < 3; row++)
+                    emissive.Box(new Vector3(board.x, board.y + 4.1f - row * 0.3f,
+                        board.z), new Vector3(0.22f, 0.13f, 3.9f), boardYaw,
+                        row == 0 ? C(1f, 0.62f, 0.18f) : C(0.55f, 0.9f, 0.6f));
+            }
             // benches, vending machines on the platform centre line
+            matte.SetTexture(TokaidoMeshBuilder.TexWood);
             for (int i = 0; i < 6; i++)
             {
                 float d = -platLen * 0.32f + i * platLen * 0.128f;
@@ -1124,6 +1297,7 @@ public sealed class TokaidoWorld : MonoBehaviour
                 matte.Box(new Vector3(bench.x, bench.y + 1.25f, bench.z),
                     new Vector3(0.5f, 0.4f, 3f), benchYaw, C(0.4f, 0.42f, 0.44f));
             }
+            matte.SetTexture(TokaidoMeshBuilder.TexPlain);
             Vector3 vend = TokaidoRoute.Pos(ss + platLen * 0.22f, lat);
             matte.Box(new Vector3(vend.x, vend.y + 2.1f, vend.z),
                 new Vector3(0.9f, 1.9f, 1.4f), yaw, C(0.75f, 0.2f, 0.18f));
@@ -1147,12 +1321,16 @@ public sealed class TokaidoWorld : MonoBehaviour
             }
         }
         // station building (south side), clear of road and platform
+        matte.SetTexture(major
+            ? TokaidoMeshBuilder.TexFacadeOffice
+            : TokaidoMeshBuilder.TexFacadeHome, yaw);
         Vector3 sb = TokaidoRoute.GroundPos(ss, 44f);
         float sbH = major ? 16f : 10f;
         float sbLen = major ? 90f : 56f;
         matte.Box(new Vector3(sb.x, sbH * 0.5f, sb.z),
             new Vector3(13f, sbH, sbLen), yaw,
             major ? C(0.72f, 0.72f, 0.74f) : C(0.78f, 0.74f, 0.68f));
+        matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
         matte.Box(new Vector3(sb.x, sbH + 0.4f, sb.z),
             new Vector3(14f, 0.8f, sbLen + 1f), yaw,
             C(0.4f, 0.44f, 0.48f));
@@ -1170,6 +1348,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         // stairs land outside the barriers
         Vector3 fb = TokaidoRoute.Pos(ss, -5f);
         float deckY = fb.y + 7.6f;
+        matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
         matte.Box(new Vector3(fb.x, deckY, fb.z),
             new Vector3(52f, 0.6f, 4.2f), yaw, C(0.6f, 0.62f, 0.64f));
         matte.Box(new Vector3(fb.x, deckY + 1.7f, fb.z),
@@ -1178,6 +1357,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         {
             float lat = side == 0 ? 17.5f : -27.5f;
             Vector3 stair = TokaidoRoute.GroundPos(ss, lat);
+            matte.SetTexture(TokaidoMeshBuilder.TexBrick);
             matte.Box(new Vector3(stair.x, deckY * 0.5f, stair.z),
                 new Vector3(2.8f, deckY, 4.2f), yaw,
                 C(0.66f, 0.66f, 0.64f));
@@ -1196,6 +1376,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         ref TokaidoRoute.Rng rng)
     {
         float yardS = TokaidoRoute.YardS;
+        matte.SetTexture(TokaidoMeshBuilder.TexAsphalt);
         // apron under the yard
         for (float s = Math.Max(s0, yardS - 460f);
              s < Math.Min(s1, yardS + 460f); s += 40f)
@@ -1223,8 +1404,10 @@ public sealed class TokaidoWorld : MonoBehaviour
             float lat = shed == 0 ? -212f : -250f;
             float width = shed == 0 ? 34f : 30f;
             Vector3 c = TokaidoRoute.GroundPos(yardS + 40f, lat);
+            matte.SetTexture(TokaidoMeshBuilder.TexFacadeFactory, yaw);
             matte.Box(new Vector3(c.x, 5.6f, c.z),
                 new Vector3(width, 11.2f, 260f), yaw, C(0.66f, 0.68f, 0.7f));
+            matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
             matte.Roof(new Vector3(c.x, 11.2f, c.z), width + 1f, 262f, 3.6f,
                 yaw, C(0.42f, 0.48f, 0.54f));
             Vector3 mouth = TokaidoRoute.GroundPos(yardS - 92f, lat);
@@ -1242,6 +1425,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         }
         // office / crew building south of the arrival track
         Vector3 office = TokaidoRoute.GroundPos(yardS - 260f, -108f);
+        matte.SetTexture(TokaidoMeshBuilder.TexFacadeHome, yaw);
         matte.Box(new Vector3(office.x, 7f, office.z),
             new Vector3(16f, 14f, 44f), yaw, C(0.76f, 0.74f, 0.7f));
         for (float y = 3f; y < 13f; y += 3.2f)
@@ -1250,6 +1434,7 @@ public sealed class TokaidoWorld : MonoBehaviour
             glass.Box(new Vector3(wp.x, y, wp.z),
                 new Vector3(0.16f, 1.8f, 38f), yaw, C(0.4f, 0.55f, 0.68f));
         }
+        matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
         // floodlight masts clear of the tracks
         for (int i = 0; i < 6; i++)
         {
@@ -1287,6 +1472,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         {
             Vector3 a = TokaidoRoute.GroundPos(s, lat); a.y = y;
             Vector3 b = TokaidoRoute.GroundPos(s + 20f, lat); b.y = y;
+            matte.SetTexture(TokaidoMeshBuilder.TexBallast);
             matte.Ribbon(a, b, 4.2f, -0.2f, C(0.42f, 0.4f, 0.37f));
             for (int r = 0; r < 2; r++)
             {
@@ -1297,6 +1483,7 @@ public sealed class TokaidoWorld : MonoBehaviour
                 shiny.Ribbon(ra, rb, 0.11f, 0.05f, C(0.8f, 0.83f, 0.86f));
             }
         }
+        matte.SetTexture(TokaidoMeshBuilder.TexWood);
         for (float s = Math.Max(s0, fromS); s < Math.Min(s1, toS); s += 6f)
         {
             Vector3 p = TokaidoRoute.GroundPos(s, lat);
@@ -1347,6 +1534,7 @@ public sealed class TokaidoWorld : MonoBehaviour
             Vector3 b = TokaidoRoute.Pos(s + 20f, latB);
             a.y = DepotLeadY(s, inbound);
             b.y = DepotLeadY(s + 20f, inbound);
+            matte.SetTexture(TokaidoMeshBuilder.TexBallast);
             matte.Ribbon(a, b, 4.4f, -0.22f, C(0.43f, 0.41f, 0.38f));
             for (int r = 0; r < 2; r++)
             {
@@ -2415,16 +2603,22 @@ public sealed class TokaidoWorld : MonoBehaviour
             var matte = new TokaidoMeshBuilder();
             var glass = new TokaidoMeshBuilder();
             Color col = palette[i % palette.Length];
+            matte.SetTexture(TokaidoMeshBuilder.TexPlain);
             matte.Box(new Vector3(0f, 0.55f, 0f),
                 new Vector3(1.75f, 0.62f, 4.3f), 0f, col);
+            matte.Box(new Vector3(0f, 0.88f, 0.55f),
+                new Vector3(1.7f, 0.16f, 1.1f), 0f,
+                TokaidoRoute.Shade(col, 0.92f));
             glass.Box(new Vector3(0f, 1.05f, -0.15f),
                 new Vector3(1.6f, 0.55f, 2.2f), 0f, C(0.25f, 0.36f, 0.48f));
             for (int w = 0; w < 4; w++)
             {
                 float wx = w % 2 == 0 ? -0.82f : 0.82f;
                 float wz = w < 2 ? 1.35f : -1.35f;
-                matte.Box(new Vector3(wx, 0.32f, wz),
-                    new Vector3(0.24f, 0.64f, 0.64f), 0f, C(0.08f, 0.08f, 0.09f));
+                matte.Cylinder(new Vector3(wx, 0.32f, wz), 0.32f, 0.24f,
+                    0, 12, C(0.08f, 0.08f, 0.09f));
+                matte.Cylinder(new Vector3(wx * 1.02f, 0.32f, wz), 0.17f,
+                    0.26f, 0, 10, C(0.62f, 0.64f, 0.66f));
             }
             matte.Box(new Vector3(0f, 0.62f, 2.16f),
                 new Vector3(1.5f, 0.24f, 0.06f), 0f, C(1f, 0.95f, 0.8f));
@@ -2433,7 +2627,7 @@ public sealed class TokaidoWorld : MonoBehaviour
             var root = new GameObject("RoadCar");
             root.transform.SetParent(transform, false);
             TokaidoMaterials.MeshObject("Body", root.transform, matte,
-                TokaidoMaterials.Matte, true);
+                TokaidoMaterials.Paint, true);
             TokaidoMaterials.MeshObject("Glass", root.transform, glass,
                 TokaidoMaterials.Glass, false);
             float minS = south ? 200f : 40500f;
@@ -2506,11 +2700,14 @@ public sealed class TokaidoWorld : MonoBehaviour
     {
         float len = TokaidoRoute.TorikaiLength;
         float termStart = len - 900f;
+        emissive.SetTexture(TokaidoMeshBuilder.TexPlain);
+        glass.SetTexture(TokaidoMeshBuilder.TexFacadeOffice);
         // branch single track with catenary and viaduct where elevated
         for (float b = 0f; b < len; b += 25f)
         {
             Vector3 a = TokaidoRoute.TorikaiPos(b, 0f);
             Vector3 bb = TokaidoRoute.TorikaiPos(b + 25f, 0f);
+            matte.SetTexture(TokaidoMeshBuilder.TexBallast);
             matte.Ribbon(a, bb, 4.4f, -0.22f, C(0.43f, 0.41f, 0.38f));
             for (int r = 0; r < 2; r++)
             {
@@ -2523,6 +2720,7 @@ public sealed class TokaidoWorld : MonoBehaviour
                 C(0.18f, 0.18f, 0.19f));
             if (a.y > 4.5f && b < termStart - 200f)
             {
+                matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
                 matte.Box(new Vector3(a.x, a.y - 0.9f, a.z),
                     new Vector3(8.6f, 1.2f, 25.4f),
                     TokaidoRoute.TorikaiYawAt(b), C(0.58f, 0.58f, 0.57f));
@@ -2532,6 +2730,7 @@ public sealed class TokaidoWorld : MonoBehaviour
                         TokaidoRoute.TorikaiYawAt(b), C(0.56f, 0.56f, 0.55f));
             }
         }
+        matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
         for (float b = 0f; b < termStart - 100f; b += 50f)
         {
             Vector3 p = TokaidoRoute.TorikaiPos(b, 0f);
@@ -2554,6 +2753,7 @@ public sealed class TokaidoWorld : MonoBehaviour
                 0.09f, C(0.42f, 0.45f, 0.48f));
         }
         // terminal apron
+        matte.SetTexture(TokaidoMeshBuilder.TexAsphalt);
         for (float b = termStart - 100f; b < len + 60f; b += 40f)
         {
             Vector3 a = TokaidoRoute.TorikaiPos(b, -6f); a.y = 0.4f;
@@ -2575,6 +2775,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         {
             for (float b = termStart + 60f; b < len - 40f; b += 40f)
             {
+                matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
                 Vector3 a = TokaidoRoute.TorikaiPos(b, platLat[p]); a.y = 1.05f;
                 Vector3 bb = TokaidoRoute.TorikaiPos(b + 40f, platLat[p]);
                 bb.y = 1.05f;
@@ -2606,12 +2807,15 @@ public sealed class TokaidoWorld : MonoBehaviour
         {
             float b = termStart + 160f + i * 240f;
             Vector3 c = TokaidoRoute.TorikaiPos(b, 58f); c.y = 0f;
+            matte.SetTexture(TokaidoMeshBuilder.TexFacadeFactory, endYaw);
             matte.Box(new Vector3(c.x, 6f, c.z),
                 new Vector3(22f, 12f, 150f), endYaw, C(0.7f, 0.72f, 0.74f));
+            matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
             matte.Roof(new Vector3(c.x, 12f, c.z), 23f, 152f, 3f, endYaw,
                 C(0.44f, 0.5f, 0.56f));
         }
         Vector3 office = TokaidoRoute.TorikaiPos(termStart + 80f, 48f);
+        matte.SetTexture(TokaidoMeshBuilder.TexFacadeHome, endYaw);
         matte.Box(new Vector3(office.x, 8f, office.z),
             new Vector3(16f, 16f, 40f), endYaw, C(0.76f, 0.74f, 0.7f));
         for (float y = 3f; y < 15f; y += 3.2f)
@@ -2621,6 +2825,7 @@ public sealed class TokaidoWorld : MonoBehaviour
                 new Vector3(0.16f, 1.8f, 34f), endYaw, C(0.4f, 0.55f, 0.68f));
         }
         // floodlights
+        matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
         for (float b = termStart + 60f; b < len; b += 140f)
         {
             for (int side = 0; side < 2; side++)
@@ -2637,9 +2842,11 @@ public sealed class TokaidoWorld : MonoBehaviour
         // Ai River north of the terminal
         for (float b = termStart - 300f; b < len + 200f; b += 60f)
         {
+            water.SetTexture(TokaidoMeshBuilder.TexWater);
             Vector3 a = TokaidoRoute.TorikaiPos(b, -95f); a.y = 0.15f;
             Vector3 bb = TokaidoRoute.TorikaiPos(b + 60f, -95f); bb.y = 0.15f;
             water.Ribbon(a, bb, 70f, 0f, C(0.14f, 0.36f, 0.52f));
+            matte.SetTexture(TokaidoMeshBuilder.TexGround);
             Vector3 bank = TokaidoRoute.TorikaiPos(b, -56f); bank.y = 0.7f;
             Vector3 bankB = TokaidoRoute.TorikaiPos(b + 60f, -56f);
             bankB.y = 0.7f;
@@ -2650,8 +2857,10 @@ public sealed class TokaidoWorld : MonoBehaviour
         {
             float b = termStart + 200f + i * 320f;
             Vector3 c = TokaidoRoute.TorikaiPos(b, 118f); c.y = 0f;
+            matte.SetTexture(TokaidoMeshBuilder.TexFacadeFactory, endYaw);
             matte.Box(new Vector3(c.x, 6.5f, c.z),
                 new Vector3(36f, 13f, 280f), endYaw, C(0.74f, 0.76f, 0.78f));
+            matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
             matte.Roof(new Vector3(c.x, 13f, c.z), 37f, 282f, 3.4f, endYaw,
                 C(0.46f, 0.52f, 0.58f));
             emissive.Box(new Vector3(c.x, 11f, c.z),
@@ -2674,6 +2883,7 @@ public sealed class TokaidoWorld : MonoBehaviour
     {
         for (float b = fromB; b < toB; b += 25f)
         {
+            matte.SetTexture(TokaidoMeshBuilder.TexBallast);
             Vector3 a = TokaidoRoute.TorikaiPos(b, lat); a.y = 1.05f;
             Vector3 bb = TokaidoRoute.TorikaiPos(b + 25f, lat); bb.y = 1.05f;
             matte.Ribbon(a, bb, 4.2f, -0.2f, C(0.42f, 0.4f, 0.37f));
@@ -2717,6 +2927,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         float yaw = torikai
             ? TokaidoRoute.TorikaiYawAt(b)
             : TokaidoRoute.YawAt(b, lat);
+        matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel, yaw);
         int stack = rng.Int(1, 4);
         for (int i = 0; i < stack; i++)
         {
@@ -2739,6 +2950,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         float yaw = torikai
             ? TokaidoRoute.TorikaiYawAt(b)
             : TokaidoRoute.YawAt(b, lat);
+        matte.SetTexture(TokaidoMeshBuilder.TexPlain);
         Color body = C(0.95f, 0.62f, 0.12f);
         matte.Box(new Vector3(p.x, baseY + 0.85f, p.z),
             new Vector3(1.5f, 1.1f, 3.4f), yaw, body);
@@ -2761,6 +2973,8 @@ public sealed class TokaidoWorld : MonoBehaviour
     {
         float centre = TokaidoRoute.SuitaFreightKm *
             TokaidoRoute.MetresPerKm;
+        matte.SetTexture(TokaidoMeshBuilder.TexAsphalt);
+        emissive.SetTexture(TokaidoMeshBuilder.TexPlain);
         for (float s = Math.Max(s0, centre - 460f);
              s < Math.Min(s1, centre + 460f); s += 40f)
         {
@@ -2782,8 +2996,10 @@ public sealed class TokaidoWorld : MonoBehaviour
                 BuildForklift(matte, emissive, s + 26f, -54f, 0.4f, false);
         }
         Vector3 wh = TokaidoRoute.GroundPos(centre + 60f, -90f);
+        matte.SetTexture(TokaidoMeshBuilder.TexFacadeFactory, yaw);
         matte.Box(new Vector3(wh.x, 6f, wh.z),
             new Vector3(24f, 12f, 260f), yaw, C(0.7f, 0.72f, 0.74f));
+        matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
         matte.Roof(new Vector3(wh.x, 12f, wh.z), 25f, 262f, 3f, yaw,
             C(0.44f, 0.5f, 0.56f));
         for (int i = 0; i < 5; i++)

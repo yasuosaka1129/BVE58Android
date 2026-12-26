@@ -13765,6 +13765,52 @@ internal static class Program
     {
         // v1.3 Blender-model vehicles: 223/225 replaced by the user's
         // models, 521 AK04/G30 added as test-run kinds
+        // v1.4 speed feel: displayed km/h must match real distance.
+        // 100 km/h at 1x covers 1 km in exactly 36 wall seconds;
+        // the old 4x default made it 9 s (400 km/h equivalent).
+        Assert(Math.Abs(TokaidoPhysics.WallSecondsFor(1000f, 100f, 1f)
+            - 36f) < 0.01f, "100km/h 1x = 36s/km");
+        Assert(Math.Abs(TokaidoPhysics.WallSecondsFor(1000f, 100f, 4f)
+            - 9f) < 0.01f, "100km/h 4x = 9s/km");
+        Assert(Math.Abs(TokaidoPhysics.MetresPerWallSecond(130f, 1f)
+            - 36.111f) < 0.01f, "130km/h = 36.11 m/s");
+        Assert(Math.Abs(TokaidoPhysics.PowerAccelKmhPerSec(0, 5, 0f)
+            - 2.5f) < 0.01f, "225 start accel 2.5");
+        Assert(Math.Abs(TokaidoPhysics.PowerAccelKmhPerSec(4, 5, 0f)
+            - 2.5f) < 0.01f, "223 start accel 2.5");
+        Assert(TokaidoPhysics.PowerAccelKmhPerSec(0, 5, 120f)
+            < TokaidoPhysics.PowerAccelKmhPerSec(0, 5, 0f),
+            "power tapers with speed");
+        Assert(Math.Abs(TokaidoPhysics.BrakeDecelKmhPerSec(0, 8, false)
+            - 3.5f) < 0.01f, "EMU B8 3.5");
+        Assert(Math.Abs(TokaidoPhysics.BrakeDecelKmhPerSec(0, 8, true)
+            - 4.5f) < 0.01f, "EMU emergency 4.5");
+        Assert(TokaidoPhysics.BrakeDecelKmhPerSec(2, 8, false)
+            < TokaidoPhysics.BrakeDecelKmhPerSec(0, 8, false),
+            "freight brakes gentler");
+        // v1.4 procedural atlas: right size, non-uniform detail
+        UnityEngine.Texture2D atlas = TokaidoTextures.Atlas(512);
+        Assert(atlas.width == 512 && atlas.height == 512, "atlas size");
+        UnityEngine.Color[] atlasPx = atlas.GetPixels();
+        var distinct = new System.Collections.Generic.HashSet<int>();
+        for (int i = 0; i < atlasPx.Length; i += 37)
+            distinct.Add((int)(atlasPx[i].r * 255f) << 16
+                | (int)(atlasPx[i].g * 255f) << 8
+                | (int)(atlasPx[i].b * 255f));
+        Assert(distinct.Count > 200, "atlas has varied detail");
+        var builder = new TokaidoMeshBuilder();
+        builder.SetTexture(TokaidoMeshBuilder.TexBallast);
+        builder.Box(new UnityEngine.Vector3(0f, 0f, 0f),
+            new UnityEngine.Vector3(6f, 1f, 20f), 0f,
+            new UnityEngine.Color(1f, 1f, 1f));
+        UnityEngine.Mesh probe = builder.Build("probe");
+        Assert(probe.uv2.Length == probe.vertices.Length
+            && probe.uv2.Length > 0, "uv2 region channel");
+        bool variedUv = false;
+        for (int i = 1; i < probe.uv.Length; i++)
+            if (probe.uv[i].x != probe.uv[0].x
+                || probe.uv[i].y != probe.uv[0].y) variedUv = true;
+        Assert(variedUv, "varied planar uvs");
         Assert(TokaidoWorld.VehicleCount == 24, "24 vehicle kinds");
         Assert(TokaidoWorld.VehicleNames.Length == 24, "24 vehicle names");
         Assert(TokaidoTrainModel.AssetIdForKind(4) == "223", "223 model");

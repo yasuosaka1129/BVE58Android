@@ -26,9 +26,10 @@ using UnityEngine.Rendering;
 //     Kyoto-Kobe is 75.9 km of design distance = about 19.0 km of
 //     world units, a 20 m car is 5 world units, and every ratio
 //     (platform : train : station spacing : curve radius) is the real
-//     one. Game time can be accelerated (1x/2x/4x/8x, default 4x) so a
-//     Kyoto-Kobe special rapid run takes roughly 19 minutes instead of
-//     the real ~75; the speedometer always shows real km/h.
+//     one. Game time can be accelerated (1x/2x/4x/8x, default 1x since
+//     v1.4: at the old 4x default the scenery passed four times faster
+//     than the speedometer suggested); the speedometer always shows
+//     real km/h and the HUD always shows the time acceleration.
 //   * Clearances follow vehicle/structure gauge: island platform
 //     edges sit 1.65 m from track centres (train half width 1.47 m),
 //     signals / catenary portals / sound barriers / buildings / trees
@@ -45,7 +46,7 @@ using UnityEngine.Rendering;
 // haisenryakuzu.net Tokaido Line diagrams. See README_TOKAIDO.md.
 public static class TokaidoRoute
 {
-    public const string BuildId = "TOKAIDO-UNITY v1.3 20261226";
+    public const string BuildId = "TOKAIDO-UNITY v1.4 20261227";
     // Design metres per operating kilometre (real metres).
     public const float MetresPerKm = 1000f;
     // Uniform render scale applied at the world root: 1/4.
@@ -1054,11 +1055,98 @@ public static class TokaidoAudioSynth
 /// </summary>
 public sealed class TokaidoMeshBuilder
 {
+    // Procedural texture atlas regions (4x4 cells, see
+    // TokaidoTextures). UVs are planar projections in design metres
+    // divided by the region tile size; the scenery shader repeats
+    // inside the atlas cell, so one material serves every surface.
+    public const int TexBallast = 0;
+    public const int TexConcrete = 1;
+    public const int TexAsphalt = 2;
+    public const int TexGround = 3;
+    public const int TexPlatform = 4;
+    public const int TexFacadeHome = 5;
+    public const int TexFacadeOffice = 6;
+    public const int TexFacadeFactory = 7;
+    public const int TexMetalPanel = 8;
+    public const int TexRoof = 9;
+    public const int TexWood = 10;
+    public const int TexTactile = 11;
+    public const int TexBrick = 12;
+    public const int TexFoliage = 13;
+    public const int TexWater = 14;
+    public const int TexPlain = 15;
+
+    private static readonly float[] TileMetres =
+    {
+        6f,    // ballast stones
+        8f,    // concrete formwork panels
+        10f,   // asphalt
+        26f,   // ground mottling
+        6f,    // platform tiles
+        12.4f, // home facade: 4 floors of 3.1 m
+        13.6f, // office facade: 4 floors of 3.4 m
+        12f,   // factory facade
+        4f,    // metal panels / barriers
+        6f,    // roof tiles
+        4f,    // wood planks
+        1.2f,  // tactile paving dots
+        6f,    // brick courses
+        6f,    // foliage
+        34f,   // water
+        8f     // plain grain
+    };
+
     private readonly List<Vector3> verts = new List<Vector3>();
     private readonly List<Vector3> normals = new List<Vector3>();
     private readonly List<Color> colors = new List<Color>();
     private readonly List<Vector2> uvs = new List<Vector2>();
+    private readonly List<Vector2> uv2s = new List<Vector2>();
     private readonly List<int> tris = new List<int>();
+    private int texRegion = TexPlain;
+    private float texTile = 8f;
+    private bool texYawSet;
+    private float texYawDeg;
+
+    // Select the atlas region for subsequently added geometry.
+    // yawDeg (route direction) keeps facade windows upright and
+    // unstretched on buildings that follow the line.
+    public void SetTexture(int region)
+    {
+        texRegion = region;
+        texTile = TileMetres[region];
+        texYawSet = false;
+    }
+
+    public void SetTexture(int region, float yawDeg)
+    {
+        texRegion = region;
+        texTile = TileMetres[region];
+        texYawSet = true;
+        texYawDeg = yawDeg;
+    }
+
+    private Vector2 UvFor(Vector3 pos, Vector3 normal)
+    {
+        float inv = 1f / texTile;
+        if (texYawSet && Math.Abs(normal.y) < 0.7f)
+        {
+            double yr = texYawDeg * Math.PI / 180.0;
+            float sy = (float)Math.Sin(yr), cy = (float)Math.Cos(yr);
+            // u along the route unless the face looks along it
+            float alongNormal = Math.Abs(normal.x * sy + normal.z * cy);
+            float u = alongNormal < 0.7f
+                ? (pos.x * sy + pos.z * cy) * inv
+                : (pos.x * cy - pos.z * sy) * inv;
+            return new Vector2(u, pos.y * inv);
+        }
+        float ax = Math.Abs(normal.x), ay = Math.Abs(normal.y);
+        float az = Math.Abs(normal.z);
+        if (ay >= ax && ay >= az)
+            return new Vector2(pos.x * inv, pos.z * inv);
+        if (ax >= az)
+            return new Vector2(pos.z * inv, pos.y * inv);
+        return new Vector2(pos.x * inv, pos.y * inv);
+    }
 
     public int VertexCount { get { return verts.Count; } }
 
@@ -1094,11 +1182,13 @@ public sealed class TokaidoMeshBuilder
         float len = (float)Math.Sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
         if (len > 0.0001f) n = new Vector3(n.x / len, n.y / len, n.z / len);
         verts.Add(a); verts.Add(b); verts.Add(c); verts.Add(d);
+        Vector3[] quad = { a, b, c, d };
         for (int i = 0; i < 4; i++)
         {
             normals.Add(n);
             colors.Add(col);
-            uvs.Add(new Vector2(0f, 0f));
+            uvs.Add(UvFor(quad[i], n));
+            uv2s.Add(new Vector2(texRegion, 0f));
         }
         tris.Add(baseIndex); tris.Add(baseIndex + 1); tris.Add(baseIndex + 2);
         tris.Add(baseIndex); tris.Add(baseIndex + 2); tris.Add(baseIndex + 3);
@@ -1384,6 +1474,7 @@ public sealed class TokaidoMeshBuilder
         mesh.SetNormals(normals);
         mesh.SetColors(colors);
         mesh.SetUVs(0, uvs);
+        mesh.SetUVs(1, uv2s);
         mesh.SetTriangles(tris, 0, true);
         mesh.RecalculateBounds();
         return mesh;
@@ -1400,15 +1491,30 @@ public static class TokaidoMaterials
     private static Material glass;
     private static Material water;
 
+    private static int textureSize = 2048;
+
+    // Called by the game before the world is built (quality setting):
+    // 2048 atlas on high, 1024 on lighter settings.
+    public static void ConfigureTextureSize(int size)
+    {
+        textureSize = size;
+    }
+
     private static Material Make(float gloss, Color spec, Color emission,
         bool transparent)
     {
         Shader shader = Shader.Find(transparent
-            ? "BVE/VertexColorStandardTransparent"
-            : "BVE/VertexColorStandard");
+            ? "Tokaido/SceneryTransparent"
+            : "Tokaido/Scenery");
+        if (shader == null)
+            shader = Shader.Find(transparent
+                ? "BVE/VertexColorStandardTransparent"
+                : "BVE/VertexColorStandard");
         if (shader == null) shader = Shader.Find("Standard");
         var m = new Material(shader);
         m.color = Color.white;
+        if (m.HasProperty("_MainTex"))
+            m.SetTexture("_MainTex", TokaidoTextures.Atlas(textureSize));
         if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", gloss);
         if (m.HasProperty("_SpecColor")) m.SetColor("_SpecColor", spec);
         if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", emission);
@@ -1517,5 +1623,294 @@ public static class TokaidoMaterials
             ? ShadowCastingMode.On : ShadowCastingMode.Off;
         renderer.receiveShadows = true;
         return go;
+    }
+}
+
+/// <summary>
+/// Procedural texture atlas for the scenery: a 4x4 grid of 512 px
+/// cells (at 2048) generated in code at startup - ballast, concrete,
+/// asphalt, ground, platform tiles, three building facades, metal
+/// panels, roof tiles, wood, tactile paving, brick, foliage, water
+/// and a plain grain. No external imagery is copied. Textures are
+/// mostly luminance detail multiplied by the vertex colour, with
+/// mipmaps and anisotropic filtering so trackside surfaces stay
+/// readable at glancing angles without shimmering.
+/// </summary>
+public static class TokaidoTextures
+{
+    private static Texture2D atlas;
+    private static int atlasSize;
+
+    public static Texture2D Atlas(int size)
+    {
+        if (atlas != null && atlasSize == size) return atlas;
+        atlasSize = size;
+        int cell = size / 4;
+        var pixels = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+        {
+            int regionY = y / cell;
+            float v = (y % cell) / (float)cell;
+            for (int x = 0; x < size; x++)
+            {
+                int region = regionY * 4 + x / cell;
+                float u = (x % cell) / (float)cell;
+                pixels[y * size + x] = Texel(region, u, v, x % cell, y % cell);
+            }
+        }
+        atlas = new Texture2D(size, size, TextureFormat.RGBA32, true);
+        atlas.name = "TokaidoSceneryAtlas";
+        atlas.wrapMode = TextureWrapMode.Clamp;
+        atlas.filterMode = FilterMode.Trilinear;
+        atlas.anisoLevel = 8;
+        atlas.SetPixels32(pixels);
+        atlas.Apply(true, true);
+        return atlas;
+    }
+
+    // Deterministic integer hash -> 0..1
+    private static float Hash(int x, int y, int seed)
+    {
+        int h = x * 374761393 + y * 668265263 + seed * 1274126177;
+        h = (h ^ (h >> 13)) * 1103515245;
+        h = h ^ (h >> 16);
+        return (h & 0xffffff) / 16777215f;
+    }
+
+    private static float Noise(float x, float y, int seed)
+    {
+        int ix = (int)Math.Floor(x), iy = (int)Math.Floor(y);
+        float fx = x - ix, fy = y - iy;
+        float sx = fx * fx * (3f - 2f * fx);
+        float sy = fy * fy * (3f - 2f * fy);
+        float a = Hash(ix, iy, seed), b = Hash(ix + 1, iy, seed);
+        float c = Hash(ix, iy + 1, seed), d = Hash(ix + 1, iy + 1, seed);
+        return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+    }
+
+    private static float Fbm(float x, float y, int seed)
+    {
+        return Noise(x, y, seed) * 0.55f
+            + Noise(x * 2.13f, y * 2.13f, seed + 7) * 0.3f
+            + Noise(x * 4.41f, y * 4.41f, seed + 13) * 0.15f;
+    }
+
+    private static float Frac(float x) { return x - (float)Math.Floor(x); }
+
+    private static Color32 Rgb(float r, float g, float b)
+    {
+        return new Color32(
+            (byte)(TokaidoRoute.Clamp(r, 0f, 1f) * 255f),
+            (byte)(TokaidoRoute.Clamp(g, 0f, 1f) * 255f),
+            (byte)(TokaidoRoute.Clamp(b, 0f, 1f) * 255f), 255);
+    }
+
+    private static Color32 Grey(float shade, float warm)
+    {
+        return Rgb(shade * (1f + warm), shade, shade * (1f - warm));
+    }
+
+    private static Color32 Texel(int region, float u, float v, int px, int py)
+    {
+        float grain = Hash(px, py, region * 31 + 5);
+        float blotch = Fbm(u * 6f, v * 6f, region * 17 + 3);
+        switch (region)
+        {
+            case TokaidoMeshBuilder.TexBallast:
+            {
+                // angular stones: coarse cells with hard shading steps
+                float stone = Hash(px / 7, py / 7, 41);
+                float facet = Hash(px / 3, py / 3, 43);
+                float shade = 0.5f + stone * 0.42f + facet * 0.16f
+                    + (blotch - 0.5f) * 0.22f;
+                if (grain > 0.93f) shade *= 0.55f;      // dark gaps
+                if (grain < 0.05f) shade *= 1.25f;      // pale chips
+                return Grey(shade, 0.03f);
+            }
+            case TokaidoMeshBuilder.TexConcrete:
+            {
+                float shade = 0.86f + (blotch - 0.5f) * 0.16f
+                    + (grain - 0.5f) * 0.07f;
+                // formwork panel seams + tie holes
+                float seamU = Math.Min(Frac(u * 2f), 1f - Frac(u * 2f));
+                float seamV = Math.Min(Frac(v * 2f), 1f - Frac(v * 2f));
+                if (seamU < 0.012f || seamV < 0.012f) shade *= 0.72f;
+                float du = Frac(u * 2f) - 0.5f, dv = Frac(v * 2f) - 0.5f;
+                if (du * du + dv * dv < 0.0012f) shade *= 0.6f;
+                // rain streaks running down
+                float streak = Noise(u * 90f, v * 2.5f, 51);
+                if (streak > 0.72f) shade *= 0.88f;
+                return Grey(shade, 0.01f);
+            }
+            case TokaidoMeshBuilder.TexAsphalt:
+            {
+                float shade = 0.72f + (blotch - 0.5f) * 0.3f
+                    + (grain - 0.5f) * 0.34f;
+                if (grain > 0.9f) shade += 0.22f;       // pale aggregate
+                float crack = Math.Abs(Fbm(u * 3f, v * 3f, 61) - 0.5f);
+                if (crack < 0.012f) shade *= 0.55f;
+                return Grey(shade, -0.01f);
+            }
+            case TokaidoMeshBuilder.TexGround:
+            {
+                float m = Fbm(u * 8f, v * 8f, 71);
+                float shade = 0.78f + (m - 0.5f) * 0.42f
+                    + (grain - 0.5f) * 0.18f;
+                // dry patches drift toward brown, lush toward green
+                float dry = Fbm(u * 3f + 9f, v * 3f, 73);
+                return Rgb(shade * (0.92f + dry * 0.22f),
+                    shade, shade * (0.82f - dry * 0.12f));
+            }
+            case TokaidoMeshBuilder.TexPlatform:
+            {
+                float tx = Frac(u * 6f), ty = Frac(v * 6f);
+                float tileShade = 0.88f
+                    + Hash((int)(u * 6f), (int)(v * 6f), 81) * 0.14f;
+                float shade = tileShade + (blotch - 0.5f) * 0.12f
+                    + (grain - 0.5f) * 0.08f;
+                if (tx < 0.035f || ty < 0.035f) shade *= 0.62f; // grout
+                return Grey(shade, 0.015f);
+            }
+            case TokaidoMeshBuilder.TexFacadeHome:
+            {
+                float col = Frac(u * 4f), row = Frac(v * 4f);
+                int wid = (int)(u * 4f) + (int)(v * 4f) * 7;
+                float wall = 0.92f + (blotch - 0.5f) * 0.12f;
+                // faint wall tile grid
+                if (Frac(u * 32f) < 0.06f || Frac(v * 32f) < 0.06f)
+                    wall *= 0.94f;
+                // window with frame and glass variation
+                if (col > 0.2f && col < 0.8f && row > 0.4f && row < 0.84f)
+                {
+                    bool frame = col < 0.25f || col > 0.75f
+                        || row < 0.45f || row > 0.79f
+                        || Math.Abs(col - 0.5f) < 0.02f;
+                    if (frame) return Grey(0.82f, 0f);
+                    float glassShade = 0.3f + Hash(wid, 3, 91) * 0.3f
+                        + row * 0.12f;
+                    if (Hash(wid, 9, 93) > 0.82f)      // lit / curtained
+                        return Rgb(0.98f, 0.88f, 0.66f);
+                    return Rgb(glassShade * 0.85f, glassShade,
+                        glassShade * 1.25f);
+                }
+                // balcony slab, railing and shadow beneath
+                if (row > 0.3f && row <= 0.4f && col > 0.08f && col < 0.92f)
+                    return Grey(0.78f, 0f);
+                if (row > 0.14f && row <= 0.3f && col > 0.1f && col < 0.9f)
+                {
+                    if (Frac(u * 48f) < 0.25f) return Grey(0.45f, 0f);
+                    return Grey(wall * 0.8f, 0f);
+                }
+                if (row <= 0.06f) wall *= 0.78f;        // floor shadow line
+                return Grey(wall, 0.02f);
+            }
+            case TokaidoMeshBuilder.TexFacadeOffice:
+            {
+                float col = Frac(u * 6f), row = Frac(v * 4f);
+                int pid = (int)(u * 6f) * 3 + (int)(v * 4f) * 11;
+                if (col < 0.07f || col > 0.93f || row < 0.1f || row > 0.9f)
+                    return Grey(0.55f, 0f);             // mullions / spandrel
+                float pane = 0.42f + Hash(pid, 5, 101) * 0.34f
+                    + row * 0.18f + (blotch - 0.5f) * 0.1f;
+                if (Hash(pid, 8, 103) > 0.86f)
+                    return Rgb(0.95f, 0.86f, 0.64f);    // lit office
+                return Rgb(pane * 0.82f, pane * 0.98f, pane * 1.3f);
+            }
+            case TokaidoMeshBuilder.TexFacadeFactory:
+            {
+                float corr = 0.86f + 0.14f *
+                    (float)Math.Sin(u * Math.PI * 2f * 18f);
+                float shade = corr + (blotch - 0.5f) * 0.14f;
+                // shutter door in the lower centre
+                if (u > 0.32f && u < 0.68f && v < 0.42f)
+                {
+                    float slat = Frac(v * 14f) < 0.18f ? 0.62f : 0.82f;
+                    return Grey(slat, 0f);
+                }
+                // high window strip
+                if (v > 0.78f && v < 0.9f && Frac(u * 8f) > 0.12f)
+                    return Rgb(0.34f, 0.44f, 0.56f);
+                // rust streaks near the ground
+                float rust = Noise(u * 70f, v * 2f, 111);
+                if (v < 0.3f && rust > 0.68f)
+                    return Rgb(shade * 1.05f, shade * 0.72f, shade * 0.5f);
+                return Grey(shade, 0.01f);
+            }
+            case TokaidoMeshBuilder.TexMetalPanel:
+            {
+                float shade = 0.88f + (blotch - 0.5f) * 0.14f
+                    + (grain - 0.5f) * 0.06f;
+                float seam = Frac(u * 6f);
+                if (seam < 0.03f) shade *= 0.66f;       // panel seams
+                if (Math.Abs(v - 0.5f) < 0.008f) shade *= 0.7f;
+                // rivets along the seams
+                if (seam > 0.05f && seam < 0.1f && Frac(v * 12f) < 0.12f)
+                    shade *= 0.6f;
+                float rust = Noise(u * 60f, v * 2f, 121);
+                if (rust > 0.74f) shade *= 0.9f;
+                if (v < 0.08f) shade *= 0.82f + v;      // grime at base
+                return Grey(shade, -0.01f);
+            }
+            case TokaidoMeshBuilder.TexRoof:
+            {
+                float row = Frac(v * 9f);
+                float tile = Hash((int)(u * 14f), (int)(v * 9f), 131);
+                float shade = 0.72f + tile * 0.24f
+                    + 0.16f * (float)Math.Sin(Frac(u * 14f) * Math.PI);
+                if (row < 0.14f) shade *= 0.62f;        // row shadow
+                return Grey(shade, 0.02f);
+            }
+            case TokaidoMeshBuilder.TexWood:
+            {
+                float plank = Hash(0, (int)(v * 6f), 141);
+                float grainLine = Noise(u * 3f, v * 90f, 143);
+                float shade = 0.78f + plank * 0.18f
+                    + (grainLine - 0.5f) * 0.22f;
+                if (Frac(v * 6f) < 0.05f) shade *= 0.55f;
+                return Rgb(shade * 1.08f, shade * 0.92f, shade * 0.74f);
+            }
+            case TokaidoMeshBuilder.TexTactile:
+            {
+                float dx = Frac(u * 6f) - 0.5f, dy = Frac(v * 6f) - 0.5f;
+                float d = (float)Math.Sqrt(dx * dx + dy * dy);
+                float shade = 0.92f + (grain - 0.5f) * 0.06f;
+                if (d < 0.3f) shade = 1.02f - d * 0.5f; // raised dot
+                else if (d < 0.38f) shade *= 0.78f;     // dot shadow ring
+                return Rgb(shade, shade * 0.99f, shade * 0.9f);
+            }
+            case TokaidoMeshBuilder.TexBrick:
+            {
+                int course = (int)(v * 12f);
+                float offset = (course % 2) * 0.5f;
+                float bx = Frac(u * 4f + offset), by = Frac(v * 12f);
+                if (bx < 0.045f || by < 0.14f)
+                    return Grey(0.8f + (grain - 0.5f) * 0.08f, 0f); // mortar
+                float brick = Hash((int)(u * 4f + offset), course, 151);
+                float shade = 0.66f + brick * 0.3f + (blotch - 0.5f) * 0.12f;
+                return Rgb(shade * 1.12f, shade * 0.78f, shade * 0.66f);
+            }
+            case TokaidoMeshBuilder.TexFoliage:
+            {
+                float leaf = Fbm(u * 14f, v * 14f, 161);
+                float shade = 0.62f + leaf * 0.55f + (grain - 0.5f) * 0.3f;
+                if (grain > 0.92f) shade *= 1.3f;       // sunlit leaves
+                if (grain < 0.08f) shade *= 0.55f;      // deep shade
+                return Rgb(shade * 0.82f, shade, shade * 0.78f);
+            }
+            case TokaidoMeshBuilder.TexWater:
+            {
+                float wave = (float)Math.Sin(
+                    (v * 22f + Fbm(u * 5f, v * 5f, 171) * 3.2f) * Math.PI);
+                float shade = 0.84f + wave * 0.1f + (blotch - 0.5f) * 0.14f;
+                if (grain > 0.965f) shade = 1.15f;      // sparkle
+                return Rgb(shade * 0.78f, shade * 0.92f, shade * 1.05f);
+            }
+            default: // plain grain
+            {
+                float shade = 0.95f + (blotch - 0.5f) * 0.09f
+                    + (grain - 0.5f) * 0.05f;
+                return Grey(shade, 0f);
+            }
+        }
     }
 }
