@@ -4,9 +4,22 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 // Procedural scenery for the Tokaido Line game: chunked track, stations,
-// buildings, rivers, catenary, signals, Miyara yard, other trains and cars.
-// Chunks are built on demand around the player and deactivated when far,
-// which keeps draw calls and memory bounded on a phone.
+// buildings, rivers, catenary, signals, Miyara yard, Torikai freight
+// terminal, other trains and cars. All coordinates are design metres
+// (real metres); the GameObject this component sits on is scaled by
+// TokaidoRoute.WorldScale (1/4) so the whole world uses one uniform
+// scale. Chunks are built on demand around the player and deactivated
+// when far, which keeps draw calls and memory bounded on a phone.
+//
+// Clearance rules (vehicle/structure gauge, design metres): island
+// platform edges 1.65 m from track centres (train half width 1.47 m);
+// signals, catenary portals and sound barriers outside the outer
+// tracks; trees between barrier and road; roads centred 27/31 m from
+// the centreline; building facades at least 45 m from the centreline;
+// footbridge stairs outside the barriers; crossovers beyond platform
+// ends; yard sheds clear of the arrival track; container stacks and
+// forklifts on platforms, never on tracks. Constants live in
+// TokaidoRoute and are checked by the local validation test.
 public sealed class TokaidoWorld : MonoBehaviour
 {
     private readonly Dictionary<int, GameObject> chunks =
@@ -14,7 +27,7 @@ public sealed class TokaidoWorld : MonoBehaviour
     private readonly Queue<int> buildQueue = new Queue<int>();
     private readonly HashSet<int> queued = new HashSet<int>();
     private Transform chunkRoot;
-    private float viewDistance = 1000f;
+    private float viewDistance = 4600f;
     public int ActiveChunks { get; private set; }
     public int BuiltChunks { get { return chunks.Count; } }
 
@@ -45,6 +58,8 @@ public sealed class TokaidoWorld : MonoBehaviour
         public float SpeedKmh;
         public float Lateral;
         public int Direction;
+        public float MinS;
+        public float MaxS;
     }
     private readonly List<RoadCar> roadCars = new List<RoadCar>();
 
@@ -84,6 +99,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         UpdateStreaming(playerS);
     }
 
+    // dt is simulation seconds (already time-accelerated by the game).
     public void Tick(float dt, float playerS)
     {
         // Build at most one queued chunk per frame to avoid hitches.
@@ -144,29 +160,31 @@ public sealed class TokaidoWorld : MonoBehaviour
     }
 
     // ------------------------------------------------------------------
-    // Signals (dynamic aspect for the player's direction of travel)
+    // Signals (dynamic aspect for the player's direction of travel).
+    // Posts stand outside the outer tracks, clear of the vehicle gauge
+    // and of island platforms.
     // ------------------------------------------------------------------
     private void BuildSignals()
     {
         var matte = new TokaidoMeshBuilder();
-        var lampBuilder = new TokaidoMeshBuilder();
-        // Lamp meshes are built per signal so each can change material;
-        // posts/heads are merged into one static mesh.
-        for (float s = 90f; s < TokaidoRoute.TotalLength; s += 300f)
+        for (float s = 400f; s < TokaidoRoute.TotalLength; s += 500f)
         {
             for (int d = 0; d < 2; d++)
             {
                 int dir = d == 0 ? 1 : -1;
                 float lateral = dir > 0
-                    ? TokaidoRoute.DownInner + 3.4f
-                    : TokaidoRoute.UpInner - 3.4f;
+                    ? TokaidoRoute.SignalLateral
+                    : -TokaidoRoute.SignalLateral - 9.6f;
+                // north-side signals sit outside the freight pair
+                if (dir < 0)
+                    lateral = TokaidoRoute.FreightUp - 3.7f +
+                        Math.Min(0f, TokaidoRoute.FreightBypass(s));
                 Vector3 basePos = TokaidoRoute.Pos(s, lateral);
                 float yaw = TokaidoRoute.YawAt(s, lateral);
                 matte.Box(new Vector3(basePos.x, basePos.y + 2.2f, basePos.z),
                     new Vector3(0.22f, 4.4f, 0.22f), yaw, C(0.32f, 0.34f, 0.36f));
                 matte.Box(new Vector3(basePos.x, basePos.y + 4.6f, basePos.z),
                     new Vector3(0.55f, 1.5f, 0.35f), yaw, C(0.1f, 0.1f, 0.11f));
-                // three lamp housings
                 for (int i = 0; i < 3; i++)
                 {
                     Vector3 lp = Offset(basePos, yaw, 0f,
@@ -195,7 +213,6 @@ public sealed class TokaidoWorld : MonoBehaviour
         }
         TokaidoMaterials.MeshObject("SignalPosts", transform, matte,
             TokaidoMaterials.Matte, true);
-        lampBuilder = null;
     }
 
     public void UpdateSignals(float playerS, int direction, int aspect)
@@ -272,15 +289,20 @@ public sealed class TokaidoWorld : MonoBehaviour
         for (int i = 0; i < TokaidoRoute.Stations.Length; i++)
         {
             float ss = TokaidoRoute.Stations[i].S;
-            if (ss >= s0 - 40f && ss < s1 + 40f)
+            // station built once, in the chunk containing its centre;
+            // platform length 240 m fits inside neighbouring chunks'
+            // active range
+            if (ss >= s0 && ss < s1)
                 BuildStation(matte, emissive, glass, shiny,
                     TokaidoRoute.Stations[i], ref rng);
         }
-        if (s1 > TokaidoRoute.YardS - 320f && s0 < TokaidoRoute.YardS + 320f)
+        if (s1 > TokaidoRoute.YardS - 800f && s0 < TokaidoRoute.YardS + 800f)
             BuildYard(matte, shiny, emissive, glass, s0, s1, ref rng);
-        if (s1 > 27f * 60f && s0 < 31.6f * 60f)
-            BuildTorikai(matte, shiny, emissive, glass, water, s0, s1, ref rng);
-        if (s1 > 33.4f * 60f && s0 < 35.2f * 60f)
+        // Torikai branch + terminal built once in the Senrioka chunk
+        float torikaiChunkS = 31100f;
+        if (torikaiChunkS >= s0 && torikaiChunkS < s1)
+            BuildTorikai(matte, shiny, emissive, glass, water, ref rng);
+        if (s1 > 32900f && s0 < 34500f)
             BuildSuitaFreight(matte, shiny, emissive, s0, s1, ref rng);
 
         TokaidoMaterials.MeshObject("Matte", root.transform, matte,
@@ -315,127 +337,141 @@ public sealed class TokaidoWorld : MonoBehaviour
         return false;
     }
 
+    // North-side exclusion zones: Miyara yard / freight bypass,
+    // Suita Freight Terminal, Torikai throat.
+    private static bool NorthSideClear(float s)
+    {
+        if (s > 36300f && s < 40300f) return false; // Miyara yard
+        if (s > 32500f && s < 34900f) return false; // Suita FT
+        return true;
+    }
+
     private void BuildGroundAndRoads(TokaidoMeshBuilder matte,
         TokaidoMeshBuilder water, float s0, float s1,
         ref TokaidoRoute.Rng rng)
     {
-        for (float s = s0; s < s1; s += 20f)
+        for (float s = s0; s < s1; s += 40f)
         {
-            int urban = TokaidoRoute.UrbanAt(s + 10f);
-            Vector3 a = new Vector3(TokaidoRoute.CenterX(s) - 8f, 0f, s);
-            Vector3 b = new Vector3(TokaidoRoute.CenterX(s + 20f) - 8f, 0f, s + 20f);
+            int urban = TokaidoRoute.UrbanAt(s + 20f);
+            // wide ground sheet, offset north so the freight bypass and
+            // Miyara yard sit on it too
+            Vector3 a = TokaidoRoute.GroundPos(s, -160f);
+            Vector3 b = TokaidoRoute.GroundPos(s + 40f, -160f);
             Color ground = urban >= 3 ? C(0.42f, 0.43f, 0.44f)
                 : urban == 2 ? C(0.45f, 0.47f, 0.42f)
                 : urban == 1 ? C(0.42f, 0.52f, 0.34f)
                 : C(0.38f, 0.55f, 0.3f);
-            ground = TokaidoRoute.Shade(ground, rng.Range(0.92f, 1.06f));
-            matte.Ribbon(a, b, 340f, 0f, ground);
-            // field / park patches away from the line
+            ground = TokaidoRoute.Shade(ground, rng.Range(0.97f, 1.03f));
+            matte.Ribbon(a, b, 1400f, 0f, ground);
+            // field / park patches well away from the line and roads
             if (urban <= 1 && rng.Chance(0.7f))
             {
-                float lat = rng.Chance(0.5f) ? rng.Range(45f, 120f)
-                    : rng.Range(-150f, -60f);
-                Vector3 p = TokaidoRoute.Pos(s + 10f, lat);
+                float lat = rng.Chance(0.5f) ? rng.Range(90f, 200f)
+                    : rng.Range(-260f, -120f);
+                if (lat < 0f && !NorthSideClear(s + 20f)) lat = -lat;
+                Vector3 p = TokaidoRoute.GroundPos(s + 20f, lat);
                 matte.Box(new Vector3(p.x, 0.06f, p.z),
-                    new Vector3(rng.Range(24f, 44f), 0.12f, 19f),
+                    new Vector3(rng.Range(40f, 80f), 0.12f, 38f),
                     TokaidoRoute.YawAt(s, lat),
                     rng.Chance(0.5f) ? C(0.5f, 0.62f, 0.3f)
                         : C(0.62f, 0.58f, 0.36f));
             }
-            // parallel roads both sides, with dashed centre lines
+            // parallel roads both sides, with dashed centre lines.
+            // Road edges stay clear of barriers and building facades.
             for (int side = 0; side < 2; side++)
             {
-                float lat = side == 0 ? 27f : -31f;
-                if (side == 1 && s > 36f * 60f && s < 41f * 60f) continue;
-                Vector3 ra = TokaidoRoute.Pos(s, lat);
-                Vector3 rb = TokaidoRoute.Pos(s + 20f, lat);
+                float lat = side == 0 ? TokaidoRoute.RoadSouthLateral
+                    : TokaidoRoute.RoadNorthLateral;
+                if (side == 1 && !NorthSideClear(s + 20f)) continue;
+                if (side == 1 && NearStation(s + 20f, 60f)) continue;
+                Vector3 ra = TokaidoRoute.GroundPos(s, lat);
+                Vector3 rb = TokaidoRoute.GroundPos(s + 40f, lat);
                 ra.y = 0.05f; rb.y = 0.05f;
                 matte.Ribbon(ra, rb, 7.5f, 0f, C(0.23f, 0.23f, 0.25f));
                 matte.Ribbon(ra, rb, 0.25f, 0.03f, C(0.85f, 0.85f, 0.8f));
-                // pavement
-                Vector3 pa = TokaidoRoute.Pos(s, lat + (side == 0 ? 5f : -5f));
-                Vector3 pb = TokaidoRoute.Pos(s + 20f, lat + (side == 0 ? 5f : -5f));
+                float plat = lat + (side == 0 ? 5f : -5f);
+                Vector3 pa = TokaidoRoute.GroundPos(s, plat);
+                Vector3 pb = TokaidoRoute.GroundPos(s + 40f, plat);
                 pa.y = 0.09f; pb.y = 0.09f;
                 matte.Ribbon(pa, pb, 2.4f, 0f, C(0.62f, 0.62f, 0.6f));
             }
         }
-        // city-block ground patches: pavements, car parks, small parks
-        // between the roads and the buildings, so the ground reads as a
-        // built-up surface from every viewpoint.
+        // city-block ground patches between roads and buildings
         for (int side = 0; side < 2; side++)
         {
             float sign = side == 0 ? 1f : -1f;
-            for (float s = s0; s < s1; s += 24f)
+            for (float s = s0; s < s1; s += 48f)
             {
-                if (NearRiver(s + 12f, 8f)) continue;
-                if (side == 1 && s > 27f * 60f && s < 41.4f * 60f) continue;
-                float lat = sign * rng.Range(40f, 52f);
-                Vector3 a = TokaidoRoute.Pos(s, lat); a.y = 0.03f;
-                Vector3 b = TokaidoRoute.Pos(s + 24f, lat); b.y = 0.03f;
+                if (NearRiver(s + 24f, 20f)) continue;
+                if (side == 1 && !NorthSideClear(s + 24f)) continue;
+                float lat = sign * rng.Range(40f, 50f);
+                Vector3 a = TokaidoRoute.GroundPos(s, lat); a.y = 0.03f;
+                Vector3 b = TokaidoRoute.GroundPos(s + 48f, lat); b.y = 0.03f;
                 Color patch = rng.Chance(0.3f) ? C(0.4f, 0.52f, 0.34f)
                     : rng.Chance(0.5f) ? C(0.5f, 0.5f, 0.5f)
                     : C(0.56f, 0.54f, 0.5f);
-                matte.Ribbon(a, b, rng.Range(16f, 26f), 0f,
-                    TokaidoRoute.Shade(patch, rng.Range(0.9f, 1.08f)));
+                matte.Ribbon(a, b, rng.Range(14f, 22f), 0f,
+                    TokaidoRoute.Shade(patch, rng.Range(0.94f, 1.04f)));
             }
         }
-        // one cross street per chunk
-        float cs = s0 + 30f + rng.Range(0f, 60f);
-        if (!NearRiver(cs, 10f))
+        // occasional road overbridge: deck clears catenary portals,
+        // piers stand outside the barriers, never in the tracks
+        float cs = s0 + 60f + rng.Range(0f, 280f);
+        if (!NearRiver(cs, 30f) && !NearStation(cs, 220f) &&
+            rng.Chance(0.6f))
         {
-            Vector3 c = TokaidoRoute.Pos(cs, -4f);
+            Vector3 c = TokaidoRoute.Pos(cs, -5f);
             float yaw = TokaidoRoute.YawAt(cs, 0f);
-            matte.Box(new Vector3(c.x, 0.04f, c.z),
-                new Vector3(300f, 0.08f, 8f), yaw, C(0.24f, 0.24f, 0.26f));
-            // level-crossing style road under the viaduct is just the street;
-            // add a small overbridge for cars every other chunk
-            if (rng.Chance(0.55f) && TokaidoRoute.Elevation(cs) < 5.5f)
+            float deckY = c.y + 7.6f;
+            matte.Box(new Vector3(c.x, deckY, c.z),
+                new Vector3(96f, 0.7f, 8.5f), yaw, C(0.55f, 0.56f, 0.58f));
+            for (int side = 0; side < 2; side++)
             {
-                float deckY = TokaidoRoute.Elevation(cs) + 6.4f;
-                matte.Box(new Vector3(c.x, deckY, c.z),
-                    new Vector3(120f, 0.7f, 8.5f), yaw, C(0.55f, 0.56f, 0.58f));
-                for (int i = -2; i <= 2; i++)
-                {
-                    if (i == 0) continue;
-                    Vector3 pier = Offset(c, yaw, i * 24f, 0f, 0f);
-                    matte.Box(new Vector3(pier.x, deckY * 0.5f, pier.z),
-                        new Vector3(1.4f, deckY, 1.4f), yaw,
-                        C(0.5f, 0.5f, 0.52f));
-                }
+                float lat = side == 0 ? 34f : -38f;
+                Vector3 pier = TokaidoRoute.GroundPos(cs, lat);
+                matte.Box(new Vector3(pier.x, deckY * 0.5f, pier.z),
+                    new Vector3(1.6f, deckY, 1.6f), yaw,
+                    C(0.5f, 0.5f, 0.52f));
+                // approach embankment beyond the pier
+                Vector3 app = TokaidoRoute.GroundPos(cs,
+                    lat + (side == 0 ? 26f : -26f));
+                matte.Box(new Vector3(app.x, deckY * 0.32f, app.z),
+                    new Vector3(52f, deckY * 0.64f, 8.5f), yaw,
+                    C(0.48f, 0.52f, 0.4f));
             }
         }
-        // sea / port water south of the Kobe end
-        if (s0 > 66f * TokaidoRoute.MetresPerKm)
+        // sea / port water south of the Kobe end, clear of buildings
+        if (s0 > 72500f)
         {
-            Vector3 a = TokaidoRoute.Pos(s0, 190f); a.y = 0.12f;
-            Vector3 b = TokaidoRoute.Pos(s1, 190f); b.y = 0.12f;
+            Vector3 a = TokaidoRoute.GroundPos(s0, 245f); a.y = 0.12f;
+            Vector3 b = TokaidoRoute.GroundPos(s1, 245f); b.y = 0.12f;
             water.Ribbon(a, b, 190f, 0f, C(0.12f, 0.32f, 0.48f));
         }
     }
 
     private void BuildTrackBed(TokaidoMeshBuilder matte, float s0, float s1)
     {
-        for (float s = s0; s < s1; s += 15f)
+        for (float s = s0; s < s1; s += 25f)
         {
-            float mid = s + 7.5f;
+            float mid = s + 12.5f;
             float elev = TokaidoRoute.Elevation(mid);
             float yaw = TokaidoRoute.YawAt(mid, 0f);
-            Vector3 c = TokaidoRoute.Pos(mid, -5.5f);
-            if (NearRiver(mid, 4f))
+            // bed spans south barrier to north barrier
+            Vector3 c = TokaidoRoute.Pos(mid, -5f);
+            if (NearRiver(mid, 6f))
             {
-                // bridge deck + girders + piers
+                // bridge deck + girders outside the vehicle gauge + piers
                 matte.Box(new Vector3(c.x, elev - 0.9f, c.z),
-                    new Vector3(30f, 1.1f, 15.4f), yaw, C(0.48f, 0.5f, 0.52f));
+                    new Vector3(38.4f, 1.1f, 25.4f), yaw, C(0.48f, 0.5f, 0.52f));
                 for (int side = 0; side < 2; side++)
                 {
-                    float lat = side == 0 ? 10.6f : -21.6f;
+                    float lat = side == 0 ? 13.8f : -23.8f;
                     Vector3 g = TokaidoRoute.Pos(mid, lat);
                     matte.Box(new Vector3(g.x, elev + 0.7f, g.z),
-                        new Vector3(0.5f, 2.2f, 15.4f), yaw,
+                        new Vector3(0.5f, 2.2f, 25.4f), yaw,
                         C(0.3f, 0.42f, 0.46f));
-                    // truss diagonals
                     Vector3 t1 = TokaidoRoute.Pos(s, lat);
-                    Vector3 t2 = TokaidoRoute.Pos(s + 15f, lat);
+                    Vector3 t2 = TokaidoRoute.Pos(s + 25f, lat);
                     matte.Beam(new Vector3(t1.x, elev + 0.2f, t1.z),
                         new Vector3(t2.x, elev + 2.6f, t2.z), 0.28f,
                         C(0.3f, 0.42f, 0.46f));
@@ -443,53 +479,68 @@ public sealed class TokaidoWorld : MonoBehaviour
                         new Vector3(t2.x, elev + 0.2f, t2.z), 0.28f,
                         C(0.3f, 0.42f, 0.46f));
                 }
-                if (((int)(s / 15f)) % 2 == 0)
+                if (((int)(s / 25f)) % 3 == 0)
                 {
                     matte.Box(new Vector3(c.x, (elev - 1.4f) * 0.5f, c.z),
-                        new Vector3(16f, Math.Max(1f, elev - 1.4f), 2.6f), yaw,
+                        new Vector3(30f, Math.Max(1f, elev - 1.4f), 3f), yaw,
                         C(0.56f, 0.56f, 0.55f));
                 }
             }
             else if (elev > 4.6f)
             {
-                // concrete viaduct: deck, parapets, piers
+                // concrete viaduct: deck, parapets, piers under the tracks
                 matte.Box(new Vector3(c.x, elev - 0.85f, c.z),
-                    new Vector3(31f, 1.3f, 15.4f), yaw, C(0.6f, 0.6f, 0.59f));
+                    new Vector3(38.4f, 1.3f, 25.4f), yaw, C(0.6f, 0.6f, 0.59f));
                 for (int side = 0; side < 2; side++)
                 {
-                    float lat = side == 0 ? 10.2f : -21.2f;
+                    float lat = side == 0 ? 14.0f : -24.0f;
                     Vector3 e = TokaidoRoute.Pos(mid, lat);
                     matte.Box(new Vector3(e.x, elev + 0.45f, e.z),
-                        new Vector3(0.45f, 1.5f, 15.4f), yaw,
+                        new Vector3(0.45f, 1.5f, 25.4f), yaw,
                         C(0.64f, 0.64f, 0.62f));
                 }
-                if (((int)(s / 15f)) % 2 == 0)
+                if (((int)(s / 25f)) % 2 == 0)
                 {
                     for (int side = 0; side < 2; side++)
                     {
-                        float lat = side == 0 ? 6f : -17f;
-                        Vector3 p = TokaidoRoute.Pos(mid, lat);
+                        float lat = side == 0 ? 6f : -16f;
+                        Vector3 p = TokaidoRoute.GroundPos(mid, lat);
                         matte.Box(new Vector3(p.x, (elev - 1.5f) * 0.5f, p.z),
-                            new Vector3(2.2f, Math.Max(1f, elev - 1.5f), 2.2f),
+                            new Vector3(2.4f, Math.Max(1f, elev - 1.5f), 2.4f),
                             yaw, C(0.58f, 0.58f, 0.57f));
                     }
                     matte.Box(new Vector3(c.x, elev - 1.9f, c.z),
-                        new Vector3(30f, 1.1f, 2.4f), yaw, C(0.58f, 0.58f, 0.57f));
+                        new Vector3(38f, 1.1f, 2.6f), yaw, C(0.58f, 0.58f, 0.57f));
                 }
             }
             else
             {
                 // embankment with grass slopes and retaining walls
                 matte.Box(new Vector3(c.x, elev * 0.5f - 0.4f, c.z),
-                    new Vector3(32f, elev + 0.8f, 15.4f), yaw,
+                    new Vector3(39f, elev + 0.8f, 25.4f), yaw,
                     C(0.45f, 0.52f, 0.36f));
                 for (int side = 0; side < 2; side++)
                 {
-                    float lat = side == 0 ? 10.4f : -21.4f;
+                    float lat = side == 0 ? 14.2f : -24.2f;
                     Vector3 e = TokaidoRoute.Pos(mid, lat);
                     matte.Box(new Vector3(e.x, elev * 0.5f, e.z),
-                        new Vector3(0.6f, elev, 15.4f), yaw,
+                        new Vector3(0.6f, elev, 25.4f), yaw,
                         C(0.55f, 0.54f, 0.5f));
+                }
+            }
+            // separate freight bed where the bypass swings away
+            float bypass = TokaidoRoute.FreightBypass(mid);
+            if (bypass < -40f)
+            {
+                Vector3 fc = TokaidoRoute.Pos(mid, bypass - 18.8f);
+                matte.Box(new Vector3(fc.x, elev - 0.85f, fc.z),
+                    new Vector3(13f, 1.3f, 25.4f), yaw, C(0.58f, 0.58f, 0.57f));
+                if (((int)(s / 25f)) % 2 == 0)
+                {
+                    Vector3 p = TokaidoRoute.GroundPos(mid, bypass - 18.8f);
+                    matte.Box(new Vector3(p.x, (elev - 1.5f) * 0.5f, p.z),
+                        new Vector3(2.4f, Math.Max(1f, elev - 1.5f), 2.4f),
+                        yaw, C(0.56f, 0.56f, 0.55f));
                 }
             }
         }
@@ -502,33 +553,31 @@ public sealed class TokaidoWorld : MonoBehaviour
         for (int t = 0; t < offsets.Length; t++)
         {
             bool freight = t >= 4;
-            for (float s = s0; s < s1; s += 10f)
+            for (float s = s0; s < s1; s += 20f)
             {
                 float latA = offsets[t] +
                     (freight ? TokaidoRoute.FreightBypass(s) : 0f);
                 float latB = offsets[t] +
-                    (freight ? TokaidoRoute.FreightBypass(s + 10f) : 0f);
+                    (freight ? TokaidoRoute.FreightBypass(s + 20f) : 0f);
                 Vector3 a = TokaidoRoute.Pos(s, latA);
-                Vector3 b = TokaidoRoute.Pos(s + 10f, latB);
-                float cant = TokaidoRoute.CantRollDeg(s + 5f);
-                // ballast (canted with the track)
+                Vector3 b = TokaidoRoute.Pos(s + 20f, latB);
+                float cant = TokaidoRoute.CantRollDeg(s + 10f);
                 matte.Ribbon(a, b, 4.3f, -0.22f,
                     freight ? C(0.4f, 0.38f, 0.35f) : C(0.44f, 0.43f, 0.41f),
                     cant);
-                // rails (shiny steel), inside rail lower on curves
                 for (int r = 0; r < 2; r++)
                 {
                     float off = r == 0 ? -0.72f : 0.72f;
                     Vector3 ra = TokaidoRoute.Pos(s, latA + off);
-                    Vector3 rb = TokaidoRoute.Pos(s + 10f, latB + off);
+                    Vector3 rb = TokaidoRoute.Pos(s + 20f, latB + off);
                     ra.y += TokaidoRoute.CantHeight(s, off);
-                    rb.y += TokaidoRoute.CantHeight(s + 10f, off);
+                    rb.y += TokaidoRoute.CantHeight(s + 20f, off);
                     shiny.Ribbon(ra, rb, 0.11f, 0.06f, C(0.86f, 0.89f, 0.92f));
                     matte.Ribbon(ra, rb, 0.17f, -0.05f, C(0.3f, 0.28f, 0.26f));
                 }
             }
             // sleepers
-            for (float s = s0; s < s1; s += 3f)
+            for (float s = s0; s < s1; s += 6f)
             {
                 float lat = offsets[t] +
                     (freight ? TokaidoRoute.FreightBypass(s) : 0f);
@@ -542,11 +591,11 @@ public sealed class TokaidoWorld : MonoBehaviour
                     true);
             }
         }
-        // crossovers near major stations (inner <-> outer, both directions)
+        // crossovers near major stations, beyond the platform ends so
+        // they never cut through an island platform
         for (int i = 0; i < TokaidoRoute.Stations.Length; i++)
         {
             float ss = TokaidoRoute.Stations[i].S;
-            if (ss < s0 || ss >= s1) continue;
             if (TokaidoRoute.Stations[i].Urban < 3) continue;
             for (int side = 0; side < 2; side++)
             {
@@ -556,17 +605,18 @@ public sealed class TokaidoWorld : MonoBehaviour
                     : TokaidoRoute.UpOuter;
                 for (int k = 0; k < 2; k++)
                 {
-                    float startS = ss + (k == 0 ? -70f : 40f);
+                    float startS = ss + (k == 0 ? -240f : 150f);
+                    if (startS + 90f < s0 || startS >= s1) continue;
                     for (int step = 0; step < 6; step++)
                     {
                         float t0 = step / 6f, t1 = (step + 1) / 6f;
                         float lat0 = TokaidoRoute.Lerp(from, to,
-                            t0 * t0 * (3f - 2f * t0));
+                            TokaidoRoute.Smooth01(t0));
                         float lat1 = TokaidoRoute.Lerp(from, to,
-                            t1 * t1 * (3f - 2f * t1));
-                        Vector3 a = TokaidoRoute.Pos(startS + t0 * 30f, lat0);
-                        Vector3 b = TokaidoRoute.Pos(startS + t1 * 30f, lat1);
-                        float xc = TokaidoRoute.CantRollDeg(startS + t0 * 30f);
+                            TokaidoRoute.Smooth01(t1));
+                        Vector3 a = TokaidoRoute.Pos(startS + t0 * 90f, lat0);
+                        Vector3 b = TokaidoRoute.Pos(startS + t1 * 90f, lat1);
+                        float xc = TokaidoRoute.CantRollDeg(startS + t0 * 90f);
                         shiny.Ribbon(a, b, 1.5f, 0.03f, C(0.7f, 0.73f, 0.76f), xc);
                         matte.Ribbon(a, b, 3.6f, -0.16f, C(0.42f, 0.4f, 0.38f), xc);
                     }
@@ -577,71 +627,97 @@ public sealed class TokaidoWorld : MonoBehaviour
 
     private void BuildCatenary(TokaidoMeshBuilder matte, float s0, float s1)
     {
-        // contact + messenger wires per track
         float[] offsets = TokaidoRoute.AllTrackOffsets;
         for (int t = 0; t < offsets.Length; t++)
         {
             bool freight = t >= 4;
-            for (float s = s0; s < s1; s += 15f)
+            for (float s = s0; s < s1; s += 25f)
             {
                 float latA = offsets[t] +
                     (freight ? TokaidoRoute.FreightBypass(s) : 0f);
                 float latB = offsets[t] +
-                    (freight ? TokaidoRoute.FreightBypass(s + 15f) : 0f);
+                    (freight ? TokaidoRoute.FreightBypass(s + 25f) : 0f);
                 Vector3 a = TokaidoRoute.Pos(s, latA);
-                Vector3 b = TokaidoRoute.Pos(s + 15f, latB);
-                matte.Ribbon(a, b, 0.06f, 5.25f, C(0.18f, 0.18f, 0.19f));
-                matte.Ribbon(a, b, 0.05f, 6.05f, C(0.22f, 0.22f, 0.23f));
+                Vector3 b = TokaidoRoute.Pos(s + 25f, latB);
+                matte.Ribbon(a, b, 0.06f, TokaidoRoute.WireHeight,
+                    C(0.18f, 0.18f, 0.19f));
+                matte.Ribbon(a, b, 0.05f, TokaidoRoute.WireHeight + 0.8f,
+                    C(0.22f, 0.22f, 0.23f));
             }
         }
-        // portal gantries every 45 m
-        for (float s = Math.Max(s0, (float)Math.Ceiling(s0 / 45f) * 45f);
-             s < s1; s += 45f)
+        // portal gantries every 50 m; posts outside the vehicle gauge.
+        // Where the freight line bypasses Osaka it gets its own portals.
+        for (float s = Math.Max(s0, (float)Math.Ceiling(s0 / 50f) * 50f);
+             s < s1; s += 50f)
         {
             float yaw = TokaidoRoute.YawAt(s, 0f);
             float bypass = TokaidoRoute.FreightBypass(s);
-            float northLat = -21.5f + Math.Min(0f, bypass);
-            Vector3 south = TokaidoRoute.Pos(s, 10.8f);
-            Vector3 north = TokaidoRoute.Pos(s, northLat);
             Color steel = C(0.42f, 0.45f, 0.48f);
-            matte.Box(new Vector3(south.x, south.y + 3.4f, south.z),
-                new Vector3(0.4f, 6.8f, 0.4f), yaw, steel);
-            matte.Box(new Vector3(north.x, north.y + 3.4f, north.z),
-                new Vector3(0.4f, 6.8f, 0.4f), yaw, steel);
-            Vector3 beamA = new Vector3(south.x, south.y + 6.7f, south.z);
-            Vector3 beamB = new Vector3(north.x, north.y + 6.7f, north.z);
-            matte.Beam(beamA, beamB, 0.32f, steel);
-            matte.Beam(
-                new Vector3(beamA.x, beamA.y - 0.85f, beamA.z),
-                new Vector3(beamB.x, beamB.y - 0.85f, beamB.z), 0.2f, steel);
-            // droppers to each track
-            for (int t = 0; t < offsets.Length; t++)
+            if (bypass < -40f)
             {
-                float lat = offsets[t] + (t >= 4 ? bypass : 0f);
-                Vector3 p = TokaidoRoute.Pos(s, lat);
-                matte.Beam(new Vector3(p.x, p.y + 6.7f, p.z),
-                    new Vector3(p.x, p.y + 5.3f, p.z), 0.09f, steel);
+                BuildPortal(matte, s, yaw, TokaidoRoute.PortalSouthLateral,
+                    -14.8f, steel, new[] { 0, 1, 2, 3 });
+                BuildPortal(matte, s, yaw, bypass - 13.2f, bypass - 24.8f,
+                    steel, new[] { 4, 5 });
             }
+            else
+            {
+                BuildPortal(matte, s, yaw, TokaidoRoute.PortalSouthLateral,
+                    TokaidoRoute.PortalNorthLateral, steel,
+                    new[] { 0, 1, 2, 3, 4, 5 });
+            }
+        }
+    }
+
+    private void BuildPortal(TokaidoMeshBuilder matte, float s, float yaw,
+        float southLat, float northLat, Color steel, int[] tracks)
+    {
+        float[] offsets = TokaidoRoute.AllTrackOffsets;
+        Vector3 south = TokaidoRoute.Pos(s, southLat);
+        Vector3 north = TokaidoRoute.Pos(s, northLat);
+        matte.Box(new Vector3(south.x, south.y + 3.4f, south.z),
+            new Vector3(0.4f, 6.8f, 0.4f), yaw, steel);
+        matte.Box(new Vector3(north.x, north.y + 3.4f, north.z),
+            new Vector3(0.4f, 6.8f, 0.4f), yaw, steel);
+        Vector3 beamA = new Vector3(south.x, south.y + 6.7f, south.z);
+        Vector3 beamB = new Vector3(north.x, north.y + 6.7f, north.z);
+        matte.Beam(beamA, beamB, 0.32f, steel);
+        matte.Beam(
+            new Vector3(beamA.x, beamA.y - 0.85f, beamA.z),
+            new Vector3(beamB.x, beamB.y - 0.85f, beamB.z), 0.2f, steel);
+        for (int i = 0; i < tracks.Length; i++)
+        {
+            int t = tracks[i];
+            float lat = offsets[t] +
+                (t >= 4 ? TokaidoRoute.FreightBypass(s) : 0f);
+            Vector3 p = TokaidoRoute.Pos(s, lat);
+            matte.Beam(new Vector3(p.x, p.y + 6.7f, p.z),
+                new Vector3(p.x, p.y + TokaidoRoute.WireHeight + 0.05f, p.z),
+                0.09f, steel);
         }
     }
 
     private void BuildBarriers(TokaidoMeshBuilder matte, float s0, float s1)
     {
-        for (float s = s0; s < s1; s += 15f)
+        for (float s = s0; s < s1; s += 25f)
         {
-            float mid = s + 7.5f;
+            float mid = s + 12.5f;
             if (TokaidoRoute.UrbanAt(mid) < 2) continue;
-            if (NearStation(mid, 34f) || NearRiver(mid, 6f)) continue;
+            if (NearStation(mid, 150f) || NearRiver(mid, 10f)) continue;
             float yaw = TokaidoRoute.YawAt(mid, 0f);
             for (int side = 0; side < 2; side++)
             {
-                float lat = side == 0 ? 10.7f : -21.7f;
+                float lat = side == 0 ? TokaidoRoute.BarrierSouthLateral
+                    : TokaidoRoute.BarrierNorthLateral;
+                if (side == 1 && !NorthSideClear(mid)) continue;
+                if (side == 1 && TokaidoRoute.FreightBypass(mid) < -40f)
+                    continue;
                 Vector3 p = TokaidoRoute.Pos(mid, lat);
                 matte.Box(new Vector3(p.x, p.y + 1.35f, p.z),
-                    new Vector3(0.18f, 2.3f, 15.2f), yaw,
+                    new Vector3(0.18f, 2.3f, 25.4f), yaw,
                     side == 0 ? C(0.72f, 0.76f, 0.72f) : C(0.66f, 0.72f, 0.7f));
                 matte.Box(new Vector3(p.x, p.y + 2.55f, p.z),
-                    new Vector3(0.3f, 0.18f, 15.2f), yaw, C(0.5f, 0.54f, 0.52f));
+                    new Vector3(0.3f, 0.18f, 25.4f), yaw, C(0.5f, 0.54f, 0.52f));
             }
         }
     }
@@ -654,36 +730,41 @@ public sealed class TokaidoWorld : MonoBehaviour
         {
             float rs = TokaidoRoute.RiverKm[i] * TokaidoRoute.MetresPerKm;
             float width = TokaidoRoute.RiverWidths[i];
-            if (rs + width < s0 || rs - width > s1) continue;
-            Vector3 c = TokaidoRoute.Pos(rs, -6f);
+            if (rs < s0 || rs >= s1) continue; // built once, centre chunk
+            Vector3 c = TokaidoRoute.GroundPos(rs, -40f);
             float yaw = TokaidoRoute.YawAt(rs, 0f);
-            // water surface and banks
             water.Box(new Vector3(c.x, 0.18f, c.z),
-                new Vector3(420f, 0.25f, width), yaw, C(0.14f, 0.36f, 0.52f));
+                new Vector3(1100f, 0.25f, width), yaw, C(0.14f, 0.36f, 0.52f));
             for (int side = 0; side < 2; side++)
             {
-                float off = (width * 0.5f + 7f) * (side == 0 ? 1f : -1f);
+                float off = (width * 0.5f + 9f) * (side == 0 ? 1f : -1f);
                 Vector3 bank = Offset(c, yaw, 0f, 0f, off);
                 matte.Box(new Vector3(bank.x, 0.55f, bank.z),
-                    new Vector3(420f, 1.1f, 13f), yaw, C(0.5f, 0.58f, 0.38f));
-                // riverside path
-                Vector3 path = Offset(c, yaw, 0f, 0f, off * 0.82f);
+                    new Vector3(1100f, 1.1f, 16f), yaw, C(0.5f, 0.58f, 0.38f));
+                Vector3 path = Offset(c, yaw, 0f, 0f, off * 0.86f);
                 matte.Box(new Vector3(path.x, 1.15f, path.z),
-                    new Vector3(420f, 0.12f, 3f), yaw, C(0.68f, 0.66f, 0.6f));
+                    new Vector3(1100f, 0.12f, 3.5f), yaw, C(0.68f, 0.66f, 0.6f));
             }
-            // a parallel road bridge for the big rivers
-            if (width > 30f)
+            // a parallel road bridge for the big rivers, clear of the line
+            if (width > 100f)
             {
-                Vector3 bc = TokaidoRoute.Pos(rs, 62f);
-                matte.Box(new Vector3(bc.x, 5.4f, bc.z),
-                    new Vector3(11f, 0.8f, width + 46f), yaw,
+                Vector3 bc = TokaidoRoute.GroundPos(rs, 78f);
+                matte.Box(new Vector3(bc.x, 6.2f, bc.z),
+                    new Vector3(11f, 0.8f, width + 90f), yaw,
                     C(0.52f, 0.53f, 0.55f));
                 for (int side = 0; side < 2; side++)
                 {
                     Vector3 rail = Offset(bc, yaw, side == 0 ? 5.2f : -5.2f,
                         0.8f, 0f);
-                    matte.Box(rail, new Vector3(0.3f, 1f, width + 46f), yaw,
+                    matte.Box(rail, new Vector3(0.3f, 1f, width + 90f), yaw,
                         C(0.7f, 0.72f, 0.74f));
+                }
+                for (int pierI = -1; pierI <= 1; pierI++)
+                {
+                    Vector3 pier = Offset(bc, yaw, 0f, 0f,
+                        pierI * width * 0.3f);
+                    matte.Box(new Vector3(pier.x, 2.8f, pier.z),
+                        new Vector3(3f, 5.6f, 3f), yaw, C(0.54f, 0.54f, 0.53f));
                 }
             }
         }
@@ -697,6 +778,36 @@ public sealed class TokaidoWorld : MonoBehaviour
         C(0.72f, 0.6f, 0.52f)
     };
 
+    // Landmark towers: (km, lateral, height, palette index). Lateral is
+    // in the second building row; random second-row buildings keep away.
+    private static readonly float[,] Landmarks =
+    {
+        { 0.2f, 118f, 62f, 0 },   // Kyoto station building side
+        { 0.4f, -122f, 48f, 1 },
+        { 21.6f, 112f, 58f, 2 },  // Takatsuki
+        { 39.0f, -128f, 72f, 3 }, // Shin-Osaka
+        { 39.3f, 124f, 64f, 4 },
+        { 42.8f, 118f, 118f, 5 }, // Umeda towers
+        { 42.5f, -126f, 96f, 6 },
+        { 43.2f, 138f, 132f, 7 },
+        { 50.5f, 112f, 60f, 8 },  // Amagasaki
+        { 58.2f, 108f, 54f, 9 },  // Nishinomiya
+        { 62.0f, 106f, 48f, 0 },  // Ashiya
+        { 73.4f, 114f, 92f, 1 },  // Sannomiya
+        { 73.7f, -118f, 76f, 2 },
+        { 75.9f, -112f, 68f, 3 }, // Kobe
+    };
+
+    private static bool NearLandmark(float s, float sign)
+    {
+        for (int i = 0; i < Landmarks.GetLength(0); i++)
+        {
+            if (Math.Sign(Landmarks[i, 1]) != (int)sign) continue;
+            if (Math.Abs(Landmarks[i, 0] * 1000f - s) < 55f) return true;
+        }
+        return false;
+    }
+
     private void BuildBuildings(TokaidoMeshBuilder matte,
         TokaidoMeshBuilder emissive, TokaidoMeshBuilder glass,
         float s0, float s1, ref TokaidoRoute.Rng rng)
@@ -704,40 +815,33 @@ public sealed class TokaidoWorld : MonoBehaviour
         for (int side = 0; side < 2; side++)
         {
             float sign = side == 0 ? 1f : -1f;
-            float s = s0 + rng.Range(0f, 8f);
+            float s = s0 + rng.Range(0f, 20f);
             while (s < s1)
             {
-                float step = rng.Range(15f, 26f);
+                float step = rng.Range(34f, 58f);
                 float mid = s + step * 0.5f;
                 s += step;
-                if (NearRiver(mid, 16f)) continue;
+                if (NearRiver(mid, 40f)) continue;
                 int urban = TokaidoRoute.UrbanAt(mid);
-                // keep the Miyara yard area clear on the north side
-                if (side == 1 && mid > 35.8f * 60f && mid < 41.2f * 60f)
-                    continue;
-                if (side == 1 && mid > 27.4f * 60f && mid < 31.4f * 60f)
-                    continue; // Osaka Freight Terminal (Torikai)
-                if (side == 1 && mid > 33.4f * 60f && mid < 35.2f * 60f)
-                    continue; // Suita Freight Terminal
-                // Facades stay at least ~34m from the track centre so
-                // buildings never block the external camera or loom over
-                // the line (v1.0 grey-box-in-the-face problem).
-                float lat = sign * rng.Range(48f, 70f);
-                if (NearStation(mid, 34f))
-                    lat = sign * rng.Range(62f, 88f);
+                if (side == 1 && !NorthSideClear(mid)) continue;
+                if (side == 0 && mid > 72500f) continue; // Kobe port/sea
+                // Row 1 facade stays >= 45 m from the centreline, clear
+                // of road, barrier and the external camera orbit.
+                float lat = sign * rng.Range(57f, 76f);
+                if (NearStation(mid, 90f))
+                    lat = sign * rng.Range(72f, 92f);
                 BuildOneBuilding(matte, emissive, glass, mid, lat, urban,
                     ref rng);
-                // second row behind, taller in city centres
-                if (rng.Chance(urban >= 2 ? 0.85f : 0.45f))
+                // second row behind, clear of row 1 and of landmarks
+                if (rng.Chance(urban >= 2 ? 0.85f : 0.45f) &&
+                    !NearLandmark(mid, sign))
                 {
-                    float lat2 = sign * rng.Range(88f, 132f);
-                    if (!(side == 1 && mid > 27.4f * 60f && mid < 41.2f * 60f))
-                        BuildOneBuilding(matte, emissive, glass,
-                            mid + rng.Range(-6f, 6f), lat2, urban, ref rng);
+                    float lat2 = sign * rng.Range(102f, 146f);
+                    BuildOneBuilding(matte, emissive, glass,
+                        mid + rng.Range(-12f, 12f), lat2, urban, ref rng);
                 }
             }
         }
-        // landmark towers near the big terminals
         BuildLandmarks(matte, emissive, glass, s0, s1, ref rng);
     }
 
@@ -745,21 +849,20 @@ public sealed class TokaidoWorld : MonoBehaviour
         TokaidoMeshBuilder emissive, TokaidoMeshBuilder glass,
         float s, float lateral, int urban, ref TokaidoRoute.Rng rng)
     {
-        float width = rng.Range(11f, 24f);
-        float depth = rng.Range(10f, 20f);
+        float width = rng.Range(16f, 32f);
+        float depth = rng.Range(12f, 24f);
         float height;
-        if (urban >= 3) height = rng.Range(13f, 34f);
-        else if (urban == 2) height = rng.Range(9f, 22f);
-        else if (urban == 1) height = rng.Range(6f, 16f);
-        else height = rng.Range(5f, 10f);
-        if (Math.Abs(lateral) > 70f) height *= rng.Range(1.1f, 1.7f);
-        Vector3 p = TokaidoRoute.Pos(s, lateral);
-        float yaw = TokaidoRoute.YawAt(s, lateral) + rng.Range(-4f, 4f);
+        if (urban >= 3) height = rng.Range(18f, 52f);
+        else if (urban == 2) height = rng.Range(12f, 32f);
+        else if (urban == 1) height = rng.Range(8f, 22f);
+        else height = rng.Range(6f, 13f);
+        if (Math.Abs(lateral) > 95f) height *= rng.Range(1.15f, 1.8f);
+        Vector3 p = TokaidoRoute.GroundPos(s, lateral);
+        float yaw = TokaidoRoute.YawAt(s, lateral) + rng.Range(-3f, 3f);
         Color col = BuildingPalette[rng.Int(0, BuildingPalette.Length)];
         col = TokaidoRoute.Shade(col, rng.Range(0.88f, 1.08f));
         matte.Box(new Vector3(p.x, height * 0.5f, p.z),
             new Vector3(depth, height, width), yaw, col);
-        // roof slab + rooftop boxes (AC units, water tank)
         matte.Box(new Vector3(p.x, height + 0.25f, p.z),
             new Vector3(depth + 0.5f, 0.5f, width + 0.5f), yaw,
             TokaidoRoute.Shade(col, 0.72f));
@@ -768,18 +871,16 @@ public sealed class TokaidoWorld : MonoBehaviour
         {
             Vector3 rp = Offset(p, yaw, rng.Range(-depth * 0.3f, depth * 0.3f),
                 height + rng.Range(0.7f, 1.3f), rng.Range(-width * 0.32f, width * 0.32f));
-            matte.Box(rp, new Vector3(rng.Range(1.6f, 3.4f),
-                rng.Range(0.8f, 1.8f), rng.Range(1.6f, 3.4f)), yaw,
+            matte.Box(rp, new Vector3(rng.Range(1.8f, 3.8f),
+                rng.Range(0.8f, 1.8f), rng.Range(1.8f, 3.8f)), yaw,
                 C(0.62f, 0.64f, 0.66f));
         }
-        if (urban <= 1 && height < 12f)
+        if (urban <= 1 && height < 14f)
         {
-            // house roof
             matte.Roof(new Vector3(p.x, height + 0.4f, p.z),
-                depth + 1f, width + 1f, rng.Range(1.8f, 3f), yaw,
+                depth + 1f, width + 1f, rng.Range(2f, 3.4f), yaw,
                 rng.Chance(0.5f) ? C(0.36f, 0.3f, 0.28f) : C(0.3f, 0.36f, 0.42f));
         }
-        // window bands on the track-facing facade + a few lit windows
         float faceSign = lateral > 0f ? -1f : 1f;
         int floors = Math.Max(1, (int)(height / 3.1f));
         for (int f = 0; f < floors; f++)
@@ -800,8 +901,7 @@ public sealed class TokaidoWorld : MonoBehaviour
                     C(1f, 0.86f, 0.58f));
             }
         }
-        // ground-floor shopfront glow in town
-        if (urban >= 2 && Math.Abs(lateral) < 76f)
+        if (urban >= 2 && Math.Abs(lateral) < 95f)
         {
             Vector3 sp = Offset(p, yaw, faceSign * (depth * 0.5f + 0.12f),
                 1.5f, 0f);
@@ -818,79 +918,63 @@ public sealed class TokaidoWorld : MonoBehaviour
         TokaidoMeshBuilder emissive, TokaidoMeshBuilder glass,
         float s0, float s1, ref TokaidoRoute.Rng rng)
     {
-        // (km, lateral, height, colour) representative towers / structures
-        float[,] marks =
+        for (int i = 0; i < Landmarks.GetLength(0); i++)
         {
-            { 0.2f, 66f, 58f, 0 },   // Kyoto station building side
-            { 0.4f, -72f, 44f, 1 },
-            { 21.6f, 64f, 52f, 2 },  // Takatsuki
-            { 39.0f, -78f, 66f, 3 }, // Shin-Osaka
-            { 39.3f, 82f, 58f, 4 },
-            { 42.8f, 74f, 88f, 5 },  // Umeda towers
-            { 42.5f, -84f, 76f, 6 },
-            { 43.2f, 96f, 96f, 7 },
-            { 49.9f, 68f, 54f, 8 },  // Amagasaki
-            { 56.8f, 62f, 48f, 9 },  // Nishinomiya
-            { 60.6f, 60f, 42f, 0 },  // Ashiya
-            { 73.4f, 70f, 84f, 1 },  // Sannomiya
-            { 73.7f, -76f, 68f, 2 },
-            { 75.9f, 78f, 62f, 3 },  // Kobe / harbour side
-        };
-        for (int i = 0; i < marks.GetLength(0); i++)
-        {
-            float s = marks[i, 0] * TokaidoRoute.MetresPerKm;
+            float s = Landmarks[i, 0] * TokaidoRoute.MetresPerKm;
             if (s < s0 || s >= s1) continue;
-            float lat = marks[i, 1];
-            float h = marks[i, 2];
-            Vector3 p = TokaidoRoute.Pos(s, lat);
+            float lat = Landmarks[i, 1];
+            float h = Landmarks[i, 2];
+            Vector3 p = TokaidoRoute.GroundPos(s, lat);
             float yaw = TokaidoRoute.YawAt(s, lat);
-            Color col = BuildingPalette[(int)marks[i, 3] % BuildingPalette.Length];
+            Color col = BuildingPalette[(int)Landmarks[i, 3] %
+                BuildingPalette.Length];
             matte.Box(new Vector3(p.x, h * 0.5f, p.z),
-                new Vector3(26f, h, 30f), yaw, col);
+                new Vector3(34f, h, 40f), yaw, col);
             matte.Box(new Vector3(p.x, h + 1.2f, p.z),
-                new Vector3(18f, 2.4f, 20f), yaw, TokaidoRoute.Shade(col, 0.8f));
+                new Vector3(22f, 2.4f, 26f), yaw, TokaidoRoute.Shade(col, 0.8f));
             float faceSign = lat > 0f ? -1f : 1f;
             for (float y = 4f; y < h - 2f; y += 3.4f)
             {
-                Vector3 wp = Offset(p, yaw, faceSign * 13.1f, y, 0f);
-                glass.Box(wp, new Vector3(0.16f, 1.9f, 26f), yaw,
+                Vector3 wp = Offset(p, yaw, faceSign * 17.1f, y, 0f);
+                glass.Box(wp, new Vector3(0.16f, 1.9f, 34f), yaw,
                     C(0.36f, 0.5f, 0.64f));
             }
-            // red aircraft-warning light
             emissive.Box(new Vector3(p.x, h + 3f, p.z),
                 new Vector3(0.7f, 0.7f, 0.7f), yaw, C(1f, 0.15f, 0.12f));
         }
-        // Kyoto Tower (south of Kyoto station) as a slim landmark
-        float ks = 0.15f * TokaidoRoute.MetresPerKm;
+        // Kyoto Tower (131 m, south of Kyoto station)
+        float ks = 150f;
         if (ks >= s0 && ks < s1)
         {
-            Vector3 p = TokaidoRoute.Pos(ks, 92f);
-            matte.Box(new Vector3(p.x, 26f, p.z),
-                new Vector3(3.2f, 52f, 3.2f), 0f, C(0.9f, 0.9f, 0.92f));
-            matte.Box(new Vector3(p.x, 55f, p.z),
-                new Vector3(7f, 5f, 7f), 0f, C(0.85f, 0.3f, 0.25f));
-            emissive.Box(new Vector3(p.x, 59f, p.z),
-                new Vector3(0.8f, 2.4f, 0.8f), 0f, C(1f, 0.4f, 0.3f));
+            Vector3 p = TokaidoRoute.GroundPos(ks, 128f);
+            matte.Box(new Vector3(p.x, 52f, p.z),
+                new Vector3(4.5f, 104f, 4.5f), 0f, C(0.9f, 0.9f, 0.92f));
+            matte.Box(new Vector3(p.x, 112f, p.z),
+                new Vector3(10f, 12f, 10f), 0f, C(0.85f, 0.3f, 0.25f));
+            matte.Box(new Vector3(p.x, 124f, p.z),
+                new Vector3(1.2f, 14f, 1.2f), 0f, C(0.85f, 0.3f, 0.25f));
+            emissive.Box(new Vector3(p.x, 131f, p.z),
+                new Vector3(1f, 2f, 1f), 0f, C(1f, 0.4f, 0.3f));
         }
-        // port cranes near Kobe
-        if (s0 > 72f * TokaidoRoute.MetresPerKm)
+        // port cranes near Kobe, on the quay clear of the sea ribbon
+        if (s0 > 73000f)
         {
             for (int i = 0; i < 3; i++)
             {
-                float s = s0 + 24f + i * 38f;
+                float s = s0 + 60f + i * 110f;
                 if (s >= s1) break;
-                Vector3 p = TokaidoRoute.Pos(s, 128f);
-                float yaw = TokaidoRoute.YawAt(s, 128f);
+                Vector3 p = TokaidoRoute.GroundPos(s, 118f);
+                float yaw = TokaidoRoute.YawAt(s, 118f);
                 Color crane = C(0.75f, 0.32f, 0.24f);
                 for (int leg = 0; leg < 2; leg++)
                 {
-                    Vector3 lp = Offset(p, yaw, leg == 0 ? -9f : 9f, 13f, 0f);
-                    matte.Box(lp, new Vector3(1.4f, 26f, 1.4f), yaw, crane);
+                    Vector3 lp = Offset(p, yaw, leg == 0 ? -11f : 11f, 16f, 0f);
+                    matte.Box(lp, new Vector3(1.6f, 32f, 1.6f), yaw, crane);
                 }
-                Vector3 boom = Offset(p, yaw, 0f, 27f, 0f);
-                matte.Box(boom, new Vector3(44f, 1.6f, 1.6f), yaw, crane);
-                Vector3 cab = Offset(p, yaw, 8f, 24.5f, 0f);
-                glass.Box(cab, new Vector3(3f, 2.6f, 3f), yaw,
+                Vector3 boom = Offset(p, yaw, 0f, 33f, 0f);
+                matte.Box(boom, new Vector3(54f, 1.8f, 1.8f), yaw, crane);
+                Vector3 cab = Offset(p, yaw, 10f, 30f, 0f);
+                glass.Box(cab, new Vector3(3.4f, 3f, 3.4f), yaw,
                     C(0.4f, 0.55f, 0.68f));
             }
         }
@@ -899,28 +983,33 @@ public sealed class TokaidoWorld : MonoBehaviour
     private void BuildTrees(TokaidoMeshBuilder matte, float s0, float s1,
         ref TokaidoRoute.Rng rng)
     {
-        for (float s = s0; s < s1; s += rng.Range(7f, 15f))
+        for (float s = s0; s < s1; s += rng.Range(16f, 34f))
         {
             int urban = TokaidoRoute.UrbanAt(s);
-            float density = urban >= 3 ? 0.25f : urban == 2 ? 0.5f : 0.85f;
+            float density = urban >= 3 ? 0.3f : urban == 2 ? 0.55f : 0.9f;
             if (!rng.Chance(density)) continue;
-            if (NearRiver(s, 4f) && rng.Chance(0.4f)) { /* riverside trees ok */ }
+            if (NearRiver(s, 10f)) continue;
+            if (NearStation(s, 140f)) continue;
             float sign = rng.Chance(0.5f) ? 1f : -1f;
-            float lat = sign * rng.Range(23f, 33f);
-            if (sign < 0f && s > 27.4f * 60f && s < 41.2f * 60f) continue;
-            Vector3 p = TokaidoRoute.Pos(s, lat);
-            float h = rng.Range(3.2f, 5.6f);
+            // between barrier and road, canopy clear of both
+            float lat = sign > 0f
+                ? TokaidoRoute.TreeSouthLateral + rng.Range(-1f, 1f)
+                : TokaidoRoute.TreeNorthLateral + rng.Range(-1f, 1f);
+            if (sign < 0f && !NorthSideClear(s)) continue;
+            if (sign > 0f && s > 72500f) continue;
+            Vector3 p = TokaidoRoute.GroundPos(s, lat);
+            float h = rng.Range(4.2f, 7f);
             matte.Box(new Vector3(p.x, h * 0.32f, p.z),
-                new Vector3(0.32f, h * 0.64f, 0.32f), 0f, C(0.36f, 0.27f, 0.2f));
+                new Vector3(0.36f, h * 0.64f, 0.36f), 0f, C(0.36f, 0.27f, 0.2f));
             Color leaf = rng.Chance(0.18f)
-                ? C(0.92f, 0.62f, 0.68f)   // cherry blossom accent
+                ? C(0.92f, 0.62f, 0.68f)
                 : C(rng.Range(0.2f, 0.34f), rng.Range(0.42f, 0.58f),
                     rng.Range(0.2f, 0.3f));
             matte.Box(new Vector3(p.x, h, p.z),
-                new Vector3(rng.Range(2.6f, 4f), rng.Range(2f, 3f),
-                    rng.Range(2.6f, 4f)), rng.Range(0f, 45f), leaf);
-            matte.Box(new Vector3(p.x, h + 1.1f, p.z),
-                new Vector3(2f, 1.6f, 2f), rng.Range(0f, 45f),
+                new Vector3(rng.Range(3f, 4.2f), rng.Range(2.4f, 3.6f),
+                    rng.Range(3f, 4.2f)), rng.Range(0f, 45f), leaf);
+            matte.Box(new Vector3(p.x, h + 1.4f, p.z),
+                new Vector3(2.4f, 1.9f, 2.4f), rng.Range(0f, 45f),
                 TokaidoRoute.Shade(leaf, 1.12f));
         }
     }
@@ -928,31 +1017,32 @@ public sealed class TokaidoWorld : MonoBehaviour
     private void BuildMountains(TokaidoMeshBuilder matte, float s0, float s1,
         ref TokaidoRoute.Rng rng)
     {
-        for (float s = s0; s < s1; s += 60f)
+        for (float s = s0; s < s1; s += 160f)
         {
-            float mid = s + 30f;
+            float mid = s + 80f;
             float km = mid / TokaidoRoute.MetresPerKm;
             float northH = 0f;
-            if (km > 56f) northH = 34f + (km - 56f) * 1.1f;      // Rokko range
-            else if (km > 18f && km < 27.4f) northH = 20f;        // Takatsuki hills
-            else if (km < 16f) northH = 22f;                      // Kyoto hills
+            if (km > 56f) northH = 130f + (km - 56f) * 4f;   // Rokko range
+            else if (km > 18f && km < 27.4f) northH = 70f;   // Takatsuki hills
+            else if (km < 16f) northH = 80f;                  // Kyoto hills
             if (northH > 0f)
             {
-                Vector3 p = TokaidoRoute.Pos(mid, -215f);
+                // ridges clear of the second building row (far edge -158)
+                Vector3 p = TokaidoRoute.GroundPos(mid, -340f);
                 float h = northH * rng.Range(0.8f, 1.25f);
-                matte.Roof(new Vector3(p.x, 0f, p.z), 150f, 64f, h,
-                    TokaidoRoute.YawAt(mid, -215f),
+                matte.Roof(new Vector3(p.x, 0f, p.z), 230f, 170f, h,
+                    TokaidoRoute.YawAt(mid, -340f),
                     C(0.3f, 0.44f, 0.34f));
-                Vector3 p2 = TokaidoRoute.Pos(mid, -150f);
-                matte.Roof(new Vector3(p2.x, 0f, p2.z), 90f, 64f, h * 0.55f,
-                    TokaidoRoute.YawAt(mid, -150f), C(0.36f, 0.5f, 0.36f));
+                Vector3 p2 = TokaidoRoute.GroundPos(mid, -245f);
+                matte.Roof(new Vector3(p2.x, 0f, p2.z), 140f, 170f, h * 0.55f,
+                    TokaidoRoute.YawAt(mid, -245f), C(0.36f, 0.5f, 0.36f));
             }
             // Mt. Tenno / southern hills near Yamazaki-Shimamoto
             if (km > 11f && km < 17f)
             {
-                Vector3 p = TokaidoRoute.Pos(mid, 165f);
-                matte.Roof(new Vector3(p.x, 0f, p.z), 120f, 64f,
-                    rng.Range(20f, 30f), TokaidoRoute.YawAt(mid, 165f),
+                Vector3 p = TokaidoRoute.GroundPos(mid, 270f);
+                matte.Roof(new Vector3(p.x, 0f, p.z), 190f, 170f,
+                    rng.Range(60f, 95f), TokaidoRoute.YawAt(mid, 270f),
                     C(0.32f, 0.46f, 0.34f));
             }
         }
@@ -966,79 +1056,85 @@ public sealed class TokaidoWorld : MonoBehaviour
         float ss = station.S;
         float yaw = TokaidoRoute.YawAt(ss, 0f);
         bool major = station.Urban >= 3;
-        float platLen = major ? 68f : 56f;
-        // two island platforms (down pair / up pair), as on most of the line
+        // real platform lengths: 240 m at major stations, 210 m else
+        float platLen = major ? 240f : 210f;
+        // two island platforms (down pair / up pair). Platform width
+        // 5.4 m centred between inner and outer tracks: each edge is
+        // 1.65 m from its track centre, a real gap to the train side.
         for (int side = 0; side < 2; side++)
         {
             float lat = side == 0
-                ? (TokaidoRoute.DownOuter + TokaidoRoute.DownInner) * 0.5f
-                : (TokaidoRoute.UpOuter + TokaidoRoute.UpInner) * 0.5f;
-            Vector3 c = TokaidoRoute.Pos(ss, lat);
-            matte.Box(new Vector3(c.x, c.y + 0.55f, c.z),
-                new Vector3(3.7f, 1.1f, platLen), yaw, C(0.62f, 0.62f, 0.6f));
-            matte.Box(new Vector3(c.x, c.y + 1.13f, c.z),
-                new Vector3(3.7f, 0.08f, platLen), yaw, C(0.72f, 0.72f, 0.7f));
-            // yellow tactile paving + white edge lines
-            for (int e = 0; e < 2; e++)
+                ? TokaidoRoute.PlatformCentre
+                : -TokaidoRoute.PlatformCentre;
+            // platform body in segments so it follows the curve
+            for (float d = -platLen * 0.5f; d < platLen * 0.5f; d += 20f)
             {
-                float edgeLat = lat + (e == 0 ? -1.55f : 1.55f);
-                Vector3 a = TokaidoRoute.Pos(ss - platLen * 0.5f, edgeLat);
-                Vector3 b = TokaidoRoute.Pos(ss + platLen * 0.5f, edgeLat);
-                matte.Ribbon(a, b, 0.42f, 1.19f, C(0.95f, 0.8f, 0.2f));
-                Vector3 a2 = TokaidoRoute.Pos(ss - platLen * 0.5f,
-                    lat + (e == 0 ? -1.82f : 1.82f));
-                Vector3 b2 = TokaidoRoute.Pos(ss + platLen * 0.5f,
-                    lat + (e == 0 ? -1.82f : 1.82f));
-                matte.Ribbon(a2, b2, 0.14f, 1.19f, C(0.95f, 0.95f, 0.95f));
+                Vector3 a = TokaidoRoute.Pos(ss + d, lat);
+                Vector3 b = TokaidoRoute.Pos(ss + d + 20f, lat);
+                matte.Ribbon(a, b, TokaidoRoute.PlatformWidth, 1.1f,
+                    C(0.72f, 0.72f, 0.7f));
+                matte.Ribbon(a, b, TokaidoRoute.PlatformWidth, 0.55f,
+                    C(0.62f, 0.62f, 0.6f));
+                // yellow tactile paving near both edges
+                for (int e = 0; e < 2; e++)
+                {
+                    float edgeLat = lat + (e == 0 ? -2.25f : 2.25f);
+                    Vector3 ea = TokaidoRoute.Pos(ss + d, edgeLat);
+                    Vector3 eb = TokaidoRoute.Pos(ss + d + 20f, edgeLat);
+                    matte.Ribbon(ea, eb, 0.42f, 1.14f, C(0.95f, 0.8f, 0.2f));
+                }
             }
-            // canopy roof on columns
-            matte.Box(new Vector3(c.x, c.y + 4.9f, c.z),
-                new Vector3(4.6f, 0.28f, platLen * 0.78f), yaw,
-                major ? C(0.42f, 0.48f, 0.54f) : C(0.55f, 0.58f, 0.6f));
-            matte.Box(new Vector3(c.x, c.y + 5.12f, c.z),
-                new Vector3(1.2f, 0.22f, platLen * 0.78f), yaw,
-                C(0.36f, 0.4f, 0.44f));
-            for (float d = -platLen * 0.36f; d <= platLen * 0.36f; d += 9f)
+            // canopy roof on centre columns, clear of both trains
+            for (float d = -platLen * 0.39f; d < platLen * 0.39f; d += 20f)
+            {
+                Vector3 a = TokaidoRoute.Pos(ss + d, lat);
+                Vector3 b = TokaidoRoute.Pos(ss + d + 20f, lat);
+                matte.Ribbon(a, b, 4.6f, 4.9f,
+                    major ? C(0.42f, 0.48f, 0.54f) : C(0.55f, 0.58f, 0.6f));
+            }
+            for (float d = -platLen * 0.36f; d <= platLen * 0.36f; d += 18f)
             {
                 Vector3 col = TokaidoRoute.Pos(ss + d, lat);
+                float colYaw = TokaidoRoute.YawAt(ss + d, lat);
                 matte.Box(new Vector3(col.x, col.y + 3f, col.z),
-                    new Vector3(0.34f, 3.8f, 0.34f), yaw, C(0.5f, 0.52f, 0.54f));
-                // hanging station sign board (white with blue stripe)
-                if (((int)(d / 9f)) % 2 == 0)
+                    new Vector3(0.34f, 3.8f, 0.34f), colYaw,
+                    C(0.5f, 0.52f, 0.54f));
+                if (((int)(d / 18f)) % 2 == 0)
                 {
                     Vector3 sign = TokaidoRoute.Pos(ss + d, lat);
                     matte.Box(new Vector3(sign.x, sign.y + 4.15f, sign.z),
-                        new Vector3(0.12f, 0.75f, 3.4f), yaw,
+                        new Vector3(0.12f, 0.75f, 3.6f), colYaw,
                         C(0.95f, 0.96f, 0.97f));
                     emissive.Box(new Vector3(sign.x, sign.y + 4.42f, sign.z),
-                        new Vector3(0.16f, 0.2f, 3.4f), yaw,
+                        new Vector3(0.16f, 0.2f, 3.6f), colYaw,
                         C(0.1f, 0.35f, 0.75f));
                 }
-                // platform lights under canopy
                 emissive.Box(new Vector3(col.x, col.y + 4.68f, col.z),
-                    new Vector3(0.5f, 0.12f, 1.6f), yaw, C(1f, 0.94f, 0.8f));
+                    new Vector3(0.5f, 0.12f, 1.8f), colYaw, C(1f, 0.94f, 0.8f));
             }
-            // benches, vending machines, kiosk
-            for (int i = 0; i < 4; i++)
+            // benches, vending machines on the platform centre line
+            for (int i = 0; i < 6; i++)
             {
-                float d = -platLen * 0.3f + i * platLen * 0.2f;
+                float d = -platLen * 0.32f + i * platLen * 0.128f;
                 Vector3 bench = TokaidoRoute.Pos(ss + d, lat);
+                float benchYaw = TokaidoRoute.YawAt(ss + d, lat);
                 matte.Box(new Vector3(bench.x, bench.y + 1.45f, bench.z),
-                    new Vector3(0.7f, 0.14f, 3f), yaw, C(0.45f, 0.34f, 0.24f));
+                    new Vector3(0.7f, 0.14f, 3.2f), benchYaw,
+                    C(0.45f, 0.34f, 0.24f));
                 matte.Box(new Vector3(bench.x, bench.y + 1.25f, bench.z),
-                    new Vector3(0.5f, 0.4f, 2.8f), yaw, C(0.4f, 0.42f, 0.44f));
+                    new Vector3(0.5f, 0.4f, 3f), benchYaw, C(0.4f, 0.42f, 0.44f));
             }
             Vector3 vend = TokaidoRoute.Pos(ss + platLen * 0.22f, lat);
             matte.Box(new Vector3(vend.x, vend.y + 2.1f, vend.z),
                 new Vector3(0.9f, 1.9f, 1.4f), yaw, C(0.75f, 0.2f, 0.18f));
             emissive.Box(new Vector3(vend.x, vend.y + 2.2f, vend.z),
                 new Vector3(0.96f, 1.2f, 1.1f), yaw, C(0.9f, 0.95f, 1f));
-            // waiting passengers
-            int people = major ? 26 : 14;
+            // waiting passengers, kept inside the platform edges
+            int people = major ? 34 : 18;
             for (int i = 0; i < people; i++)
             {
                 float d = rng.Range(-platLen * 0.44f, platLen * 0.44f);
-                float platLat = lat + rng.Range(-1.3f, 1.3f);
+                float platLat = lat + rng.Range(-1.8f, 1.8f);
                 Vector3 pp = TokaidoRoute.Pos(ss + d, platLat);
                 Color clothes = BuildingPalette[rng.Int(0, BuildingPalette.Length)];
                 matte.Box(new Vector3(pp.x, pp.y + 1.95f, pp.z),
@@ -1050,185 +1146,225 @@ public sealed class TokaidoWorld : MonoBehaviour
                     new Vector3(0.36f, 0.55f, 0.26f), 0f, C(0.25f, 0.26f, 0.3f));
             }
         }
-        // station building (south side) with glass front
-        Vector3 sb = TokaidoRoute.Pos(ss, 36f);
-        float sbH = major ? 11f : 7f;
+        // station building (south side), clear of road and platform
+        Vector3 sb = TokaidoRoute.GroundPos(ss, 44f);
+        float sbH = major ? 16f : 10f;
+        float sbLen = major ? 90f : 56f;
         matte.Box(new Vector3(sb.x, sbH * 0.5f, sb.z),
-            new Vector3(13f, sbH, major ? 54f : 34f), yaw,
+            new Vector3(13f, sbH, sbLen), yaw,
             major ? C(0.72f, 0.72f, 0.74f) : C(0.78f, 0.74f, 0.68f));
         matte.Box(new Vector3(sb.x, sbH + 0.4f, sb.z),
-            new Vector3(14f, 0.8f, (major ? 54f : 34f) + 1f), yaw,
+            new Vector3(14f, 0.8f, sbLen + 1f), yaw,
             C(0.4f, 0.44f, 0.48f));
         for (float y = 2.6f; y < sbH - 1f; y += 3f)
         {
             Vector3 wp = Offset(sb, yaw, -6.6f, 0f, 0f);
             glass.Box(new Vector3(wp.x, y, wp.z),
-                new Vector3(0.18f, 1.9f, (major ? 50f : 30f)), yaw,
+                new Vector3(0.18f, 1.9f, sbLen - 6f), yaw,
                 C(0.38f, 0.54f, 0.68f));
         }
         emissive.Box(Offset(sb, yaw, -6.8f, sbH - 1.2f, 0f),
-            new Vector3(0.24f, 1.1f, major ? 26f : 16f), yaw,
+            new Vector3(0.24f, 1.1f, major ? 34f : 20f), yaw,
             C(0.12f, 0.4f, 0.8f));
-        // footbridge across all tracks with stairs
-        Vector3 fb = TokaidoRoute.Pos(ss, -5.5f);
-        float deckY = fb.y + 6.6f;
+        // footbridge across all tracks: deck clears catenary portals,
+        // stairs land outside the barriers
+        Vector3 fb = TokaidoRoute.Pos(ss, -5f);
+        float deckY = fb.y + 7.6f;
         matte.Box(new Vector3(fb.x, deckY, fb.z),
-            new Vector3(46f, 0.6f, 4.2f), yaw, C(0.6f, 0.62f, 0.64f));
+            new Vector3(52f, 0.6f, 4.2f), yaw, C(0.6f, 0.62f, 0.64f));
         matte.Box(new Vector3(fb.x, deckY + 1.7f, fb.z),
-            new Vector3(46f, 0.3f, 4.6f), yaw, C(0.46f, 0.5f, 0.54f));
+            new Vector3(52f, 0.3f, 4.6f), yaw, C(0.46f, 0.5f, 0.54f));
         for (int side = 0; side < 2; side++)
         {
-            float lat = side == 0 ? 4.6f : -4.6f;
-            Vector3 stair = TokaidoRoute.Pos(ss, lat);
-            matte.Box(new Vector3(stair.x, (deckY + stair.y) * 0.5f, stair.z),
-                new Vector3(2.6f, deckY - stair.y, 4.2f), yaw,
+            float lat = side == 0 ? 17.5f : -27.5f;
+            Vector3 stair = TokaidoRoute.GroundPos(ss, lat);
+            matte.Box(new Vector3(stair.x, deckY * 0.5f, stair.z),
+                new Vector3(2.8f, deckY, 4.2f), yaw,
                 C(0.66f, 0.66f, 0.64f));
-            Vector3 win = TokaidoRoute.Pos(ss, lat);
-            glass.Box(new Vector3(win.x, deckY + 0.85f, win.z),
-                new Vector3(3.5f, 1.1f, 5.1f), yaw, C(0.42f, 0.58f, 0.7f));
+            glass.Box(new Vector3(stair.x, deckY + 0.85f, stair.z),
+                new Vector3(3.6f, 1.1f, 5.1f), yaw, C(0.42f, 0.58f, 0.7f));
         }
-        // departure indicator glow
         emissive.Box(new Vector3(fb.x, deckY - 0.9f, fb.z),
-            new Vector3(6f, 0.8f, 0.3f), yaw, C(1f, 0.72f, 0.25f));
+            new Vector3(7f, 0.8f, 0.3f), yaw, C(1f, 0.72f, 0.25f));
     }
 
+    // Miyara depot: storage tracks north of the passenger line, sheds
+    // further north, arrival track kept completely clear.
     private void BuildYard(TokaidoMeshBuilder matte,
         TokaidoMeshBuilder shiny, TokaidoMeshBuilder emissive,
         TokaidoMeshBuilder glass, float s0, float s1,
         ref TokaidoRoute.Rng rng)
     {
         float yardS = TokaidoRoute.YardS;
-        // yard throat / storage tracks (only the part inside this chunk)
-        for (int track = 0; track < 7; track++)
+        // apron under the yard
+        for (float s = Math.Max(s0, yardS - 460f);
+             s < Math.Min(s1, yardS + 460f); s += 40f)
         {
-            float lat = TokaidoRoute.YardLateral + track * 5.2f;
-            for (float s = Math.Max(s0, yardS - 300f);
-                 s < Math.Min(s1, yardS + 300f); s += 10f)
+            Vector3 a = TokaidoRoute.GroundPos(s, -168f); a.y = 0.45f;
+            Vector3 b = TokaidoRoute.GroundPos(s + 40f, -168f); b.y = 0.45f;
+            matte.Ribbon(a, b, 150f, 0f, C(0.5f, 0.51f, 0.48f));
+        }
+        for (int track = 0; track < TokaidoRoute.YardTrackCount; track++)
+        {
+            float lat = TokaidoRoute.YardLateral -
+                track * TokaidoRoute.YardTrackSpacing;
+            BuildYardTrack(matte, shiny, s0, s1, yardS - 430f, yardS + 430f,
+                lat, 1.1f);
+        }
+        // depot leads: inbound (from Higashi-Yodogawa side) and outbound
+        // (toward Shin-Osaka), matching the player's lateral path
+        BuildDepotLead(matte, shiny, s0, s1, true);
+        BuildDepotLead(matte, shiny, s0, s1, false);
+        // sheds / office / parked trains once, in the centre chunk
+        if (yardS < s0 || yardS >= s1) return;
+        float yaw = TokaidoRoute.YawAt(yardS, TokaidoRoute.YardLateral);
+        for (int shed = 0; shed < 2; shed++)
+        {
+            float lat = shed == 0 ? -212f : -250f;
+            float width = shed == 0 ? 34f : 30f;
+            Vector3 c = TokaidoRoute.GroundPos(yardS + 40f, lat);
+            matte.Box(new Vector3(c.x, 5.6f, c.z),
+                new Vector3(width, 11.2f, 260f), yaw, C(0.66f, 0.68f, 0.7f));
+            matte.Roof(new Vector3(c.x, 11.2f, c.z), width + 1f, 262f, 3.6f,
+                yaw, C(0.42f, 0.48f, 0.54f));
+            Vector3 mouth = TokaidoRoute.GroundPos(yardS - 92f, lat);
+            matte.Box(new Vector3(mouth.x, 4.6f, mouth.z),
+                new Vector3(width - 4f, 9.2f, 1.2f), yaw, C(0.12f, 0.13f, 0.15f));
+            for (float y = 3f; y < 10f; y += 3f)
             {
-                Vector3 a = TokaidoRoute.Pos(s, lat);
-                Vector3 b = TokaidoRoute.Pos(s + 10f, lat);
-                a.y = 1.1f; b.y = 1.1f;
-                matte.Ribbon(a, b, 4.2f, -0.2f, C(0.42f, 0.4f, 0.37f));
-                for (int r = 0; r < 2; r++)
-                {
-                    float off = r == 0 ? -0.72f : 0.72f;
-                    Vector3 ra = TokaidoRoute.Pos(s, lat + off); ra.y = 1.1f;
-                    Vector3 rb = TokaidoRoute.Pos(s + 10f, lat + off); rb.y = 1.1f;
-                    shiny.Ribbon(ra, rb, 0.11f, 0.05f, C(0.8f, 0.83f, 0.86f));
-                }
+                Vector3 wp = Offset(c, yaw, width * 0.5f + 0.1f, 0f, 0f);
+                glass.Box(new Vector3(wp.x, y, wp.z),
+                    new Vector3(0.16f, 1.7f, 240f), yaw,
+                    C(0.4f, 0.55f, 0.68f));
             }
-            for (float s = Math.Max(s0, yardS - 300f);
-                 s < Math.Min(s1, yardS + 300f); s += 3f)
+            emissive.Box(new Vector3(mouth.x, 10.2f, mouth.z),
+                new Vector3(width - 8f, 1f, 0.4f), yaw, C(0.15f, 0.45f, 0.85f));
+        }
+        // office / crew building south of the arrival track
+        Vector3 office = TokaidoRoute.GroundPos(yardS - 260f, -108f);
+        matte.Box(new Vector3(office.x, 7f, office.z),
+            new Vector3(16f, 14f, 44f), yaw, C(0.76f, 0.74f, 0.7f));
+        for (float y = 3f; y < 13f; y += 3.2f)
+        {
+            Vector3 wp = Offset(office, yaw, -8.1f, 0f, 0f);
+            glass.Box(new Vector3(wp.x, y, wp.z),
+                new Vector3(0.16f, 1.8f, 38f), yaw, C(0.4f, 0.55f, 0.68f));
+        }
+        // floodlight masts clear of the tracks
+        for (int i = 0; i < 6; i++)
+        {
+            float s = yardS - 320f + i * 130f;
+            Vector3 p = TokaidoRoute.GroundPos(s, -112f);
+            matte.Box(new Vector3(p.x, 7.5f, p.z),
+                new Vector3(0.4f, 15f, 0.4f), yaw, C(0.45f, 0.47f, 0.5f));
+            emissive.Box(new Vector3(p.x, 15.3f, p.z),
+                new Vector3(2.6f, 0.7f, 0.7f), yaw, C(1f, 0.95f, 0.82f));
+            Vector3 p2 = TokaidoRoute.GroundPos(s + 60f, -188f);
+            matte.Box(new Vector3(p2.x, 7.5f, p2.z),
+                new Vector3(0.4f, 15f, 0.4f), yaw, C(0.45f, 0.47f, 0.5f));
+            emissive.Box(new Vector3(p2.x, 15.3f, p2.z),
+                new Vector3(2.6f, 0.7f, 0.7f), yaw, C(1f, 0.95f, 0.82f));
+        }
+        // parked trains on storage tracks 2/4/6 (arrival track clear)
+        int[] kinds = { 0, 4, 5 };
+        for (int i = 0; i < 3; i++)
+        {
+            float lat = TokaidoRoute.YardLateral -
+                (2 + i * 2) * TokaidoRoute.YardTrackSpacing;
+            List<Transform> cars = BuildTrain(transform, kinds[i], 6);
+            PlaceCarsFixedY(cars, yardS + 150f - i * 60f,
+                delegate(float s) { return lat; }, 1, 1.1f);
+        }
+    }
+
+    private void BuildYardTrack(TokaidoMeshBuilder matte,
+        TokaidoMeshBuilder shiny, float s0, float s1,
+        float fromS, float toS, float lat, float y)
+    {
+        for (float s = Math.Max(s0, fromS); s < Math.Min(s1, toS); s += 20f)
+        {
+            Vector3 a = TokaidoRoute.GroundPos(s, lat); a.y = y;
+            Vector3 b = TokaidoRoute.GroundPos(s + 20f, lat); b.y = y;
+            matte.Ribbon(a, b, 4.2f, -0.2f, C(0.42f, 0.4f, 0.37f));
+            for (int r = 0; r < 2; r++)
             {
-                Vector3 p = TokaidoRoute.Pos(s, lat);
-                matte.Box(new Vector3(p.x, 1.0f, p.z),
-                    new Vector3(2.5f, 0.16f, 0.55f),
-                    TokaidoRoute.YawAt(s, lat), C(0.36f, 0.32f, 0.28f));
+                float off = r == 0 ? -0.72f : 0.72f;
+                Vector3 ra = TokaidoRoute.GroundPos(s, lat + off); ra.y = y;
+                Vector3 rb = TokaidoRoute.GroundPos(s + 20f, lat + off);
+                rb.y = y;
+                shiny.Ribbon(ra, rb, 0.11f, 0.05f, C(0.8f, 0.83f, 0.86f));
             }
         }
-        // connecting curve from the inner down line into the yard
-        for (float s = Math.Max(s0, 36.8f * 60f);
-             s < Math.Min(s1, 38.7f * 60f); s += 8f)
+        for (float s = Math.Max(s0, fromS); s < Math.Min(s1, toS); s += 6f)
         {
-            float t0 = (s - 36.8f * 60f) / (1.9f * 60f);
-            float t1 = (s + 8f - 36.8f * 60f) / (1.9f * 60f);
-            float lat0 = DepotLateral(t0);
-            float lat1 = DepotLateral(t1);
-            Vector3 a = TokaidoRoute.Pos(s, lat0);
-            Vector3 b = TokaidoRoute.Pos(s + 8f, lat1);
-            a.y = TokaidoRoute.Lerp(TokaidoRoute.Elevation(s), 1.1f,
-                Smooth01(t0));
-            b.y = TokaidoRoute.Lerp(TokaidoRoute.Elevation(s + 8f), 1.1f,
-                Smooth01(t1));
+            Vector3 p = TokaidoRoute.GroundPos(s, lat);
+            matte.Box(new Vector3(p.x, y - 0.1f, p.z),
+                new Vector3(2.5f, 0.16f, 0.55f),
+                TokaidoRoute.YawAt(s, lat), C(0.36f, 0.32f, 0.28f));
+        }
+    }
+
+    // Depot lead geometry. Inbound: km 37.6 -> 38.6, down inner line to
+    // the yard arrival track. Outbound: km 38.7 -> 38.98 back to the
+    // down inner line toward Shin-Osaka.
+    public static float DepotLeadLateral(float s, bool inbound)
+    {
+        if (inbound)
+        {
+            float t = TokaidoRoute.Clamp01((s - 37600f) / 1000f);
+            return TokaidoRoute.Lerp(TokaidoRoute.DownInner,
+                TokaidoRoute.YardLateral, TokaidoRoute.Smooth01(t));
+        }
+        float t2 = TokaidoRoute.Clamp01((s - 38700f) / 280f);
+        return TokaidoRoute.Lerp(TokaidoRoute.YardLateral,
+            TokaidoRoute.DownInner, TokaidoRoute.Smooth01(t2));
+    }
+
+    public static float DepotLeadY(float s, bool inbound)
+    {
+        float t = inbound
+            ? TokaidoRoute.Clamp01((s - 37600f) / 1000f)
+            : TokaidoRoute.Clamp01((s - 38700f) / 280f);
+        float yardY = 1.1f;
+        float mainY = TokaidoRoute.Elevation(s);
+        return inbound
+            ? TokaidoRoute.Lerp(mainY, yardY, TokaidoRoute.Smooth01(t))
+            : TokaidoRoute.Lerp(yardY, mainY, TokaidoRoute.Smooth01(t));
+    }
+
+    private void BuildDepotLead(TokaidoMeshBuilder matte,
+        TokaidoMeshBuilder shiny, float s0, float s1, bool inbound)
+    {
+        float fromS = inbound ? 37600f : 38700f;
+        float toS = inbound ? 38600f : 38980f;
+        for (float s = Math.Max(s0, fromS); s < Math.Min(s1, toS); s += 20f)
+        {
+            float latA = DepotLeadLateral(s, inbound);
+            float latB = DepotLeadLateral(s + 20f, inbound);
+            Vector3 a = TokaidoRoute.Pos(s, latA);
+            Vector3 b = TokaidoRoute.Pos(s + 20f, latB);
+            a.y = DepotLeadY(s, inbound);
+            b.y = DepotLeadY(s + 20f, inbound);
             matte.Ribbon(a, b, 4.4f, -0.22f, C(0.43f, 0.41f, 0.38f));
             for (int r = 0; r < 2; r++)
             {
                 float off = r == 0 ? -0.72f : 0.72f;
-                Vector3 ra = new Vector3(a.x + off, a.y, a.z);
-                Vector3 rb = new Vector3(b.x + off, b.y, b.z);
+                Vector3 ra = TokaidoRoute.Pos(s, latA + off);
+                Vector3 rb = TokaidoRoute.Pos(s + 20f, latB + off);
+                ra.y = a.y; rb.y = b.y;
                 shiny.Ribbon(ra, rb, 0.11f, 0.05f, C(0.82f, 0.85f, 0.88f));
             }
-            // catenary over the connection
-            matte.Ribbon(a, b, 0.06f, 5.25f, C(0.18f, 0.18f, 0.19f));
-        }
-        // depot sheds, office and parked trains (built once, in centre chunk)
-        if (yardS >= s0 && yardS < s1)
-        {
-            float yaw = TokaidoRoute.YawAt(yardS, TokaidoRoute.YardLateral);
-            for (int shed = 0; shed < 2; shed++)
-            {
-                float lat = TokaidoRoute.YardLateral - 4f + shed * 21f;
-                Vector3 c = TokaidoRoute.Pos(yardS + 60f, lat);
-                matte.Box(new Vector3(c.x, 5.2f, c.z),
-                    new Vector3(19f, 10.4f, 150f), yaw, C(0.66f, 0.68f, 0.7f));
-                matte.Roof(new Vector3(c.x, 10.4f, c.z), 20f, 152f, 3.4f,
-                    yaw, C(0.42f, 0.48f, 0.54f));
-                // open shed mouths facing the throat
-                Vector3 mouth = TokaidoRoute.Pos(yardS - 16f, lat);
-                matte.Box(new Vector3(mouth.x, 4.4f, mouth.z),
-                    new Vector3(16f, 8.8f, 1.2f), yaw, C(0.12f, 0.13f, 0.15f));
-                for (float y = 3f; y < 9f; y += 3f)
-                {
-                    Vector3 wp = Offset(c, yaw, 9.6f, 0f, 0f);
-                    glass.Box(new Vector3(wp.x, y, wp.z),
-                        new Vector3(0.16f, 1.7f, 140f), yaw,
-                        C(0.4f, 0.55f, 0.68f));
-                }
-                emissive.Box(new Vector3(mouth.x, 9.6f, mouth.z),
-                    new Vector3(12f, 1f, 0.4f), yaw, C(0.15f, 0.45f, 0.85f));
-            }
-            // office / crew building
-            Vector3 office = TokaidoRoute.Pos(yardS - 90f,
-                TokaidoRoute.YardLateral + 42f);
-            matte.Box(new Vector3(office.x, 7f, office.z),
-                new Vector3(16f, 14f, 34f), yaw, C(0.76f, 0.74f, 0.7f));
-            for (float y = 3f; y < 13f; y += 3.2f)
-            {
-                Vector3 wp = Offset(office, yaw, -8.1f, 0f, 0f);
-                glass.Box(new Vector3(wp.x, y, wp.z),
-                    new Vector3(0.16f, 1.8f, 30f), yaw, C(0.4f, 0.55f, 0.68f));
-            }
-            // yard floodlight masts
-            for (int i = 0; i < 6; i++)
-            {
-                float s = yardS - 150f + i * 60f;
-                Vector3 p = TokaidoRoute.Pos(s,
-                    TokaidoRoute.YardLateral + 38f);
-                matte.Box(new Vector3(p.x, 7f, p.z),
-                    new Vector3(0.4f, 14f, 0.4f), yaw, C(0.45f, 0.47f, 0.5f));
-                emissive.Box(new Vector3(p.x, 14.3f, p.z),
-                    new Vector3(2.4f, 0.7f, 0.7f), yaw, C(1f, 0.95f, 0.82f));
-            }
-            // parked trains on storage tracks
-            for (int i = 0; i < 3; i++)
-            {
-                float lat = TokaidoRoute.YardLateral + 5.2f * (1 + i * 2);
-                List<Transform> cars = BuildTrain(transform, new int[] { 0, 4, 5 }[i % 3], 6);
-                PlaceCars(cars, yardS + 40f - i * 30f,
-                    delegate(float s) { return lat; }, 1, 1.1f);
-            }
+            matte.Ribbon(a, b, 0.06f, TokaidoRoute.WireHeight,
+                C(0.18f, 0.18f, 0.19f));
         }
     }
 
     public static float Smooth01(float t)
     {
-        t = TokaidoRoute.Clamp01(t);
-        return t * t * (3f - 2f * t);
+        return TokaidoRoute.Smooth01(t);
     }
 
-    // Lateral offset of the depot connection at curve parameter t (0..1).
-    public static float DepotLateral(float t)
-    {
-        return TokaidoRoute.Lerp(TokaidoRoute.DownInner,
-            TokaidoRoute.YardLateral + 10.4f, Smooth01(t));
-    }
-
-    // ------------------------------------------------------------------
-    // Trains
-    // kind: 0 = 225/223 series (blue stripe), 1 = 321/207 series,
-    //       2 = freight locomotive + container wagons
-    // ------------------------------------------------------------------
-    public const float CarLength = 12.4f;
+    public const float CarLength = 20.0f;
 
     // Vehicle kinds operated between Kyoto and Kobe (researched 2026-12):
     // local 207/321, rapid & special rapid 223/225 (+221 on rapid),
@@ -2045,160 +2181,140 @@ public sealed class TokaidoWorld : MonoBehaviour
         BuildBogie(matte, len * 0.36f, false);
     }
 
-    // Rail-head height at a route distance / lateral offset, including
-    // the depot connection and Torikai branch descents.
-    public static float TrackYAt(float s, float lateral, float fixedY)
-    {
-        if (fixedY >= 0f) return fixedY;
-        float y = TokaidoRoute.Elevation(s);
-        if (s > 36.8f * 60f && s < 38.7f * 60f && lateral < -10f)
-        {
-            float t = (s - 36.8f * 60f) / (1.9f * 60f);
-            y = TokaidoRoute.Lerp(y, 1.1f, Smooth01(t));
-        }
-        else if (lateral < -40f && s > 27f * 60f && s < 31.4f * 60f)
-        {
-            float t = TokaidoRoute.Clamp01((-lateral - 40f) / 110f);
-            y = TokaidoRoute.Lerp(y, 1.2f, Smooth01(t));
-        }
-        return y;
-    }
-
-    private static Vector3 PathPos(float s, Func<float, float> lateralAt,
-        float fixedY)
-    {
-        float lateral = lateralAt(s);
-        Vector3 p = TokaidoRoute.Pos(s, lateral);
-        p.y = TrackYAt(s, lateral, fixedY);
-        return p;
-    }
-
-    // Cant roll (degrees, +S convention) from the actual path the train
-    // follows, so the depot / Torikai branch curves cant too, not only
-    // the main line. Also returns signed path curvature.
-    public static float PathCantRollDeg(float centreS,
-        Func<float, float> lateralAt, float fixedY, out float curvature)
-    {
-        Vector3 a = PathPos(centreS - 22f, lateralAt, fixedY);
-        Vector3 b = PathPos(centreS, lateralAt, fixedY);
-        Vector3 c = PathPos(centreS + 22f, lateralAt, fixedY);
-        float yawA = (float)(Math.Atan2(b.x - a.x, b.z - a.z) * 180.0 / Math.PI);
-        float yawB = (float)(Math.Atan2(c.x - b.x, c.z - b.z) * 180.0 / Math.PI);
-        float dyaw = yawB - yawA;
-        while (dyaw > 180f) dyaw -= 360f;
-        while (dyaw < -180f) dyaw += 360f;
-        curvature = (float)(dyaw * Math.PI / 180.0) / 22f;
-        // Blend with the main-line cant so track and vehicle agree.
-        float pathRoll = TokaidoRoute.Clamp(-curvature * 1500f, -4.6f, 4.6f);
-        float routeRoll = TokaidoRoute.CantRollDeg(centreS);
-        return pathRoll * 0.65f + routeRoll * 0.35f;
-    }
-
-    // Place a consist along the route. frontS is the leading end in the
-    // direction of travel; lateralAt gives the track offset at a distance.
-    // Each car is pitched by the gradient between its two bogies and
-    // rolled by the curve cant, plus speed-dependent body roll,
-    // acceleration squat / brake dive and joint vibration.
-    public static void PlaceCars(List<Transform> cars, float frontS,
-        Func<float, float> lateralAt, int direction)
-    {
-        PlaceCars(cars, frontS, lateralAt, direction, -1f, 0f, 0f);
-    }
+    // ------------------------------------------------------------------
+    // Train placement. Cars sit in the scaled world root, so positions
+    // are local (design metres). Each car pitches/rolls from its two
+    // bogie points, which is how gradient, curve and cant tilt appear.
+    // ------------------------------------------------------------------
+    public delegate Vector3 RoutePos(float s);
+    public delegate float RouteRoll(float s);
 
     public static void PlaceCars(List<Transform> cars, float frontS,
-        Func<float, float> lateralAt, int direction, float fixedY)
+        RoutePos posAt, RouteRoll rollAt, int direction, float speedKmh)
     {
-        PlaceCars(cars, frontS, lateralAt, direction, fixedY, 0f, 0f);
-    }
-
-    public static void PlaceCars(List<Transform> cars, float frontS,
-        Func<float, float> lateralAt, int direction, float fixedY,
-        float speedKmh, float accelKmhPerSec)
-    {
-        float speedFactor = TokaidoRoute.Clamp01(Math.Abs(speedKmh) / 110f);
         for (int i = 0; i < cars.Count; i++)
         {
-            float centreS = frontS - direction * (CarLength * 0.5f + i * CarLength);
-            float bogie = CarLength * 0.36f;
-            float frontBogieS = centreS + direction * bogie;
-            float rearBogieS = centreS - direction * bogie;
-            Vector3 pf = PathPos(frontBogieS, lateralAt, fixedY);
-            Vector3 pr = PathPos(rearBogieS, lateralAt, fixedY);
-            Vector3 centre = new Vector3(
-                (pf.x + pr.x) * 0.5f, (pf.y + pr.y) * 0.5f,
-                (pf.z + pr.z) * 0.5f);
-            // joint / track-irregularity vibration, grows with speed
-            centre.y += (float)Math.Sin(centreS * 2.3f + i * 1.7f) *
-                0.022f * speedFactor;
-            cars[i].position = centre;
-
-            Vector3 forward = TokaidoRoute.Normalize(new Vector3(
-                pf.x - pr.x, pf.y - pr.y, pf.z - pr.z));
-            // acceleration squat (nose up) / brake dive (nose down)
-            float squat = TokaidoRoute.Clamp(accelKmhPerSec * 0.055f,
-                -0.75f, 0.75f);
-            forward = TokaidoRoute.Normalize(new Vector3(forward.x,
-                forward.y + (float)Math.Tan(squat * Math.PI / 180.0),
-                forward.z));
-
-            float curvature;
-            float roll = PathCantRollDeg(centreS, lateralAt, fixedY,
-                out curvature);
-            // centrifugal body roll outward, on top of the cant
-            float v = Math.Abs(speedKmh) / 3.6f * 0.6f; // game m/s
+            float carFront = frontS - direction * i * CarLength;
+            float carCentre = carFront - direction * CarLength * 0.5f;
+            float bogieA = carCentre + direction * CarLength * 0.34f;
+            float bogieB = carCentre - direction * CarLength * 0.34f;
+            Vector3 pa = posAt(bogieA);
+            Vector3 pb = posAt(bogieB);
+            Vector3 centre = (pa + pb) * 0.5f;
+            Vector3 forward = pa - pb;
+            if (forward.sqrMagnitude < 0.0001f) forward = Vector3.forward;
+            Quaternion rot = Quaternion.LookRotation(forward.normalized,
+                Vector3.up);
+            float roll = rollAt(carCentre);
+            // outward lean from speed on a curve (real m/s, real radius)
+            float v = speedKmh / 3.6f;
+            float rollSign = direction > 0 ? 1f : -1f;
             float outward = TokaidoRoute.Clamp(
-                v * v * Math.Abs(curvature) * 2.4f, 0f, 1.7f);
-            roll += (roll < 0f ? outward : -outward) * speedFactor;
-            roll += (float)Math.Sin(centreS * 1.65f + i * 2.3f) *
-                0.14f * speedFactor;
-            Vector3 up = TokaidoRoute.RolledUp(centreS, lateralAt(centreS),
-                direction, roll);
-            cars[i].rotation = Quaternion.LookRotation(forward, up);
+                v * v * Math.Abs(TokaidoRoute.CurvatureAt(carCentre)) * 0.35f,
+                0f, 1.7f);
+            rot = rot * Quaternion.Euler(0f, 0f,
+                (roll + rollSign * outward) *
+                (direction > 0 ? 1f : -1f) * rollSign);
+            // small bogie-height vibration, scaled with speed
+            float vib = Math.Min(0.02f, speedKmh * 0.00012f) *
+                (float)Math.Sin(carCentre * 0.9f + i * 1.7f);
+            cars[i].localPosition = centre + new Vector3(0f, vib, 0f);
+            cars[i].localRotation = rot;
         }
     }
 
+    public static void PlaceCars(List<Transform> cars, float frontS,
+        Func<float, float> lateralAt, int direction, float speedKmh)
+    {
+        PlaceCars(cars, frontS,
+            delegate(float s) { return TokaidoRoute.Pos(s, lateralAt(s)); },
+            delegate(float s) { return TokaidoRoute.CantRollDeg(s); },
+            direction, speedKmh);
+    }
+
+    // yard placement at a fixed height
+    public static void PlaceCarsFixedY(List<Transform> cars, float frontS,
+        Func<float, float> lateralAt, int direction, float y)
+    {
+        PlaceCars(cars, frontS,
+            delegate(float s)
+            {
+                Vector3 p = TokaidoRoute.GroundPos(s, lateralAt(s));
+                p.y = y;
+                return p;
+            },
+            delegate(float s) { return 0f; },
+            direction, 0f);
+    }
+
+    public static void PlaceCarsTorikai(List<Transform> cars, float frontS,
+        Func<float, float> lateralAt, int direction, float speedKmh)
+    {
+        PlaceCars(cars, frontS,
+            delegate(float s)
+            {
+                return TokaidoRoute.TorikaiPos(s, lateralAt(s));
+            },
+            delegate(float s) { return 0f; },
+            direction, speedKmh);
+    }
+
+    // ------------------------------------------------------------------
+    // Other trains: up inner (ordinary), up outer (rapid / limited
+    // express), freight on the freight pair. They wrap at the ends but
+    // never reappear within sight of the player.
+    // ------------------------------------------------------------------
     private void SpawnOtherTrains()
     {
-        var rng = new TokaidoRoute.Rng(4242);
-        int[] variety = { 3, 0, 6, 4, 11, 13, 1, 5, 12, 14 };
-        for (int i = 0; i < variety.Length; i++)
+        int[] upInner = { 3, 5, 6, 3, 4, 5 };
+        int[] upOuter = { 0, 1, 8, 2, 9, 0 };
+        for (int i = 0; i < 6; i++)
         {
-            bool freight = IsFreightKind(variety[i]);
-            int dir = i % 2 == 0 ? -1 : 1;
-            float lateral;
-            if (freight)
-                lateral = dir > 0 ? TokaidoRoute.FreightDown
-                    : TokaidoRoute.FreightUp;
-            else if (i % 3 == 0)
-                lateral = dir > 0 ? TokaidoRoute.DownOuter
-                    : TokaidoRoute.UpOuter;
-            else
-                lateral = dir > 0 ? TokaidoRoute.DownInner
-                    : TokaidoRoute.UpInner;
-            List<Transform> cars = BuildTrain(transform,
-                variety[i], freight ? 9 : 8);
-            var train = new OtherTrain
+            otherTrains.Add(new OtherTrain
             {
-                Cars = cars,
-                S = rng.Range(200f, TokaidoRoute.TotalLength - 200f),
-                SpeedKmh = freight ? 82f : rng.Range(88f, 118f),
-                Lateral = lateral,
-                Direction = dir,
-                Freight = freight
-            };
-            otherTrains.Add(train);
-            PlaceOtherTrain(train);
+                Cars = BuildTrain(transform, upInner[i], 7),
+                S = 4000f + i * 11500f,
+                SpeedKmh = 95f,
+                Lateral = TokaidoRoute.UpInner,
+                Direction = -1
+            });
+            otherTrains.Add(new OtherTrain
+            {
+                Cars = BuildTrain(transform, upOuter[i], 8),
+                S = 9000f + i * 11000f,
+                SpeedKmh = 120f,
+                Lateral = TokaidoRoute.UpOuter,
+                Direction = -1
+            });
         }
+        int[] freightKinds = { 13, 12, 20, 14 };
+        for (int i = 0; i < 4; i++)
+        {
+            otherTrains.Add(new OtherTrain
+            {
+                Cars = BuildTrain(transform, freightKinds[i], 9),
+                S = 8000f + i * 17000f,
+                SpeedKmh = i % 2 == 0 ? 80f : -80f,
+                Lateral = i % 2 == 0
+                    ? TokaidoRoute.FreightDown : TokaidoRoute.FreightUp,
+                Direction = i % 2 == 0 ? 1 : -1,
+                Freight = true
+            });
+        }
+        for (int i = 0; i < otherTrains.Count; i++)
+            PlaceOther(otherTrains[i]);
     }
 
-    private void PlaceOtherTrain(OtherTrain train)
+    private void PlaceOther(OtherTrain train)
     {
-        float lateral = train.Lateral;
+        float lat = train.Lateral;
         bool freight = train.Freight;
-        PlaceCars(train.Cars, train.S, delegate(float s)
-        {
-            return lateral + (freight ? TokaidoRoute.FreightBypass(s) : 0f);
-        }, train.Direction, -1f, train.SpeedKmh, 0f);
+        PlaceCars(train.Cars, train.S,
+            delegate(float s)
+            {
+                return lat + (freight ? TokaidoRoute.FreightBypass(s) : 0f);
+            },
+            train.Direction, Math.Abs(train.SpeedKmh));
     }
 
     private void TickOtherTrains(float dt, float playerS)
@@ -2206,78 +2322,120 @@ public sealed class TokaidoWorld : MonoBehaviour
         for (int i = 0; i < otherTrains.Count; i++)
         {
             OtherTrain train = otherTrains[i];
-            train.S += train.Direction * train.SpeedKmh / 3.6f * 0.6f * dt;
-            if (train.S > TokaidoRoute.TotalLength + 160f)
-                train.S = -120f;
-            if (train.S < -160f)
-                train.S = TokaidoRoute.TotalLength + 120f;
-            bool near = Math.Abs(train.S - playerS) < viewDistance + 200f;
+            train.S += train.SpeedKmh / 3.6f * dt;
+            float len = train.Cars.Count * CarLength;
+            bool wrapped = false;
+            float wrapTarget = 0f;
+            if (train.Direction < 0 && train.S < -len)
+            {
+                wrapTarget = TokaidoRoute.TotalLength + len;
+                wrapped = true;
+            }
+            else if (train.Direction > 0 &&
+                     train.S > TokaidoRoute.TotalLength + len)
+            {
+                wrapTarget = -len;
+                wrapped = true;
+            }
+            if (wrapped)
+            {
+                // do not materialise near the player
+                if (Math.Abs(wrapTarget - playerS) < viewDistance + 600f)
+                {
+                    train.S = train.Direction < 0 ? -len - 50f
+                        : TokaidoRoute.TotalLength + len + 50f;
+                }
+                else
+                {
+                    train.S = wrapTarget;
+                }
+            }
+            bool near = Math.Abs(train.S - playerS) < viewDistance + 500f;
             for (int c = 0; c < train.Cars.Count; c++)
             {
-                GameObject go = train.Cars[c].gameObject;
-                if (go.activeSelf != near) go.SetActive(near);
+                if (train.Cars[c].gameObject.activeSelf != near)
+                    train.Cars[c].gameObject.SetActive(near);
             }
-            if (near) PlaceOtherTrain(train);
+            if (near) PlaceOther(train);
         }
     }
 
+    // ------------------------------------------------------------------
+    // Road cars on the parallel roads. North-side cars only run where
+    // the north road exists (not through the yard / freight terminals).
+    // ------------------------------------------------------------------
     private void SpawnRoadCars()
     {
-        var rng = new TokaidoRoute.Rng(777);
-        Color[] carColors =
+        Color[] palette =
         {
-            C(0.85f, 0.86f, 0.88f), C(0.2f, 0.3f, 0.6f), C(0.75f, 0.22f, 0.2f),
-            C(0.25f, 0.25f, 0.28f), C(0.6f, 0.65f, 0.7f), C(0.3f, 0.55f, 0.4f)
+            C(0.9f, 0.9f, 0.92f), C(0.15f, 0.16f, 0.2f), C(0.72f, 0.2f, 0.18f),
+            C(0.2f, 0.36f, 0.68f), C(0.55f, 0.58f, 0.62f), C(0.92f, 0.72f, 0.25f)
         };
-        for (int i = 0; i < 26; i++)
+        var rng = new TokaidoRoute.Rng(4242);
+        for (int i = 0; i < 36; i++)
         {
-            var root = new GameObject("RoadCar" + i);
-            root.transform.SetParent(transform, false);
+            bool south = i % 2 == 0;
+            int dir = south ? 1 : -1;
+            float lat = south
+                ? TokaidoRoute.RoadSouthLateral - 1.9f
+                : TokaidoRoute.RoadNorthLateral + 1.9f;
+            // left-hand traffic on each road
+            if (!south) lat = TokaidoRoute.RoadNorthLateral + 1.9f;
             var matte = new TokaidoMeshBuilder();
             var glass = new TokaidoMeshBuilder();
-            Color col = carColors[rng.Int(0, carColors.Length)];
-            bool truck = rng.Chance(0.25f);
-            if (truck)
-            {
-                matte.Box(new Vector3(0f, 1.7f, -0.6f),
-                    new Vector3(2.3f, 2.6f, 5.6f), 0f, C(0.88f, 0.88f, 0.9f));
-                matte.Box(new Vector3(0f, 1.15f, 3.1f),
-                    new Vector3(2.2f, 1.7f, 1.8f), 0f, col);
-                glass.Box(new Vector3(0f, 1.65f, 3.95f),
-                    new Vector3(1.9f, 0.8f, 0.12f), 0f, C(0.3f, 0.42f, 0.55f));
-            }
-            else
-            {
-                matte.Box(new Vector3(0f, 0.62f, 0f),
-                    new Vector3(1.8f, 0.75f, 4.4f), 0f, col);
-                glass.Box(new Vector3(0f, 1.18f, -0.15f),
-                    new Vector3(1.62f, 0.62f, 2.2f), 0f, C(0.28f, 0.4f, 0.52f));
-                matte.Box(new Vector3(0f, 1.52f, -0.15f),
-                    new Vector3(1.66f, 0.1f, 2.3f), 0f,
-                    TokaidoRoute.Shade(col, 1.05f));
-            }
+            Color col = palette[i % palette.Length];
+            matte.Box(new Vector3(0f, 0.55f, 0f),
+                new Vector3(1.75f, 0.62f, 4.3f), 0f, col);
+            glass.Box(new Vector3(0f, 1.05f, -0.15f),
+                new Vector3(1.6f, 0.55f, 2.2f), 0f, C(0.25f, 0.36f, 0.48f));
             for (int w = 0; w < 4; w++)
             {
-                float wx = (w % 2 == 0) ? 0.82f : -0.82f;
-                float wz = w < 2 ? 1.45f : -1.45f;
-                if (truck) wz = w < 2 ? 3.1f : -2.2f;
-                matte.Box(new Vector3(wx, 0.34f, wz),
-                    new Vector3(0.24f, 0.68f, 0.68f), 0f, C(0.1f, 0.1f, 0.11f));
+                float wx = w % 2 == 0 ? -0.82f : 0.82f;
+                float wz = w < 2 ? 1.35f : -1.35f;
+                matte.Box(new Vector3(wx, 0.32f, wz),
+                    new Vector3(0.24f, 0.64f, 0.64f), 0f, C(0.08f, 0.08f, 0.09f));
             }
-            TokaidoMaterials.MeshObject("CarBody", root.transform, matte,
+            matte.Box(new Vector3(0f, 0.62f, 2.16f),
+                new Vector3(1.5f, 0.24f, 0.06f), 0f, C(1f, 0.95f, 0.8f));
+            matte.Box(new Vector3(0f, 0.68f, -2.16f),
+                new Vector3(1.5f, 0.2f, 0.06f), 0f, C(0.85f, 0.15f, 0.12f));
+            var root = new GameObject("RoadCar");
+            root.transform.SetParent(transform, false);
+            TokaidoMaterials.MeshObject("Body", root.transform, matte,
                 TokaidoMaterials.Matte, true);
-            TokaidoMaterials.MeshObject("CarGlass", root.transform, glass,
+            TokaidoMaterials.MeshObject("Glass", root.transform, glass,
                 TokaidoMaterials.Glass, false);
-            int dir = i % 2 == 0 ? 1 : -1;
+            float minS = south ? 200f : 40500f;
+            float maxS = south ? TokaidoRoute.TotalLength - 200f
+                : TokaidoRoute.TotalLength - 200f;
+            if (!south && i % 4 == 1)
+            {
+                minS = 200f;
+                maxS = 32400f;
+            }
             roadCars.Add(new RoadCar
             {
                 Root = root.transform,
-                S = rng.Range(0f, TokaidoRoute.TotalLength),
-                SpeedKmh = rng.Range(34f, 58f),
-                Lateral = dir > 0 ? 25.2f : -29.2f,
-                Direction = dir
+                S = rng.Range(minS, maxS),
+                SpeedKmh = rng.Range(32f, 52f),
+                Lateral = lat,
+                Direction = dir,
+                MinS = minS,
+                MaxS = maxS
             });
         }
+        for (int i = 0; i < roadCars.Count; i++)
+            PlaceRoadCar(roadCars[i]);
+    }
+
+    private void PlaceRoadCar(RoadCar car)
+    {
+        Vector3 p = TokaidoRoute.GroundPos(car.S, car.Lateral);
+        p.y = 0.05f;
+        car.Root.localPosition = p;
+        float yaw = TokaidoRoute.YawAt(car.S, car.Lateral);
+        if (car.Direction < 0) yaw += 180f;
+        car.Root.localRotation = Quaternion.Euler(0f, yaw, 0f);
     }
 
     private void TickRoadCars(float dt, float playerS)
@@ -2285,250 +2443,224 @@ public sealed class TokaidoWorld : MonoBehaviour
         for (int i = 0; i < roadCars.Count; i++)
         {
             RoadCar car = roadCars[i];
-            car.S += car.Direction * car.SpeedKmh / 3.6f * 0.6f * dt;
-            if (car.S > TokaidoRoute.TotalLength + 80f) car.S = -60f;
-            if (car.S < -80f) car.S = TokaidoRoute.TotalLength + 60f;
+            car.S += car.Direction * car.SpeedKmh / 3.6f * dt;
+            if (car.S > car.MaxS || car.S < car.MinS)
+            {
+                float target = car.Direction > 0 ? car.MinS : car.MaxS;
+                if (Math.Abs(target - playerS) > viewDistance + 400f)
+                    car.S = target;
+                else
+                    car.S = car.Direction > 0 ? car.MaxS : car.MinS;
+            }
             bool near = Math.Abs(car.S - playerS) < viewDistance;
             if (car.Root.gameObject.activeSelf != near)
                 car.Root.gameObject.SetActive(near);
-            if (!near) continue;
-            Vector3 p = TokaidoRoute.Pos(car.S, car.Lateral);
-            car.Root.position = new Vector3(p.x, 0.08f, p.z);
-            float yaw = TokaidoRoute.YawAt(car.S, car.Lateral);
-            if (car.Direction < 0) yaw += 180f;
-            car.Root.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (near) PlaceRoadCar(car);
         }
     }
 
     // ------------------------------------------------------------------
-    // Osaka Freight Terminal (Torikai) and its single-track branch from
-    // Suita Freight Terminal, plus the Suita freight yard itself.
+    // Osaka Freight Terminal (Torikai) and its branch from Suita
+    // Freight Terminal. Built in the branch spline's own coordinates:
+    // lateral 0 is the branch centreline, positive toward the Shinkansen
+    // side (south), negative toward the Ai River (north).
+    // Player arrival track is handling track 3 at lateral +6.
     // ------------------------------------------------------------------
-    public static float TorikaiLateralAt(float s, bool inbound)
-    {
-        float branchS = TokaidoRoute.TorikaiBranchKm * TokaidoRoute.MetresPerKm;
-        float termS = TokaidoRoute.TorikaiTerminalKm * TokaidoRoute.MetresPerKm;
-        float mainLat = inbound ? TokaidoRoute.FreightUp
-            : TokaidoRoute.FreightDown;
-        if (s >= branchS) return mainLat;
-        if (s <= termS) return TokaidoRoute.TorikaiLateral;
-        float t = (branchS - s) / (branchS - termS);
-        return TokaidoRoute.Lerp(mainLat, TokaidoRoute.TorikaiLateral,
-            Smooth01(t));
-    }
+    public const float TorikaiPlayerLateral = 6f;
 
     private void BuildTorikai(TokaidoMeshBuilder matte,
         TokaidoMeshBuilder shiny, TokaidoMeshBuilder emissive,
         TokaidoMeshBuilder glass, TokaidoMeshBuilder water,
-        float s0, float s1, ref TokaidoRoute.Rng rng)
+        ref TokaidoRoute.Rng rng)
     {
-        float branchS = TokaidoRoute.TorikaiBranchKm * 60f;
-        float termS = TokaidoRoute.TorikaiTerminalKm * 60f;
-        // branch track (elevated, sound-walled through housing, as built)
-        for (float s = Math.Max(s0, termS - 60f);
-             s < Math.Min(s1, branchS + 30f); s += 8f)
+        float len = TokaidoRoute.TorikaiLength;
+        float termStart = len - 900f;
+        // branch single track with catenary and viaduct where elevated
+        for (float b = 0f; b < len; b += 25f)
         {
-            float latA = TorikaiLateralAt(s, true);
-            float latB = TorikaiLateralAt(s + 8f, true);
-            Vector3 a = TokaidoRoute.Pos(s, latA);
-            Vector3 b = TokaidoRoute.Pos(s + 8f, latB);
-            float tA = TokaidoRoute.Clamp01((-latA - 40f) / 110f);
-            float tB = TokaidoRoute.Clamp01((-latB - 40f) / 110f);
-            a.y = TokaidoRoute.Lerp(a.y, 1.2f, Smooth01(tA));
-            b.y = TokaidoRoute.Lerp(b.y, 1.2f, Smooth01(tB));
-            matte.Ribbon(a, b, 4.4f, -0.22f, C(0.43f, 0.41f, 0.38f));
+            Vector3 a = TokaidoRoute.TorikaiPos(b, 0f);
+            Vector3 bb = TokaidoRoute.TorikaiPos(b + 25f, 0f);
+            matte.Ribbon(a, bb, 4.4f, -0.22f, C(0.43f, 0.41f, 0.38f));
             for (int r = 0; r < 2; r++)
             {
                 float off = r == 0 ? -0.72f : 0.72f;
-                shiny.Ribbon(new Vector3(a.x + off, a.y, a.z),
-                    new Vector3(b.x + off, b.y, b.z), 0.11f, 0.05f,
-                    C(0.82f, 0.85f, 0.88f));
+                Vector3 ra = TokaidoRoute.TorikaiPos(b, off);
+                Vector3 rb = TokaidoRoute.TorikaiPos(b + 25f, off);
+                shiny.Ribbon(ra, rb, 0.11f, 0.05f, C(0.84f, 0.87f, 0.9f));
             }
-            matte.Ribbon(a, b, 0.06f, 5.25f, C(0.18f, 0.18f, 0.19f));
-            // tall sound walls on the elevated residential section
-            if (a.y > 3.2f)
+            matte.Ribbon(a, bb, 0.06f, TokaidoRoute.WireHeight,
+                C(0.18f, 0.18f, 0.19f));
+            if (a.y > 4.5f && b < termStart - 200f)
             {
-                float yaw = TokaidoRoute.YawAt(s, latA);
-                for (int side = 0; side < 2; side++)
-                {
-                    Vector3 w = Offset(a, yaw, side == 0 ? 3.1f : -3.1f,
-                        1.9f, 4f);
-                    matte.Box(w, new Vector3(0.2f, 4.2f, 8.4f), yaw,
-                        C(0.7f, 0.74f, 0.7f));
-                }
-                matte.Box(new Vector3(a.x, a.y - 1.1f, a.z),
-                    new Vector3(7.6f, 1.1f, 8.4f), yaw, C(0.58f, 0.58f, 0.57f));
+                matte.Box(new Vector3(a.x, a.y - 0.9f, a.z),
+                    new Vector3(8.6f, 1.2f, 25.4f),
+                    TokaidoRoute.TorikaiYawAt(b), C(0.58f, 0.58f, 0.57f));
+                if (((int)(b / 25f)) % 3 == 0)
+                    matte.Box(new Vector3(a.x, (a.y - 1.5f) * 0.5f, a.z),
+                        new Vector3(2.4f, Math.Max(1f, a.y - 1.5f), 2.4f),
+                        TokaidoRoute.TorikaiYawAt(b), C(0.56f, 0.56f, 0.55f));
             }
-            // catenary poles
-            if (((int)(s / 8f)) % 5 == 0)
+        }
+        for (float b = 0f; b < termStart - 100f; b += 50f)
+        {
+            Vector3 p = TokaidoRoute.TorikaiPos(b, 0f);
+            float yaw = TokaidoRoute.TorikaiYawAt(b);
+            for (int side = 0; side < 2; side++)
             {
-                float yaw = TokaidoRoute.YawAt(s, latA);
-                Vector3 pole = Offset(a, yaw, 3.6f, 3.2f, 0f);
-                matte.Box(pole, new Vector3(0.34f, 6.4f, 0.34f), yaw,
+                float lat = side == 0 ? 4.6f : -4.6f;
+                Vector3 post = TokaidoRoute.TorikaiPos(b, lat);
+                matte.Box(new Vector3(post.x, post.y + 3.4f, post.z),
+                    new Vector3(0.36f, 6.8f, 0.36f), yaw,
                     C(0.42f, 0.45f, 0.48f));
-                matte.Beam(new Vector3(pole.x, pole.y + 3.1f, pole.z),
-                    new Vector3(a.x, a.y + 5.5f, a.z), 0.16f,
-                    C(0.42f, 0.45f, 0.48f));
             }
+            Vector3 pa = TokaidoRoute.TorikaiPos(b, 4.6f);
+            Vector3 pb = TokaidoRoute.TorikaiPos(b, -4.6f);
+            matte.Beam(new Vector3(pa.x, pa.y + 6.7f, pa.z),
+                new Vector3(pb.x, pb.y + 6.7f, pb.z), 0.3f,
+                C(0.42f, 0.45f, 0.48f));
+            matte.Beam(new Vector3(p.x, p.y + 6.7f, p.z),
+                new Vector3(p.x, p.y + TokaidoRoute.WireHeight + 0.05f, p.z),
+                0.09f, C(0.42f, 0.45f, 0.48f));
         }
-        // terminal yard: only in chunks overlapping the terminal footprint
-        float yardS0 = 27.7f * 60f, yardS1 = 29.5f * 60f;
-        if (s1 <= yardS0 || s0 >= yardS1) return;
-        float lo = Math.Max(s0, yardS0), hi = Math.Min(s1, yardS1);
-        // concrete apron
-        for (float s = lo; s < hi; s += 20f)
+        // terminal apron
+        for (float b = termStart - 100f; b < len + 60f; b += 40f)
         {
-            Vector3 a = TokaidoRoute.Pos(s, -150f); a.y = 0.55f;
-            Vector3 b = TokaidoRoute.Pos(s + 20f, -150f); b.y = 0.55f;
-            matte.Ribbon(a, b, 150f, 0f, C(0.56f, 0.56f, 0.55f));
+            Vector3 a = TokaidoRoute.TorikaiPos(b, -6f); a.y = 0.4f;
+            Vector3 bb = TokaidoRoute.TorikaiPos(b + 40f, -6f); bb.y = 0.4f;
+            matte.Ribbon(a, bb, 118f, 0f, C(0.52f, 0.53f, 0.5f));
         }
-        // 4 arrival/departure tracks (north-east side), 6 loading tracks,
-        // 2 sorting tracks: lateral bands across the yard
-        float[] yardTracks = new float[12];
-        for (int i = 0; i < 4; i++) yardTracks[i] = -196f + i * 5.4f;
-        for (int i = 0; i < 6; i++) yardTracks[4 + i] = -168f + i * 6.4f;
-        yardTracks[10] = -124f; yardTracks[11] = -118f;
-        for (int t = 0; t < yardTracks.Length; t++)
+        // tracks: handling 1/2/3 (player on 3), arrival/departure,
+        // sorting. Container platforms between handling tracks.
+        float[] trackLat = { -17f, -5.5f, TorikaiPlayerLateral,
+            17.5f, 23.9f, 30.3f, -28.5f, -34.9f };
+        for (int t = 0; t < trackLat.Length; t++)
         {
-            float lat = yardTracks[t];
-            for (float s = lo; s < hi; s += 10f)
-            {
-                Vector3 a = TokaidoRoute.Pos(s, lat); a.y = 1.2f;
-                Vector3 b = TokaidoRoute.Pos(s + 10f, lat); b.y = 1.2f;
-                matte.Ribbon(a, b, 4.2f, -0.2f, C(0.44f, 0.42f, 0.39f));
-                for (int r = 0; r < 2; r++)
-                {
-                    float off = r == 0 ? -0.72f : 0.72f;
-                    Vector3 ra = TokaidoRoute.Pos(s, lat + off); ra.y = 1.2f;
-                    Vector3 rb = TokaidoRoute.Pos(s + 10f, lat + off); rb.y = 1.2f;
-                    shiny.Ribbon(ra, rb, 0.11f, 0.05f, C(0.8f, 0.83f, 0.86f));
-                }
-            }
-            for (float s = lo; s < hi; s += 3f)
-            {
-                Vector3 p = TokaidoRoute.Pos(s, lat);
-                matte.Box(new Vector3(p.x, 1.1f, p.z),
-                    new Vector3(2.5f, 0.16f, 0.55f),
-                    TokaidoRoute.YawAt(s, lat), C(0.36f, 0.32f, 0.28f));
-            }
+            BuildTorikaiTrack(matte, shiny, termStart - 60f, len + 40f,
+                trackLat[t]);
         }
-        // 3 container platforms between the loading tracks
-        for (int plat = 0; plat < 3; plat++)
+        // container platforms between handling tracks 1-2 and 2-3
+        float[] platLat = { -11.25f, 0.25f };
+        for (int p = 0; p < platLat.Length; p++)
         {
-            float lat = -161.6f + plat * 12.8f;
-            for (float s = lo; s < hi; s += 20f)
+            for (float b = termStart + 60f; b < len - 40f; b += 40f)
             {
-                Vector3 c = TokaidoRoute.Pos(s + 10f, lat);
-                matte.Box(new Vector3(c.x, 1.05f, c.z),
-                    new Vector3(5.6f, 1.0f, 20.4f),
-                    TokaidoRoute.YawAt(s, lat), C(0.64f, 0.64f, 0.62f));
-                matte.Box(new Vector3(c.x, 1.6f, c.z),
-                    new Vector3(5.6f, 0.1f, 20.4f),
-                    TokaidoRoute.YawAt(s, lat), C(0.72f, 0.72f, 0.7f));
+                Vector3 a = TokaidoRoute.TorikaiPos(b, platLat[p]); a.y = 1.05f;
+                Vector3 bb = TokaidoRoute.TorikaiPos(b + 40f, platLat[p]);
+                bb.y = 1.05f;
+                matte.Ribbon(a, bb, 4.6f, 0f, C(0.64f, 0.64f, 0.62f));
             }
-            // stacked containers + forklifts on each platform
-            for (float s = lo + 6f; s < hi - 4f; s += rng.Range(9f, 15f))
+            // container stacks and forklifts on the platform centre,
+            // clear of the wagons on both sides
+            for (float b = termStart + 110f; b < len - 90f; b += 64f)
             {
-                Vector3 c = TokaidoRoute.Pos(s, lat + rng.Range(-1.4f, 1.4f));
-                float yaw = TokaidoRoute.YawAt(s, lat);
-                int stack = rng.Int(1, 4);
-                for (int k = 0; k < stack; k++)
-                {
-                    Color col = ContainerColor(rng.Int(0, 6));
-                    matte.Box(new Vector3(c.x, 2.85f + k * 2.5f, c.z),
-                        new Vector3(2.5f, 2.45f, 6.1f), yaw, col);
-                    matte.Box(new Vector3(c.x, 2.85f + k * 2.5f, c.z),
-                        new Vector3(2.56f, 0.5f, 6.16f), yaw,
-                        TokaidoRoute.Shade(col, 0.8f));
-                }
+                if (rng.Chance(0.75f))
+                    BuildContainer(matte, b, platLat[p], 1.05f, true,
+                        ref rng);
                 if (rng.Chance(0.5f))
-                    BuildForklift(matte, emissive,
-                        TokaidoRoute.Pos(s + 4f, lat + 2.2f), yaw + 90f);
+                    BuildForklift(matte, emissive, b + 30f, platLat[p],
+                        1.05f, true);
             }
         }
-        // terminal building, container inspection shed, shunter shed
-        if (termS >= s0 && termS < s1)
+        // arrival/departure side containers on the ground
+        for (float b = termStart + 90f; b < len - 60f; b += 58f)
         {
-            float yaw = TokaidoRoute.YawAt(termS, -150f);
-            Vector3 office = TokaidoRoute.Pos(termS - 46f, -104f);
-            matte.Box(new Vector3(office.x, 6f, office.z),
-                new Vector3(18f, 12f, 40f), yaw, C(0.78f, 0.76f, 0.72f));
-            for (float y = 3f; y < 11f; y += 3f)
+            if (rng.Chance(0.8f))
+                BuildContainer(matte, b, 40f, 0.4f, true, ref rng);
+            if (rng.Chance(0.6f))
+                BuildContainer(matte, b + 26f, -44f, 0.4f, true, ref rng);
+        }
+        // warehouses / office south side, clear of the tracks
+        float endYaw = TokaidoRoute.TorikaiYawAt(len - 300f);
+        for (int i = 0; i < 3; i++)
+        {
+            float b = termStart + 160f + i * 240f;
+            Vector3 c = TokaidoRoute.TorikaiPos(b, 58f); c.y = 0f;
+            matte.Box(new Vector3(c.x, 6f, c.z),
+                new Vector3(22f, 12f, 150f), endYaw, C(0.7f, 0.72f, 0.74f));
+            matte.Roof(new Vector3(c.x, 12f, c.z), 23f, 152f, 3f, endYaw,
+                C(0.44f, 0.5f, 0.56f));
+        }
+        Vector3 office = TokaidoRoute.TorikaiPos(termStart + 80f, 48f);
+        matte.Box(new Vector3(office.x, 8f, office.z),
+            new Vector3(16f, 16f, 40f), endYaw, C(0.76f, 0.74f, 0.7f));
+        for (float y = 3f; y < 15f; y += 3.2f)
+        {
+            Vector3 wp = Offset(office, endYaw, -8.1f, 0f, 0f);
+            glass.Box(new Vector3(wp.x, y, wp.z),
+                new Vector3(0.16f, 1.8f, 34f), endYaw, C(0.4f, 0.55f, 0.68f));
+        }
+        // floodlights
+        for (float b = termStart + 60f; b < len; b += 140f)
+        {
+            for (int side = 0; side < 2; side++)
             {
-                Vector3 wp = Offset(office, yaw, -9.1f, 0f, 0f);
-                glass.Box(new Vector3(wp.x, y, wp.z),
-                    new Vector3(0.16f, 1.8f, 36f), yaw, C(0.4f, 0.55f, 0.68f));
-            }
-            emissive.Box(Offset(office, yaw, -9.3f, 10.8f, 0f),
-                new Vector3(0.24f, 1.2f, 24f), yaw, C(0.15f, 0.45f, 0.85f));
-            Vector3 shed = TokaidoRoute.Pos(termS + 30f, -206f);
-            matte.Box(new Vector3(shed.x, 4.6f, shed.z),
-                new Vector3(14f, 9.2f, 90f), yaw, C(0.66f, 0.68f, 0.7f));
-            matte.Roof(new Vector3(shed.x, 9.2f, shed.z), 15f, 92f, 2.8f,
-                yaw, C(0.44f, 0.5f, 0.55f));
-            // parked container wagons on sorting tracks
-            for (int i = 0; i < 2; i++)
-            {
-                float lat = i == 0 ? -124f : -118f;
-                List<Transform> cars = BuildTrain(transform, 2, 6);
-                PlaceCars(cars, termS + 26f - i * 18f,
-                    delegate(float s) { return lat; }, 1, 1.2f);
-            }
-            // shunting locomotive (HD300-like) near the throat
-            List<Transform> shunter = BuildTrain(transform, 15, 1); // HD300
-            PlaceCars(shunter, termS + 62f,
-                delegate(float s) { return -180f; }, 1, 1.2f);
-            // floodlight masts
-            for (int i = 0; i < 5; i++)
-            {
-                Vector3 p = TokaidoRoute.Pos(termS - 70f + i * 38f, -112f);
-                matte.Box(new Vector3(p.x, 7.5f, p.z),
-                    new Vector3(0.4f, 15f, 0.4f), yaw, C(0.45f, 0.47f, 0.5f));
-                emissive.Box(new Vector3(p.x, 15.3f, p.z),
-                    new Vector3(2.6f, 0.7f, 0.7f), yaw, C(1f, 0.95f, 0.82f));
+                float lat = side == 0 ? 46f : -40f;
+                Vector3 p = TokaidoRoute.TorikaiPos(b, lat);
+                matte.Box(new Vector3(p.x, 9f, p.z),
+                    new Vector3(0.4f, 18f, 0.4f), endYaw,
+                    C(0.45f, 0.47f, 0.5f));
+                emissive.Box(new Vector3(p.x, 18.3f, p.z),
+                    new Vector3(3f, 0.7f, 0.7f), endYaw, C(1f, 0.95f, 0.82f));
             }
         }
-        // Ai River along the north side, Shinkansen Torikai depot south side
-        for (float s = lo; s < hi; s += 20f)
+        // Ai River north of the terminal
+        for (float b = termStart - 300f; b < len + 200f; b += 60f)
         {
-            Vector3 a = TokaidoRoute.Pos(s, -238f); a.y = 0.15f;
-            Vector3 b = TokaidoRoute.Pos(s + 20f, -238f); b.y = 0.15f;
-            water.Ribbon(a, b, 42f, 0f, C(0.15f, 0.37f, 0.52f));
-            Vector3 bank = TokaidoRoute.Pos(s + 10f, -214f);
-            matte.Box(new Vector3(bank.x, 0.7f, bank.z),
-                new Vector3(9f, 1.4f, 20.4f), TokaidoRoute.YawAt(s, -214f),
-                C(0.5f, 0.58f, 0.38f));
+            Vector3 a = TokaidoRoute.TorikaiPos(b, -95f); a.y = 0.15f;
+            Vector3 bb = TokaidoRoute.TorikaiPos(b + 60f, -95f); bb.y = 0.15f;
+            water.Ribbon(a, bb, 70f, 0f, C(0.14f, 0.36f, 0.52f));
+            Vector3 bank = TokaidoRoute.TorikaiPos(b, -56f); bank.y = 0.7f;
+            Vector3 bankB = TokaidoRoute.TorikaiPos(b + 60f, -56f);
+            bankB.y = 0.7f;
+            matte.Ribbon(bank, bankB, 10f, 0f, C(0.5f, 0.58f, 0.38f));
         }
-        if (termS >= s0 && termS < s1)
+        // Shinkansen Torikai depot south side: sheds + parked sets
+        for (int i = 0; i < 2; i++)
         {
-            float yaw = TokaidoRoute.YawAt(termS, -84f);
-            // Shinkansen depot shed + a white/blue Shinkansen set
-            Vector3 shed = TokaidoRoute.Pos(termS + 10f, -78f);
-            matte.Box(new Vector3(shed.x, 5.4f, shed.z),
-                new Vector3(26f, 10.8f, 170f), yaw, C(0.74f, 0.75f, 0.77f));
-            matte.Roof(new Vector3(shed.x, 10.8f, shed.z), 27f, 172f, 3.2f,
-                yaw, C(0.5f, 0.55f, 0.6f));
-            for (int i = 0; i < 5; i++)
+            float b = termStart + 200f + i * 320f;
+            Vector3 c = TokaidoRoute.TorikaiPos(b, 118f); c.y = 0f;
+            matte.Box(new Vector3(c.x, 6.5f, c.z),
+                new Vector3(36f, 13f, 280f), endYaw, C(0.74f, 0.76f, 0.78f));
+            matte.Roof(new Vector3(c.x, 13f, c.z), 37f, 282f, 3.4f, endYaw,
+                C(0.46f, 0.52f, 0.58f));
+            emissive.Box(new Vector3(c.x, 11f, c.z),
+                new Vector3(30f, 1.1f, 0.4f), endYaw, C(0.15f, 0.45f, 0.85f));
+        }
+        // parked freight wagons + shunter, arrival track kept clear
+        List<Transform> parked = BuildTrain(transform, 12, 8);
+        PlaceCarsTorikai(parked, len - 120f,
+            delegate(float s) { return -5.5f; }, 1, 0f);
+        List<Transform> parked2 = BuildTrain(transform, 13, 8);
+        PlaceCarsTorikai(parked2, len - 160f,
+            delegate(float s) { return 23.9f; }, 1, 0f);
+        List<Transform> shunter = BuildTrain(transform, 15, 1);
+        PlaceCarsTorikai(shunter, termStart + 220f,
+            delegate(float s) { return -28.5f; }, 1, 0f);
+    }
+
+    private void BuildTorikaiTrack(TokaidoMeshBuilder matte,
+        TokaidoMeshBuilder shiny, float fromB, float toB, float lat)
+    {
+        for (float b = fromB; b < toB; b += 25f)
+        {
+            Vector3 a = TokaidoRoute.TorikaiPos(b, lat); a.y = 1.05f;
+            Vector3 bb = TokaidoRoute.TorikaiPos(b + 25f, lat); bb.y = 1.05f;
+            matte.Ribbon(a, bb, 4.2f, -0.2f, C(0.42f, 0.4f, 0.37f));
+            for (int r = 0; r < 2; r++)
             {
-                Vector3 c = TokaidoRoute.Pos(termS - 52f + i * 26f, -58f);
-                matte.Box(new Vector3(c.x, 2.3f, c.z),
-                    new Vector3(3.3f, 3.4f, 24.5f), yaw, C(0.94f, 0.95f, 0.97f));
-                matte.Box(new Vector3(c.x, 1.35f, c.z),
-                    new Vector3(3.36f, 0.55f, 24.5f), yaw, C(0.1f, 0.3f, 0.72f));
-                glass.Box(new Vector3(c.x, 3.05f, c.z),
-                    new Vector3(3.36f, 0.8f, 23f), yaw, C(0.22f, 0.34f, 0.46f));
+                float off = r == 0 ? -0.72f : 0.72f;
+                Vector3 ra = TokaidoRoute.TorikaiPos(b, lat + off);
+                ra.y = 1.05f;
+                Vector3 rb = TokaidoRoute.TorikaiPos(b + 25f, lat + off);
+                rb.y = 1.05f;
+                shiny.Ribbon(ra, rb, 0.11f, 0.05f, C(0.82f, 0.85f, 0.88f));
             }
-            Vector3 nose = TokaidoRoute.Pos(termS + 86f, -58f);
-            matte.Box(new Vector3(nose.x, 1.9f, nose.z),
-                new Vector3(2.6f, 2.2f, 13f), yaw, C(0.94f, 0.95f, 0.97f));
-            matte.Box(new Vector3(nose.x, 1.2f, nose.z),
-                new Vector3(2.66f, 0.5f, 13f), yaw, C(0.1f, 0.3f, 0.72f));
         }
     }
 
     private static Color ContainerColor(int i)
     {
-        switch (i % 6)
+        switch (((i % 6) + 6) % 6)
         {
             case 0: return C(0.2f, 0.45f, 0.75f);
             case 1: return C(0.78f, 0.42f, 0.18f);
@@ -2539,100 +2671,107 @@ public sealed class TokaidoWorld : MonoBehaviour
         }
     }
 
-    private static void BuildForklift(TokaidoMeshBuilder matte,
-        TokaidoMeshBuilder emissive, Vector3 p, float yaw)
+    private static readonly Color[] ContainerPalette =
     {
-        Vector3 body = new Vector3(p.x, 1.15f, p.z);
-        matte.Box(body, new Vector3(1.5f, 1.1f, 2.6f), yaw,
-            C(0.92f, 0.62f, 0.14f));
-        Vector3 cab = Offset(p, yaw, 0f, 2.2f, -0.3f);
-        matte.Box(cab, new Vector3(1.3f, 1.1f, 1.3f), yaw, C(0.25f, 0.26f, 0.28f));
-        Vector3 mast = Offset(p, yaw, 0f, 2.1f, 1.45f);
-        matte.Box(mast, new Vector3(1.3f, 3.4f, 0.22f), yaw, C(0.3f, 0.3f, 0.32f));
-        Vector3 load = Offset(p, yaw, 0f, 1.5f, 2.6f);
-        matte.Box(load, new Vector3(2.4f, 2.2f, 2.2f), yaw, C(0.2f, 0.45f, 0.75f));
-        emissive.Box(Offset(p, yaw, 0f, 2.95f, -0.3f),
-            new Vector3(0.4f, 0.3f, 0.4f), yaw, C(1f, 0.6f, 0.15f));
-        for (int w = 0; w < 4; w++)
+        C(0.2f, 0.45f, 0.75f), C(0.78f, 0.3f, 0.24f), C(0.25f, 0.6f, 0.4f),
+        C(0.85f, 0.55f, 0.2f), C(0.55f, 0.58f, 0.62f), C(0.35f, 0.3f, 0.6f)
+    };
+
+    private void BuildContainer(TokaidoMeshBuilder matte, float b,
+        float lat, float baseY, bool torikai, ref TokaidoRoute.Rng rng)
+    {
+        Vector3 p = torikai
+            ? TokaidoRoute.TorikaiPos(b, lat)
+            : TokaidoRoute.GroundPos(b, lat);
+        float yaw = torikai
+            ? TokaidoRoute.TorikaiYawAt(b)
+            : TokaidoRoute.YawAt(b, lat);
+        int stack = rng.Int(1, 4);
+        for (int i = 0; i < stack; i++)
         {
-            Vector3 wheel = Offset(p, yaw, w % 2 == 0 ? 0.72f : -0.72f,
-                0.42f, w < 2 ? 0.9f : -0.9f);
-            matte.Box(new Vector3(wheel.x, 0.42f, wheel.z),
-                new Vector3(0.3f, 0.84f, 0.84f), yaw, C(0.1f, 0.1f, 0.11f));
+            Color col = ContainerPalette[rng.Int(0, ContainerPalette.Length)];
+            matte.Box(new Vector3(p.x, baseY + 1.3f + i * 2.62f, p.z),
+                new Vector3(2.44f, 2.6f, 12.2f), yaw, col);
+            matte.Box(new Vector3(p.x, baseY + 1.3f + i * 2.62f, p.z),
+                new Vector3(2.5f, 0.24f, 12.3f), yaw,
+                TokaidoRoute.Shade(col, 0.8f));
         }
     }
 
+    private void BuildForklift(TokaidoMeshBuilder matte,
+        TokaidoMeshBuilder emissive, float b, float lat, float baseY,
+        bool torikai)
+    {
+        Vector3 p = torikai
+            ? TokaidoRoute.TorikaiPos(b, lat)
+            : TokaidoRoute.GroundPos(b, lat);
+        float yaw = torikai
+            ? TokaidoRoute.TorikaiYawAt(b)
+            : TokaidoRoute.YawAt(b, lat);
+        Color body = C(0.95f, 0.62f, 0.12f);
+        matte.Box(new Vector3(p.x, baseY + 0.85f, p.z),
+            new Vector3(1.5f, 1.1f, 3.4f), yaw, body);
+        matte.Box(new Vector3(p.x, baseY + 1.95f, p.z),
+            new Vector3(1.3f, 1.1f, 1.6f), yaw, C(0.2f, 0.22f, 0.26f));
+        Vector3 mast = Offset(p, yaw, 0f, 0f, 2f);
+        matte.Box(new Vector3(mast.x, baseY + 2f, mast.z),
+            new Vector3(1.4f, 4f, 0.24f), yaw, C(0.3f, 0.31f, 0.33f));
+        Vector3 load = Offset(p, yaw, 0f, 0f, 3.4f);
+        matte.Box(new Vector3(load.x, baseY + 1.6f, load.z),
+            new Vector3(2.44f, 2.6f, 2.6f), yaw, C(0.2f, 0.45f, 0.75f));
+        emissive.Box(new Vector3(p.x, baseY + 2.65f, p.z),
+            new Vector3(0.4f, 0.3f, 0.4f), yaw, C(1f, 0.6f, 0.15f));
+    }
+
+    // Suita Freight Terminal (km 33.7): sidings north of the main line.
     private void BuildSuitaFreight(TokaidoMeshBuilder matte,
         TokaidoMeshBuilder shiny, TokaidoMeshBuilder emissive,
         float s0, float s1, ref TokaidoRoute.Rng rng)
     {
-        float centreS = TokaidoRoute.SuitaFreightKm * 60f;
-        // extra freight sidings north of the freight line
-        for (int track = 0; track < 4; track++)
+        float centre = TokaidoRoute.SuitaFreightKm *
+            TokaidoRoute.MetresPerKm;
+        for (float s = Math.Max(s0, centre - 460f);
+             s < Math.Min(s1, centre + 460f); s += 40f)
         {
-            float lat = -26f - track * 5.6f;
-            for (float s = Math.Max(s0, centreS - 260f);
-                 s < Math.Min(s1, centreS + 260f); s += 10f)
-            {
-                Vector3 a = TokaidoRoute.Pos(s, lat);
-                Vector3 b = TokaidoRoute.Pos(s + 10f, lat);
-                matte.Ribbon(a, b, 4.2f, -0.2f, C(0.43f, 0.41f, 0.38f));
-                for (int r = 0; r < 2; r++)
-                {
-                    float off = r == 0 ? -0.72f : 0.72f;
-                    shiny.Ribbon(TokaidoRoute.Pos(s, lat + off),
-                        TokaidoRoute.Pos(s + 10f, lat + off), 0.11f, 0.05f,
-                        C(0.8f, 0.83f, 0.86f));
-                }
-            }
+            Vector3 a = TokaidoRoute.GroundPos(s, -52f); a.y = 0.4f;
+            Vector3 b = TokaidoRoute.GroundPos(s + 40f, -52f); b.y = 0.4f;
+            matte.Ribbon(a, b, 66f, 0f, C(0.51f, 0.52f, 0.49f));
         }
-        if (centreS < s0 || centreS >= s1) return;
-        float yaw = TokaidoRoute.YawAt(centreS, -40f);
-        // container stacks, warehouse, forklifts, parked wagons
-        for (int i = 0; i < 16; i++)
+        float[] trackLat = { -28f, -33.6f, -39.2f, -44.8f };
+        for (int t = 0; t < trackLat.Length; t++)
+            BuildYardTrack(matte, shiny, s0, s1, centre - 430f,
+                centre + 430f, trackLat[t], 1.05f);
+        if (centre < s0 || centre >= s1) return;
+        float yaw = TokaidoRoute.YawAt(centre, -40f);
+        for (float s = centre - 360f; s < centre + 380f; s += 58f)
         {
-            float s = centreS - 150f + i * 20f;
-            Vector3 c = TokaidoRoute.Pos(s, -56f);
-            int stack = rng.Int(1, 4);
-            for (int k = 0; k < stack; k++)
-            {
-                Color col = ContainerColor(rng.Int(0, 6));
-                matte.Box(new Vector3(c.x, 2.2f + k * 2.5f, c.z),
-                    new Vector3(2.5f, 2.45f, 6.1f), yaw, col);
-            }
-            if (i % 4 == 0)
-                BuildForklift(matte, emissive,
-                    TokaidoRoute.Pos(s + 7f, -50f), yaw + 90f);
+            if (rng.Chance(0.8f))
+                BuildContainer(matte, s, -62f, 0.4f, false, ref rng);
+            if (rng.Chance(0.45f))
+                BuildForklift(matte, emissive, s + 26f, -54f, 0.4f, false);
         }
-        Vector3 warehouse = TokaidoRoute.Pos(centreS + 40f, -72f);
-        matte.Box(new Vector3(warehouse.x, 5f, warehouse.z),
-            new Vector3(22f, 10f, 120f), yaw, C(0.7f, 0.71f, 0.73f));
-        matte.Roof(new Vector3(warehouse.x, 10f, warehouse.z), 23f, 122f,
-            3f, yaw, C(0.46f, 0.52f, 0.57f));
-        emissive.Box(Offset(warehouse, yaw, 11.2f, 8.6f, 0f),
-            new Vector3(0.24f, 1.1f, 40f), yaw, C(0.15f, 0.45f, 0.85f));
-        for (int i = 0; i < 2; i++)
-        {
-            float lat = -31.6f - i * 11.2f;
-            List<Transform> cars = BuildTrain(transform, 2, 7);
-            PlaceCars(cars, centreS + 60f - i * 40f,
-                delegate(float s) { return lat; }, 1);
-        }
+        Vector3 wh = TokaidoRoute.GroundPos(centre + 60f, -90f);
+        matte.Box(new Vector3(wh.x, 6f, wh.z),
+            new Vector3(24f, 12f, 260f), yaw, C(0.7f, 0.72f, 0.74f));
+        matte.Roof(new Vector3(wh.x, 12f, wh.z), 25f, 262f, 3f, yaw,
+            C(0.44f, 0.5f, 0.56f));
         for (int i = 0; i < 5; i++)
         {
-            Vector3 p = TokaidoRoute.Pos(centreS - 120f + i * 60f, -48f);
-            matte.Box(new Vector3(p.x, 7.5f, p.z),
-                new Vector3(0.4f, 15f, 0.4f), yaw, C(0.45f, 0.47f, 0.5f));
-            emissive.Box(new Vector3(p.x, 15.3f, p.z),
-                new Vector3(2.6f, 0.7f, 0.7f), yaw, C(1f, 0.95f, 0.82f));
+            float s = centre - 320f + i * 160f;
+            Vector3 p = TokaidoRoute.GroundPos(s, -52f);
+            matte.Box(new Vector3(p.x, 8f, p.z),
+                new Vector3(0.4f, 16f, 0.4f), yaw, C(0.45f, 0.47f, 0.5f));
+            emissive.Box(new Vector3(p.x, 16.3f, p.z),
+                new Vector3(2.8f, 0.7f, 0.7f), yaw, C(1f, 0.95f, 0.82f));
         }
+        List<Transform> parked = BuildTrain(transform, 14, 8);
+        PlaceCarsFixedY(parked, centre + 260f,
+            delegate(float s) { return -33.6f; }, 1, 1.05f);
+        List<Transform> parked2 = BuildTrain(transform, 12, 8);
+        PlaceCarsFixedY(parked2, centre - 40f,
+            delegate(float s) { return -44.8f; }, 1, 1.05f);
     }
 
-    // ------------------------------------------------------------------
-    // Detailed interior for the player's second car: seats by type
-    // (long / cross / reclining / sleeper), straps, racks, LCD, ads,
-    // sliding doors. Returns door panel transforms for animation.
-    // ------------------------------------------------------------------
     public static Transform BuildInterior(Transform parent, int kind,
         List<Transform> doorPanels)
     {

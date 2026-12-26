@@ -119,6 +119,7 @@ internal static class Program
             TestCabInstrumentFormatting();
             TestPanel2ConfigParser();
             TestRuntimeUiToolkitThemeFallback();
+            TestTokaidoRouteAndAudio();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -13756,6 +13757,171 @@ internal static class Program
             UnityEngine.Resources.SetForValidation(
                 "BVE/UnityDefaultTheme", null);
         }
+    }
+
+    // v1.2: Tokaido alignment (station-coordinate spline), uniform
+    // scale clearances and synthesised-audio amplitudes.
+    private static void TestTokaidoRouteAndAudio()
+    {
+        Assert(TokaidoRoute.Stations.Length == 33, "33 stations");
+        for (int i = 1; i < TokaidoRoute.Stations.Length; i++)
+            Assert(TokaidoRoute.Stations[i].Km >
+                TokaidoRoute.Stations[i - 1].Km, "station km monotonic");
+        Assert(Math.Abs(TokaidoRoute.Stations[32].Km - 75.9f) < 0.01f,
+            "Kyoto-Kobe 75.9 km");
+        float arc = TokaidoRoute.SplineArcLength;
+        Console.WriteLine("Tokaido spline arc length: " + arc.ToString("0") +
+            " design m (world " +
+            (arc * TokaidoRoute.WorldScale).ToString("0") + ")");
+        Assert(arc > 72000f && arc < 79000f, "spline length near 75.9 km");
+        // spline passes through the published station coordinates
+        for (int i = 0; i < TokaidoRoute.Stations.Length; i++)
+        {
+            TokaidoRoute.Station st = TokaidoRoute.Stations[i];
+            float ex, ez;
+            TokaidoRoute.Project(st.Lat, st.Lon, out ex, out ez);
+            UnityEngine.Vector3 p = TokaidoRoute.Pos(st.S, 0f);
+            float d = (float)Math.Sqrt((p.x - ex) * (p.x - ex) +
+                (p.z - ez) * (p.z - ez));
+            Assert(d < 60f, "station position " + st.Name + " off by " + d);
+        }
+        // bearings match the map
+        Func<int, int, UnityEngine.Vector3> delta = delegate(int a, int b)
+        {
+            UnityEngine.Vector3 pa = TokaidoRoute.Pos(
+                TokaidoRoute.Stations[a].S, 0f);
+            UnityEngine.Vector3 pb = TokaidoRoute.Pos(
+                TokaidoRoute.Stations[b].S, 0f);
+            return new UnityEngine.Vector3(pb.x - pa.x, 0f, pb.z - pa.z);
+        };
+        UnityEngine.Vector3 d1 = delta(0, 2);   // Kyoto -> Katsuragawa SW
+        Assert(d1.x < 0f && d1.z < 0f, "Kyoto-Katsuragawa heads SW");
+        UnityEngine.Vector3 d2 = delta(15, 16); // Shin-Osaka -> Osaka S
+        Assert(d2.z < 0f && Math.Abs(d2.z) > Math.Abs(d2.x),
+            "Shin-Osaka-Osaka heads south");
+        UnityEngine.Vector3 d3 = delta(16, 17); // Osaka -> Tsukamoto WNW
+        Assert(d3.x < 0f && d3.z > 0f, "Osaka-Tsukamoto heads WNW");
+        UnityEngine.Vector3 d4 = delta(18, 23); // Amagasaki -> Ashiya W
+        Assert(d4.x < 0f && Math.Abs(d4.z) < 0.35f * Math.Abs(d4.x),
+            "Amagasaki-Ashiya heads west");
+        UnityEngine.Vector3 d5 = delta(26, 30); // Sumiyoshi -> Sannomiya WSW
+        Assert(d5.x < 0f && d5.z < 0f, "Sumiyoshi-Sannomiya heads WSW");
+        UnityEngine.Vector3 d6 = delta(31, 32); // Motomachi -> Kobe SW
+        Assert(d6.x < 0f && d6.z < 0f, "Motomachi-Kobe heads SW");
+        // curve radius / cant / grade sanity over the whole line
+        float minRadius = float.MaxValue;
+        float minRadiusKm = 0f;
+        float maxGrade = 0f;
+        float maxCant = 0f;
+        for (float s = 0f; s <= TokaidoRoute.TotalLength; s += 100f)
+        {
+            float r = TokaidoRoute.CurveRadius(s);
+            if (r > 0f && r < minRadius) { minRadius = r; minRadiusKm = s / 1000f; }
+            maxGrade = Math.Max(maxGrade,
+                Math.Abs(TokaidoRoute.GradePermille(s)));
+            maxCant = Math.Max(maxCant, TokaidoRoute.CantMm(s));
+        }
+        Console.WriteLine("Tokaido min curve radius R" +
+            minRadius.ToString("0") + " at km " + minRadiusKm.ToString("0.0") +
+            ", max grade " + maxGrade.ToString("0.0") + " permille" +
+            ", max cant " + maxCant.ToString("0") + " mm");
+        Assert(minRadius > 220f, "no impossibly sharp curve");
+        Assert(maxGrade < 25f, "gradient in realistic range");
+        Assert(maxCant <= 85f, "cant in realistic range");
+        // Shin-Osaka -> Osaka is a real curve, not a straight
+        float osakaCurve = float.MaxValue;
+        for (float s = 39000f; s <= 42800f; s += 100f)
+        {
+            float r = TokaidoRoute.CurveRadius(s);
+            if (r > 0f) osakaCurve = Math.Min(osakaCurve, r);
+        }
+        Assert(osakaCurve < 2500f, "Shin-Osaka-Osaka curve exists");
+        // freight bypass geography
+        Assert(TokaidoRoute.FreightBypass(33700f) == 0f,
+            "freight line alongside at Suita FT");
+        Assert(TokaidoRoute.FreightBypass(42800f) < -500f,
+            "freight line bypasses Osaka to the north");
+        Assert(TokaidoRoute.FreightBypass(50500f) == 0f,
+            "freight line rejoins by Amagasaki");
+        // Torikai branch
+        float torikai = TokaidoRoute.TorikaiLength;
+        Console.WriteLine("Torikai branch length: " + torikai.ToString("0") +
+            " design m");
+        Assert(torikai > 5500f && torikai < 10500f, "Torikai branch length");
+        float tx, tz;
+        TokaidoRoute.Project(TokaidoRoute.OsakaFreightLat,
+            TokaidoRoute.OsakaFreightLon, out tx, out tz);
+        UnityEngine.Vector3 tp = TokaidoRoute.TorikaiPos(torikai, 0f);
+        float td = (float)Math.Sqrt((tp.x - tx) * (tp.x - tx) +
+            (tp.z - tz) * (tp.z - tz));
+        Assert(td < 80f, "Osaka FT terminal position");
+        // gauge clearances (design metres)
+        float half = TokaidoRoute.TrainHalfWidth;
+        Assert(TokaidoRoute.PlatformEdgeFromTrack > half + 0.1f,
+            "platform edge clears train side");
+        Assert(Math.Abs((TokaidoRoute.PlatformCentre -
+            TokaidoRoute.PlatformWidth * 0.5f) -
+            (TokaidoRoute.DownInner +
+            TokaidoRoute.PlatformEdgeFromTrack)) < 0.01f,
+            "island platform inner edge");
+        Assert(Math.Abs((TokaidoRoute.PlatformCentre +
+            TokaidoRoute.PlatformWidth * 0.5f) -
+            (TokaidoRoute.DownOuter -
+            TokaidoRoute.PlatformEdgeFromTrack)) < 0.01f,
+            "island platform outer edge");
+        float[] tracks = TokaidoRoute.AllTrackOffsets;
+        for (int i = 1; i < tracks.Length; i++)
+            Assert(tracks[i - 1] - tracks[i] > 2f * half + 1.2f,
+                "adjacent trains clear each other");
+        Assert(TokaidoRoute.SignalLateral - 0.3f >
+            TokaidoRoute.DownOuter + half, "signal clears vehicle gauge");
+        Assert(TokaidoRoute.BarrierSouthLateral >
+            TokaidoRoute.DownOuter + half + 1f, "south barrier clearance");
+        Assert(TokaidoRoute.BarrierNorthLateral <
+            TokaidoRoute.FreightUp - half - 1f, "north barrier clearance");
+        Assert(TokaidoRoute.PortalSouthLateral - 0.2f >
+            TokaidoRoute.DownOuter + half, "portal post clearance");
+        Assert(TokaidoRoute.PortalNorthLateral + 0.2f <
+            TokaidoRoute.FreightUp - half, "portal north post clearance");
+        Assert(TokaidoRoute.TreeSouthLateral - 2f >
+            TokaidoRoute.DownOuter + half, "tree canopy clearance");
+        Assert(TokaidoRoute.RoadSouthLateral - 3.75f >
+            TokaidoRoute.BarrierSouthLateral + 3f, "road clear of barrier");
+        Assert(TokaidoRoute.BuildingMinLateral >
+            TokaidoRoute.RoadSouthLateral + 3.75f + 5f,
+            "building facade clear of road and line");
+        // yard tracks and sheds stay south of the bypassing freight
+        // line (freight is further north = more negative lateral)
+        float freightAtYard = TokaidoRoute.FreightUp +
+            TokaidoRoute.FreightBypass(TokaidoRoute.YardS);
+        Assert(TokaidoRoute.YardLateral -
+            (TokaidoRoute.YardTrackCount - 1) *
+            TokaidoRoute.YardTrackSpacing - half >
+            freightAtYard + half,
+            "Miyara yard tracks clear of freight line");
+        Assert(-265f > freightAtYard + half,
+            "Miyara sheds clear of freight line");
+        // synthesised audio peaks (v1.1 motor/hiss were ~0.13/0.08)
+        Assert(TokaidoAudioSynth.Peak(TokaidoAudioSynth.MotorSamples()) >= 0.8f,
+            "motor clip peak");
+        Assert(TokaidoAudioSynth.Peak(
+            TokaidoAudioSynth.BrakeReleaseSamples()) >= 0.85f,
+            "brake release clip peak");
+        Assert(TokaidoAudioSynth.Peak(
+            TokaidoAudioSynth.BrakeApplySamples()) >= 0.7f,
+            "brake apply clip peak");
+        Assert(TokaidoAudioSynth.Peak(TokaidoAudioSynth.HornSamples()) >= 0.8f,
+            "horn clip peak");
+        Assert(TokaidoAudioSynth.Peak(TokaidoAudioSynth.ChimeSamples()) >= 0.8f,
+            "chime clip peak");
+        Assert(TokaidoAudioSynth.Peak(TokaidoAudioSynth.BellSamples()) >= 0.8f,
+            "bell clip peak");
+        Assert(TokaidoAudioSynth.Peak(TokaidoAudioSynth.JointSamples()) >= 0.8f,
+            "joint clip peak");
+        Assert(TokaidoAudioSynth.Peak(
+            TokaidoAudioSynth.RollingSamples()) >= 0.8f,
+            "rolling clip peak");
+        Console.WriteLine("Tokaido v1.2 route/clearance/audio checks passed.");
     }
 
     private static void Assert(bool condition, string message)

@@ -6,79 +6,112 @@ using UnityEngine.Rendering;
 // Tokaido Line (Kyoto - Kobe) driving game, Unity edition.
 // Route data, path maths, procedural mesh building and shared materials.
 //
-// Geography / track-layout references (facts only; no map tiles or aerial
-// imagery are copied or embedded):
-//   - JR West official line / station information (station order, names)
-//   - Google Maps (building placement, river / bridge / elevated-vs-ground
-//     character of each section, depot and yard footprint)
-//   - haisenryakuzu.net track diagrams, Tokaido Line Maibara-Kobe Ver.5.0
-//     (inner / outer / freight line arrangement, crossovers, Miyara yard)
-//   - OpenStreetMap contributors (road and river positions)
-// Distances are compressed to 60 route-metres per real kilometre so the
-// whole Kyoto-Kobe run is playable on a phone in a few minutes. Station
-// order, relative spacing, curve direction and river order follow reality.
+// v1.2 alignment & scale rebuild:
+//   * The centreline is a smooth spline through the real station
+//     coordinates (latitude/longitude from public station data) plus
+//     intermediate waypoints shaped to the alignment visible on public
+//     maps: Kyoto -> Nishioji -> Katsuragawa heading south-west, the
+//     Yodo-river-side run Yamazaki - Shimamoto, the Suita - Higashi-
+//     Yodogawa - Shin-Osaka curve, the big Shin-Osaka -> Osaka curve
+//     over the Yodo River, Osaka -> Tsukamoto -> Amagasaki, the long
+//     straight Amagasaki - Nishinomiya - Ashiya, Sumiyoshi - Rokkomichi
+//     - Sannomiya and Motomachi -> Kobe. The Northern Freight Line
+//     (Hokko) bypass north of Osaka, the Miyara depot south of it and
+//     the Suita Freight Terminal -> Osaka Freight Terminal (Torikai)
+//     branch are placed in their real relative positions.
+//   * ONE uniform scale everywhere: all design coordinates are real
+//     metres (station spacing, curve radius, track spacing, platform
+//     length, vehicle and building size, camera height). The whole
+//     world is rendered at WorldScale = 1/4 under a scaled root, so
+//     Kyoto-Kobe is 75.9 km of design distance = about 19.0 km of
+//     world units, a 20 m car is 5 world units, and every ratio
+//     (platform : train : station spacing : curve radius) is the real
+//     one. Game time can be accelerated (1x/2x/4x/8x, default 4x) so a
+//     Kyoto-Kobe special rapid run takes roughly 19 minutes instead of
+//     the real ~75; the speedometer always shows real km/h.
+//   * Clearances follow vehicle/structure gauge: island platform
+//     edges sit 1.65 m from track centres (train half width 1.47 m),
+//     signals / catenary portals / sound barriers / buildings / trees
+//     / roads all keep a defined minimum distance from the nearest
+//     track centre. The constants below are checked by the local
+//     validation test (TestTokaidoRouteAndAudio).
+//
+// References (facts only; no map tiles or aerial imagery are copied or
+// embedded): JR West official line/station information; station
+// coordinates and operating kilometres from public station data
+// (Wikipedia station articles, CC BY-SA); alignment, river crossings,
+// depot/yard footprints as visible on Google Maps and OpenStreetMap
+// (© OpenStreetMap contributors, ODbL); track layout character from
+// haisenryakuzu.net Tokaido Line diagrams. See README_TOKAIDO.md.
 public static class TokaidoRoute
 {
-    public const string BuildId = "TOKAIDO-UNITY v1.1 20261226";
-    public const float MetresPerKm = 60f;
-    public const float ChunkLength = 120f;
+    public const string BuildId = "TOKAIDO-UNITY v1.2 20261226";
+    // Design metres per operating kilometre (real metres).
+    public const float MetresPerKm = 1000f;
+    // Uniform render scale applied at the world root: 1/4.
+    public const float WorldScale = 0.25f;
+    public const string ScaleLabel = "縮尺1/4";
+    // Scenery chunk length in design metres (100 world units).
+    public const float ChunkLength = 400f;
 
     public sealed class Station
     {
         public string Name;
-        public float Km;
-        public float Elevation;
-        public float CenterX;
-        public int Urban;          // 0 rural .. 3 dense city centre
+        public float Km;        // operating km from Kyoto
+        public double Lat;
+        public double Lon;
+        public float Elevation; // railhead height above ground (design m)
+        public int Urban;       // 0 rural .. 3 dense city centre
         public string Landmark;
         public float S { get { return Km * MetresPerKm; } }
     }
 
-    // Kyoto -> Kobe. Km is the approximate operating distance from Kyoto.
+    // Kyoto -> Kobe. Km = operating distance from Kyoto; Lat/Lon =
+    // published station coordinates.
     public static readonly Station[] Stations =
     {
-        St("京都",     0.0f, 7f,   0f, 3, "京都駅ビル・京都タワー"),
-        St("西大路",   2.5f, 6f,  -8f, 2, "京都貨物駅・梅小路"),
-        St("桂川",     5.3f, 5f, -18f, 2, "桂川橋梁"),
-        St("向日町",   6.4f, 4f, -24f, 1, "向日町運転区・竹林"),
-        St("長岡京",  10.1f, 4f, -30f, 2, "長岡天満宮方面"),
-        St("山崎",    13.0f, 3f, -22f, 1, "天王山・サントリー山崎蒸溜所"),
-        St("島本",    15.9f, 3f, -12f, 1, "水無瀬川"),
-        St("高槻",    21.6f, 6f,   0f, 3, "高槻駅前・芥川"),
-        St("摂津富田",24.5f, 6f,   8f, 2, "安満遺跡公園"),
-        St("JR総持寺",26.2f, 6f,  14f, 2, "総持寺"),
-        St("茨木",    28.2f, 6f,  18f, 3, "茨木駅前・貨物線分岐"),
-        St("千里丘",  31.4f, 6f,  16f, 2, "千里丘陵"),
-        St("岸辺",    33.2f, 6f,  12f, 2, "吹田総合車両所"),
-        St("吹田",    34.7f, 6f,   6f, 3, "吹田貨物ターミナル"),
-        St("東淀川",  37.5f, 7f,  -6f, 3, "神崎川橋梁・宮原方面分岐"),
-        St("新大阪",  39.0f, 9f, -22f, 3, "新幹線高架・新大阪駅"),
-        St("大阪",    42.8f, 9f, -52f, 3, "梅田ビル群・淀川橋梁"),
-        St("塚本",    45.0f, 7f, -38f, 2, "塚本信号場・北方貨物線合流"),
-        St("尼崎",    49.9f, 7f, -18f, 3, "尼崎駅前・JR東西線分岐"),
-        St("立花",    52.0f, 6f,  -8f, 2, "猪名川橋梁"),
-        St("甲子園口",54.5f, 6f,   0f, 2, "甲子園球場方面"),
-        St("西宮",    56.8f, 6f,   8f, 3, "西宮駅前・武庫川橋梁"),
-        St("さくら夙川",58.6f,6f, 14f, 2, "夙川・桜並木"),
-        St("芦屋",    60.6f, 6f,  20f, 3, "芦屋川・六甲山系"),
-        St("甲南山手",62.8f, 6f,  24f, 2, "甲南大学方面"),
-        St("摂津本山",64.8f, 6f,  26f, 2, "岡本・保久良山"),
-        St("住吉",    66.7f, 6f,  24f, 2, "住吉川橋梁・六甲ライナー"),
-        St("六甲道",  68.9f, 6f,  18f, 3, "六甲道駅前"),
-        St("摩耶",    70.5f, 6f,  12f, 2, "摩耶山"),
-        St("灘",      71.9f, 6f,   6f, 2, "都賀川"),
-        St("三ノ宮",  73.4f, 7f,   0f, 3, "三宮ビル群・ポートタワー方面"),
-        St("元町",    74.3f, 7f,  -6f, 3, "元町商店街・南京町"),
-        St("神戸",    75.9f, 7f, -14f, 3, "神戸駅・ハーバーランド"),
+        St("京都",     0.0f, 34.9854583, 135.7577556, 8f, 3, "京都駅ビル・京都タワー"),
+        St("西大路",   2.5f, 34.980995,  135.7324,    7f, 2, "京都貨物駅・梅小路"),
+        St("桂川",     5.3f, 34.9645028, 135.7103778, 6f, 2, "桂川橋梁"),
+        St("向日町",   6.4f, 34.9549361, 135.7096,    5f, 1, "向日町運転区・竹林"),
+        St("長岡京",  10.1f, 34.9235167, 135.700694,  5f, 2, "長岡天満宮方面"),
+        St("山崎",    14.1f, 34.892194,  135.679889,  4f, 1, "天王山・サントリー山崎蒸溜所"),
+        St("島本",    16.3f, 34.8806472, 135.66278,   4f, 1, "水無瀬川"),
+        St("高槻",    21.6f, 34.8517139, 135.6176806, 7f, 3, "高槻駅前・芥川"),
+        St("摂津富田",24.5f, 34.8376722, 135.59335,   6f, 2, "安満遺跡公園"),
+        St("JR総持寺",26.2f, 34.82861,   135.57778,   6f, 2, "総持寺"),
+        St("茨木",    28.2f, 34.8153528, 135.5622444, 6f, 3, "茨木駅前・貨物線分岐"),
+        St("千里丘",  31.1f, 34.7912889, 135.5513444, 6f, 2, "千里丘陵"),
+        St("岸辺",    32.8f, 34.7768139, 135.5416222, 6f, 2, "吹田総合車両所"),
+        St("吹田",    35.2f, 34.763175,  135.5236694, 6f, 3, "吹田貨物ターミナル"),
+        St("東淀川",  38.3f, 34.7395083, 135.5041917, 8f, 3, "神崎川橋梁・宮原方面分岐"),
+        St("新大阪",  39.0f, 34.7334833, 135.5001139,10f, 3, "新幹線高架・新大阪駅"),
+        St("大阪",    42.8f, 34.701889,  135.494972, 10f, 3, "梅田ビル群・淀川橋梁"),
+        St("塚本",    46.2f, 34.7125806, 135.4688778, 8f, 2, "塚本信号場・北方貨物線合流"),
+        St("尼崎",    50.5f, 34.7316333, 135.4316861, 8f, 3, "尼崎駅前・JR東西線分岐"),
+        St("立花",    53.5f, 34.7379611, 135.3991222, 7f, 2, "猪名川橋梁"),
+        St("甲子園口",55.7f, 34.7389528, 135.3747028, 7f, 2, "甲子園球場方面"),
+        St("西宮",    58.2f, 34.7387639, 135.3478667, 7f, 3, "西宮駅前・武庫川橋梁"),
+        St("さくら夙川",59.7f,34.7389889,135.3310444, 7f, 2, "夙川・桜並木"),
+        St("芦屋",    62.0f, 34.7342417, 135.3070694, 7f, 3, "芦屋川・六甲山系"),
+        St("甲南山手",63.4f, 34.730583,  135.292425,  7f, 2, "甲南大学方面"),
+        St("摂津本山",64.9f, 34.7266806, 135.27645,   7f, 2, "岡本・保久良山"),
+        St("住吉",    66.5f, 34.7195722, 135.2618556, 7f, 2, "住吉川橋梁・六甲ライナー"),
+        St("六甲道",  68.7f, 34.7149889, 135.2385083, 8f, 3, "六甲道駅前"),
+        St("摩耶",    70.1f, 34.708667,  135.225167,  7f, 2, "摩耶山"),
+        St("灘",      71.0f, 34.7060,    135.2158,    7f, 2, "都賀川"),
+        St("三ノ宮",  73.4f, 34.6948389, 135.1949417, 8f, 3, "三宮ビル群・ポートタワー方面"),
+        St("元町",    74.3f, 34.6895667, 135.1873722, 8f, 3, "元町商店街・南京町"),
+        St("神戸",    75.9f, 34.679528,  135.178025,  8f, 3, "神戸駅・ハーバーランド"),
     };
 
-    private static Station St(string name, float km, float elev, float cx,
-        int urban, string landmark)
+    private static Station St(string name, float km, double lat, double lon,
+        float elev, int urban, string landmark)
     {
         return new Station
         {
-            Name = name, Km = km, Elevation = elev, CenterX = cx,
-            Urban = urban, Landmark = landmark
+            Name = name, Km = km, Lat = lat, Lon = lon,
+            Elevation = elev, Urban = urban, Landmark = landmark
         };
     }
 
@@ -87,49 +120,364 @@ public static class TokaidoRoute
         get { return Stations[Stations.Length - 1].S; }
     }
 
-    // Rivers crossed, in order. Km from Kyoto, width in route metres.
+    // Rivers crossed, in order. Km from Kyoto, width in design metres.
     public static readonly float[] RiverKm =
-        { 4.6f, 12.2f, 23.4f, 36.2f, 40.9f, 50.9f, 55.5f, 58.0f, 60.9f, 65.7f, 71.2f };
+        { 4.6f, 11.5f, 23.3f, 36.9f, 41.2f, 51.9f, 57.4f, 59.3f, 61.6f, 65.9f, 71.6f };
     public static readonly string[] RiverNames =
         { "桂川", "小畑川", "芥川", "神崎川", "淀川", "猪名川",
           "武庫川", "夙川", "芦屋川", "住吉川", "都賀川" };
     public static readonly float[] RiverWidths =
-        { 46f, 14f, 16f, 40f, 58f, 34f, 44f, 16f, 14f, 16f, 12f };
+        { 180f, 30f, 60f, 220f, 400f, 180f, 220f, 60f, 50f, 50f, 40f };
 
-    // Track lateral offsets. +X is the south (left, facing Kobe) side.
-    // Order south->north: down outer, down inner, up inner, up outer,
-    // then the freight pair on the north side (北方貨物線 character).
-    public const float DownOuter = 6.9f;
+    // Track lateral offsets in design metres. +lateral is the left side
+    // facing Kobe (generally the south side). Order south->north: down
+    // outer, down inner, up inner, up outer, then the freight pair on
+    // the north side. Inner pair spacing 4.6 m, inner-to-outer 8.7 m so
+    // a 5.4 m island platform fits between them with a real gap to the
+    // train side (platform edge 1.65 m from track centre, train half
+    // width 1.47 m). Adjacent trains never touch: closest centres are
+    // 4.6 m apart, train width 2.94 m.
+    public const float DownOuter = 11.0f;
     public const float DownInner = 2.3f;
     public const float UpInner = -2.3f;
-    public const float UpOuter = -6.9f;
-    public const float FreightDown = -13.2f;
-    public const float FreightUp = -17.8f;
+    public const float UpOuter = -11.0f;
+    public const float FreightDown = -16.5f;
+    public const float FreightUp = -21.1f;
     public static readonly float[] AllTrackOffsets =
         { DownOuter, DownInner, UpInner, UpOuter, FreightDown, FreightUp };
 
-    // Miyara depot / yard (網干総合車両所宮原支所・宮原操車場) sits north of
-    // the line between Higashi-Yodogawa and Shin-Osaka.
-    public const float YardCenterKm = 38.3f;
-    public const float YardLateral = -58f;
+    // Vehicle / structure gauge constants (design metres). Every lineside
+    // object is placed outside these limits; the validation test checks
+    // the arithmetic.
+    public const float TrainHalfWidth = 1.47f;
+    public const float PlatformCentre = 6.65f;   // island platform centre
+    public const float PlatformWidth = 5.4f;
+    public const float PlatformEdgeFromTrack = 1.65f;
+    public const float SignalLateral = 14.8f;    // outside the outer tracks
+    public const float PortalSouthLateral = 14.8f;
+    public const float PortalNorthLateral = -24.8f;
+    public const float BarrierSouthLateral = 14.5f;
+    public const float BarrierNorthLateral = -24.5f;
+    public const float TreeSouthLateral = 18.5f;
+    public const float TreeNorthLateral = -19.5f;
+    public const float RoadSouthLateral = 27f;   // road centre, width 7.5
+    public const float RoadNorthLateral = -31f;
+    public const float BuildingMinLateral = 45f; // nearest facade
+    public const float WireHeight = 5.25f;       // contact wire above rail
+
+    // Miyara depot / yard (網干総合車両所宮原支所・宮原操車場): north of
+    // the passenger line between Higashi-Yodogawa and Shin-Osaka, south
+    // of the Northern Freight Line. YardLateral is the arrival track;
+    // storage tracks run north from it at 6 m spacing, sheds further
+    // north again so nothing covers the arrival track.
+    public const float YardCenterKm = 38.6f;
+    public const float YardLateral = -140f;
+    public const float YardTrackSpacing = 6f;
+    public const int YardTrackCount = 7;
     public static float YardS { get { return YardCenterKm * MetresPerKm; } }
 
-    // Osaka Freight Terminal (Torikai, Settsu): terminus of the single-track
-    // Tokaido freight branch, 8.7 km from Suita Freight Terminal. It lies
-    // north-east of Senrioka, between the Ai River (north) and the
-    // Shinkansen Torikai depot (south): 3 container platforms, 6 loading
-    // tracks, 4 arrival/departure tracks, 2 sorting tracks, forklift
-    // handling. In route coordinates the branch leaves the freight line
-    // near Senrioka and curves north to the terminal.
-    public const float TorikaiBranchKm = 30.8f;
-    public const float TorikaiTerminalKm = 28.55f;
-    public const float TorikaiLateral = -155.2f; // loading track 3
-    public const float SuitaFreightKm = 34.15f;
+    // Suita Freight Terminal (km 33.7, between Kishibe and Suita) and
+    // Osaka Freight Terminal (Torikai, Settsu), 8.7 km away by the
+    // single-track branch: north-east past Senrioka, across the Ai
+    // River, into the terminal between the river (north) and the
+    // Shinkansen Torikai depot (south). 3 container platforms,
+    // 6 loading tracks, 4 arrival/departure tracks, 2 sorting tracks.
+    public const float SuitaFreightKm = 33.7f;
+    public const double OsakaFreightLat = 34.772389;
+    public const double OsakaFreightLon = 135.564194;
+    public const double SuitaFreightLat = 34.772167;
+    public const double SuitaFreightLon = 135.534194;
 
-    private static float Smooth(float t)
+    // ------------------------------------------------------------------
+    // Centreline spline through station coordinates + shaped waypoints
+    // ------------------------------------------------------------------
+    private struct Waypoint
     {
-        t = Clamp01(t);
-        return t * t * (3f - 2f * t);
+        public float Km;
+        public double Lat;
+        public double Lon;
+    }
+
+    // Intermediate waypoints (lat/lon) between stations, shaped so the
+    // spline follows the real alignment: curve direction and position,
+    // river crossings and junction throats match the map. Km values are
+    // interpolated between the neighbouring stations by chord length.
+    private static readonly double[][] MidWaypoints =
+    {
+        // Kyoto - Nishioji - Katsuragawa: south-west out of Kyoto
+        new[] { 34.9835, 135.7450 }, new[] { 34.9720, 135.7210 },
+        // Katsuragawa - Mukomachi: due south
+        new[] { 34.9597, 135.7100 },
+        // Mukomachi - Nagaokakyo
+        new[] { 34.9430, 135.7060 }, new[] { 34.9330, 135.7030 },
+        // Nagaokakyo - Yamazaki: along the Yodo river plain
+        new[] { 34.9130, 135.6950 }, new[] { 34.9020, 135.6880 },
+        // Yamazaki - Shimamoto
+        new[] { 34.8860, 135.6710 },
+        // Shimamoto - Takatsuki: long gentle curve
+        new[] { 34.8680, 135.6420 }, new[] { 34.8580, 135.6280 },
+        // Takatsuki - Settsu-Tonda - Sojiji - Ibaraki
+        new[] { 34.8450, 135.6050 }, new[] { 34.8330, 135.5860 },
+        new[] { 34.8220, 135.5700 },
+        // Ibaraki - Senrioka - Kishibe - Suita
+        new[] { 34.8030, 135.5570 }, new[] { 34.7840, 135.5460 },
+        new[] { 34.7700, 135.5330 },
+        // Suita - Higashi-Yodogawa (Kanzaki River) - Shin-Osaka
+        new[] { 34.7510, 135.5140 }, new[] { 34.7365, 135.5020 },
+        // Shin-Osaka -> Osaka: the big curve south over the Yodo River
+        new[] { 34.7240, 135.4980 }, new[] { 34.7145, 135.4968 },
+        new[] { 34.7075, 135.4958 },
+        // Osaka -> Tsukamoto: west-north-west
+        new[] { 34.7008, 135.4875 }, new[] { 34.7038, 135.4780 },
+        // Tsukamoto -> Amagasaki: north-west then west
+        new[] { 34.7210, 135.4520 }, new[] { 34.7280, 135.4410 },
+        // Amagasaki - Tachibana (Ina River) - Koshien-guchi
+        new[] { 34.7350, 135.4150 }, new[] { 34.7385, 135.3870 },
+        // Koshien-guchi - Nishinomiya (Muko River) - Sakura-Shukugawa
+        new[] { 34.7389, 135.3610 },
+        // Sakura-Shukugawa - Ashiya - Konan-Yamate - Settsu-Motoyama
+        new[] { 34.7365, 135.3190 }, new[] { 34.7324, 135.3000 },
+        new[] { 34.7286, 135.2840 },
+        // Settsu-Motoyama - Sumiyoshi - Rokkomichi
+        new[] { 34.7230, 135.2690 }, new[] { 34.7172, 135.2500 },
+        // Rokkomichi - Maya - Nada - Sannomiya
+        new[] { 34.7118, 135.2320 }, new[] { 34.7073, 135.2205 },
+        new[] { 34.7010, 135.2050 },
+        // Sannomiya - Motomachi - Kobe
+        new[] { 34.6922, 135.1910 }, new[] { 34.6845, 135.1825 },
+    };
+
+    // Local tangent-plane projection around Shin-Osaka. x = east,
+    // z = north, in design metres.
+    private const double OriginLat = 34.7334833;
+    private const double OriginLon = 135.5001139;
+    private const double MetresPerDegLat = 110990.0;
+    private const double MetresPerDegLon = 91460.0; // at lat 34.73
+
+    public static void Project(double lat, double lon, out float x, out float z)
+    {
+        x = (float)((lon - OriginLon) * MetresPerDegLon);
+        z = (float)((lat - OriginLat) * MetresPerDegLat);
+    }
+
+    private sealed class Sample
+    {
+        public float S;
+        public float X;
+        public float Z;
+        public float YawDeg;
+        public float Curvature; // signed, 1/design-metre, + = turning left
+    }
+
+    private static Sample[] samples;
+    private static float splineArcLength;
+
+    // Arc length of the spline itself (design metres), for reporting.
+    public static float SplineArcLength
+    {
+        get { EnsureSamples(); return splineArcLength; }
+    }
+
+    private static void EnsureSamples()
+    {
+        if (samples != null) return;
+        // Build waypoint list: stations merged with mid waypoints. Mid
+        // waypoints carry no km; assign by position between stations.
+        var wps = new List<Waypoint>();
+        // Merge by walking stations and inserting mids whose latitude is
+        // between the two station latitudes (the route runs broadly
+        // south-west, so latitude decreases monotonically enough when
+        // combined with the authored order). Simpler and robust: the
+        // mid list is authored in route order with known counts per
+        // inter-station gap.
+        int[] midsPerGap =
+        {
+            1, 1, 1, 2, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 3, 2, 2, 1, 1,
+            1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+        };
+        int midIndex = 0;
+        for (int i = 0; i < Stations.Length; i++)
+        {
+            wps.Add(new Waypoint
+            {
+                Km = Stations[i].Km, Lat = Stations[i].Lat, Lon = Stations[i].Lon
+            });
+            if (i >= Stations.Length - 1) break;
+            int count = i < midsPerGap.Length ? midsPerGap[i] : 0;
+            // chord fractions for km interpolation
+            double[] frac = new double[count];
+            double total = 0;
+            double prevLat = Stations[i].Lat, prevLon = Stations[i].Lon;
+            for (int m = 0; m < count; m++)
+            {
+                double[] mid = MidWaypoints[midIndex + m];
+                total += Chord(prevLat, prevLon, mid[0], mid[1]);
+                frac[m] = total;
+                prevLat = mid[0]; prevLon = mid[1];
+            }
+            total += Chord(prevLat, prevLon,
+                Stations[i + 1].Lat, Stations[i + 1].Lon);
+            for (int m = 0; m < count; m++)
+            {
+                double[] mid = MidWaypoints[midIndex + m];
+                float km = Stations[i].Km + (Stations[i + 1].Km -
+                    Stations[i].Km) * (float)(frac[m] / total);
+                wps.Add(new Waypoint { Km = km, Lat = mid[0], Lon = mid[1] });
+            }
+            midIndex += count;
+        }
+
+        // Project waypoints and build Catmull-Rom samples every ~20 m.
+        int n = wps.Count;
+        float[] wx = new float[n];
+        float[] wz = new float[n];
+        for (int i = 0; i < n; i++)
+            Project(wps[i].Lat, wps[i].Lon, out wx[i], out wz[i]);
+
+        var list = new List<Sample>();
+        for (int i = 0; i < n - 1; i++)
+        {
+            float segKm = wps[i + 1].Km - wps[i].Km;
+            int steps = Math.Max(2, (int)Math.Ceiling(segKm * 1000f / 20f));
+            for (int step = 0; step < steps; step++)
+            {
+                float t = step / (float)steps;
+                float x, z;
+                CatmullRom(wx, wz, i, t, out x, out z);
+                list.Add(new Sample
+                {
+                    S = (wps[i].Km + segKm * t) * MetresPerKm,
+                    X = x, Z = z
+                });
+            }
+        }
+        list.Add(new Sample
+        {
+            S = wps[n - 1].Km * MetresPerKm, X = wx[n - 1], Z = wz[n - 1]
+        });
+
+        // Yaw + curvature from neighbouring samples, smoothed.
+        int m2 = list.Count;
+        float[] yaw = new float[m2];
+        for (int i = 0; i < m2; i++)
+        {
+            int a = Math.Max(0, i - 2);
+            int b = Math.Min(m2 - 1, i + 2);
+            yaw[i] = (float)(Math.Atan2(list[b].X - list[a].X,
+                list[b].Z - list[a].Z) * 180.0 / Math.PI);
+        }
+        splineArcLength = 0f;
+        for (int i = 1; i < m2; i++)
+        {
+            float dx = list[i].X - list[i - 1].X;
+            float dz = list[i].Z - list[i - 1].Z;
+            splineArcLength += (float)Math.Sqrt(dx * dx + dz * dz);
+        }
+        for (int i = 0; i < m2; i++)
+        {
+            list[i].YawDeg = yaw[i];
+            int a = Math.Max(0, i - 5);
+            int b = Math.Min(m2 - 1, i + 5);
+            float dyaw = yaw[b] - yaw[a];
+            while (dyaw > 180f) dyaw -= 360f;
+            while (dyaw < -180f) dyaw += 360f;
+            float ds = list[b].S - list[a].S;
+            // Heading change per metre. Yaw is measured clockwise from
+            // north (+Z toward +X); turning toward the left (south side,
+            // +lateral) decreases yaw, hence the sign flip so that
+            // positive curvature = turning toward +lateral.
+            list[i].Curvature = ds > 1f
+                ? -(float)(dyaw * Math.PI / 180.0) / ds : 0f;
+        }
+        samples = list.ToArray();
+    }
+
+    private static double Chord(double lat1, double lon1, double lat2, double lon2)
+    {
+        double dx = (lon2 - lon1) * MetresPerDegLon;
+        double dz = (lat2 - lat1) * MetresPerDegLat;
+        return Math.Sqrt(dx * dx + dz * dz);
+    }
+
+    // Chordal (non-uniform) Catmull-Rom: tangents are scaled by the
+    // neighbouring chord lengths, so unevenly spaced waypoints (a mid
+    // point 400 m from a station, the next 1 km away) do not kink the
+    // centreline into an impossibly sharp curve.
+    private static void CatmullRom(float[] xs, float[] zs, int i, float t,
+        out float x, out float z)
+    {
+        int n = xs.Length;
+        int i0 = Math.Max(0, i - 1);
+        int i3 = Math.Min(n - 1, i + 2);
+        float d01 = Dist(xs, zs, i0, i);
+        float d12 = Dist(xs, zs, i, i + 1);
+        float d23 = Dist(xs, zs, i + 1, i3);
+        x = Hermite(xs[i0], xs[i], xs[i + 1], xs[i3], d01, d12, d23, t);
+        z = Hermite(zs[i0], zs[i], zs[i + 1], zs[i3], d01, d12, d23, t);
+    }
+
+    private static float Dist(float[] xs, float[] zs, int a, int b)
+    {
+        float dx = xs[b] - xs[a];
+        float dz = zs[b] - zs[a];
+        return Math.Max(1f, (float)Math.Sqrt(dx * dx + dz * dz));
+    }
+
+    private static float Hermite(float p0, float p1, float p2, float p3,
+        float d01, float d12, float d23, float t)
+    {
+        float m1 = (p2 - p0) / (d01 + d12) * d12;
+        float m2 = (p3 - p1) / (d12 + d23) * d12;
+        float t2 = t * t;
+        float t3 = t2 * t;
+        return (2f * t3 - 3f * t2 + 1f) * p1 +
+            (t3 - 2f * t2 + t) * m1 +
+            (-2f * t3 + 3f * t2) * p2 +
+            (t3 - t2) * m2;
+    }
+
+    private static void SampleAt(float s, out float x, out float z,
+        out float yawDeg, out float curvature)
+    {
+        EnsureSamples();
+        int last = samples.Length - 1;
+        if (s <= samples[0].S)
+        {
+            // extrapolate along the end tangent
+            float d = s - samples[0].S;
+            double yr = samples[0].YawDeg * Math.PI / 180.0;
+            x = samples[0].X + (float)Math.Sin(yr) * d;
+            z = samples[0].Z + (float)Math.Cos(yr) * d;
+            yawDeg = samples[0].YawDeg;
+            curvature = 0f;
+            return;
+        }
+        if (s >= samples[last].S)
+        {
+            float d = s - samples[last].S;
+            double yr = samples[last].YawDeg * Math.PI / 180.0;
+            x = samples[last].X + (float)Math.Sin(yr) * d;
+            z = samples[last].Z + (float)Math.Cos(yr) * d;
+            yawDeg = samples[last].YawDeg;
+            curvature = 0f;
+            return;
+        }
+        int lo = 0, hi = last;
+        while (hi - lo > 1)
+        {
+            int mid = (lo + hi) / 2;
+            if (samples[mid].S <= s) lo = mid; else hi = mid;
+        }
+        float span = samples[hi].S - samples[lo].S;
+        float t = span > 0.001f ? (s - samples[lo].S) / span : 0f;
+        x = samples[lo].X + (samples[hi].X - samples[lo].X) * t;
+        z = samples[lo].Z + (samples[hi].Z - samples[lo].Z) * t;
+        float dyaw = samples[hi].YawDeg - samples[lo].YawDeg;
+        while (dyaw > 180f) dyaw -= 360f;
+        while (dyaw < -180f) dyaw += 360f;
+        yawDeg = samples[lo].YawDeg + dyaw * t;
+        curvature = samples[lo].Curvature +
+            (samples[hi].Curvature - samples[lo].Curvature) * t;
     }
 
     public static float Clamp01(float v)
@@ -145,6 +493,12 @@ public static class TokaidoRoute
     public static float Lerp(float a, float b, float t)
     {
         return a + (b - a) * Clamp01(t);
+    }
+
+    public static float Smooth01(float t)
+    {
+        t = Clamp01(t);
+        return t * t * (3f - 2f * t);
     }
 
     private static void Bracket(float s, out int i0, out int i1, out float t)
@@ -163,33 +517,22 @@ public static class TokaidoRoute
         t = span > 0.001f ? (s - Stations[i0].S) / span : 0f;
     }
 
-    public static float CenterX(float s)
-    {
-        int i0, i1; float t;
-        Bracket(s, out i0, out i1, out t);
-        return Lerp(Stations[i0].CenterX, Stations[i1].CenterX, Smooth(t));
-    }
-
+    // Railhead height: smooth interpolation of station viaduct heights
+    // plus a gentle rise over the big river bridges. No artificial
+    // undulation, so gradients stay in a realistic permille range.
     public static float Elevation(float s)
     {
         int i0, i1; float t;
         Bracket(s, out i0, out i1, out t);
-        float y = Lerp(Stations[i0].Elevation, Stations[i1].Elevation, Smooth(t));
-        // Bridge decks sit higher over the big rivers, so trains visibly
-        // pitch up on the approach grade and down on the far side.
+        float y = Lerp(Stations[i0].Elevation, Stations[i1].Elevation,
+            Smooth01(t));
         for (int i = 0; i < RiverKm.Length; i++)
         {
             float d = Math.Abs(s - RiverKm[i] * MetresPerKm);
-            float half = RiverWidths[i] * 0.5f + 52f;
+            float half = RiverWidths[i] * 0.5f + 260f;
             if (d < half)
-                y += 1.9f * (1f - Smooth(d / half));
+                y += 2.2f * (1f - Smooth01(d / half));
         }
-        // Gentle vertical undulation between the elevated city sections
-        // and the ground-level stretches (viaduct ramps). Wavelength and
-        // amplitude give a visible pitch in game metres (the HUD
-        // converts back to real-scale permille for display).
-        y += 0.95f * (float)Math.Sin(s / 95f + 0.7f);
-        y += 0.35f * (float)Math.Sin(s / 43f + 2.1f);
         return y;
     }
 
@@ -200,35 +543,65 @@ public static class TokaidoRoute
         return t < 0.5f ? Stations[i0].Urban : Stations[i1].Urban;
     }
 
-    // Extra northward swing of the freight line where it bypasses Osaka
-    // (北方貨物線: Suita freight terminal - Miyara - Tsukamoto - Amagasaki).
+    // Northward swing of the Northern Freight Line where it bypasses
+    // Osaka (Suita Freight Terminal - Miyara - Tsukamoto - Amagasaki),
+    // as a lateral offset added to the freight track offsets. The
+    // passenger line dips south to Osaka station; the freight line
+    // stays north of the Yodo River, up to ~620 m away.
+    private static readonly float[] BypassKm =
+        { 36.0f, 37.5f, 39.0f, 40.5f, 42.8f, 44.5f, 46.2f, 47.5f };
+    private static readonly float[] BypassLat =
+        { 0f, -120f, -300f, -520f, -620f, -420f, -80f, 0f };
+
     public static float FreightBypass(float s)
     {
-        float a = 37.8f * MetresPerKm;
-        float b = 45.6f * MetresPerKm;
-        if (s <= a || s >= b) return 0f;
-        float t = (s - a) / (b - a);
-        return -58f * (float)Math.Sin(t * Math.PI);
+        float km = s / MetresPerKm;
+        if (km <= BypassKm[0] || km >= BypassKm[BypassKm.Length - 1])
+            return 0f;
+        for (int i = 0; i < BypassKm.Length - 1; i++)
+        {
+            if (km >= BypassKm[i] && km <= BypassKm[i + 1])
+            {
+                float t = (km - BypassKm[i]) /
+                    (BypassKm[i + 1] - BypassKm[i]);
+                return Lerp(BypassLat[i], BypassLat[i + 1], Smooth01(t));
+            }
+        }
+        return 0f;
     }
 
-    // World position for a route distance and lateral offset.
+    // World (design-metre) position for a route distance and lateral
+    // offset. +lateral is left of the Kobe-bound direction.
     public static Vector3 Pos(float s, float lateral)
     {
-        return new Vector3(CenterX(s) + lateral, Elevation(s), s);
+        float x, z, yaw, curv;
+        SampleAt(s, out x, out z, out yaw, out curv);
+        double yr = yaw * Math.PI / 180.0;
+        // forward = (sin yaw, cos yaw); left = (-cos yaw, sin yaw)
+        float lx = -(float)Math.Cos(yr);
+        float lz = (float)Math.Sin(yr);
+        return new Vector3(x + lx * lateral, Elevation(s), z + lz * lateral);
+    }
+
+    // Centreline position without elevation (ground-level objects).
+    public static Vector3 GroundPos(float s, float lateral)
+    {
+        Vector3 p = Pos(s, lateral);
+        p.y = 0f;
+        return p;
     }
 
     public static float YawAt(float s, float lateral)
     {
-        Vector3 a = Pos(s - 6f, lateral);
-        Vector3 b = Pos(s + 6f, lateral);
-        return (float)(Math.Atan2(b.x - a.x, b.z - a.z) * 180.0 / Math.PI);
+        float x, z, yaw, curv;
+        SampleAt(s, out x, out z, out yaw, out curv);
+        return yaw;
     }
 
-    // Longitudinal gradient in permille (game metres; distances are
-    // compressed, so this is the gradient the player sees and feels).
+    // Longitudinal gradient in real permille.
     public static float GradePermille(float s)
     {
-        float d = 7f;
+        float d = 25f;
         return (Elevation(s + d) - Elevation(s - d)) / (2f * d) * 1000f;
     }
 
@@ -237,39 +610,27 @@ public static class TokaidoRoute
         return (float)(Math.Atan(GradePermille(s) / 1000f) * 180.0 / Math.PI);
     }
 
-    // Signed curvature (1/game-metre). Positive = turning toward +X.
-    // Averaged over a window so cant eases in and out of curves.
+    // Signed curvature (1/design-metre). Positive = turning toward
+    // +lateral (left, facing Kobe).
     public static float CurvatureAt(float s)
     {
-        float total = 0f;
-        for (int i = -2; i <= 2; i++)
-        {
-            float c = s + i * 16f;
-            float yawA = YawAt(c - 14f, 0f);
-            float yawB = YawAt(c + 14f, 0f);
-            float dyaw = yawB - yawA;
-            while (dyaw > 180f) dyaw -= 360f;
-            while (dyaw < -180f) dyaw += 360f;
-            total += (float)(dyaw * Math.PI / 180.0) / 28f;
-        }
-        return total / 5f;
+        float x, z, yaw, curv;
+        SampleAt(s, out x, out z, out yaw, out curv);
+        return curv;
     }
 
     public static float CurveRadius(float s)
     {
         float k = Math.Abs(CurvatureAt(s));
-        return k < 0.00004f ? 0f : 1f / k; // 0 = straight
+        return k < 1f / 6000f ? 0f : 1f / k; // 0 = straight
     }
 
-    // Cant (superelevation) roll in degrees for a vehicle facing +S.
-    // Negative roll tips the roof toward +X. The roof tips toward the
-    // inside of the curve, up to about 4.5 degrees on the sharpest
-    // curves, like 150-180mm of cant on the real line.
+    // Cant roll in degrees. Positive tips the roof toward +lateral
+    // (inside of a left-hand curve). Max 4.2 degrees = about 78 mm of
+    // cant on 1067 mm gauge, in the real range for this line.
     public static float CantRollDeg(float s)
     {
-        float k = CurvatureAt(s);
-        float roll = -k * 1500f;
-        return Clamp(roll, -4.6f, 4.6f);
+        return Clamp(CurvatureAt(s) * 1680f, -4.2f, 4.2f);
     }
 
     public static float CantMm(float s)
@@ -283,24 +644,23 @@ public static class TokaidoRoute
     public static float CantHeight(float s, float lateralFromCentre)
     {
         float rollRad = (float)(CantRollDeg(s) * Math.PI / 180.0);
-        return lateralFromCentre * (float)Math.Sin(rollRad);
+        return -lateralFromCentre * (float)Math.Sin(rollRad);
     }
 
-    // Unit "up" for a vehicle/camera travelling in `direction` (+1 Kobe,
-    // -1 Kyoto) with the given roll (degrees, +S convention). Used with
-    // Quaternion.LookRotation so cab/passenger/external cameras inherit
-    // cant and gradient naturally.
+    // Unit "up" for a vehicle/camera at a route distance with the given
+    // cant roll (degrees, +lateral convention). The physical tilt is the
+    // same whichever way the train faces.
     public static Vector3 RolledUp(float s, float lateral, int direction,
         float rollDeg)
     {
-        float yawRad = (float)(YawAt(s, lateral) * Math.PI / 180.0);
-        // right-hand side of the direction of travel, horizontal
-        float rx = (float)Math.Cos(yawRad) * direction;
-        float rz = -(float)Math.Sin(yawRad) * direction;
-        float rollRad = (float)(rollDeg * Math.PI / 180.0) * direction;
-        float sinR = (float)Math.Sin(rollRad);
-        float cosR = (float)Math.Cos(rollRad);
-        Vector3 up = new Vector3(-rx * sinR, cosR, -rz * sinR);
+        float yaw = YawAt(s, lateral);
+        double yr = yaw * Math.PI / 180.0;
+        float lx = -(float)Math.Cos(yr);
+        float lz = (float)Math.Sin(yr);
+        double rr = rollDeg * Math.PI / 180.0;
+        float sinR = (float)Math.Sin(rr);
+        float cosR = (float)Math.Cos(rr);
+        Vector3 up = new Vector3(lx * sinR, cosR, lz * sinR);
         float len = (float)Math.Sqrt(up.x * up.x + up.y * up.y + up.z * up.z);
         if (len < 0.001f) return new Vector3(0f, 1f, 0f);
         return new Vector3(up.x / len, up.y / len, up.z / len);
@@ -323,6 +683,167 @@ public static class TokaidoRoute
             if (d < bestD) { bestD = d; best = i; }
         }
         return best;
+    }
+
+    // ------------------------------------------------------------------
+    // Torikai branch (Suita Freight Terminal -> Osaka Freight Terminal)
+    // Own spline in geographic coordinates; b = arc metres from the
+    // Suita end. The terminal yard is laid out in the branch end frame.
+    // ------------------------------------------------------------------
+    private static readonly double[][] TorikaiWaypoints =
+    {
+        new[] { SuitaFreightLat, SuitaFreightLon },
+        new[] { 34.7795, 135.5435 },
+        new[] { 34.7900, 135.5500 },
+        new[] { 34.7980, 135.5560 },
+        new[] { 34.7920, 135.5620 },
+        new[] { 34.7800, 135.5645 },
+        new[] { 34.7735, 135.5625 },
+        new[] { OsakaFreightLat, OsakaFreightLon },
+    };
+
+    private static Sample[] torikaiSamples;
+    private static float torikaiLength;
+
+    public static float TorikaiLength
+    {
+        get { EnsureTorikai(); return torikaiLength; }
+    }
+
+    private static void EnsureTorikai()
+    {
+        if (torikaiSamples != null) return;
+        int n = TorikaiWaypoints.Length;
+        float[] wx = new float[n];
+        float[] wz = new float[n];
+        for (int i = 0; i < n; i++)
+            Project(TorikaiWaypoints[i][0], TorikaiWaypoints[i][1],
+                out wx[i], out wz[i]);
+        var list = new List<Sample>();
+        float arc = 0f;
+        float prevX = wx[0], prevZ = wz[0];
+        for (int i = 0; i < n - 1; i++)
+        {
+            float chord = (float)Math.Sqrt(
+                (wx[i + 1] - wx[i]) * (wx[i + 1] - wx[i]) +
+                (wz[i + 1] - wz[i]) * (wz[i + 1] - wz[i]));
+            int steps = Math.Max(2, (int)Math.Ceiling(chord / 20f));
+            for (int step = 0; step < steps; step++)
+            {
+                float t = step / (float)steps;
+                float x, z;
+                CatmullRom(wx, wz, i, t, out x, out z);
+                if (list.Count > 0)
+                    arc += (float)Math.Sqrt((x - prevX) * (x - prevX) +
+                        (z - prevZ) * (z - prevZ));
+                list.Add(new Sample { S = arc, X = x, Z = z });
+                prevX = x; prevZ = z;
+            }
+        }
+        arc += (float)Math.Sqrt((wx[n - 1] - prevX) * (wx[n - 1] - prevX) +
+            (wz[n - 1] - prevZ) * (wz[n - 1] - prevZ));
+        list.Add(new Sample { S = arc, X = wx[n - 1], Z = wz[n - 1] });
+        torikaiLength = arc;
+        int m2 = list.Count;
+        for (int i = 0; i < m2; i++)
+        {
+            int a = Math.Max(0, i - 2);
+            int b = Math.Min(m2 - 1, i + 2);
+            list[i].YawDeg = (float)(Math.Atan2(list[b].X - list[a].X,
+                list[b].Z - list[a].Z) * 180.0 / Math.PI);
+            int a2 = Math.Max(0, i - 5);
+            int b2 = Math.Min(m2 - 1, i + 5);
+            float dyaw = list[b2].YawDeg - list[a2].YawDeg;
+            while (dyaw > 180f) dyaw -= 360f;
+            while (dyaw < -180f) dyaw += 360f;
+            float ds = list[b2].S - list[a2].S;
+            list[i].Curvature = ds > 1f
+                ? -(float)(dyaw * Math.PI / 180.0) / ds : 0f;
+        }
+        torikaiSamples = list.ToArray();
+    }
+
+    private static void TorikaiSampleAt(float b, out float x, out float z,
+        out float yawDeg, out float curvature)
+    {
+        EnsureTorikai();
+        int last = torikaiSamples.Length - 1;
+        if (b <= 0f)
+        {
+            float d = b;
+            double yr = torikaiSamples[0].YawDeg * Math.PI / 180.0;
+            x = torikaiSamples[0].X + (float)Math.Sin(yr) * d;
+            z = torikaiSamples[0].Z + (float)Math.Cos(yr) * d;
+            yawDeg = torikaiSamples[0].YawDeg;
+            curvature = 0f;
+            return;
+        }
+        if (b >= torikaiSamples[last].S)
+        {
+            float d = b - torikaiSamples[last].S;
+            double yr = torikaiSamples[last].YawDeg * Math.PI / 180.0;
+            x = torikaiSamples[last].X + (float)Math.Sin(yr) * d;
+            z = torikaiSamples[last].Z + (float)Math.Cos(yr) * d;
+            yawDeg = torikaiSamples[last].YawDeg;
+            curvature = 0f;
+            return;
+        }
+        int lo = 0, hi = last;
+        while (hi - lo > 1)
+        {
+            int mid = (lo + hi) / 2;
+            if (torikaiSamples[mid].S <= b) lo = mid; else hi = mid;
+        }
+        float span = torikaiSamples[hi].S - torikaiSamples[lo].S;
+        float t = span > 0.001f ? (b - torikaiSamples[lo].S) / span : 0f;
+        x = torikaiSamples[lo].X + (torikaiSamples[hi].X - torikaiSamples[lo].X) * t;
+        z = torikaiSamples[lo].Z + (torikaiSamples[hi].Z - torikaiSamples[lo].Z) * t;
+        float dyaw = torikaiSamples[hi].YawDeg - torikaiSamples[lo].YawDeg;
+        while (dyaw > 180f) dyaw -= 360f;
+        while (dyaw < -180f) dyaw += 360f;
+        yawDeg = torikaiSamples[lo].YawDeg + dyaw * t;
+        curvature = torikaiSamples[lo].Curvature +
+            (torikaiSamples[hi].Curvature - torikaiSamples[lo].Curvature) * t;
+    }
+
+    // Railhead height along the branch: elevated through the housing
+    // (sound-walled viaduct as built), descending to the terminal yard.
+    public static float TorikaiElevation(float b)
+    {
+        float len = TorikaiLength;
+        float t = Clamp01(b / len);
+        float yard = 1.2f;
+        float viaduct = 7.5f;
+        float up = Smooth01(Clamp01(b / 900f));
+        float down = Smooth01(Clamp01((len - b) / 1100f));
+        float y = yard + (viaduct - yard) * Math.Min(up, down);
+        if (t > 0.985f) y = yard;
+        return y;
+    }
+
+    public static Vector3 TorikaiPos(float b, float lateral)
+    {
+        float x, z, yaw, curv;
+        TorikaiSampleAt(b, out x, out z, out yaw, out curv);
+        double yr = yaw * Math.PI / 180.0;
+        float lx = -(float)Math.Cos(yr);
+        float lz = (float)Math.Sin(yr);
+        return new Vector3(x + lx * lateral, TorikaiElevation(b),
+            z + lz * lateral);
+    }
+
+    public static float TorikaiYawAt(float b)
+    {
+        float x, z, yaw, curv;
+        TorikaiSampleAt(b, out x, out z, out yaw, out curv);
+        return yaw;
+    }
+
+    public static float TorikaiCurvatureAt(float b)
+    {
+        float x, z, yaw, curv;
+        TorikaiSampleAt(b, out x, out z, out yaw, out curv);
+        return curv;
     }
 
     // Deterministic pseudo-random generator (stable scenery every run).
@@ -358,6 +879,172 @@ public static class TokaidoRoute
     {
         return new Color(
             Clamp01(c.r * f), Clamp01(c.g * f), Clamp01(c.b * f), c.a);
+    }
+}
+
+/// <summary>
+/// Synthesised audio sample generation, kept separate from the game so
+/// the local validation can measure peak amplitudes. v1.1 motor sound
+/// was an 82 Hz fundamental at ~0.13 peak played at volume &lt;= 0.5, and
+/// the brake hiss peaked at ~0.08: both effectively inaudible on a
+/// phone speaker. These generators use audible harmonics / broadband
+/// noise normalised to a healthy peak.
+/// </summary>
+public static class TokaidoAudioSynth
+{
+    public const int SampleRate = 22050;
+
+    public static float Peak(float[] data)
+    {
+        float peak = 0f;
+        for (int i = 0; i < data.Length; i++)
+            peak = Math.Max(peak, Math.Abs(data[i]));
+        return peak;
+    }
+
+    private static float[] Generate(float seconds, Func<float, float> sample,
+        float normaliseTo)
+    {
+        int count = (int)(seconds * SampleRate);
+        var data = new float[count];
+        for (int i = 0; i < count; i++)
+            data[i] = sample(i / (float)SampleRate);
+        float peak = Peak(data);
+        if (peak > 0.0001f && normaliseTo > 0f)
+        {
+            float gain = normaliseTo / peak;
+            for (int i = 0; i < count; i++) data[i] *= gain;
+        }
+        return data;
+    }
+
+    // Inverter / motor loop: fundamental plus harmonics into the
+    // 600-2400 Hz band a phone speaker reproduces. Played with pitch
+    // tracking speed and notch. Loop length holds whole cycles of the
+    // 110 Hz fundamental so it loops without clicks.
+    public static float[] MotorSamples()
+    {
+        return Generate(1f, delegate(float t)
+        {
+            double ph = 2 * Math.PI * 110 * t;
+            return (float)(
+                Math.Sin(ph) * 0.30 +
+                Math.Sin(ph * 2) * 0.24 +
+                Math.Sin(ph * 4) * 0.20 +
+                Math.Sin(ph * 6) * 0.16 +
+                Math.Sin(ph * 8) * 0.18 +
+                Math.Sin(ph * 12) * 0.13 +
+                Math.Sin(ph * 16) * 0.09 +
+                Math.Sin(ph * 22) * 0.05);
+        }, 0.9f);
+    }
+
+    // Rolling noise loop (low-passed white noise).
+    public static float[] RollingSamples()
+    {
+        float state = 0f;
+        var rng = new TokaidoRoute.Rng(99);
+        return Generate(2f, delegate(float t)
+        {
+            float white = rng.Next() * 2f - 1f;
+            state += (white - state) * 0.14f;
+            return state;
+        }, 0.85f);
+    }
+
+    // Brake release (緩解): valve click + strong broadband exhaust hiss
+    // with a high whistle component, decaying over ~0.9 s.
+    public static float[] BrakeReleaseSamples()
+    {
+        var rng = new TokaidoRoute.Rng(1234);
+        float lp = 0f;
+        return Generate(0.95f, delegate(float t)
+        {
+            float white = rng.Next() * 2f - 1f;
+            lp += (white - lp) * 0.32f;
+            float band = white - lp; // emphasise hiss band
+            float env = Math.Min(1f, t * 60f) * (float)Math.Exp(-t * 3.4);
+            float click = t < 0.012f ? (1f - t / 0.012f) * 0.7f : 0f;
+            float whistle = 0.16f * (float)Math.Sin(2 * Math.PI * 2600 * t) *
+                (float)Math.Exp(-t * 5.0);
+            return env * band * 0.95f + click * band + whistle;
+        }, 0.92f);
+    }
+
+    // Brake application (込め): shorter, softer air charge hiss.
+    public static float[] BrakeApplySamples()
+    {
+        var rng = new TokaidoRoute.Rng(5678);
+        float lp = 0f;
+        return Generate(0.55f, delegate(float t)
+        {
+            float white = rng.Next() * 2f - 1f;
+            lp += (white - lp) * 0.22f;
+            float band = white - lp;
+            float env = Math.Min(1f, t * 40f) * (float)Math.Exp(-t * 5.5);
+            return env * band * 0.8f;
+        }, 0.8f);
+    }
+
+    public static float[] HornSamples()
+    {
+        return Generate(1.4f, delegate(float t)
+        {
+            float env = Math.Min(1f, t * 14f) *
+                Math.Min(1f, Math.Max(0f, (1.4f - t) * 5f));
+            return env * (float)(
+                Math.Sin(2 * Math.PI * 370 * t) * 0.55 +
+                Math.Sin(2 * Math.PI * 466 * t) * 0.4 +
+                Math.Sin(2 * Math.PI * 740 * t) * 0.22 +
+                Math.Sin(2 * Math.PI * 1110 * t) * 0.1);
+        }, 0.92f);
+    }
+
+    public static float[] ChimeSamples()
+    {
+        return Generate(1.1f, delegate(float t)
+        {
+            float f = t < 0.45f ? 784f : 587f;
+            float local = t < 0.45f ? t : t - 0.45f;
+            float env = (float)Math.Exp(-local * 4.5);
+            return env * (float)(Math.Sin(2 * Math.PI * f * t) * 0.8 +
+                Math.Sin(2 * Math.PI * f * 2 * t) * 0.2);
+        }, 0.85f);
+    }
+
+    public static float[] BellSamples()
+    {
+        return Generate(1.6f, delegate(float t)
+        {
+            float env = (float)Math.Exp(-(t % 0.4f) * 9.0);
+            return env * (float)(
+                Math.Sin(2 * Math.PI * 1318 * t) * 0.7 +
+                Math.Sin(2 * Math.PI * 1975 * t) * 0.35);
+        }, 0.85f);
+    }
+
+    public static float[] JointSamples()
+    {
+        var rng = new TokaidoRoute.Rng(4242);
+        float lp = 0f;
+        return Generate(0.24f, delegate(float t)
+        {
+            float white = rng.Next() * 2f - 1f;
+            lp += (white - lp) * 0.1f;
+            float env = (float)Math.Exp(-t * 30.0) +
+                0.75f * (float)Math.Exp(-Math.Abs(t - 0.1f) * 44.0);
+            return env * (lp * 1.6f +
+                0.35f * (float)Math.Sin(2 * Math.PI * 118 * t));
+        }, 0.88f);
+    }
+
+    public static float[] AtsSamples()
+    {
+        return Generate(0.5f, delegate(float t)
+        {
+            float env = (float)Math.Exp(-(t % 0.16f) * 16.0);
+            return env * (float)Math.Sin(2 * Math.PI * 1568 * t);
+        }, 0.85f);
     }
 }
 

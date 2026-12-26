@@ -5,9 +5,11 @@ using UnityEngine.Rendering;
 using UnityEngine.UIElements;
 
 // Tokaido Line Kyoto-Kobe driving simulation (Unity, Android).
-// Services: local / rapid / special rapid / freight / Miyara depot in & out.
-// Tracks: inner, outer and freight lines, auto-corrected to the real
-// operating pattern with an on-screen note when a combination is changed.
+// v1.2: real station-coordinate centreline, uniform 1/4 scale for the
+// whole world (design metres = real metres, world root scaled 0.25),
+// gauge-based clearances, and audible motor / brake-release sound with
+// a menu sound test. Services: local / rapid / special rapid / freight
+// / Miyara depot in & out / Torikai freight terminal in & out.
 public sealed class TokaidoGame : MonoBehaviour
 {
     private enum Service { Local, Rapid, SpecialRapid, Freight, DepotIn, DepotOut, TorikaiIn, TorikaiOut }
@@ -29,17 +31,26 @@ public sealed class TokaidoGame : MonoBehaviour
     private static readonly string[] TimeNames = { "昼", "夕方", "夜" };
     private static readonly string[] ViewNames =
         { "運転台", "客室", "外部", "前面展望" };
+    private static readonly float[] TimeScales = { 1f, 2f, 4f, 8f };
+    private static readonly float[] VolumeLevels =
+        { 0f, 0.2f, 0.4f, 0.6f, 0.8f, 1f };
 
     // Menu selections
     private int serviceIndex = 2;       // special rapid
     private int trackIndex = 1;         // outer
     private int originIndex = 0;        // Kyoto
     private int destinationIndex = 32;  // Kobe
-    private int direction = 1;          // derived from origin/destination
+    private int direction = 1;
     private int qualityIndex = 2; // Snapdragon 8s Gen 4: high default
     private int timeIndex = 0;
+    private int timeScaleIndex = 2;     // 4x default (real 75.9 km route)
+    private int volumeIndex = 4;        // 80%
+
+    private float TimeScale { get { return TimeScales[timeScaleIndex]; } }
+    private float MasterVolume { get { return VolumeLevels[volumeIndex]; } }
 
     private Phase phase = Phase.Menu;
+    private Transform worldRoot;
     private TokaidoWorld world;
     private Camera cam;
     private Light sun;
@@ -56,7 +67,8 @@ public sealed class TokaidoGame : MonoBehaviour
     private float resolutionScale = 1f;
     private float resolutionTimer;
 
-    // Driving state
+    // Driving state. frontS is design metres along the route (or along
+    // the Torikai branch for the Torikai scenarios).
     private Service service;
     private TrackChoice track;
     private float frontS;
@@ -67,14 +79,10 @@ public sealed class TokaidoGame : MonoBehaviour
     private bool doorsOpen;
     private float dwellTimer;
     private int viewIndex;
-    private List<int> stopStations = new List<int>();
-    private int stopCursor;
-    private float targetStopS;
-    private bool targetIsFinal;
-    private bool stopEvaluated;
     private int score;
     private int stopsDone;
-    private float elapsed;
+    private float elapsed;      // simulation seconds
+    private float realElapsed;  // wall-clock seconds
     private float atsOverTimer;
     private float jointDistance;
     private string message = "";
@@ -83,16 +91,28 @@ public sealed class TokaidoGame : MonoBehaviour
     private float fpsEma = 60f;
     private Vector3 camPosSmooth;
     private bool camSmoothInit;
-    private float accelKmhPerSec;
-    private float prevSpeedKmh;
-    private Button viewButton;
+
+    private sealed class Target
+    {
+        public float S;
+        public string Label;
+        public bool Final;
+        public bool PassengerStop;
+    }
+    private readonly List<Target> targets = new List<Target>();
+    private int targetCursor;
+    private bool stopEvaluated;
+    private bool reverseMode;
+    private float stoppedTimer;
 
     // Audio
     private AudioSource motorSource;
     private AudioSource rollingSource;
     private AudioSource oneShotSource;
-    private AudioClip hornClip, chimeClip, bellClip, jointClip, hissClip;
-    private AudioClip atsClip;
+    private AudioClip hornClip, chimeClip, bellClip, jointClip;
+    private AudioClip brakeReleaseClip, brakeApplyClip, atsClip;
+    private float soundTestTimer = -1f;
+    private bool soundTestReleased;
 
     // UI
     private VisualElement menuRoot;
@@ -107,6 +127,7 @@ public sealed class TokaidoGame : MonoBehaviour
     private Label completeLabel;
     private Button serviceButton, trackButton, originButton, destinationButton;
     private Button qualityButton, timeButton, vehicleButton;
+    private Button timeScaleButton, volumeButton, hudTimeScaleButton;
     private VisualElement pickerRoot;
     private Label pickerTitle;
     private bool pickerForOrigin;
@@ -124,7 +145,15 @@ public sealed class TokaidoGame : MonoBehaviour
         Screen.orientation = ScreenOrientation.LandscapeLeft;
         Application.targetFrameRate = 60;
         BuildCameraAndLight();
-        world = gameObject.AddComponent<TokaidoWorld>();
+        // Uniform scale: everything in the world is designed in real
+        // metres and the root scales it to 1/4.
+        var rootGo = new GameObject("TokaidoWorldRoot");
+        rootGo.transform.SetParent(transform, false);
+        rootGo.transform.localScale = new Vector3(
+            TokaidoRoute.WorldScale, TokaidoRoute.WorldScale,
+            TokaidoRoute.WorldScale);
+        worldRoot = rootGo.transform;
+        world = rootGo.AddComponent<TokaidoWorld>();
         world.Initialize(ViewDistanceForQuality());
         BuildCabInterior();
         BuildAudio();
@@ -132,7 +161,6 @@ public sealed class TokaidoGame : MonoBehaviour
         ApplyQuality();
         ApplyTimeOfDay();
         ShowMenu();
-        // Menu backdrop: Osaka station area.
         float osakaS = TokaidoRoute.Stations[16].S;
         world.PrimeAround(osakaS);
         frontS = osakaS;
@@ -140,7 +168,9 @@ public sealed class TokaidoGame : MonoBehaviour
 
     private float ViewDistanceForQuality()
     {
-        return qualityIndex == 0 ? 700f : (qualityIndex == 1 ? 1150f : 1750f);
+        // design metres (world units are 1/4 of these)
+        return qualityIndex == 0 ? 2800f
+            : (qualityIndex == 1 ? 4600f : 7000f);
     }
 
     private void BuildCameraAndLight()
@@ -150,7 +180,7 @@ public sealed class TokaidoGame : MonoBehaviour
         camGo.transform.SetParent(transform, false);
         cam = camGo.AddComponent<Camera>();
         cam.fieldOfView = 58f;
-        cam.nearClipPlane = 0.12f;
+        cam.nearClipPlane = 0.03f;
         cam.farClipPlane = 2600f;
         cam.clearFlags = CameraClearFlags.SolidColor;
         cam.backgroundColor = TokaidoRoute.C(0.55f, 0.72f, 0.9f);
@@ -245,12 +275,11 @@ public sealed class TokaidoGame : MonoBehaviour
     private void BuildCabInterior()
     {
         cabRoot = new GameObject("CabInterior").transform;
-        cabRoot.SetParent(transform, false);
+        cabRoot.SetParent(worldRoot, false);
         var matte = new TokaidoMeshBuilder();
         var emissive = new TokaidoMeshBuilder();
         var glass = new TokaidoMeshBuilder();
         Color desk = TokaidoRoute.C(0.16f, 0.18f, 0.2f);
-        // dashboard, pillars, ceiling, side walls with windows
         matte.Box(new Vector3(0f, 1.55f, 2.5f), new Vector3(2.9f, 1.1f, 1.1f),
             0f, desk);
         matte.Box(new Vector3(0f, 2.18f, 2.35f), new Vector3(2.9f, 0.22f, 1.3f),
@@ -268,7 +297,6 @@ public sealed class TokaidoGame : MonoBehaviour
             glass.Box(new Vector3(x, 2.85f, 0.4f),
                 new Vector3(0.08f, 1.1f, 4.4f), 0f,
                 TokaidoRoute.C(0.5f, 0.65f, 0.78f));
-            // mascon / brake handles
             matte.Box(new Vector3(side == 0 ? 0.85f : -0.85f, 2.05f, 1.95f),
                 new Vector3(0.34f, 0.5f, 0.9f), 0f, desk);
             emissive.Box(new Vector3(side == 0 ? 0.85f : -0.85f, 2.34f, 1.8f),
@@ -278,14 +306,12 @@ public sealed class TokaidoGame : MonoBehaviour
         }
         matte.Box(new Vector3(0f, 3.28f, 3.0f), new Vector3(0.24f, 0.75f, 0.3f),
             0f, desk);
-        // instrument screens
         emissive.Box(new Vector3(-0.55f, 2.28f, 2.82f),
             new Vector3(0.85f, 0.55f, 0.08f), 0f, TokaidoRoute.C(0.15f, 0.5f, 0.75f));
         emissive.Box(new Vector3(0.55f, 2.28f, 2.82f),
             new Vector3(0.85f, 0.55f, 0.08f), 0f, TokaidoRoute.C(0.2f, 0.75f, 0.45f));
         emissive.Box(new Vector3(0f, 3.32f, 2.95f),
             new Vector3(1.3f, 0.34f, 0.08f), 0f, TokaidoRoute.C(1f, 0.66f, 0.2f));
-        // speedometer dial + ATS lamp row
         matte.Box(new Vector3(-0.55f, 2.62f, 2.86f),
             new Vector3(0.72f, 0.72f, 0.07f), 0f, C(0.08f, 0.09f, 0.11f));
         emissive.Box(new Vector3(-0.55f, 2.62f, 2.91f),
@@ -300,7 +326,6 @@ public sealed class TokaidoGame : MonoBehaviour
             TokaidoMaterials.Emissive, false);
         TokaidoMaterials.MeshObject("CabGlass", cabRoot, glass,
             TokaidoMaterials.Glass, false);
-        // moving speedometer needle and windshield wiper
         var needleGo = new GameObject("SpeedNeedle");
         needleGo.transform.SetParent(cabRoot, false);
         var nb = new TokaidoMeshBuilder();
@@ -323,117 +348,154 @@ public sealed class TokaidoGame : MonoBehaviour
     }
 
     // ------------------------------------------------------------------
-    // Audio (all synthesised; no external files)
+    // Audio. v1.1 motor/brake clips were low-frequency and tiny
+    // amplitude (peak ~0.13 / ~0.08 after volume), inaudible on a phone
+    // speaker. v1.2 clips are peak-normalised with harmonics in the
+    // audible band, sources are explicitly 2D (spatialBlend 0), and a
+    // menu sound test + HUD audio diagnostics make it checkable.
     // ------------------------------------------------------------------
-    private void BuildAudio()
+    private AudioSource MakeSource(bool loop)
     {
-        motorSource = gameObject.AddComponent<AudioSource>();
-        rollingSource = gameObject.AddComponent<AudioSource>();
-        oneShotSource = gameObject.AddComponent<AudioSource>();
-        motorSource.loop = true;
-        rollingSource.loop = true;
-        motorSource.playOnAwake = false;
-        rollingSource.playOnAwake = false;
-        oneShotSource.playOnAwake = false;
-
-        hornClip = MakeClip("Horn", 1.4f, delegate(float t)
-        {
-            float env = Math.Min(1f, t * 14f) *
-                Math.Min(1f, Math.Max(0f, (1.4f - t) * 5f));
-            return env * 0.34f * (float)(
-                Math.Sin(2 * Math.PI * 370 * t) * 0.6 +
-                Math.Sin(2 * Math.PI * 466 * t) * 0.4 +
-                Math.Sin(2 * Math.PI * 740 * t) * 0.18);
-        });
-        chimeClip = MakeClip("DoorChime", 1.1f, delegate(float t)
-        {
-            float f = t < 0.45f ? 784f : 587f;
-            float local = t < 0.45f ? t : t - 0.45f;
-            float env = (float)Math.Exp(-local * 4.5);
-            return env * 0.32f * (float)Math.Sin(2 * Math.PI * f * t);
-        });
-        bellClip = MakeClip("DepartureBell", 1.6f, delegate(float t)
-        {
-            float env = (float)Math.Exp(-(t % 0.4f) * 9.0);
-            return env * 0.26f * (float)(
-                Math.Sin(2 * Math.PI * 1318 * t) * 0.7 +
-                Math.Sin(2 * Math.PI * 1975 * t) * 0.3);
-        });
-        jointClip = MakeClip("Joint", 0.22f, delegate(float t)
-        {
-            float env = (float)Math.Exp(-t * 26.0) +
-                0.7f * (float)Math.Exp(-Math.Abs(t - 0.09f) * 40.0);
-            return env * 0.3f * (float)Math.Sin(2 * Math.PI * 92 * t);
-        });
-        hissClip = MakeClip("BrakeHiss", 0.7f, delegate(float t)
-        {
-            float env = (float)Math.Exp(-t * 5.0);
-            double n = Math.Sin(t * 91357.0) * Math.Sin(t * 51739.0);
-            return env * 0.14f * (float)n;
-        });
-        atsClip = MakeClip("AtsBell", 0.5f, delegate(float t)
-        {
-            float env = (float)Math.Exp(-(t % 0.16f) * 16.0);
-            return env * 0.24f * (float)Math.Sin(2 * Math.PI * 1568 * t);
-        });
-        motorSource.clip = MakeClip("Motor", 1f, delegate(float t)
-        {
-            double ph = 2 * Math.PI * 82 * t;
-            return 0.2f * (float)(Math.Sin(ph) * 0.65 +
-                Math.Sin(ph * 2) * 0.25 + Math.Sin(ph * 3) * 0.12);
-        });
-        float noiseState = 0f;
-        var rng = new TokaidoRoute.Rng(99);
-        rollingSource.clip = MakeClip("Rolling", 2f, delegate(float t)
-        {
-            float white = rng.Next() * 2f - 1f;
-            noiseState += (white - noiseState) * 0.16f;
-            return noiseState * 0.55f;
-        });
-        motorSource.volume = 0f;
-        rollingSource.volume = 0f;
-        motorSource.Play();
-        rollingSource.Play();
+        AudioSource src = gameObject.AddComponent<AudioSource>();
+        src.playOnAwake = false;
+        src.loop = loop;
+        src.spatialBlend = 0f;
+        src.panStereo = 0f;
+        src.volume = 0f;
+        return src;
     }
 
-    private static AudioClip MakeClip(string name, float seconds,
-        Func<float, float> sample)
+    private static AudioClip MakeClip(string name, float[] samples)
     {
-        int rate = 22050;
-        int count = (int)(seconds * rate);
-        var data = new float[count];
-        for (int i = 0; i < count; i++)
-        {
-            float v = sample(i / (float)rate);
-            data[i] = TokaidoRoute.Clamp(v, -0.95f, 0.95f);
-        }
-        AudioClip clip = AudioClip.Create(name, count, 1, rate, false);
-        clip.SetData(data, 0);
+        AudioClip clip = AudioClip.Create(name, samples.Length, 1,
+            TokaidoAudioSynth.SampleRate, false);
+        clip.SetData(samples, 0);
         return clip;
+    }
+
+    private void BuildAudio()
+    {
+        motorSource = MakeSource(true);
+        rollingSource = MakeSource(true);
+        oneShotSource = MakeSource(false);
+        motorSource.clip = MakeClip("Motor", TokaidoAudioSynth.MotorSamples());
+        rollingSource.clip = MakeClip("Rolling",
+            TokaidoAudioSynth.RollingSamples());
+        hornClip = MakeClip("Horn", TokaidoAudioSynth.HornSamples());
+        chimeClip = MakeClip("DoorChime", TokaidoAudioSynth.ChimeSamples());
+        bellClip = MakeClip("DepartureBell", TokaidoAudioSynth.BellSamples());
+        jointClip = MakeClip("Joint", TokaidoAudioSynth.JointSamples());
+        brakeReleaseClip = MakeClip("BrakeRelease",
+            TokaidoAudioSynth.BrakeReleaseSamples());
+        brakeApplyClip = MakeClip("BrakeApply",
+            TokaidoAudioSynth.BrakeApplySamples());
+        atsClip = MakeClip("AtsBell", TokaidoAudioSynth.AtsSamples());
+        motorSource.Play();
+        rollingSource.Play();
     }
 
     private void PlayOne(AudioClip clip, float volume)
     {
         if (clip == null || oneShotSource == null) return;
-        oneShotSource.volume = volume;
-        oneShotSource.PlayOneShot(clip);
+        oneShotSource.PlayOneShot(clip, volume * MasterVolume);
     }
 
-    // ------------------------------------------------------------------
-    // UI construction
-    // ------------------------------------------------------------------
-    private sealed class Target
+    private void StartSoundTest()
     {
-        public float S;
-        public string Label;
-        public bool Final;
-        public bool PassengerStop;
+        soundTestTimer = 0f;
+        soundTestReleased = false;
+        SetMessage("音テスト中: モーター音→ブレーキ緩解音");
     }
-    private readonly List<Target> targets = new List<Target>();
-    private int targetCursor;
-    private bool reverseMode;
-    private float stoppedTimer;
 
+    private float MotorPitchFactor()
+    {
+        switch (playerKind)
+        {
+            case 1: case 3: return 1.15f;        // 321 / 207
+            case 12: case 13: case 14: return 0.7f;  // freight locos
+            case 15: case 16: return 0.6f;       // shunters
+            case 17: case 18: case 21: return 0.55f; // DMU
+            case 6: case 7: case 8: case 9: case 10: case 11:
+            case 19: return 0.9f;                // limited express
+            default: return 1f;                  // 225 / 223 / 221
+        }
+    }
+
+    private void UpdateAudio(float dt)
+    {
+        if (motorSource == null) return;
+        // sound test runs in any phase, real time
+        if (soundTestTimer >= 0f)
+        {
+            soundTestTimer += dt;
+            float t = soundTestTimer;
+            if (t < 1.7f)
+            {
+                motorSource.volume = 0.85f * MasterVolume;
+                motorSource.pitch = (0.7f + t * 0.85f) * MotorPitchFactor();
+                rollingSource.volume = 0.25f * MasterVolume;
+                rollingSource.pitch = 0.7f + t * 0.4f;
+            }
+            else
+            {
+                if (!soundTestReleased)
+                {
+                    soundTestReleased = true;
+                    PlayOne(brakeReleaseClip, 1f);
+                }
+                motorSource.volume = 0f;
+                rollingSource.volume = 0f;
+                if (t > 3.2f)
+                {
+                    soundTestTimer = -1f;
+                    SetMessage("音テスト終了（聞こえない場合は音量を確認）");
+                }
+            }
+            return;
+        }
+        float absSpeed = Math.Abs(speedKmh);
+        bool driving = phase == Phase.Driving;
+        if (!driving)
+        {
+            motorSource.volume = 0f;
+            rollingSource.volume = 0f;
+            return;
+        }
+        float motorVol;
+        if (powerNotch > 0)
+            motorVol = 0.34f + powerNotch * 0.1f +
+                Math.Min(0.2f, absSpeed / 500f);
+        else if (brakeNotch > 0 && absSpeed > 3f)
+            motorVol = 0.3f; // regenerative braking whine
+        else
+            motorVol = Math.Min(0.34f, absSpeed / 320f); // coasting
+        motorSource.volume = Math.Min(0.95f, motorVol) * MasterVolume;
+        motorSource.pitch = (0.62f + absSpeed / 78f +
+            powerNotch * 0.05f) * MotorPitchFactor();
+        rollingSource.volume = Math.Min(0.8f, absSpeed / 150f) *
+            MasterVolume;
+        rollingSource.pitch = 0.6f + absSpeed / 130f;
+    }
+
+    private string AudioDiag()
+    {
+        int playing = 0;
+        if (motorSource != null && motorSource.isPlaying &&
+            motorSource.volume > 0.01f) playing++;
+        if (rollingSource != null && rollingSource.isPlaying &&
+            rollingSource.volume > 0.01f) playing++;
+        if (oneShotSource != null && oneShotSource.isPlaying) playing++;
+        return "音: モーター vol" +
+            (motorSource != null ? motorSource.volume : 0f).ToString("0.00") +
+            " pitch" +
+            (motorSource != null ? motorSource.pitch : 0f).ToString("0.00") +
+            " 再生中" + playing + "ch 音量" +
+            (MasterVolume * 100f).ToString("0") + "%";
+    }
+
+    // ------------------------------------------------------------------
+    // UI helpers
+    // ------------------------------------------------------------------
     private static VisualElement Panel(VisualElement parent, Color bg)
     {
         VisualElement panel = BveRuntimeUiToolkit.CreatePanel(bg);
@@ -471,7 +533,6 @@ public sealed class TokaidoGame : MonoBehaviour
         root.style.paddingRight = 0;
         root.style.paddingTop = 0;
         root.style.paddingBottom = 0;
-
         BuildMenu(root);
         BuildHud(root);
         BuildPicker(root);
@@ -494,7 +555,9 @@ public sealed class TokaidoGame : MonoBehaviour
             "東海道線 京都〜神戸 運転シミュレーション", 34, true);
         menuRoot.Add(title);
         Label sub = BveRuntimeUiToolkit.CreateLabel(
-            TokaidoRoute.BuildId + "  Unity版・影あり  距離は圧縮表示", 17);
+            TokaidoRoute.BuildId + "  Unity版・影あり  " +
+            TokaidoRoute.ScaleLabel + "（全寸法同一縮尺）" +
+            "  京都〜神戸75.9km", 17);
         menuRoot.Add(sub);
 
         var scroll = new ScrollView();
@@ -522,6 +585,18 @@ public sealed class TokaidoGame : MonoBehaviour
             trackIndex = (trackIndex + 1) % TrackNames.Length;
             RefreshMenu();
         });
+        timeScaleButton = MenuRow(body, "時間加速", delegate
+        {
+            timeScaleIndex = (timeScaleIndex + 1) % TimeScales.Length;
+            RefreshMenu();
+        });
+        volumeButton = MenuRow(body, "音量", delegate
+        {
+            volumeIndex = (volumeIndex + 1) % VolumeLevels.Length;
+            RefreshMenu();
+        });
+        Button testButton = MenuRow(body, "音テスト", StartSoundTest);
+        testButton.text = "モーター音＋ブレーキ緩解音を再生  ▸";
         qualityButton = MenuRow(body, "画質", delegate
         {
             qualityIndex = (qualityIndex + 1) % QualityNames.Length;
@@ -543,14 +618,17 @@ public sealed class TokaidoGame : MonoBehaviour
             "操作: 右下ブレーキを緩め、左下マスコンで加速。停車駅では" +
             "停止後に「ドア」を開け、発車ベル後に閉めて発車。" +
             "制限速度を超えるとATSが非常ブレーキをかけます。" +
-            "視点ボタンで運転台/前面展望/外部/車内を切替。" +
-            "貨物・入庫・鳥飼シナリオは指定位置に停車すると完了です。", 18);
+            "視点ボタンで運転台/客室/外部/前面展望を切替。" +
+            "貨物・入庫・鳥飼シナリオは指定位置に停車すると完了です。" +
+            "実距離75.9kmのため時間加速（既定4倍）で走ります。" +
+            "速度表示は実速度km/hです。", 18);
         how.style.whiteSpace = WhiteSpace.Normal;
         body.Add(how);
         Label credit = BveRuntimeUiToolkit.CreateLabel(
-            "参照: JR西日本公式情報、Googleマップ（建物・河川・高架配置）、" +
-            "配線略図.net 東海道本線（米原〜神戸）、OpenStreetMap。" +
-            "地図画像の複製はしていません。", 15);
+            "参照: JR西日本公式情報、公開駅座標・営業キロ（Wikipedia駅記事、" +
+            "CC BY-SA）、Google Maps / OpenStreetMapで確認できる配置" +
+            "（© OpenStreetMap contributors、ODbL）、配線略図.net。" +
+            "地図タイル・航空写真の複製はしていません。", 15);
         credit.style.whiteSpace = WhiteSpace.Normal;
         body.Add(credit);
 
@@ -647,15 +725,14 @@ public sealed class TokaidoGame : MonoBehaviour
         root.Add(hudRoot);
 
         VisualElement top = Panel(hudRoot, new Color(0.03f, 0.06f, 0.1f, 0.6f));
-        Absolute(top, 1f, 1f, 98f, 10.5f);
+        Absolute(top, 1f, 1f, 98f, 13f);
         top.style.flexDirection = FlexDirection.Column;
         hudTop = BveRuntimeUiToolkit.CreateLabel("", 25, true);
         top.Add(hudTop);
         hudInfo = BveRuntimeUiToolkit.CreateLabel("", 18);
+        hudInfo.style.whiteSpace = WhiteSpace.Normal;
         top.Add(hudInfo);
 
-        // Centre toast (view name etc.). Hidden while empty: in v1.0 the
-        // empty label still drew its dark background as a mystery bar.
         hudMessage = BveRuntimeUiToolkit.CreateLabel("", 30, true);
         Absolute(hudMessage, 30f, 24f, 40f, 9f);
         hudMessage.style.backgroundColor = new Color(0.05f, 0.1f, 0.16f, 0.78f);
@@ -663,7 +740,6 @@ public sealed class TokaidoGame : MonoBehaviour
         hudMessage.style.display = DisplayStyle.None;
         hudRoot.Add(hudMessage);
 
-        // power cluster (left)
         VisualElement powerBox = Panel(hudRoot,
             new Color(0.03f, 0.08f, 0.06f, 0.68f));
         Absolute(powerBox, 1f, 63f, 20f, 35f);
@@ -674,7 +750,6 @@ public sealed class TokaidoGame : MonoBehaviour
         BigButton(powerBox, "P－ 切", delegate { ChangePower(-1); });
         BigButton(powerBox, "後退 切替", ToggleReverse);
 
-        // brake cluster (right)
         VisualElement brakeBox = Panel(hudRoot,
             new Color(0.1f, 0.04f, 0.04f, 0.68f));
         Absolute(brakeBox, 79f, 60f, 20f, 38f);
@@ -686,7 +761,6 @@ public sealed class TokaidoGame : MonoBehaviour
         Button emerg = BigButton(brakeBox, "非常ブレーキ", EmergencyBrake);
         emerg.style.backgroundColor = new Color(0.62f, 0.1f, 0.08f, 1f);
 
-        // centre controls
         VisualElement centre = Panel(hudRoot,
             new Color(0.03f, 0.06f, 0.1f, 0.6f));
         Absolute(centre, 28f, 80f, 44f, 18f);
@@ -695,15 +769,15 @@ public sealed class TokaidoGame : MonoBehaviour
         row1.style.flexDirection = FlexDirection.Row;
         centre.Add(row1);
         BigButton(row1, "ドア 開/閉", ToggleDoors);
-        BigButton(row1, "警笛", delegate { PlayOne(hornClip, 0.9f); });
+        BigButton(row1, "警笛", delegate { PlayOne(hornClip, 0.95f); });
         viewButton = BigButton(row1, "視点: 運転台", CycleView);
         VisualElement row2 = new VisualElement();
         row2.style.flexDirection = FlexDirection.Row;
         centre.Add(row2);
-        BigButton(row2, "時間帯", delegate
+        hudTimeScaleButton = BigButton(row2, "時間加速 x4", delegate
         {
-            timeIndex = (timeIndex + 1) % TimeNames.Length;
-            ApplyTimeOfDay();
+            timeScaleIndex = (timeScaleIndex + 1) % TimeScales.Length;
+            UpdateHud(true);
         });
         BigButton(row2, "一時停止", TogglePause);
         BigButton(row2, "メニュー", ShowMenu);
@@ -728,6 +802,8 @@ public sealed class TokaidoGame : MonoBehaviour
         BigButton(completeRoot, "メニューへ", ShowMenu);
     }
 
+    private Button viewButton;
+
     // ------------------------------------------------------------------
     // Menu logic / operating pattern
     // ------------------------------------------------------------------
@@ -738,9 +814,6 @@ public sealed class TokaidoGame : MonoBehaviour
             case Service.Local:
                 return true;
             case Service.Rapid:
-                // Daytime pattern: all stops Kyoto-Takatsuki, then
-                // Ibaraki, Shin-Osaka, Osaka, Amagasaki, Nishinomiya,
-                // Ashiya, Sumiyoshi, Rokkomichi, Sannomiya, Motomachi, Kobe.
                 if (stationIndex <= 7) return true;
                 return stationIndex == 10 || stationIndex == 15 ||
                     stationIndex == 16 || stationIndex == 18 ||
@@ -822,17 +895,22 @@ public sealed class TokaidoGame : MonoBehaviour
             (corrected != (TrackChoice)trackIndex ? "（補正）" : "") + "  ▸";
         qualityButton.text = QualityNames[qualityIndex] + "  ▸";
         timeButton.text = TimeNames[timeIndex] + "  ▸";
+        if (timeScaleButton != null)
+            timeScaleButton.text = "x" + TimeScale.ToString("0") +
+                "（既定4倍）  ▸";
+        if (volumeButton != null)
+            volumeButton.text = (MasterVolume * 100f).ToString("0") + "%  ▸";
 
         string summary;
         if (svc == Service.DepotIn)
         {
             originButton.text = "吹田（固定）";
             destinationButton.text = "宮原車両所 留置線（固定）";
-            summary = "吹田→東淀川停車→宮原操車場へ分岐し、留置線の指定位置に停車。";
+            summary = "吹田→東淀川停車→宮原操車場へ分岐し、到着線の指定位置に停車。";
         }
         else if (svc == Service.DepotOut)
         {
-            originButton.text = "宮原車両所 留置線（固定）";
+            originButton.text = "宮原車両所 到着線（固定）";
             destinationButton.text = "新大阪（固定）";
             summary = "宮原操車場から出庫し、内側線へ合流して新大阪に停車。";
         }
@@ -840,16 +918,16 @@ public sealed class TokaidoGame : MonoBehaviour
         {
             originButton.text = "吹田貨物ターミナル（固定）";
             destinationButton.text = "大阪貨物ターミナル 荷役3番線（固定）";
-            summary = "吹田貨物ターミナルから貨物線を京都方面へ進み、" +
-                "千里丘付近で鳥飼への単線支線（高架・防音壁）に分岐。" +
-                "安威川と新幹線鳥飼車両基地の間にある貨物駅の荷役線に到着。";
+            summary = "吹田貨物ターミナルから大阪ターミナル線（単線・高架）を" +
+                "東へ進み、安威川と新幹線鳥飼車両基地の間にある" +
+                "大阪貨物ターミナルの荷役3番線に到着。";
         }
         else if (svc == Service.TorikaiOut)
         {
             originButton.text = "大阪貨物ターミナル 荷役3番線（固定）";
             destinationButton.text = "吹田貨物ターミナル（固定）";
-            summary = "鳥飼の大阪貨物ターミナルを発車し、単線支線から" +
-                "貨物線へ合流して吹田貨物ターミナルへ。";
+            summary = "鳥飼の大阪貨物ターミナルを発車し、大阪ターミナル線を" +
+                "西へ進んで吹田貨物ターミナルへ。";
         }
         else
         {
@@ -870,9 +948,13 @@ public sealed class TokaidoGame : MonoBehaviour
                 if (StopsAt(svc, i) || i == originIndex ||
                     i == destinationIndex)
                     stops++;
+            float distKm = Math.Abs(
+                TokaidoRoute.Stations[destinationIndex].Km -
+                TokaidoRoute.Stations[originIndex].Km);
             summary = TokaidoRoute.Stations[originIndex].Name + " → " +
                 TokaidoRoute.Stations[destinationIndex].Name + "（" +
-                (direction > 0 ? "神戸方面" : "京都方面") + "）" +
+                (direction > 0 ? "神戸方面" : "京都方面") + "、" +
+                distKm.ToString("0.0") + "km）" +
                 (svc == Service.Freight
                     ? " 途中停車なし"
                     : " 停車 " + stops + "駅（発着駅は種別に関わらず停車扱い）");
@@ -895,13 +977,27 @@ public sealed class TokaidoGame : MonoBehaviour
         if (hudRoot != null) hudRoot.style.display = DisplayStyle.None;
         if (completeRoot != null) completeRoot.style.display = DisplayStyle.None;
         if (pickerRoot != null) pickerRoot.style.display = DisplayStyle.None;
-        cabRoot.gameObject.SetActive(false);
+        if (cabRoot != null) cabRoot.gameObject.SetActive(false);
         RefreshMenu();
     }
 
     // ------------------------------------------------------------------
     // Start / targets
     // ------------------------------------------------------------------
+    private bool IsTorikai
+    {
+        get
+        {
+            return service == Service.TorikaiIn ||
+                service == Service.TorikaiOut;
+        }
+    }
+
+    private float StreamS
+    {
+        get { return IsTorikai ? 32000f : frontS; }
+    }
+
     private void StartGame()
     {
         service = (Service)serviceIndex;
@@ -912,6 +1008,7 @@ public sealed class TokaidoGame : MonoBehaviour
         score = 0;
         stopsDone = 0;
         elapsed = 0f;
+        realElapsed = 0f;
         speedKmh = 0f;
         powerNotch = 0;
         brakeNotch = 4;
@@ -922,6 +1019,15 @@ public sealed class TokaidoGame : MonoBehaviour
         stopEvaluated = false;
         stoppedTimer = 0f;
         camSmoothInit = false;
+        soundTestTimer = -1f;
+
+        playerKind = vehicleIndex;
+        int carCount = TokaidoWorld.IsFreightKind(playerKind) ? 9
+            : service == Service.Local ? 7
+            : service == Service.DepotIn || service == Service.DepotOut ? 6
+            : 8;
+        float trainLen = carCount * TokaidoWorld.CarLength;
+        float frontOffset = trainLen * 0.5f - 10f;
 
         bool passenger = service == Service.Local ||
             service == Service.Rapid || service == Service.SpecialRapid;
@@ -929,40 +1035,40 @@ public sealed class TokaidoGame : MonoBehaviour
         {
             direction = 1;
             originIndex = 13; // Suita
-            frontS = TokaidoRoute.Stations[13].S + 30f;
-            AddTarget(TokaidoRoute.Stations[14].S + 30f, "東淀川", false, true);
-            AddTarget(TokaidoRoute.YardS + 70f, "宮原車両所 留置線", true, false);
+            frontS = TokaidoRoute.Stations[13].S + frontOffset;
+            AddTarget(TokaidoRoute.Stations[14].S + frontOffset,
+                "東淀川", false, true);
+            AddTarget(TokaidoRoute.YardS + 170f, "宮原車両所 到着線",
+                true, false);
             doorsOpen = true;
         }
         else if (service == Service.DepotOut)
         {
             direction = 1;
-            frontS = TokaidoRoute.YardS + 70f;
-            AddTarget(TokaidoRoute.Stations[15].S + 30f, "新大阪", true, true);
+            frontS = TokaidoRoute.YardS + 60f;
+            AddTarget(TokaidoRoute.Stations[15].S + frontOffset,
+                "新大阪", true, true);
         }
         else if (service == Service.TorikaiIn)
         {
-            direction = -1;
-            frontS = TokaidoRoute.SuitaFreightKm * TokaidoRoute.MetresPerKm;
-            AddTarget(TokaidoRoute.TorikaiTerminalKm *
-                TokaidoRoute.MetresPerKm - 12f,
+            direction = 1; // along the branch toward the terminal
+            frontS = 120f;
+            AddTarget(TokaidoRoute.TorikaiLength - 140f,
                 "大阪貨物ターミナル 荷役3番線", true, false);
         }
         else if (service == Service.TorikaiOut)
         {
-            direction = 1;
-            frontS = TokaidoRoute.TorikaiTerminalKm *
-                TokaidoRoute.MetresPerKm - 12f;
-            AddTarget(TokaidoRoute.SuitaFreightKm *
-                TokaidoRoute.MetresPerKm, "吹田貨物ターミナル 着発線",
-                true, false);
+            direction = -1; // along the branch back toward Suita FT
+            frontS = TokaidoRoute.TorikaiLength - 140f;
+            AddTarget(140f, "吹田貨物ターミナル", true, false);
         }
         else
         {
             if (originIndex == destinationIndex)
                 destinationIndex = originIndex > 0 ? originIndex - 1 : 1;
             direction = destinationIndex > originIndex ? 1 : -1;
-            frontS = TokaidoRoute.Stations[originIndex].S + direction * 30f;
+            frontS = TokaidoRoute.Stations[originIndex].S +
+                direction * frontOffset;
             int i = originIndex;
             while (i != destinationIndex)
             {
@@ -970,30 +1076,27 @@ public sealed class TokaidoGame : MonoBehaviour
                 bool isDest = i == destinationIndex;
                 if (service == Service.Freight && !isDest) continue;
                 if (!isDest && !StopsAt(service, i)) continue;
-                AddTarget(TokaidoRoute.Stations[i].S + direction * 30f,
+                AddTarget(TokaidoRoute.Stations[i].S +
+                    direction * frontOffset,
                     TokaidoRoute.Stations[i].Name, isDest, passenger);
             }
             doorsOpen = passenger;
         }
 
-        playerKind = vehicleIndex;
-        int carCount = TokaidoWorld.IsFreightKind(playerKind) ? 9
-            : service == Service.Local || service == Service.DepotIn ||
-              service == Service.DepotOut ? 6 : 8;
         if (playerCars != null)
             for (int i = 0; i < playerCars.Count; i++)
                 Destroy(playerCars[i].gameObject);
-        playerCars = TokaidoWorld.BuildTrain(transform, playerKind, carCount);
+        playerCars = TokaidoWorld.BuildTrain(worldRoot, playerKind, carCount);
         if (interiorRoot != null) Destroy(interiorRoot.gameObject);
         interiorDoors.Clear();
         interiorDoorBaseZ.Clear();
-        interiorRoot = TokaidoWorld.BuildInterior(transform, playerKind,
+        interiorRoot = TokaidoWorld.BuildInterior(worldRoot, playerKind,
             interiorDoors);
         for (int i = 0; i < interiorDoors.Count; i++)
             interiorDoorBaseZ.Add(interiorDoors[i].localPosition.z);
         doorAnim = doorsOpen ? 1f : 0f;
         PlacePlayerTrain();
-        world.PrimeAround(frontS);
+        world.PrimeAround(StreamS);
 
         phase = Phase.Driving;
         menuRoot.style.display = DisplayStyle.None;
@@ -1002,7 +1105,7 @@ public sealed class TokaidoGame : MonoBehaviour
         SetMessage(doorsOpen
             ? "ドアが開いています。閉めて発車してください"
             : "ブレーキを緩めて発車してください");
-        if (doorsOpen) PlayOne(chimeClip, 0.7f);
+        if (doorsOpen) PlayOne(chimeClip, 0.85f);
         UpdateHud(true);
     }
 
@@ -1022,20 +1125,21 @@ public sealed class TokaidoGame : MonoBehaviour
         }
     }
 
+    // Lateral offset of the player's track on the main line.
     private float LateralAt(float s)
     {
-        if (service == Service.DepotIn || service == Service.DepotOut)
+        if (service == Service.DepotIn)
         {
-            float curveStart = 36.8f * 60f;
-            float curveEnd = 38.7f * 60f;
-            if (s <= curveStart) return TokaidoRoute.DownInner;
-            if (s >= curveEnd) return TokaidoRoute.YardLateral + 10.4f;
-            float t = (s - curveStart) / (curveEnd - curveStart);
-            return TokaidoWorld.DepotLateral(t);
+            if (s <= 37600f) return TokaidoRoute.DownInner;
+            if (s >= 38600f) return TokaidoRoute.YardLateral;
+            return TokaidoWorld.DepotLeadLateral(s, true);
         }
-        if (service == Service.TorikaiIn || service == Service.TorikaiOut)
-            return TokaidoWorld.TorikaiLateralAt(s,
-                service == Service.TorikaiIn);
+        if (service == Service.DepotOut)
+        {
+            if (s <= 38700f) return TokaidoRoute.YardLateral;
+            if (s >= 38980f) return TokaidoRoute.DownInner;
+            return TokaidoWorld.DepotLeadLateral(s, false);
+        }
         float offset;
         if (track == TrackChoice.Inner)
             offset = direction > 0 ? TokaidoRoute.DownInner
@@ -1051,29 +1155,44 @@ public sealed class TokaidoGame : MonoBehaviour
 
     private float PlayerY(float s)
     {
-        float y = TokaidoRoute.Elevation(s);
-        float lateral = LateralAt(s);
-        if ((service == Service.DepotIn || service == Service.DepotOut) &&
-            s > 36.8f * 60f)
+        if (service == Service.DepotIn && s > 37600f)
+            return TokaidoWorld.DepotLeadY(s, true);
+        if (service == Service.DepotOut && s < 38980f)
+            return TokaidoWorld.DepotLeadY(s, false);
+        return TokaidoRoute.Elevation(s);
+    }
+
+    // Player position in design metres (main line or Torikai branch).
+    private Vector3 PlayerPosAt(float s)
+    {
+        if (IsTorikai)
         {
-            float t = (s - 36.8f * 60f) / (1.9f * 60f);
-            y = TokaidoRoute.Lerp(y, 1.1f, TokaidoWorld.Smooth01(t));
+            float len = TokaidoRoute.TorikaiLength;
+            float t = TokaidoRoute.Clamp01((s - (len - 800f)) / 500f);
+            float lat = TokaidoRoute.Lerp(0f,
+                TokaidoWorld.TorikaiPlayerLateral,
+                TokaidoRoute.Smooth01(t));
+            return TokaidoRoute.TorikaiPos(s, lat);
         }
-        if ((service == Service.TorikaiIn || service == Service.TorikaiOut) &&
-            lateral < -40f)
-        {
-            float t = TokaidoRoute.Clamp01((-lateral - 40f) / 110f);
-            y = TokaidoRoute.Lerp(y, 1.2f, TokaidoWorld.Smooth01(t));
-        }
-        return y;
+        Vector3 p = TokaidoRoute.Pos(s, LateralAt(s));
+        p.y = PlayerY(s);
+        return p;
+    }
+
+    private float PlayerRollAt(float s)
+    {
+        if (IsTorikai) return 0f;
+        if ((service == Service.DepotIn && s > 37600f) ||
+            (service == Service.DepotOut && s < 38980f))
+            return 0f;
+        return TokaidoRoute.CantRollDeg(s);
     }
 
     private void PlacePlayerTrain()
     {
         if (playerCars == null) return;
-        TokaidoWorld.PlaceCars(playerCars, frontS,
-            delegate(float s) { return LateralAt(s); }, direction, -1f,
-            speedKmh, accelKmhPerSec);
+        TokaidoWorld.PlaceCars(playerCars, frontS, PlayerPosAt,
+            PlayerRollAt, direction, Math.Abs(speedKmh));
         bool cab = phase == Phase.Driving && viewIndex == 0;
         if (playerCars.Count > 0 &&
             playerCars[0].gameObject.activeSelf == cab)
@@ -1082,10 +1201,8 @@ public sealed class TokaidoGame : MonoBehaviour
         if (cab)
         {
             float cabS = frontS - direction * 3.4f;
-            Vector3 p = TokaidoRoute.Pos(cabS, LateralAt(cabS));
-            p.y = PlayerY(cabS);
-            cabRoot.position = p;
-            cabRoot.rotation = TrackOrientation(cabS);
+            cabRoot.localPosition = PlayerPosAt(cabS);
+            cabRoot.localRotation = TrackOrientation(cabS);
         }
     }
 
@@ -1109,7 +1226,8 @@ public sealed class TokaidoGame : MonoBehaviour
         if (phase != Phase.Driving) return;
         int before = brakeNotch;
         brakeNotch = (int)TokaidoRoute.Clamp(brakeNotch + delta, 0, 8);
-        if (brakeNotch < before) PlayOne(hissClip, 0.55f);
+        if (brakeNotch < before) PlayOne(brakeReleaseClip, 1f);
+        else if (brakeNotch > before) PlayOne(brakeApplyClip, 0.85f);
         if (brakeNotch < 8) emergency = false;
     }
 
@@ -1119,7 +1237,7 @@ public sealed class TokaidoGame : MonoBehaviour
         emergency = true;
         powerNotch = 0;
         brakeNotch = 8;
-        PlayOne(hissClip, 0.9f);
+        PlayOne(brakeReleaseClip, 1f);
         SetMessage("非常ブレーキ");
     }
 
@@ -1142,7 +1260,8 @@ public sealed class TokaidoGame : MonoBehaviour
         {
             doorsOpen = false;
             dwellTimer = 0f;
-            PlayOne(bellClip, 0.8f);
+            PlayOne(bellClip, 0.95f);
+            PlayOne(brakeReleaseClip, 0.9f);
             SetMessage("発車ベル。ブレーキを緩めて発車");
             Target arrived = CurrentTarget;
             if (stopEvaluated && arrived != null && arrived.PassengerStop &&
@@ -1157,11 +1276,11 @@ public sealed class TokaidoGame : MonoBehaviour
         }
         Target target = CurrentTarget;
         if (target != null && target.PassengerStop &&
-            Math.Abs((target.S - frontS) * direction) < 24f)
+            Math.Abs((target.S - frontS) * direction) < 30f)
         {
             doorsOpen = true;
-            dwellTimer = 6f;
-            PlayOne(chimeClip, 0.85f);
+            dwellTimer = 12f;
+            PlayOne(chimeClip, 0.95f);
             if (!stopEvaluated) EvaluateStop(target);
             if (target.Final) CompleteRun();
             else SetMessage(target.Label + " 到着。ドアを開けました");
@@ -1230,14 +1349,16 @@ public sealed class TokaidoGame : MonoBehaviour
         {
             float osakaS = TokaidoRoute.Stations[16].S;
             world.Tick(dt, osakaS);
-            float t = Time.time * 0.05f;
+            float t = Time.time * 0.04f;
             Vector3 centre = TokaidoRoute.Pos(osakaS, 0f);
-            cam.transform.position = new Vector3(
-                centre.x + (float)Math.Sin(t) * 55f,
-                centre.y + 16f,
-                centre.z - 70f + (float)Math.Cos(t) * 18f);
-            cam.transform.LookAt(new Vector3(centre.x, centre.y + 3f,
-                centre.z + 40f));
+            Vector3 camDesign = new Vector3(
+                centre.x + (float)Math.Sin(t) * 240f,
+                centre.y + 70f,
+                centre.z + (float)Math.Cos(t) * 240f);
+            cam.transform.position = camDesign * TokaidoRoute.WorldScale;
+            Vector3 look = TokaidoRoute.Pos(osakaS + 160f, 0f);
+            look.y += 6f;
+            cam.transform.LookAt(look * TokaidoRoute.WorldScale);
             UpdateAudio(dt);
             return;
         }
@@ -1247,11 +1368,13 @@ public sealed class TokaidoGame : MonoBehaviour
             return;
         }
 
-        elapsed += dt;
-        StepPhysics(dt);
+        float dtSim = dt * TimeScale;
+        elapsed += dtSim;
+        realElapsed += dt;
+        StepPhysics(dtSim);
         PlacePlayerTrain();
-        PlaceInterior(dt);
-        world.Tick(dt, frontS);
+        PlaceInterior(dtSim);
+        world.Tick(dtSim, StreamS);
         UpdateSignals();
         UpdateCamera(dt);
         UpdateAudio(dt);
@@ -1265,8 +1388,6 @@ public sealed class TokaidoGame : MonoBehaviour
 
     private void UpdateDynamicResolution(float dt)
     {
-        // Snapdragon 8s Gen 4 target: hold 60fps, scale render resolution
-        // down only when frame rate sags (heat / heavy scenery).
         resolutionTimer -= dt;
         if (resolutionTimer > 0f) return;
         resolutionTimer = 1.2f;
@@ -1289,10 +1410,16 @@ public sealed class TokaidoGame : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.Z)) ChangeBrake(1);
         if (Input.GetKeyDown(KeyCode.X)) ChangeBrake(-1);
         if (Input.GetKeyDown(KeyCode.V)) CycleView();
-        if (Input.GetKeyDown(KeyCode.H)) PlayOne(hornClip, 0.9f);
+        if (Input.GetKeyDown(KeyCode.H)) PlayOne(hornClip, 0.95f);
         if (Input.GetKeyDown(KeyCode.D)) ToggleDoors();
         if (Input.GetKeyDown(KeyCode.P)) TogglePause();
         if (Input.GetKeyDown(KeyCode.Space)) EmergencyBrake();
+        if (Input.GetKeyDown(KeyCode.T))
+        {
+            timeScaleIndex = (timeScaleIndex + 1) % TimeScales.Length;
+            SetMessage("時間加速 x" + TimeScale.ToString("0"));
+            UpdateHud(true);
+        }
     }
 
     private float SpeedLimit()
@@ -1307,33 +1434,46 @@ public sealed class TokaidoGame : MonoBehaviour
             case Service.TorikaiOut: limit = 95f; break;
             default: limit = 110f; break;
         }
-        // curve restriction from heading change ahead
-        float yawA = TokaidoRoute.YawAt(frontS, LateralAt(frontS));
-        float aheadS = frontS + direction * 130f;
-        float yawB = TokaidoRoute.YawAt(aheadS, LateralAt(aheadS));
-        float diff = Math.Abs(yawB - yawA);
-        if (diff > 24f) limit = Math.Min(limit, 65f);
-        else if (diff > 15f) limit = Math.Min(limit, 80f);
-        // depot / freight terminal approach
+        // curve restriction from the real radius ahead
+        float radius;
+        if (IsTorikai)
+        {
+            float k = Math.Abs(TokaidoRoute.TorikaiCurvatureAt(
+                frontS + direction * 150f));
+            radius = k > 0.000001f ? 1f / k : 0f;
+            limit = Math.Min(limit, 75f); // branch line speed
+            float len = TokaidoRoute.TorikaiLength;
+            if (frontS > len - 900f || frontS < 500f)
+                limit = Math.Min(limit, 30f);
+        }
+        else
+        {
+            radius = TokaidoRoute.CurveRadius(frontS + direction * 150f);
+        }
+        if (radius > 0f)
+        {
+            if (radius < 450f) limit = Math.Min(limit, 65f);
+            else if (radius < 700f) limit = Math.Min(limit, 85f);
+            else if (radius < 1000f) limit = Math.Min(limit, 105f);
+        }
         if (service == Service.DepotIn || service == Service.DepotOut)
         {
-            if (frontS > 36.6f * 60f) limit = Math.Min(limit, 35f);
-            if (frontS > TokaidoRoute.YardS - 60f)
+            if (frontS > 37400f) limit = Math.Min(limit, 35f);
+            if (frontS > TokaidoRoute.YardS - 250f &&
+                service == Service.DepotIn)
                 limit = Math.Min(limit, 25f);
         }
-        if (service == Service.TorikaiIn || service == Service.TorikaiOut)
-        {
-            float lat = Math.Abs(LateralAt(frontS));
-            if (lat > 40f) limit = Math.Min(limit, 45f);
-            if (lat > 120f) limit = Math.Min(limit, 25f);
-        }
-        // approach to the next required stop
+        // braking-curve approach to the next required stop
         Target target = CurrentTarget;
         if (target != null)
         {
             float dist = (target.S - frontS) * direction;
-            if (dist > 0f && dist < 200f)
-                limit = Math.Min(limit, Math.Max(28f, dist * 0.62f));
+            if (dist > 0f && dist < 900f)
+            {
+                float approach = Math.Max(20f,
+                    3.6f * (float)Math.Sqrt(1.35 * dist));
+                limit = Math.Min(limit, approach);
+            }
         }
         return limit;
     }
@@ -1341,13 +1481,6 @@ public sealed class TokaidoGame : MonoBehaviour
     private void StepPhysics(float dt)
     {
         float limit = SpeedLimit();
-        if (dt > 0.001f)
-        {
-            float rawAccel = (speedKmh - prevSpeedKmh) / dt;
-            accelKmhPerSec += (rawAccel - accelKmhPerSec) *
-                Math.Min(1f, dt * 3f);
-        }
-        prevSpeedKmh = speedKmh;
         float absSpeed = Math.Abs(speedKmh);
         if (absSpeed > limit + 12f && !emergency)
         {
@@ -1358,7 +1491,7 @@ public sealed class TokaidoGame : MonoBehaviour
                 powerNotch = 0;
                 brakeNotch = 8;
                 score = Math.Max(0, score - 300);
-                PlayOne(atsClip, 0.9f);
+                PlayOne(atsClip, 0.95f);
                 SetMessage("ATS作動：速度超過のため非常ブレーキ (-300)");
             }
         }
@@ -1367,23 +1500,18 @@ public sealed class TokaidoGame : MonoBehaviour
         float accel = 0f;
         if (!doorsOpen && powerNotch > 0 && brakeNotch == 0)
         {
-            float taper = Math.Max(0.25f, 1f - absSpeed / 230f);
-            accel += powerNotch * 1.45f * taper;
+            float taper = Math.Max(0.3f, 1f - absSpeed / 260f);
+            accel += powerNotch * 0.55f * taper; // km/h per second
         }
-        float brakeDecel = emergency ? 16f : brakeNotch * 1.6f;
+        float brakeDecel = emergency ? 5.5f : brakeNotch * 0.55f;
         accel -= brakeDecel;
-        accel -= 0.22f + absSpeed * 0.004f; // drag
+        accel -= 0.06f + absSpeed * 0.0012f; // drag
         float dirSign = reverseMode ? -1f : 1f;
-        if (speedKmh == 0f && accel <= 0f && powerNotch == 0)
-        {
-            // held by brakes / drag
-        }
-        else
+        if (!(speedKmh == 0f && accel <= 0f && powerNotch == 0))
         {
             float newSpeed = speedKmh + dirSign * accel * dt;
             if (powerNotch == 0 && brakeNotch > 0)
             {
-                // braking brings the train to a stand, never backwards
                 if ((speedKmh > 0f && newSpeed < 0f) ||
                     (speedKmh < 0f && newSpeed > 0f))
                     newSpeed = 0f;
@@ -1398,23 +1526,25 @@ public sealed class TokaidoGame : MonoBehaviour
                 SetMessage("発車時刻です。ドアを閉めてください");
         }
 
-        float move = direction * speedKmh / 3.6f * 0.6f * dt;
+        float move = direction * speedKmh / 3.6f * dt; // design metres
         frontS += move;
         jointDistance += Math.Abs(move);
         if (jointDistance > 25f && absSpeed > 8f)
         {
             jointDistance = 0f;
-            PlayOne(jointClip, Math.Min(0.8f, absSpeed / 130f));
+            PlayOne(jointClip, Math.Min(0.85f, 0.25f + absSpeed / 160f));
         }
-        frontS = TokaidoRoute.Clamp(frontS, -80f,
-            TokaidoRoute.TotalLength + 80f);
+        float minS = IsTorikai ? 20f : -120f;
+        float maxS = IsTorikai ? TokaidoRoute.TorikaiLength + 20f
+            : TokaidoRoute.TotalLength + 120f;
+        frontS = TokaidoRoute.Clamp(frontS, minS, maxS);
 
         Target target = CurrentTarget;
         if (target != null)
         {
             float dist = (target.S - frontS) * direction;
             if (!stopEvaluated && absSpeed < 0.4f &&
-                Math.Abs(dist) < 24f && elapsed > 2f)
+                Math.Abs(dist) < 30f && elapsed > 2f)
             {
                 EvaluateStop(target);
                 if (!target.PassengerStop && target.Final)
@@ -1432,7 +1562,7 @@ public sealed class TokaidoGame : MonoBehaviour
                         " 停車位置です。ドアを開けてください");
                 }
             }
-            else if (!stopEvaluated && dist < -38f)
+            else if (!stopEvaluated && dist < -45f)
             {
                 score = Math.Max(0, score - 250);
                 SetMessage(target.Label + " を行き過ぎました (-250)" +
@@ -1447,7 +1577,7 @@ public sealed class TokaidoGame : MonoBehaviour
     {
         stopEvaluated = true;
         float error = (frontS - target.S) * direction;
-        int points = (int)Math.Max(0f, 1000f - Math.Abs(error) * 42f);
+        int points = (int)Math.Max(0f, 1000f - Math.Abs(error) * 25f);
         score += points;
         stopsDone++;
         string grade = Math.Abs(error) < 3f ? "ピッタリ停車！"
@@ -1471,32 +1601,35 @@ public sealed class TokaidoGame : MonoBehaviour
     {
         if (phase == Phase.Complete) return;
         phase = Phase.Complete;
-        int timeBonus = Math.Max(0, 1500 - (int)elapsed * 2);
+        int timeBonus = Math.Max(0, 1500 - (int)elapsed / 4);
         score += timeBonus;
         completeLabel.text = "運転終了！\n" +
             ServiceNames[(int)service] + " / " +
             TokaidoWorld.VehicleNames[playerKind] + "\n" +
             "スコア " + score + " 点（時間ボーナス +" + timeBonus + "）\n" +
-            "停車 " + stopsDone + " 回 / 所要 " +
-            ((int)elapsed / 60) + "分" + ((int)elapsed % 60) + "秒\n" +
-            TokaidoRoute.BuildId;
+            "停車 " + stopsDone + " 回 / 運転時間 " +
+            ((int)elapsed / 60) + "分" + ((int)elapsed % 60) + "秒" +
+            "（実時間 " + ((int)realElapsed / 60) + "分" +
+            ((int)realElapsed % 60) + "秒、時間加速x" +
+            TimeScale.ToString("0") + "）\n" +
+            TokaidoRoute.ScaleLabel + "  " + TokaidoRoute.BuildId;
         completeRoot.style.display = DisplayStyle.Flex;
         completeRoot.BringToFront();
-        PlayOne(chimeClip, 0.9f);
+        PlayOne(chimeClip, 0.95f);
     }
 
     private void UpdateSignals()
     {
         Target target = CurrentTarget;
         int aspect = 2;
-        if (target != null)
+        if (target != null && !IsTorikai)
         {
             float dist = (target.S - frontS) * direction;
-            if (dist < 55f) aspect = 0;
-            else if (dist < 240f || Math.Abs(speedKmh) > SpeedLimit())
+            if (dist < 80f) aspect = 0;
+            else if (dist < 500f || Math.Abs(speedKmh) > SpeedLimit())
                 aspect = 1;
         }
-        world.UpdateSignals(frontS, direction, aspect);
+        world.UpdateSignals(StreamS, IsTorikai ? 1 : direction, aspect);
     }
 
     private void PlaceInterior(float dt)
@@ -1507,28 +1640,21 @@ public sealed class TokaidoGame : MonoBehaviour
         bool show = phase == Phase.Driving && viewIndex == 1;
         if (interiorRoot.gameObject.activeSelf != show)
             interiorRoot.gameObject.SetActive(show);
-        // hide the exterior shell of the interior car in passenger view
         if (playerCars[1].gameObject.activeSelf == show)
             playerCars[1].gameObject.SetActive(!show);
         float centreS = frontS - direction *
             (TokaidoWorld.CarLength * 1.5f);
-        Vector3 p = TokaidoRoute.Pos(centreS, LateralAt(centreS));
-        p.y = PlayerY(centreS);
-        interiorRoot.position = p;
-        interiorRoot.rotation = TrackOrientation(centreS);
-        // sliding doors
+        interiorRoot.localPosition = PlayerPosAt(centreS);
+        interiorRoot.localRotation = TrackOrientation(centreS);
         float goal = doorsOpen ? 1f : 0f;
         doorAnim += TokaidoRoute.Clamp(goal - doorAnim, -dt * 1.6f, dt * 1.6f);
         for (int i = 0; i < interiorDoors.Count; i++)
         {
             Vector3 lp = interiorDoors[i].localPosition;
-            // leaves were added in pairs: even leaf slides back,
-            // odd leaf slides forward
             float slide = (i % 2 == 0 ? -1f : 1f) * doorAnim * 0.58f;
             lp.z = interiorDoorBaseZ[i] + slide;
             interiorDoors[i].localPosition = lp;
         }
-        // cab needle + wiper
         if (speedNeedle != null)
         {
             float angle = 125f - Math.Abs(speedKmh) / 140f * 250f;
@@ -1541,102 +1667,80 @@ public sealed class TokaidoGame : MonoBehaviour
         }
     }
 
-    // Orientation of the train at a route distance: yaw from the path,
-    // pitch from the gradient between bogies, roll from cant plus the
-    // speed-dependent outward body roll (damped for cameras/interior).
     private Quaternion TrackOrientation(float centreS)
     {
-        float bogie = TokaidoWorld.CarLength * 0.36f;
-        float fs = centreS + direction * bogie;
-        float rs = centreS - direction * bogie;
-        Vector3 pf = TokaidoRoute.Pos(fs, LateralAt(fs));
-        pf.y = PlayerY(fs);
-        Vector3 pr = TokaidoRoute.Pos(rs, LateralAt(rs));
-        pr.y = PlayerY(rs);
-        Vector3 forward = TokaidoRoute.Normalize(new Vector3(
-            pf.x - pr.x, pf.y - pr.y, pf.z - pr.z));
-        float curvature;
-        float roll = TokaidoWorld.PathCantRollDeg(centreS,
-            delegate(float s) { return LateralAt(s); }, -1f, out curvature);
-        float v = Math.Abs(speedKmh) / 3.6f * 0.6f;
-        float outward = TokaidoRoute.Clamp(
-            v * v * Math.Abs(curvature) * 2.4f, 0f, 1.7f);
-        roll += (roll < 0f ? outward : -outward) *
-            TokaidoRoute.Clamp01(Math.Abs(speedKmh) / 110f);
-        Vector3 up = TokaidoRoute.RolledUp(centreS, LateralAt(centreS),
-            direction, roll * 0.85f);
+        float bogie = TokaidoWorld.CarLength * 0.34f;
+        Vector3 pf = PlayerPosAt(centreS + direction * bogie);
+        Vector3 pr = PlayerPosAt(centreS - direction * bogie);
+        Vector3 forward = TokaidoRoute.Normalize(pf - pr);
+        float roll = PlayerRollAt(centreS) * 0.85f;
+        Vector3 up = Quaternion.AngleAxis(
+            direction > 0 ? roll : -roll, forward) * Vector3.up;
         return Quaternion.LookRotation(forward, up);
     }
 
-    private Vector3 CameraUp(float centreS)
+    private void LookCam(Vector3 posDesign, Vector3 lookDesign,
+        float centreS)
     {
-        float curvature;
-        float roll = TokaidoWorld.PathCantRollDeg(centreS,
-            delegate(float s) { return LateralAt(s); }, -1f, out curvature);
-        return TokaidoRoute.RolledUp(centreS, LateralAt(centreS), direction,
-            roll * 0.7f);
-    }
-
-    private void LookCam(Vector3 pos, Vector3 look, float centreS)
-    {
-        cam.transform.position = pos;
-        Vector3 dir = TokaidoRoute.Normalize(new Vector3(
-            look.x - pos.x, look.y - pos.y, look.z - pos.z));
-        cam.transform.rotation = Quaternion.LookRotation(dir,
-            CameraUp(centreS));
+        cam.transform.position = posDesign * TokaidoRoute.WorldScale;
+        Vector3 dir = TokaidoRoute.Normalize(lookDesign - posDesign);
+        float roll = PlayerRollAt(centreS) * 0.7f;
+        Vector3 up = Quaternion.AngleAxis(
+            direction > 0 ? roll : -roll, dir) * Vector3.up;
+        cam.transform.rotation = Quaternion.LookRotation(dir, up);
     }
 
     private void UpdateCamera(float dt)
     {
-        float shake = Math.Abs(speedKmh) / 130f * 0.04f;
+        float shake = Math.Abs(speedKmh) / 130f * 0.05f;
         float shakeY = (float)Math.Sin(Time.time * 23f) * shake;
         Vector3 pos;
         Vector3 look;
         if (viewIndex == 0)
         {
-            // cab: driver eye, behind the desk, clear of the pillars
+            // cab: driver eye behind the desk, clear of the pillars
             cam.fieldOfView = 60f;
             float eyeS = frontS - direction * 1.6f;
-            pos = TokaidoRoute.Pos(eyeS, LateralAt(eyeS) - direction * 0.55f);
-            pos.y = PlayerY(eyeS) + 2.8f + shakeY;
-            float lookS = frontS + direction * 90f;
-            look = TokaidoRoute.Pos(lookS, LateralAt(lookS));
-            look.y = PlayerY(lookS) + 2.1f;
+            pos = PlayerPosAt(eyeS);
+            pos += RightAt(eyeS) * (-0.55f * direction);
+            pos.y += 2.8f + shakeY;
+            float lookS = frontS + direction * 160f;
+            look = PlayerPosAt(lookS);
+            look.y += 2.1f;
             LookCam(pos, look, eyeS);
         }
         else if (viewIndex == 1)
         {
-            // passenger: seated by the window in the second car, looking
-            // forward and out so seats, doors and scenery all read clearly
+            // passenger: aisle-side seat in the second car, clear of
+            // seats, luggage racks and standing passengers
             cam.fieldOfView = 62f;
             float eyeS = frontS - direction *
-                (TokaidoWorld.CarLength * 1.5f - 1.4f);
-            float side = direction > 0 ? 0.82f : -0.82f;
-            pos = TokaidoRoute.Pos(eyeS, LateralAt(eyeS) + side);
-            pos.y = PlayerY(eyeS) + 2.2f + shakeY * 0.6f;
-            float lookS = eyeS + direction * 42f;
-            look = TokaidoRoute.Pos(lookS, LateralAt(lookS) + side * 7f);
-            look.y = PlayerY(lookS) + 1.7f;
+                (TokaidoWorld.CarLength * 1.5f - 2f);
+            float side = direction > 0 ? 0.55f : -0.55f;
+            pos = PlayerPosAt(eyeS);
+            pos += RightAt(eyeS) * side;
+            pos.y += 2.35f + shakeY * 0.6f;
+            float lookS = eyeS + direction * 60f;
+            look = PlayerPosAt(lookS);
+            look += RightAt(lookS) * side * 6f;
+            look.y += 1.8f;
             LookCam(pos, look, eyeS);
         }
         else if (viewIndex == 2)
         {
-            // External chase: the train stays centred. The camera rides
-            // behind and above the rear half of the train, offset only
-            // slightly to the side, and lifts / pulls in near stations
-            // so station buildings and lineside blocks never fill the
-            // frame (the v1.0 grey box). Buildings are also set back.
+            // external chase: train centred, camera behind/above with
+            // enough clearance that buildings (facades >=45 m) and
+            // portals never fill the frame
             cam.fieldOfView = 55f;
             float trainLen = (playerCars != null ? playerCars.Count : 8) *
                 TokaidoWorld.CarLength;
             float centreS = frontS - direction * trainLen * 0.42f;
-            float backS = centreS - direction * 34f;
-            float sideOff = direction > 0 ? 15f : -15f;
-            // In the depot / freight terminal, view from the main-line
-            // side so sheds never sit between camera and train.
-            if (LateralAt(centreS) < -30f) sideOff = 15f;
-            pos = TokaidoRoute.Pos(backS, LateralAt(backS) + sideOff);
-            pos.y = PlayerY(backS) + 12.5f;
+            float backS = centreS - direction * 62f;
+            float sideOff = direction > 0 ? 20f : -20f;
+            if (!IsTorikai && LateralAt(centreS) < -30f) sideOff = 20f;
+            pos = PlayerPosAt(backS);
+            pos += RightAt(backS) * sideOff;
+            pos.y += 20f;
             if (!camSmoothInit)
             {
                 camPosSmooth = pos;
@@ -1647,35 +1751,32 @@ public sealed class TokaidoGame : MonoBehaviour
                 camPosSmooth.x + (pos.x - camPosSmooth.x) * k,
                 camPosSmooth.y + (pos.y - camPosSmooth.y) * k,
                 camPosSmooth.z + (pos.z - camPosSmooth.z) * k);
-            float lookS = centreS + direction * 14f;
-            look = TokaidoRoute.Pos(lookS, LateralAt(lookS));
-            look.y = PlayerY(lookS) + 2.2f;
+            float lookS = centreS + direction * 16f;
+            look = PlayerPosAt(lookS);
+            look.y += 2.4f;
             LookCam(camPosSmooth, look, centreS);
         }
         else
         {
-            // front展望: just above the cab roof, train nose at frame bottom
+            // front展望: just above the cab roof
             cam.fieldOfView = 58f;
-            float eyeS = frontS + direction * 2.2f;
-            pos = TokaidoRoute.Pos(eyeS, LateralAt(eyeS));
-            pos.y = PlayerY(eyeS) + 4.35f + shakeY;
-            float lookS = frontS + direction * 110f;
-            look = TokaidoRoute.Pos(lookS, LateralAt(lookS));
-            look.y = PlayerY(lookS) + 1.7f;
+            float eyeS = frontS + direction * 2.4f;
+            pos = PlayerPosAt(eyeS);
+            pos.y += 4.5f + shakeY;
+            float lookS = frontS + direction * 180f;
+            look = PlayerPosAt(lookS);
+            look.y += 1.8f;
             LookCam(pos, look, eyeS);
         }
     }
 
-    private void UpdateAudio(float dt)
+    private Vector3 RightAt(float s)
     {
-        float absSpeed = Math.Abs(speedKmh);
-        bool driving = phase == Phase.Driving;
-        motorSource.volume = driving
-            ? Math.Min(0.5f, powerNotch * 0.09f + absSpeed / 420f) : 0f;
-        motorSource.pitch = 0.55f + absSpeed / 95f + powerNotch * 0.045f;
-        rollingSource.volume = driving
-            ? Math.Min(0.55f, absSpeed / 210f) : 0f;
-        rollingSource.pitch = 0.65f + absSpeed / 150f;
+        Vector3 a = PlayerPosAt(s);
+        Vector3 b = PlayerPosAt(s + direction * 10f);
+        Vector3 fwd = TokaidoRoute.Normalize(b - a);
+        return TokaidoRoute.Normalize(new Vector3(fwd.z, 0f, -fwd.x)) *
+            (direction > 0 ? 1f : -1f);
     }
 
     private void UpdateHud(bool force)
@@ -1686,25 +1787,42 @@ public sealed class TokaidoGame : MonoBehaviour
         string nextText = target == null ? "運転終了"
             : "次: " + target.Label + " あと " +
               Math.Max(0f, (target.S - frontS) * direction).ToString("0") + "m";
-        int nearest = TokaidoRoute.NearestStationIndex(frontS);
         hudTop.text = Math.Abs(speedKmh).ToString("0") + " km/h   制限 " +
             limit.ToString("0") + "   " + nextText +
             (doorsOpen ? "   ドア開" : "");
         if (viewButton != null)
             viewButton.text = "視点: " + ViewNames[viewIndex];
-        float grade = TokaidoRoute.GradePermille(frontS) * direction /
-            (1000f / TokaidoRoute.MetresPerKm); // real-scale permille
-        float radius = TokaidoRoute.CurveRadius(frontS);
-        string gradeText = "  勾配 " + (grade >= 0f ? "+" : "") +
-            grade.ToString("0") + "‰ カント " +
-            TokaidoRoute.CantMm(frontS).ToString("0") + "mm" +
-            (radius > 0f ? " R" + radius.ToString("0") : " 直線");
+        if (hudTimeScaleButton != null)
+            hudTimeScaleButton.text = "時間加速 x" + TimeScale.ToString("0");
+
+        string placeText;
+        string gradeText;
+        if (IsTorikai)
+        {
+            placeText = "大阪ターミナル線（吹田貨物〜大阪貨物 " +
+                (frontS / 1000f).ToString("0.0") + "km地点）";
+            float k = Math.Abs(TokaidoRoute.TorikaiCurvatureAt(frontS));
+            gradeText = k > 0.000001f
+                ? "  R" + (1f / k).ToString("0") : "  直線";
+        }
+        else
+        {
+            int nearest = TokaidoRoute.NearestStationIndex(frontS);
+            placeText = "付近: " + TokaidoRoute.Stations[nearest].Name +
+                "（" + TokaidoRoute.Stations[nearest].Landmark + "）";
+            float grade = TokaidoRoute.GradePermille(frontS) * direction;
+            float radius = TokaidoRoute.CurveRadius(frontS);
+            gradeText = "  勾配 " + (grade >= 0f ? "+" : "") +
+                grade.ToString("0.0") + "‰ カント " +
+                TokaidoRoute.CantMm(frontS).ToString("0") + "mm" +
+                (radius > 0f ? " R" + radius.ToString("0") : " 直線");
+        }
         hudInfo.text = ServiceNames[(int)service] + " / " +
             TokaidoWorld.VehicleNames[playerKind] + " / " +
-            TrackNames[(int)track] + " / " + ViewNames[viewIndex] +
-            "視点  付近: " + TokaidoRoute.Stations[nearest].Name +
-            "（" + TokaidoRoute.Stations[nearest].Landmark + "）" +
-            gradeText +
+            (IsTorikai ? "貨物支線" : TrackNames[(int)track]) + " / " +
+            ViewNames[viewIndex] + "視点  " + placeText + gradeText +
+            "\n" + TokaidoRoute.ScaleLabel + "  時間加速x" +
+            TimeScale.ToString("0") + "  " + AudioDiag() +
             "  スコア " + score +
             "  FPS " + fpsEma.ToString("0") +
             " 解像度" + (resolutionScale * 100f).ToString("0") + "%" +

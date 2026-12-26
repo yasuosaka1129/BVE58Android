@@ -131,7 +131,7 @@ namespace UnityEngine
         public Rect(float x, float y, float width, float height)
         { this.x = x; this.y = y; this.width = width; this.height = height; }
     }
-    public enum KeyCode { W, S, X, Z, R, V, A, H, D, P, Space, UpArrow, DownArrow, LeftArrow, RightArrow }
+    public enum KeyCode { W, S, X, Z, R, V, A, H, D, P, T, Space, UpArrow, DownArrow, LeftArrow, RightArrow }
     public enum TouchPhase { Began, Moved, Stationary, Ended, Canceled }
     public struct Touch
     {
@@ -799,6 +799,19 @@ namespace UnityEngine
         public override int GetHashCode() { return x.GetHashCode() ^ y.GetHashCode() ^ z.GetHashCode(); }
         public static Vector3 operator *(Vector3 value, float scale) { return new Vector3(value.x * scale, value.y * scale, value.z * scale); }
         public static Vector3 operator +(Vector3 a, Vector3 b) { return new Vector3(a.x + b.x, a.y + b.y, a.z + b.z); }
+        public static Vector3 operator -(Vector3 a, Vector3 b) { return new Vector3(a.x - b.x, a.y - b.y, a.z - b.z); }
+        public static Vector3 up { get { return new Vector3(0f, 1f, 0f); } }
+        public static Vector3 forward { get { return new Vector3(0f, 0f, 1f); } }
+        public float sqrMagnitude { get { return x * x + y * y + z * z; } }
+        public float magnitude { get { return (float)Math.Sqrt(sqrMagnitude); } }
+        public Vector3 normalized
+        {
+            get
+            {
+                float m = magnitude;
+                return m > 0.000001f ? new Vector3(x / m, y / m, z / m) : zero;
+            }
+        }
     }
 
     public struct Bounds
@@ -859,6 +872,14 @@ namespace UnityEngine
         public static Quaternion LookRotation(Vector3 forward, Vector3 upwards)
         {
             return identity;
+        }
+        public static Quaternion AngleAxis(float angle, Vector3 axis)
+        {
+            return identity;
+        }
+        public static Vector3 operator *(Quaternion rotation, Vector3 point)
+        {
+            return point;
         }
     }
 
@@ -949,6 +970,7 @@ namespace UnityEngine
         public void Stop() { isPlaying = false; }
         public void Play() { isPlaying = true; }
         public void PlayOneShot(AudioClip value) { }
+        public void PlayOneShot(AudioClip value, float volumeScale) { }
     }
 
     public enum AudioType { UNKNOWN, AIFF, MPEG, OGGVORBIS, WAV }

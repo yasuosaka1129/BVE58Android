@@ -69,7 +69,7 @@ public static class BveAndroidBuild
     {
         PlayerSettings.companyName = "Yasuosaka";
         PlayerSettings.productName = "東海道線 京都〜神戸 運転シミュレーション";
-        PlayerSettings.bundleVersion = "1.0";
+        PlayerSettings.bundleVersion = "1.2";
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android,
             "com.yasuosaka.tokaidokyotokobe");
         PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android,
