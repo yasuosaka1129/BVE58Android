@@ -100,6 +100,7 @@ internal static class Program
             TestOpaqueTransparentShaderSplit();
             TestBackgroundMaterialIsolationAndFollow();
             TestPerformanceHeaderCommaVariants();
+            TestPerformanceTableUtf16Variants();
             TestPluginOrientedStepMappingSimulation();
             TestRenderDiagnosticsMaterialSummary();
             TestVehicleTrackPose();
@@ -547,34 +548,99 @@ internal static class Program
             Math.Abs(panelLeft - 240f) < 1e-6 &&
             Math.Abs(panelTop) < 1e-6,
             "Panel2 layout ignored the configured Resolution height when fitting the viewport");
-        // Default panel layout fits the viewport height exactly: top and
-        // bottom edges align with the screen, centred horizontally.
-        Assert(BveDrivingInputRuntime.TryCalculatePanel2FullscreenLayout(
-            1920f, 1080f, 1600.0, 1200.0, 1f, 0f, 0f,
-            out panelScale, out panelLeft, out panelTop) &&
+        // Default panel layout height-fits the visible rectangle
+        // (Left/Right/Top/Bottom): top and bottom edges align with the
+        // screen, centred horizontally, black bars on both sides.
+        Assert(BveDrivingInputRuntime.TryCalculatePanel2HeightFitLayout(
+            1920f, 1080f, 0.0, 0.0, 1600.0, 1200.0, 1f, 0f, 0f,
+            out panelScale, out panelLeft, out panelTop,
+            out UnityEngine.Rect panelRect) &&
             Math.Abs(panelScale - 0.9f) < 1e-6 &&
-            Math.Abs(panelLeft - 240f) < 1e-6 &&
-            Math.Abs(panelTop) < 1e-6 &&
-            Math.Abs(panelTop + 1200f * panelScale - 1080f) < 1e-4,
-            "Panel2 layout did not fit the viewport height exactly");
-        Assert(BveDrivingInputRuntime.TryCalculatePanel2FullscreenLayout(
-            1920f, 1080f, 1600.0, 800.0, 1f, 0f, 0f,
-            out panelScale, out panelLeft, out panelTop) &&
-            Math.Abs(panelScale - 1.35f) < 1e-6 &&
-            Math.Abs(panelTop) < 1e-6 &&
-            Math.Abs(panelLeft - -120f) < 1e-6,
-            "Panel2 height-fit layout was not centred horizontally");
-        Assert(BveDrivingInputRuntime.TryCalculatePanel2FullscreenLayout(
-            1920f, 1080f, 1600.0, 1200.0, 0.5f, 10f, -20f,
-            out panelScale, out panelLeft, out panelTop) &&
+            Math.Abs(panelRect.x - 240f) < 1e-4 &&
+            Math.Abs(panelRect.y) < 1e-6 &&
+            Math.Abs(panelRect.width - 1440f) < 1e-4 &&
+            Math.Abs(panelRect.height - 1080f) < 1e-4 &&
+            Math.Abs(panelLeft - 240f) < 1e-4 &&
+            Math.Abs(panelTop) < 1e-6,
+            "Panel2 layout did not fit the screen height exactly");
+        // Hankyu 7300 series 7321 on a 2048x921 device: Resolution=1900,
+        // visible rectangle (30,30)-(2018,1464) inside a 2048x2048
+        // bitmap. Height-fitting the rectangle gives scale 921/1434,
+        // a 1277x921 panel centred with ~386px black bars each side.
+        // (Fitting the Resolution space instead gave the floating
+        // 993px-wide panel ending at y=724 seen on the device.)
+        Assert(BveDrivingInputRuntime.TryCalculatePanel2HeightFitLayout(
+            2048f, 921f, 30.0, 30.0, 2018.0, 1464.0, 1f, 0f, 0f,
+            out panelScale, out panelLeft, out panelTop,
+            out panelRect) &&
+            Math.Abs(panelScale - 921f / 1434f) < 1e-6 &&
+            Math.Abs(panelRect.y) < 1e-4 &&
+            Math.Abs(panelRect.height - 921f) < 1e-3 &&
+            Math.Abs(panelRect.width - 1276.8f) < 0.5f &&
+            Math.Abs(panelRect.x - 385.6f) < 0.5f &&
+            Math.Abs(2048f - (panelRect.x + panelRect.width) - 385.6f) < 0.5f &&
+            Math.Abs(panelLeft - (panelRect.x - 30f * panelScale)) < 1e-3 &&
+            Math.Abs(panelTop - -19.3f) < 0.5f,
+            "7321 panel did not height-fit its visible rectangle");
+        Assert(BveDrivingInputRuntime.TryCalculatePanel2HeightFitLayout(
+            1920f, 1080f, 0.0, 0.0, 1600.0, 1200.0, 0.5f, 10f, -20f,
+            out panelScale, out panelLeft, out panelTop,
+            out panelRect) &&
             Math.Abs(panelScale - 0.45f) < 1e-6 &&
-            Math.Abs(panelLeft - 610f) < 1e-6 &&
-            Math.Abs(panelTop - 250f) < 1e-6,
+            Math.Abs(panelRect.x - 610f) < 1e-4 &&
+            Math.Abs(panelRect.y - 250f) < 1e-4 &&
+            Math.Abs(panelRect.height - 540f) < 1e-4,
             "Panel2 height-fit layout ignored user scale/offset");
-        Assert(!BveDrivingInputRuntime.TryCalculatePanel2FullscreenLayout(
-            1920f, 1080f, 1600.0, 1200.0, 0f, 0f, 0f,
-            out panelScale, out panelLeft, out panelTop),
-            "Fullscreen Panel2 layout accepted a zero user scale");
+        Assert(!BveDrivingInputRuntime.TryCalculatePanel2HeightFitLayout(
+            1920f, 1080f, 0.0, 0.0, 1600.0, 1200.0, 0f, 0f, 0f,
+            out panelScale, out panelLeft, out panelTop, out panelRect),
+            "Height-fit Panel2 layout accepted a zero user scale");
+        Assert(!BveDrivingInputRuntime.TryCalculatePanel2HeightFitLayout(
+            1920f, 1080f, 100.0, 100.0, 100.0, 1200.0, 1f, 0f, 0f,
+            out panelScale, out panelLeft, out panelTop, out panelRect),
+            "Height-fit Panel2 layout accepted an empty visible rectangle");
+        // Slide zones cover the black bars, with a minimum overlay zone
+        // when the panel fills the screen width.
+        BveDrivingInputRuntime.CalculateSideControlEdges(
+            2048f, true, new UnityEngine.Rect(385.6f, 0f, 1276.8f, 921f),
+            205f, 1843f, out float leftEdge, out float rightEdge);
+        Assert(Math.Abs(leftEdge - 385.6f) < 0.5f &&
+            Math.Abs(rightEdge - 1662.4f) < 0.5f,
+            "Slide zones did not cover the black bars");
+        BveDrivingInputRuntime.CalculateSideControlEdges(
+            2048f, true, new UnityEngine.Rect(0f, 0f, 2048f, 921f),
+            205f, 1843f, out leftEdge, out rightEdge);
+        Assert(Math.Abs(leftEdge - 2048f * 0.14f) < 0.5f &&
+            Math.Abs(rightEdge - 2048f * 0.86f) < 0.5f,
+            "Slide zones lost their minimum overlay width");
+        BveDrivingInputRuntime.CalculateSideControlEdges(
+            2048f, false, new UnityEngine.Rect(), 205f, 1843f,
+            out leftEdge, out rightEdge);
+        Assert(leftEdge == 205f && rightEdge == 1843f,
+            "Slide zones ignored the letterbox fallback");
+        // Diagnostic width follows the left black bar, clamped readable.
+        Assert(Math.Abs(BveDrivingInputRuntime
+                .CalculateDiagnosticWidthPixels(2048f, 385.6f) - 369.6f) < 0.5f &&
+            BveDrivingInputRuntime
+                .CalculateDiagnosticWidthPixels(2048f, 205f) == 300f &&
+            BveDrivingInputRuntime
+                .CalculateDiagnosticWidthPixels(2048f, 900f) == 620f,
+            "Diagnostic width did not follow the black bar");
+        // Wrapped diagnostics keep the material count token intact.
+        string wrappedDiagnostic = BveDrivingInputRuntime.WrapDiagnosticText(
+            "背景材質: fine-k-tex=kyoto_finebm1.dds queue=1000 方位-56度 " +
+            "shader=BVE/VertexColorStandard, mainTextureなし材質 12/345, " +
+            "fog=off 環境光0.50", 29f);
+        Assert(wrappedDiagnostic.Contains("mainTextureなし材質 12/345"),
+            "Wrapped diagnostic split the mainTexture material count");
+        foreach (string wrappedLine in wrappedDiagnostic.Split('\n'))
+        {
+            float weightedWidth = 0f;
+            foreach (char c in wrappedLine)
+                weightedWidth += c < 0x1100 ? 0.55f : 1f;
+            Assert(weightedWidth <= 29.01f,
+                "Wrapped diagnostic line exceeded its width: " + wrappedLine);
+        }
         // Camera shake: zero strength / standstill is exactly still,
         // moving at full strength stays within a few centimetres.
         BveDrivingInputRuntime.ComputeCameraShake(
@@ -5493,6 +5559,22 @@ internal static class Program
             Math.Abs(materials[0].color.r - 1f) < 1e-6 &&
             Math.Abs(materials[0].color.a - 1f) < 1e-6,
             "diffuse material name or RGBA values were not preserved");
+        // The BVE shader reads the named _Color property; it must be
+        // set explicitly, not only through the Material.color alias,
+        // and texture binding must pin scale/offset to identity so
+        // samples cannot collapse onto one texel.
+        Assert(Math.Abs(materials[0].GetColor("_Color").r - 1f) < 1e-6 &&
+            Math.Abs(materials[0].GetColor("_Color").a - 1f) < 1e-6,
+            "material builder did not set the named _Color property");
+        urpMaterial.mainTextureScale = new UnityEngine.Vector2(0f, 0f);
+        urpMaterial.mainTextureOffset = new UnityEngine.Vector2(0.5f, 0.5f);
+        Assert(BveXUnityMaterialBuilder.ApplyResolvedTexture(
+                urpMaterial, resolvedTexture) &&
+            Math.Abs(urpMaterial.mainTextureScale.x - 1f) < 1e-6 &&
+            Math.Abs(urpMaterial.mainTextureScale.y - 1f) < 1e-6 &&
+            Math.Abs(urpMaterial.mainTextureOffset.x) < 1e-6 &&
+            Math.Abs(urpMaterial.mainTextureOffset.y) < 1e-6,
+            "texture binding did not reset main texture scale/offset");
         Assert(materialDiagnostics.Count == 0,
             "material builder reported a texture limitation now handled by the structure loader");
 
@@ -6518,6 +6600,22 @@ internal static class Program
         Assert(UnityEngine.RenderSettings.ambientMode ==
                 UnityEngine.Rendering.AmbientMode.Flat,
             "ambient colour was set without selecting Flat (Color) ambient mode");
+        // The unlit scenery shader takes its day/night level from the
+        // _BveLightColor global: near authored brightness at noon and
+        // clearly dimmer at night, never zero/black by accident.
+        UnityEngine.Color noonTint =
+            UnityEngine.Shader.GetGlobalColor("_BveLightColor");
+        Assert(noonTint.r > 0.8f && noonTint.r <= 1.15f &&
+            noonTint.g > 0.8f && noonTint.b > 0.8f,
+            "noon scenery light tint was not near authored brightness: " +
+            noonTint.r + "," + noonTint.g + "," + noonTint.b);
+        runtime.SetNight();
+        UnityEngine.Color nightTint =
+            UnityEngine.Shader.GetGlobalColor("_BveLightColor");
+        Assert(nightTint.r > 0f && nightTint.r < noonTint.r * 0.5f,
+            "night scenery light tint did not dim below noon: " +
+            nightTint.r + " vs " + noonTint.r);
+        runtime.SetNoon();
         Assert(light.intensity > eveningIntensity &&
             Math.Abs(runtime.TimeOfDayHours - 12f) < 1e-6,
             "noon preset did not restore strong overhead daylight");
@@ -13350,6 +13448,218 @@ internal static class Program
             parameters, state, 0, 1.5, out next, out diagnostic) &&
             !string.IsNullOrEmpty(diagnostic),
             "oversized step-control time interval was accepted");
+
+        TestVvvfRawNotchStepSelection();
+        TestManyStepCurrentLimitGating();
+        TestCurrentRegulatorJerkAndLimit();
+    }
+
+    private static BveVehicleStepParameterTable MakeStepParameters(
+        double[] requiredUp, double[] requiredDown)
+    {
+        var table = new BveVehicleStepParameterTable
+        {
+            CurveCount = requiredUp.Length
+        };
+        var zeros = new double[requiredUp.Length];
+        table.Rows.Add("RequiredNotch_Up", new BveVehicleStepParameterRow
+        {
+            Name = "RequiredNotch_Up", Values = requiredUp
+        });
+        table.Rows.Add("RequiredNotch_Down", new BveVehicleStepParameterRow
+        {
+            Name = "RequiredNotch_Down", Values = requiredDown
+        });
+        table.Rows.Add("StepDelay_Up", new BveVehicleStepParameterRow
+        {
+            Name = "StepDelay_Up", Values = zeros
+        });
+        table.Rows.Add("StepDelay_Down", new BveVehicleStepParameterRow
+        {
+            Name = "StepDelay_Down", Values = zeros
+        });
+        return table;
+    }
+
+    private static void TestVvvfRawNotchStepSelection()
+    {
+        // 1000-series shape: 5 curves, RequiredNotch_Up 2,3,4,6,7 with a
+        // 5-notch handle. The handle notch is raw, so P5 stops at curve 3
+        // (the 2.6 km/h/s curve) and never reaches the plugin-only turbo
+        // curve 4; P3 stops at curve 2.
+        var parameters = MakeStepParameters(
+            new[] { 2.0, 3.0, 4.0, 6.0, 7.0 },
+            new[] { 0.0, 0.0, 0.0, 3.0, 5.0 });
+        Assert(!BveVehicleStepController.IsManyStepTable(parameters, 5),
+            "VVVF table was misclassified as many-step");
+        string diagnostic;
+        var state = new BveVehicleStepControlState();
+        for (int i = 0; i < 20; i++)
+        {
+            BveVehicleStepControlState next;
+            Assert(BveVehicleStepController.TryAdvance(
+                    parameters, state, 5, 5, 0.1, out next, out diagnostic),
+                "VVVF P5 step failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.CurveIndex == 3,
+            "VVVF P5 did not stop at the raw-notch curve: " +
+            state.CurveIndex);
+        state = new BveVehicleStepControlState();
+        for (int i = 0; i < 20; i++)
+        {
+            BveVehicleStepControlState next;
+            Assert(BveVehicleStepController.TryAdvance(
+                    parameters, state, 3, 5, 0.1, out next, out diagnostic),
+                "VVVF P3 step failed: " + diagnostic);
+            state = next;
+        }
+        Assert(state.CurveIndex == 2,
+            "VVVF P3 did not stop at the raw-notch curve: " +
+            state.CurveIndex);
+    }
+
+    private static void TestManyStepCurrentLimitGating()
+    {
+        // 7300-series shape: 31 curves, RequiredNotch_Up up to 27.
+        var requiredUp = new double[31];
+        var requiredDown = new double[31];
+        for (int i = 0; i < 31; i++)
+        {
+            requiredUp[i] = i < 6 ? 2.0 : i - 3.0;
+            requiredDown[i] = i == 6 ? -1.0 : Math.Max(0.0, i - 5.0);
+        }
+        var parameters = MakeStepParameters(requiredUp, requiredDown);
+        Assert(BveVehicleStepController.IsManyStepTable(parameters, 5),
+            "many-step table was not classified as many-step");
+        string diagnostic;
+        BveVehicleStepControlState next;
+
+        // Current above the limit: no step up even at full handle.
+        var overLimit = new BveVehicleStepAdvanceContext
+        {
+            CurrentA = 600.0, HasCurrent = true, CurrentLimitA = 364.0
+        };
+        Assert(BveVehicleStepController.TryAdvance(parameters,
+                new BveVehicleStepControlState { CurveIndex = 10 },
+                5, 5, 0.5, overLimit, out next, out diagnostic) &&
+            next.CurveIndex == 10,
+            "many-step advance ignored the current limit");
+
+        // Current at/below the limit: step up, paced by the minimum
+        // step interval even though StepDelay_Up is zero.
+        var underLimit = new BveVehicleStepAdvanceContext
+        {
+            CurrentA = 300.0, HasCurrent = true, CurrentLimitA = 364.0
+        };
+        Assert(BveVehicleStepController.TryAdvance(parameters,
+                new BveVehicleStepControlState { CurveIndex = 10 },
+                5, 5, 0.1, underLimit, out next, out diagnostic) &&
+            next.CurveIndex == 10 && next.PendingDirection == 1,
+            "many-step advance was not paced by the minimum interval");
+        Assert(BveVehicleStepController.TryAdvance(parameters,
+                next, 5, 5, 0.3, underLimit, out next, out diagnostic) &&
+            next.CurveIndex == 11,
+            "many-step advance did not proceed under the current limit");
+
+        // Estimated limit from the top curve's current plateau
+        // (520 A weak-field plateau -> 0.70 * 520 = 364 A empty).
+        var currentTable = new BveVehiclePerformanceTable { CurveCount = 31 };
+        var rowValues = new double[31];
+        rowValues[30] = 520.0;
+        currentTable.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0, Values = rowValues
+        });
+        currentTable.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 120.0, Values = rowValues
+        });
+        double limit = BveVehicleStepController.ResolveCurrentLimitA(
+            parameters, currentTable, 10, 5, 0.0, true);
+        Assert(Math.Abs(limit - 364.0) < 1e-9,
+            "estimated current limit was not 0.70 of the plateau: " + limit);
+
+        // Authored limits win over the estimate and interpolate by load.
+        parameters.Rows.Add("CurrentLimitingValue_Empty",
+            new BveVehicleStepParameterRow
+            {
+                Name = "CurrentLimitingValue_Empty",
+                Values = FilledValues(31, 340.0)
+            });
+        parameters.Rows.Add("CurrentLimitingValue_Full",
+            new BveVehicleStepParameterRow
+            {
+                Name = "CurrentLimitingValue_Full",
+                Values = FilledValues(31, 470.0)
+            });
+        limit = BveVehicleStepController.ResolveCurrentLimitA(
+            parameters, currentTable, 10, 5, 0.5, true);
+        Assert(Math.Abs(limit - 405.0) < 1e-9,
+            "authored current limit was not interpolated: " + limit);
+    }
+
+    private static double[] FilledValues(int count, double value)
+    {
+        var values = new double[count];
+        for (int i = 0; i < count; i++) values[i] = value;
+        return values;
+    }
+
+    private static void TestCurrentRegulatorJerkAndLimit()
+    {
+        // VVVF jerk: current ramps 150 -> 550 A at 159 A/s, force is
+        // proportional to (current - no-load).
+        var stepParameters = new BveVehicleStepParameterTable
+        {
+            CurveCount = 1
+        };
+        stepParameters.Rows.Add("JerkRegulation_Up",
+            new BveVehicleStepParameterRow
+            {
+                Name = "JerkRegulation_Up", Values = new[] { 159.0 }
+            });
+        stepParameters.Rows.Add("JerkRegulation_Down",
+            new BveVehicleStepParameterRow
+            {
+                Name = "JerkRegulation_Down", Values = new[] { 230.0 }
+            });
+        var sample = new BveVehiclePerformanceSample
+        {
+            CurveIndex = 0,
+            AppliedForceN = 49840.0,
+            AppliedCurrentA = 550.0,
+            HasNoLoadCurrent = true,
+            NoLoadCurrentA = 150.0,
+            StepParameters = stepParameters
+        };
+        var state = new BveVehicleStepControlState();
+        double force = BveVehicleCurrentRegulator.RegulateForceN(
+            sample, state, 0.0, 0.0, 1.0);
+        // After 1 s current is 309 A: ratio (309-150)/(550-150).
+        Assert(Math.Abs(state.AppliedCurrentA - 309.0) < 1e-9 &&
+            Math.Abs(force - 49840.0 * 159.0 / 400.0) < 1e-6,
+            "jerk regulation did not ramp force with current: " + force);
+        force = BveVehicleCurrentRegulator.RegulateForceN(
+            sample, state, 0.0, 0.0, 10.0);
+        Assert(Math.Abs(force - 49840.0) < 1e-9,
+            "jerk regulation did not reach full force: " + force);
+
+        // Current limiting scales force by the limited current span, and
+        // the 1,000,000 N sentinel is replaced before scaling.
+        var limitedSample = new BveVehiclePerformanceSample
+        {
+            CurveIndex = 0,
+            AppliedForceN = 1000000.0,
+            AppliedCurrentA = 900.0,
+            HasNoLoadCurrent = true,
+            NoLoadCurrentA = 100.0
+        };
+        var limitedState = new BveVehicleStepControlState();
+        force = BveVehicleCurrentRegulator.RegulateForceN(
+            limitedSample, limitedState, 500.0, 80000.0, 0.1);
+        Assert(Math.Abs(force - 80000.0 * 400.0 / 800.0) < 1e-9,
+            "sentinel/current-limit force was not scaled: " + force);
     }
 
     private static void TestVehicleMotionModel()
@@ -13646,6 +13956,21 @@ internal static class Program
             summary.Contains("mainTextureなし材質 1/2"),
             "render diagnostics did not report background/null-texture materials: " +
             summary);
+        // One screenshot must distinguish bound-but-white from
+        // never-bound: attachment count, a sample textured material
+        // (texture name/size, shader, queue, colours) and the light
+        // tint / graphics API / colour space each get a short line.
+        Assert(summary.Contains("tex付着 1/2") &&
+            summary.Contains("材質例: tex=wall 2x2") &&
+            summary.Contains("shader=BVE/VertexColorStandard") &&
+            summary.Contains("光tint ") &&
+            summary.Contains("API=") &&
+            summary.Contains("色空間="),
+            "render diagnostics missing attachment/sample/light lines: " +
+            summary);
+        foreach (string line in summary.Split('\n'))
+            Assert(line.Length <= 72,
+                "render diagnostic line can be clipped on device: " + line);
         UnityEngine.Object.Destroy(child);
         UnityEngine.Object.Destroy(worldObject);
     }
@@ -13700,6 +14025,85 @@ internal static class Program
             Assert(controller.ConfigurePerformance(loaded, out diagnostic),
                 "ConfigurePerformance rejected comma-header tables: " +
                 headers[h] + " " + diagnostic);
+        }
+    }
+
+    private static void TestPerformanceTableUtf16Variants()
+    {
+        // 9300-series power tables ship as UTF-16LE with BOM and no
+        // charset declaration in the header. They must load instead of
+        // silently dropping to the simplified motion model. Also cover
+        // UTF-16BE with BOM, BOM-less UTF-16LE, and a declared utf-16le.
+        var variants = new List<KeyValuePair<string, byte[]>>();
+        string tableText =
+            "BveTs Vehicle Performance Table 1.00,,,,\n" +
+            "#,,1N,2N\n0,0,47580,61683\n60,0,22997,55063\n" +
+            "120,0,8000,20000\n";
+        string paramsText =
+            "BveTs Vehicle Performance Table 1.00,,,,\n" +
+            "RequiredNotch_Up,1,2,3\nRequiredNotch_Down,0,0,0\n" +
+            "StepDelay_Up,0,0,0\nStepDelay_Down,0,0,0\n" +
+            "JerkRegulation_Up,0,200,200\nJerkRegulation_Down,0,430,430\n";
+        Func<Encoding, string, byte[]> withPreamble = (encoding, text) =>
+        {
+            byte[] preamble = encoding.GetPreamble();
+            byte[] body = encoding.GetBytes(text);
+            var bytes = new byte[preamble.Length + body.Length];
+            Array.Copy(preamble, bytes, preamble.Length);
+            Array.Copy(body, 0, bytes, preamble.Length, body.Length);
+            return bytes;
+        };
+        variants.Add(new KeyValuePair<string, byte[]>("utf16le-bom",
+            withPreamble(Encoding.Unicode, tableText)));
+        variants.Add(new KeyValuePair<string, byte[]>("utf16be-bom",
+            withPreamble(Encoding.BigEndianUnicode, tableText)));
+        variants.Add(new KeyValuePair<string, byte[]>("utf16le-nobom",
+            Encoding.Unicode.GetBytes(tableText)));
+        variants.Add(new KeyValuePair<string, byte[]>("utf16le-declared",
+            Encoding.Unicode.GetBytes(tableText.Replace(
+                "Table 1.00", "Table 1.00:utf-16le"))));
+
+        for (int v = 0; v < variants.Count; v++)
+        {
+            var tree = new InMemoryScenarioTree();
+            tree.Add("Vehicle/performance/curve.txt",
+                "[Power]\nForce = power/force.csv\nCurrent = power/current.csv\n" +
+                "Params = power/params.csv\n" +
+                "[Brake]\nForce = brake/force.csv\nCurrent = brake/current.csv\n" +
+                "Params = brake/params.csv\n");
+            byte[] tableBytes = variants[v].Value;
+            tree.AddBytes("Vehicle/performance/power/force.csv", tableBytes);
+            tree.AddBytes("Vehicle/performance/power/current.csv", tableBytes);
+            tree.AddBytes("Vehicle/performance/power/params.csv",
+                withPreamble(Encoding.Unicode, paramsText));
+            string brakeTable =
+                "BveTs Vehicle Performance Table 1.00,\n0,30000\n120,10000\n";
+            tree.Add("Vehicle/performance/brake/force.csv", brakeTable);
+            tree.Add("Vehicle/performance/brake/current.csv", brakeTable);
+            tree.Add("Vehicle/performance/brake/params.csv",
+                "BveTs Vehicle Performance Table 1.00,\n" +
+                "RequiredNotch_Up,0\nRequiredNotch_Down,0\n" +
+                "StepDelay_Up,0\nStepDelay_Down,0\n");
+            BveVehiclePerformanceLoader.Result loaded =
+                BveVehiclePerformanceLoader.Load(
+                    tree, "Vehicle/performance/curve.txt");
+            BveVehiclePerformanceTable powerForce;
+            double sampled;
+            string sampleDiagnostic;
+            Assert(loaded.Tables.TryGetValue("Power.Force", out powerForce) &&
+                powerForce.CurveCount == 3 &&
+                powerForce.TrySample(0.0, 2, out sampled,
+                    out sampleDiagnostic) &&
+                Math.Abs(sampled - 61683.0) < 1e-9 &&
+                loaded.StepParameters.ContainsKey("Power.Params"),
+                "UTF-16 performance table was not loaded (" +
+                variants[v].Key + "): " +
+                string.Join(" | ", loaded.Diagnostics.ToArray()));
+            var controller = new BveVehicleRuntimeController();
+            string diagnostic;
+            Assert(controller.ConfigurePerformance(loaded, out diagnostic),
+                "ConfigurePerformance rejected UTF-16 tables (" +
+                variants[v].Key + "): " + diagnostic);
         }
     }
 

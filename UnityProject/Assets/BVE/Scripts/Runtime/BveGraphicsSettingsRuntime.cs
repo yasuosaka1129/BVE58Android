@@ -293,6 +293,13 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
         // LOD bias scales the detail distance of authored LOD groups.
         QualitySettings.lodBias = 0.5f + (ModelQualityLevel - 1) * (2.5f / 9f);
 
+        // Scenery streaming creates hundreds of runtime textures and
+        // meshes; give the async upload pipeline more than the default
+        // 2 ms/frame and 16 MB ring buffer so uploads cannot lag
+        // behind chunk loading and leave white silhouettes waiting.
+        QualitySettings.asyncUploadTimeSlice = 8;
+        QualitySettings.asyncUploadBufferSize = 64;
+
         // Unity's master texture limit is a mip-level reduction.
         QualitySettings.masterTextureLimit = TextureQualityLevel <= 2 ? 3 :
             (TextureQualityLevel <= 4 ? 2 :

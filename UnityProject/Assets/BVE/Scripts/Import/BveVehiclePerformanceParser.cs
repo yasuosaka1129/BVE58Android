@@ -550,18 +550,8 @@ public static class BveVehiclePerformanceLoader
             return null;
         }
 
-        string header = FirstNonEmptyLine(bytes);
-        int colon = header.IndexOf(':');
-        string encoding = BveVehiclePerformanceTableParser
-            .NormalizeHeaderEncodingName(
-                colon < 0 ? null : header.Substring(colon + 1));
-        string text;
-        try { text = BveTextEncodingDecoder.Decode(bytes, encoding); }
-        catch (Exception ex)
-        {
-            diagnostics.Add(path + " の文字コード変換に失敗しました: " + ex.Message);
-            return null;
-        }
+        string text = DecodeTableBytes(bytes, path, diagnostics);
+        if (text == null) return null;
 
         BveVehiclePerformanceTable table =
             BveVehiclePerformanceTableParser.Parse(path, text);
@@ -585,18 +575,8 @@ public static class BveVehiclePerformanceLoader
             return null;
         }
 
-        string header = FirstNonEmptyLine(bytes);
-        int colon = header.IndexOf(':');
-        string encoding = BveVehiclePerformanceTableParser
-            .NormalizeHeaderEncodingName(
-                colon < 0 ? null : header.Substring(colon + 1));
-        string text;
-        try { text = BveTextEncodingDecoder.Decode(bytes, encoding); }
-        catch (Exception ex)
-        {
-            diagnostics.Add(path + " の文字コード変換に失敗しました: " + ex.Message);
-            return null;
-        }
+        string text = DecodeTableBytes(bytes, path, diagnostics);
+        if (text == null) return null;
 
         BveVehicleStepParameterTable table =
             BveVehicleStepParameterTableParser.Parse(path, text);
@@ -633,6 +613,60 @@ public static class BveVehiclePerformanceLoader
         }
     }
 
+    /// <summary>
+    /// Decodes one performance table. A byte-order mark (UTF-8 / UTF-16LE /
+    /// UTF-16BE) or a BOM-less UTF-16 byte pattern takes precedence over
+    /// the header, because the header itself cannot be read as ASCII in
+    /// UTF-16 (the 9300-series power tables ship as UTF-16LE with BOM and
+    /// no charset declaration, and previously fell back to the simplified
+    /// motion model). Otherwise the header charset is honoured, with
+    /// strict UTF-8 preferred and Windows-31J as the legacy fallback.
+    /// </summary>
+    private static string DecodeTableBytes(
+        byte[] bytes, string path, List<string> diagnostics)
+    {
+        try
+        {
+            if (HasByteOrderMark(bytes) ||
+                BveTextEncodingDecoder.IsLikelyUtf16(bytes))
+                return StripByteOrderMark(
+                    BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j"));
+
+            string header = FirstNonEmptyLine(bytes);
+            int colon = header.IndexOf(':');
+            string encoding = BveVehiclePerformanceTableParser
+                .NormalizeHeaderEncodingName(
+                    colon < 0 ? null : header.Substring(colon + 1));
+            if (encoding.Equals("utf-8", StringComparison.OrdinalIgnoreCase) ||
+                encoding.Equals("utf8", StringComparison.OrdinalIgnoreCase))
+                return StripByteOrderMark(
+                    BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j"));
+            return StripByteOrderMark(
+                BveTextEncodingDecoder.Decode(bytes, encoding));
+        }
+        catch (Exception ex)
+        {
+            diagnostics.Add(path + " の文字コード変換に失敗しました: " + ex.Message);
+            return null;
+        }
+    }
+
+    private static bool HasByteOrderMark(byte[] bytes)
+    {
+        return bytes != null &&
+            ((bytes.Length >= 3 && bytes[0] == 0xEF &&
+                bytes[1] == 0xBB && bytes[2] == 0xBF) ||
+             (bytes.Length >= 2 &&
+                ((bytes[0] == 0xFF && bytes[1] == 0xFE) ||
+                 (bytes[0] == 0xFE && bytes[1] == 0xFF))));
+    }
+
+    private static string StripByteOrderMark(string text)
+    {
+        return text != null && text.Length > 0 && text[0] == '\uFEFF'
+            ? text.Substring(1) : text;
+    }
+
     private static bool TryDecodeUtf8(byte[] bytes, out string text,
         List<string> diagnostics, string path)
     {
@@ -644,14 +678,15 @@ public static class BveVehiclePerformanceLoader
         }
         try
         {
-            text = new UTF8Encoding(false, true).GetString(bytes);
-            if (text.Length > 0 && text[0] == '\uFEFF')
-                text = text.Substring(1);
+            // The performance-curve index file itself may be UTF-16 or
+            // Shift_JIS in real packs, not only UTF-8.
+            text = StripByteOrderMark(
+                BveTextEncodingDecoder.DecodeAuto(bytes, "windows-31j"));
             return true;
         }
         catch (Exception ex)
         {
-            diagnostics.Add(path + " は現在の読み込み実装で扱えるUTF-8ではありません: " +
+            diagnostics.Add(path + " の文字コード変換に失敗しました: " +
                 ex.Message);
             return false;
         }

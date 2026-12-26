@@ -79,6 +79,12 @@ public static class BveXUnityMaterialBuilder
                 Mathf.Clamp01(red), Mathf.Clamp01(green),
                 Mathf.Clamp01(blue), Mathf.Clamp01(alpha));
             material.color = diffuseColor;
+            // Set _Color explicitly as well: the BVE shader reads the
+            // named property, and relying on the Material.color alias
+            // alone leaves the value at the shader default (white) on
+            // paths where the alias does not resolve to _Color.
+            if (material.HasProperty("_Color"))
+                material.SetColor("_Color", diffuseColor);
             if (material.HasProperty("_BaseColor"))
                 material.SetColor("_BaseColor", diffuseColor);
 
@@ -156,6 +162,11 @@ public static class BveXUnityMaterialBuilder
     {
         if (material == null || texture == null) return false;
         material.mainTexture = texture;
+        // BVE UVs are authored against the full texture; pin the
+        // scale/offset so a stale _MainTex_ST can never collapse every
+        // sample onto one (white) texel.
+        material.mainTextureScale = new Vector2(1f, 1f);
+        material.mainTextureOffset = new Vector2(0f, 0f);
         if (material.HasProperty("_MainTex"))
             material.SetTexture("_MainTex", texture);
         if (material.HasProperty("_BaseMap"))

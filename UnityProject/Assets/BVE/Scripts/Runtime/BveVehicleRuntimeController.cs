@@ -766,49 +766,24 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         BveVehicleStepControlState nextBrakeStep = BrakeStepState;
         BveVehiclePerformanceSample nextPowerSample = null;
         BveVehiclePerformanceSample nextBrakeSample = null;
+        // Regulated force per motor car (current limiting + jerk
+        // regulation + sentinel guard applied); see
+        // BveVehicleCurrentRegulator.
+        double regulatedPowerForcePerMotorcarN = 0.0;
+        double regulatedBrakeForcePerMotorcarN = 0.0;
         if (VehiclePerformance != null)
         {
-            BveVehicleStepParameterTable powerParameters;
-            if (VehiclePerformance.StepParameters.TryGetValue("Power.Params", out powerParameters))
-            {
-                if (nextPowerStep == null) nextPowerStep = new BveVehicleStepControlState();
-                if (!BveVehicleStepController.TryAdvance(
-                    powerParameters, nextPowerStep, effectivePowerNotch,
-                    MotionConfig.PowerNotchCount, deltaTimeSeconds,
-                    out nextPowerStep, out diagnostic))
-                    return false;
-            }
-            else if (nextPowerStep == null)
-                nextPowerStep = new BveVehicleStepControlState();
-
-            BveVehicleStepParameterTable brakeParameters;
-            if (VehiclePerformance.StepParameters.TryGetValue("Brake.Params", out brakeParameters))
-            {
-                if (nextBrakeStep == null) nextBrakeStep = new BveVehicleStepControlState();
-                if (!BveVehicleStepController.TryAdvance(
-                    brakeParameters, nextBrakeStep, effectiveBrakeNotch,
-                    MotionConfig.BrakeNotchCount, deltaTimeSeconds,
-                    out nextBrakeStep, out diagnostic))
-                    return false;
-            }
-            else if (nextBrakeStep == null)
-                nextBrakeStep = new BveVehicleStepControlState();
-
-            if (effectivePowerNotch > 0 &&
-                !BveVehiclePerformanceEvaluator.TryEvaluate(
-                    VehiclePerformance, "Power",
-                    MotionState.SpeedMps * 3.6,
-                    nextPowerStep.CurveIndex,
-                    LoadCompensatingEnabled ? LoadCompensationRatio : 0.0,
-                    out nextPowerSample, out diagnostic))
+            if (!AdvancePerformanceStep("Power", PowerStepState,
+                    effectivePowerNotch, MotionConfig.PowerNotchCount,
+                    true, deltaTimeSeconds,
+                    out nextPowerStep, out nextPowerSample,
+                    out regulatedPowerForcePerMotorcarN, out diagnostic))
                 return false;
-            if (effectiveBrakeNotch > 0 &&
-                !BveVehiclePerformanceEvaluator.TryEvaluate(
-                    VehiclePerformance, "Brake",
-                    MotionState.SpeedMps * 3.6,
-                    nextBrakeStep.CurveIndex,
-                    LoadCompensatingEnabled ? LoadCompensationRatio : 0.0,
-                    out nextBrakeSample, out diagnostic))
+            if (!AdvancePerformanceStep("Brake", BrakeStepState,
+                    effectiveBrakeNotch, MotionConfig.BrakeNotchCount,
+                    false, deltaTimeSeconds,
+                    out nextBrakeStep, out nextBrakeSample,
+                    out regulatedBrakeForcePerMotorcarN, out diagnostic))
                 return false;
         }
 
@@ -820,8 +795,8 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         {
             // Performance-table forces are per motor car (see
             // BveVehicleMotionConfig.MotorcarCount).
-            double electricBrakeForceN = nextBrakeSample == null
-                ? 0.0 : nextBrakeSample.AppliedForceN *
+            double electricBrakeForceN =
+                regulatedBrakeForcePerMotorcarN *
                     Math.Max(1, MotionConfig.MotorcarCount);
             if (!BveAirBrakeConsistModel.TryStep(
                 AirBrakeConfiguration, AirBrakeConsistPressureState,
@@ -840,20 +815,19 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         if (VehiclePerformance != null || AirBrakeConfiguration != null)
         {
             double tractiveForceN = VehiclePerformance != null
-                ? (nextPowerSample == null ? 0.0 : nextPowerSample.AppliedForceN *
-                    Math.Max(1, MotionConfig.MotorcarCount))
+                ? regulatedPowerForcePerMotorcarN *
+                    Math.Max(1, MotionConfig.MotorcarCount)
                 : MotionConfig.MaximumTractiveEffortN *
                     (MotionConfig.PowerNotchCount > 0
                         ? (double)effectivePowerNotch / MotionConfig.PowerNotchCount
                         : 0.0);
-            double electricBrakeForceN = nextBrakeSample == null
-                ? 0.0 : nextBrakeSample.AppliedForceN *
+            double electricBrakeForceN =
+                regulatedBrakeForcePerMotorcarN *
                     Math.Max(1, MotionConfig.MotorcarCount);
-            // Table entries of 1,000,000 N are an "unlimited" sentinel
-            // (current/adhesion limiting in the real plugin, which we do
-            // not model). Cap tractive effort at a plausible adhesion
-            // limit so departure does not launch at several m/s^2 once
-            // the per-motorcar force is multiplied by the motorcar count.
+            // Backstop adhesion cap. The 1,000,000 N table sentinel is
+            // already replaced per motor car by the current regulator;
+            // this keeps any remaining table excess from launching the
+            // train at several m/s^2.
             double maximumTractiveForceN = MotionConfig.MassKg * 0.85;
             if (tractiveForceN > maximumTractiveForceN)
                 tractiveForceN = maximumTractiveForceN;
@@ -953,6 +927,130 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     {
         if (AudioRuntime != null)
             AudioRuntime.SetPaused(paused);
+    }
+
+    /// <summary>
+    /// Advances one performance-table section (Power or Brake) by one
+    /// runtime step: sample the present curve, gate many-step power
+    /// step-up on the motor current (限流進段), then apply current
+    /// limiting / jerk regulation / sentinel guard to the selected
+    /// curve's force. The returned state is not committed by this helper;
+    /// Step commits it only after the whole motion step succeeds.
+    /// </summary>
+    private bool AdvancePerformanceStep(
+        string section,
+        BveVehicleStepControlState state,
+        int effectiveNotch,
+        int handleNotchCount,
+        bool isPower,
+        double deltaTimeSeconds,
+        out BveVehicleStepControlState nextState,
+        out BveVehiclePerformanceSample sample,
+        out double regulatedForcePerMotorcarN,
+        out string diagnostic)
+    {
+        // Clone so current-ramp mutation cannot leak into the committed
+        // state if a later part of Step rejects the motion.
+        nextState = state == null
+            ? new BveVehicleStepControlState()
+            : new BveVehicleStepControlState
+            {
+                CurveIndex = state.CurveIndex,
+                PendingDirection = state.PendingDirection,
+                PendingTimeSeconds = state.PendingTimeSeconds,
+                AppliedCurrentA = state.AppliedCurrentA,
+                HasAppliedCurrent = state.HasAppliedCurrent
+            };
+        sample = null;
+        regulatedForcePerMotorcarN = 0.0;
+        diagnostic = string.Empty;
+        double loadRatio = LoadCompensatingEnabled
+            ? LoadCompensationRatio : 0.0;
+        double speedKph = MotionState.SpeedMps * 3.6;
+
+        BveVehicleStepParameterTable parameters;
+        bool hasParameters = VehiclePerformance.StepParameters.TryGetValue(
+            section + ".Params", out parameters);
+        double currentLimitA = 0.0;
+        bool manyStep = hasParameters &&
+            BveVehicleStepController.IsManyStepTable(
+                parameters, handleNotchCount);
+
+        if (hasParameters)
+        {
+            BveVehiclePerformanceTable currentTable;
+            VehiclePerformance.Tables.TryGetValue(
+                section + ".Current", out currentTable);
+            currentLimitA = BveVehicleStepController.ResolveCurrentLimitA(
+                parameters, currentTable, nextState.CurveIndex,
+                handleNotchCount, loadRatio, isPower);
+
+            BveVehicleStepAdvanceContext context = null;
+            if (effectiveNotch > 0 && currentLimitA > 0.0)
+            {
+                BveVehiclePerformanceSample presentSample;
+                if (!BveVehiclePerformanceEvaluator.TryEvaluate(
+                        VehiclePerformance, section, speedKph,
+                        nextState.CurveIndex, loadRatio,
+                        out presentSample, out diagnostic))
+                    return false;
+                context = new BveVehicleStepAdvanceContext
+                {
+                    CurrentA = presentSample.AppliedCurrentA,
+                    HasCurrent = true,
+                    CurrentLimitA = currentLimitA
+                };
+                sample = presentSample;
+            }
+            BveVehicleStepControlState advanced;
+            if (!BveVehicleStepController.TryAdvance(
+                    parameters, nextState, effectiveNotch,
+                    handleNotchCount, deltaTimeSeconds, context,
+                    out advanced, out diagnostic))
+                return false;
+            if (sample != null &&
+                advanced.CurveIndex != sample.CurveIndex)
+                sample = null;
+            nextState = advanced;
+        }
+
+        if (effectiveNotch <= 0)
+        {
+            // Breaker off: the next application ramps current from the
+            // no-load value again under jerk regulation.
+            nextState = new BveVehicleStepControlState
+            {
+                CurveIndex = nextState.CurveIndex,
+                PendingDirection = nextState.PendingDirection,
+                PendingTimeSeconds = nextState.PendingTimeSeconds,
+                HasAppliedCurrent = false
+            };
+            sample = null;
+            return true;
+        }
+
+        if (sample == null &&
+            !BveVehiclePerformanceEvaluator.TryEvaluate(
+                VehiclePerformance, section, speedKph,
+                nextState.CurveIndex, loadRatio,
+                out sample, out diagnostic))
+            return false;
+
+        // Force limiting by current is the plugin approximation for
+        // many-step power tables; authored limits on other tables only
+        // gate stepping, as in the BVE core.
+        double forceLimitA = isPower && manyStep ? currentLimitA : 0.0;
+        double sentinelReplacementN = MotionConfig.MassKg * 0.85 /
+            Math.Max(1, MotionConfig.MotorcarCount);
+        regulatedForcePerMotorcarN =
+            BveVehicleCurrentRegulator.RegulateForceN(
+                sample, nextState, forceLimitA, sentinelReplacementN,
+                deltaTimeSeconds);
+        // Cab ammeter telemetry follows the jerk-regulated current, not
+        // the raw table value.
+        if (nextState.HasAppliedCurrent)
+            sample.AppliedCurrentA = nextState.AppliedCurrentA;
+        return true;
     }
 
     private double EstimateLateralAcceleration(

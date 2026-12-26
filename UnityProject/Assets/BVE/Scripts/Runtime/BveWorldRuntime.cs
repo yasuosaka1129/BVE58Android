@@ -860,6 +860,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
             : backgroundSceneController.BuildMaterialDiagnosticsSummary();
         int materialCount = 0;
         int nullTextureMaterialCount = 0;
+        string texturedSample = string.Empty;
+        string untexturedSample = string.Empty;
         if (gameObject != null)
         {
             var seenMaterials = new System.Collections.Generic.HashSet<Material>();
@@ -869,14 +871,16 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 CountMaterials(meshRenderers[i] == null
                     ? null : meshRenderers[i].sharedMaterials,
                     seenMaterials, ref materialCount,
-                    ref nullTextureMaterialCount);
+                    ref nullTextureMaterialCount,
+                    ref texturedSample, ref untexturedSample);
             SkinnedMeshRenderer[] skinnedRenderers =
                 gameObject.GetComponentsInChildren<SkinnedMeshRenderer>(true);
             for (int i = 0; i < skinnedRenderers.Length; i++)
                 CountMaterials(skinnedRenderers[i] == null
                     ? null : skinnedRenderers[i].sharedMaterials,
                     seenMaterials, ref materialCount,
-                    ref nullTextureMaterialCount);
+                    ref nullTextureMaterialCount,
+                    ref texturedSample, ref untexturedSample);
         }
 
         string streamingText = string.Empty;
@@ -886,18 +890,31 @@ public sealed class BveWorldRuntime : MonoBehaviour
             freeObjStreaming.TotalPlacementCount > 0)
             streamingText += "\n" + freeObjStreaming.BuildStatusSummary();
 
-        return "描画診断: Structure " + structureInstances + "/" +
-            structureCommands + " 配置, テンプレート " + structureTemplates +
-            ", FreeObj " + freeObjInstances +
-            ", LOD表示 " + lodVisible + "/" + lodRegistered +
-            " (距離 " +
-            BveDistanceLodController.DrawDistanceMeters.ToString("0") + "m)" +
-            ", Rail " + routeGeometries.Count + " 本, " + cameraText +
-            "\n" + backgroundText +
-            ", mainTextureなし材質 " + nullTextureMaterialCount + "/" +
+        // Short lines only: the HUD diagnostic block is clipped at the
+        // screen edge on device, so every value that distinguishes the
+        // white-scenery causes (texture attachment, sample material,
+        // shader, light tint, graphics API) gets its own short line.
+        int texturedCount = materialCount - nullTextureMaterialCount;
+        Color lightTint = Shader.GetGlobalColor("_BveLightColor");
+        return "描画診断: 配置 " + structureInstances + "/" +
+            structureCommands + " テンプレ " + structureTemplates +
+            " LOD " + lodVisible + "/" + lodRegistered +
+            " (" + BveDistanceLodController.DrawDistanceMeters
+                .ToString("0") + "m) " + cameraText +
+            "\n材質: tex付着 " + texturedCount + "/" + materialCount +
+            " mainTextureなし材質 " + nullTextureMaterialCount + "/" +
             materialCount +
-            ", fog=" + (RenderSettings.fog ? "on" : "off") +
-            " 環境光" + RenderSettings.ambientLight.r.ToString("0.00") +
+            "\n材質例: " + (texturedSample.Length > 0
+                ? texturedSample : "(tex付着なし)") +
+            (untexturedSample.Length > 0
+                ? "\n材質例2: " + untexturedSample : string.Empty) +
+            "\n" + backgroundText +
+            "\n光tint " + lightTint.r.ToString("0.00") + "," +
+            lightTint.g.ToString("0.00") + "," +
+            lightTint.b.ToString("0.00") +
+            " fog=" + (RenderSettings.fog ? "on" : "off") +
+            " API=" + SystemInfo.graphicsDeviceType +
+            " 色空間=" + QualitySettings.activeColorSpace +
             streamingText +
             (playerTrain == null ? string.Empty
                 : "\n" + AudioDiagnosticText());
@@ -926,7 +943,9 @@ public sealed class BveWorldRuntime : MonoBehaviour
         Material[] materials,
         System.Collections.Generic.HashSet<Material> seen,
         ref int materialCount,
-        ref int nullTextureMaterialCount)
+        ref int nullTextureMaterialCount,
+        ref string texturedSample,
+        ref string untexturedSample)
     {
         if (materials == null) return;
         for (int i = 0; i < materials.Length; i++)
@@ -935,8 +954,46 @@ public sealed class BveWorldRuntime : MonoBehaviour
             if (material == null || !seen.Add(material)) continue;
             materialCount++;
             if (material.mainTexture == null)
+            {
                 nullTextureMaterialCount++;
+                if (untexturedSample.Length == 0)
+                    untexturedSample = DescribeMaterial(material);
+            }
+            else if (texturedSample.Length == 0)
+            {
+                texturedSample = DescribeMaterial(material);
+            }
         }
+    }
+
+    /// <summary>
+    /// Compact one-material summary for the HUD: texture name/size,
+    /// shader, queue and the colours the shader multiplies, so one
+    /// screenshot distinguishes "texture never bound" from "bound but
+    /// shaded white".
+    /// </summary>
+    private static string DescribeMaterial(Material material)
+    {
+        if (material == null) return "(なし)";
+        string textureText = material.mainTexture == null
+            ? "tex=なし"
+            : "tex=" + (string.IsNullOrEmpty(material.mainTexture.name)
+                ? "(無名)" : material.mainTexture.name) +
+              " " + material.mainTexture.width + "x" +
+              material.mainTexture.height;
+        Color color = material.HasProperty("_Color")
+            ? material.GetColor("_Color") : material.color;
+        Color emission = material.HasProperty("_EmissionColor")
+            ? material.GetColor("_EmissionColor") : new Color(0f, 0f, 0f, 1f);
+        return textureText +
+            "\n  shader=" + (material.shader == null
+                ? "(なし)" : material.shader.name) +
+            " q=" + material.renderQueue +
+            " 色" + color.r.ToString("0.00") + "," +
+            color.g.ToString("0.00") + "," + color.b.ToString("0.00") +
+            " 発光" + emission.r.ToString("0.00") + "," +
+            emission.g.ToString("0.00") + "," +
+            emission.b.ToString("0.00");
     }
 
     /// <summary>Stops the current preview train and returns to the scenario picker.</summary>
@@ -3150,6 +3207,22 @@ public sealed class BveWorldRuntime : MonoBehaviour
             activeInstance = null;
     }
 
+    /// <summary>
+    /// The BVE background dome is drawn in the Background queue without
+    /// writing depth, and Unity draws the skybox after opaque objects
+    /// with a far-depth test, so a skybox clear paints over the whole
+    /// dome (the blue sky on device was the default skybox, not the
+    /// route background). Clear to a solid sky colour instead: the
+    /// dome then shows through, and the colour is only a fallback for
+    /// routes without a background model.
+    /// </summary>
+    private static void ConfigureCameraClear(Camera camera)
+    {
+        if (camera == null) return;
+        camera.clearFlags = CameraClearFlags.Color;
+        camera.backgroundColor = new Color(0.45f, 0.62f, 0.82f, 1f);
+    }
+
     public static void CreateWorldIfNeeded()
     {
         if (activeInstance != null)
@@ -3172,11 +3245,16 @@ public sealed class BveWorldRuntime : MonoBehaviour
             camera.fieldOfView = 60f;
             camera.transform.position = new Vector3(0f, 18f, -24f);
             camera.transform.LookAt(new Vector3(0f, 0f, 48f));
+            ConfigureCameraClear(camera);
         }
-        else if (Camera.main.gameObject.GetComponent<AudioListener>() == null)
+        else
         {
-            // A scene camera without a listener would silence everything.
-            Camera.main.gameObject.AddComponent<AudioListener>();
+            ConfigureCameraClear(Camera.main);
+            if (Camera.main.gameObject.GetComponent<AudioListener>() == null)
+            {
+                // A scene camera without a listener would silence everything.
+                Camera.main.gameObject.AddComponent<AudioListener>();
+            }
         }
 
         GameObject lightObject = new GameObject("BVE World Light");

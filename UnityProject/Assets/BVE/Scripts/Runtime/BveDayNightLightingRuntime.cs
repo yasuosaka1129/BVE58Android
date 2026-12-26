@@ -183,6 +183,20 @@ public sealed class BveDayNightLightingRuntime : MonoBehaviour
         RenderSettings.ambientMode =
             UnityEngine.Rendering.AmbientMode.Flat;
         RenderSettings.ambientLight = ambientColor;
+        // The BVE scenery shader is unlit (texture x diffuse x vertex
+        // colour); day/night reaches it through this global tint,
+        // which combines ambient with the direct sun contribution so
+        // noon stays near the authored texture brightness (~1.0) and
+        // night dims to the ambient level.
+        Color tint = new Color(
+            Clamp(ambientColor.r + directColor.r * intensity * 0.85f,
+                0f, 1.15f),
+            Clamp(ambientColor.g + directColor.g * intensity * 0.85f,
+                0f, 1.15f),
+            Clamp(ambientColor.b + directColor.b * intensity * 0.85f,
+                0f, 1.15f),
+            1f);
+        Shader.SetGlobalColor("_BveLightColor", tint);
         // BVE route Fog.* commands are not modelled yet; never let a
         // scene-default fog wash near scenery out to white.
         RenderSettings.fog = false;

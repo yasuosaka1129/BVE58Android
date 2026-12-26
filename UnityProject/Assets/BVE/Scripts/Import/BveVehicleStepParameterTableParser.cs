@@ -38,7 +38,8 @@ public static class BveVehicleStepParameterTableParser
             "CurrentReducingTime", "JerkRegulation_Up", "JerkRegulation_Down",
             "RequiredNotch_Up", "RequiredNotch_Down",
             "StepDelay_Up", "StepDelay_Down",
-            "CurrentLimitingValue_Empty", "CurrentLimitingValue_Full"
+            "CurrentLimitingValue_Empty", "CurrentLimitingValue_Full",
+            "CutOffCurrent_Empty", "CutOffCurrent_Full"
         };
 
     public static bool IsSupportedHeader(string header)

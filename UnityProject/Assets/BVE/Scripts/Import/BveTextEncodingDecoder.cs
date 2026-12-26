@@ -127,13 +127,22 @@ public static class BveTextEncodingDecoder
             // directly; if this runtime does not support it, the exception below
             // reports the missing encoding instead of preventing compilation.
             string normalized = name.Replace('_', '-').ToLowerInvariant();
-            Encoding encoding =
-                normalized == "windows-31j" || normalized == "windows31j" ||
+            Encoding encoding;
+            if (normalized == "windows-31j" || normalized == "windows31j" ||
                 normalized == "shift-jis" || normalized == "shiftjis" ||
                 normalized == "sjis" || normalized == "cp932" ||
-                normalized == "ms-kanji"
-                    ? Encoding.GetEncoding(932)
-                    : Encoding.GetEncoding(name);
+                normalized == "ms-kanji")
+                encoding = Encoding.GetEncoding(932);
+            else if (normalized == "utf-16" || normalized == "utf16" ||
+                normalized == "utf-16le" || normalized == "utf16le" ||
+                normalized == "unicode")
+                encoding = Encoding.Unicode;
+            else if (normalized == "utf-16be" || normalized == "utf16be")
+                encoding = Encoding.BigEndianUnicode;
+            else if (normalized == "utf-8" || normalized == "utf8")
+                encoding = new UTF8Encoding(false, true);
+            else
+                encoding = Encoding.GetEncoding(name);
             return encoding.GetString(bytes);
         }
         catch (Exception ex)

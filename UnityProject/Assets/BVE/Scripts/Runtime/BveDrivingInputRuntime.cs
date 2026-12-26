@@ -51,7 +51,15 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private Label toolkitStatusLabel;
     private Button toolkitPauseButton;
     private VisualElement toolkitSettingsPanel;
+    private VisualElement toolkitLeftStrip;
+    private VisualElement toolkitRightStrip;
     private bool settingsVisible;
+    private float toolkitLeftStripPercent = -1f;
+    private float toolkitRightStripPercent = -1f;
+    private float toolkitStatusWidthPercent = -1f;
+    private string lastStatusRawText;
+    private string lastStatusWrappedText;
+    private float lastStatusWrapUnits = -1f;
 #endif
 
     private bool UsesLetterboxedWideLayout
@@ -112,10 +120,23 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             rightControlDragRemainder = 0f;
             return;
         }
-        float leftEdge = UsesLetterboxedWideLayout
+        // The slide zones cover the black bars beside the height-fitted
+        // cab panel, so sliding anywhere on a bar works. When the panel
+        // fills the width, a minimum overlay zone stays available.
+        float fallbackLeftEdge = UsesLetterboxedWideLayout
             ? GameplayViewportLeft : Screen.width * 0.18f;
-        float rightEdge = UsesLetterboxedWideLayout
-            ? leftEdge + GameplayViewportWidth : Screen.width - leftEdge;
+        float fallbackRightEdge = UsesLetterboxedWideLayout
+            ? fallbackLeftEdge + GameplayViewportWidth
+            : Screen.width - fallbackLeftEdge;
+        Rect panelRect = new Rect();
+        bool hasPanelRect = cabView &&
+            TryComputePanel2Layout(out Texture2D ignoredBackground,
+                out float ignoredScale, out float ignoredLeft,
+                out float ignoredTop, out panelRect);
+        float leftEdge, rightEdge;
+        CalculateSideControlEdges(Screen.width, hasPanelRect, panelRect,
+            fallbackLeftEdge, fallbackRightEdge,
+            out leftEdge, out rightEdge);
         float notchDragDistance = Mathf.Max(24f, Screen.height * 0.045f);
 
         for (int i = 0; i < Input.touchCount; i++)
@@ -556,35 +577,32 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
     private void DrawCabInstrumentPanel()
     {
-        bool nightMode = IsPanelNightTime();
-        string backgroundPath = SelectPanelImage(
-            panel2Config == null ? string.Empty : panel2Config.DaytimeBackgroundPath,
-            panel2Config == null ? string.Empty : panel2Config.NighttimeBackgroundPath,
-            nightMode);
-        Texture2D background = null;
-        if (panel2Config != null && !string.IsNullOrEmpty(backgroundPath))
-        {
-            string backgroundKey = BuildPanelTextureKey(backgroundPath,
-                panel2Config.TransparentColor);
-            panelTextures.TryGetValue(backgroundKey, out background);
-        }
-
         // Panel2 elements are independent of the optional background bitmap.
         // Render needles, lamps and digital gauges on the transparent cab view
         // when the config defines elements but has no background image.
-        if (panel2Config != null &&
-            (background != null || panel2Config.Elements.Count > 0))
+        Texture2D background;
+        float scale, left, top;
+        Rect panelRect;
+        if (TryComputePanel2Layout(out background, out scale, out left,
+            out top, out panelRect))
         {
-            DrawLoadedPanel2(background, nightMode);
-            if (!string.IsNullOrEmpty(panelTextureDiagnostic))
-                GUI.Label(new Rect(8f, 108f, GameplayViewportWidth - 16f, 54f),
-                    panelTextureDiagnostic);
+            DrawLoadedPanel2(background, IsPanelNightTime(), scale, left,
+                top, panelRect);
+#if UNITY_2021_3_OR_NEWER
+            // Normally the panel diagnostic rides in the wrapped status
+            // label on the left black bar; only draw it here if the
+            // UI Toolkit HUD failed to build.
+            if (toolkitStatusLabel == null &&
+                !string.IsNullOrEmpty(panelTextureDiagnostic))
+                DrawDiagnosticBoxOnBlackBar(panelTextureDiagnostic,
+                    panelRect.x);
+#endif
             return;
         }
 
-        float panelWidth = GameplayViewportWidth - 16f;
+        float panelWidth = Screen.width - 16f;
         if (panelWidth > 340f) panelWidth = 340f;
-        float panelX = (GameplayViewportWidth - panelWidth) * 0.5f;
+        float panelX = (Screen.width - panelWidth) * 0.5f;
         float panelY = Screen.height - 224f;
         double speedMps = controller.MotionState.SpeedMps;
         if (speedMps < 0.0) speedMps = -speedMps;
@@ -669,58 +687,117 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         return daytimePath ?? string.Empty;
     }
 
-    private void DrawLoadedPanel2(Texture2D background, bool nightMode)
+    /// <summary>
+    /// Computes the on-screen Panel2 layout in full-screen coordinates.
+    /// The panel's visible rectangle (Left/Right/Top/Bottom in Panel2.cfg,
+    /// the scroll-limit region) is fitted to the screen height at the
+    /// default 100% size, so its top and bottom edges align with the
+    /// screen and it is centred horizontally. The background bitmap often
+    /// has transparent padding outside that rectangle (for example a
+    /// 2048x2048 image whose cab content ends at y=1494); fitting the
+    /// whole bitmap or the Resolution coordinate space instead left the
+    /// cab floating in the middle with scenery showing below and beside
+    /// it. Without a valid visible rectangle the whole background image
+    /// (or, with no image, the Resolution coordinate space) is fitted.
+    /// </summary>
+    private bool TryComputePanel2Layout(out Texture2D background,
+        out float scale, out float left, out float top, out Rect panelRect)
     {
+        background = null;
+        scale = left = top = 0f;
+        panelRect = new Rect();
         if (panel2Config == null)
-            return;
-        int imageWidth = background != null
-            ? background.width : panel2Config.Width;
-        double resolutionHeight;
-        int imageHeight;
-        if (panel2Config.HasExplicitResolutionHeight)
+            return false;
+        string backgroundPath = SelectPanelImage(
+            panel2Config.DaytimeBackgroundPath,
+            panel2Config.NighttimeBackgroundPath, IsPanelNightTime());
+        if (!string.IsNullOrEmpty(backgroundPath))
         {
-            resolutionHeight = panel2Config.Height;
-            imageHeight = background != null
-                ? background.height : panel2Config.Height;
+            string backgroundKey = BuildPanelTextureKey(backgroundPath,
+                panel2Config.TransparentColor);
+            panelTextures.TryGetValue(backgroundKey, out background);
+        }
+        if (background == null && panel2Config.Elements.Count == 0)
+            return false;
+
+        double viewLeft, viewTop, viewRight, viewBottom;
+        if (IsFinitePanelValue(panel2Config.Left) &&
+            IsFinitePanelValue(panel2Config.Right) &&
+            IsFinitePanelValue(panel2Config.Top) &&
+            IsFinitePanelValue(panel2Config.Bottom) &&
+            panel2Config.Right > panel2Config.Left &&
+            panel2Config.Bottom > panel2Config.Top &&
+            panel2Config.Right - panel2Config.Left <= 16384.0 &&
+            panel2Config.Bottom - panel2Config.Top <= 16384.0)
+        {
+            viewLeft = panel2Config.Left;
+            viewTop = panel2Config.Top;
+            viewRight = panel2Config.Right;
+            viewBottom = panel2Config.Bottom;
+        }
+        else if (background != null && background.width > 0 &&
+            background.height > 0)
+        {
+            viewLeft = 0.0;
+            viewTop = 0.0;
+            viewRight = background.width;
+            viewBottom = background.height;
         }
         else
         {
-            // Standard BVE Panel2 Resolution specifies horizontal resolution
-            // only. Its vertical coordinate scale follows the base-image
-            // aspect ratio; without a base image, follow the active viewport.
-            double aspectHeight = background != null && background.width > 0
-                ? panel2Config.Width * (double)background.height / background.width
+            // No visible rectangle and no base image: fit the Resolution
+            // coordinate space, deriving its height from the viewport
+            // aspect (or the explicit compatibility height) as before.
+            double resolutionHeight = panel2Config.HasExplicitResolutionHeight
+                ? panel2Config.Height
                 : panel2Config.Width * (double)Screen.height /
                     Math.Max(1.0, (double)GameplayViewportWidth);
-            if (double.IsNaN(aspectHeight) || double.IsInfinity(aspectHeight) ||
-                aspectHeight <= 0.0 || aspectHeight > 8192.0)
-                return;
-            resolutionHeight = aspectHeight;
-            imageHeight = background != null
-                ? background.height : Math.Max(1, (int)Math.Round(aspectHeight));
+            if (!IsFinitePanelValue(resolutionHeight) ||
+                resolutionHeight <= 0.0 || resolutionHeight > 16384.0 ||
+                panel2Config.Width <= 0)
+                return false;
+            viewLeft = 0.0;
+            viewTop = 0.0;
+            viewRight = panel2Config.Width;
+            viewBottom = resolutionHeight;
         }
-        float scale, left, top;
+
         BveCabDisplaySettingsRuntime cabSettings =
             BveCabDisplaySettingsRuntime.Active;
         float userScale = cabSettings == null ? 1f
             : cabSettings.PanelScalePercent / 100f;
         float offsetX = cabSettings == null ? 0f
-            : cabSettings.PanelOffsetXPercent / 100f * GameplayViewportWidth;
+            : cabSettings.PanelOffsetXPercent / 100f * Screen.width;
         float offsetY = cabSettings == null ? 0f
             : cabSettings.PanelOffsetYPercent / 100f * Screen.height;
-        if (!TryCalculatePanel2FullscreenLayout(
-            GameplayViewportWidth, Screen.height,
-            panel2Config.Width, resolutionHeight,
+        return TryCalculatePanel2HeightFitLayout(
+            Screen.width, Screen.height,
+            viewLeft, viewTop, viewRight, viewBottom,
             userScale, offsetX, offsetY,
-            out scale, out left, out top))
+            out scale, out left, out top, out panelRect);
+    }
+
+    private void DrawLoadedPanel2(Texture2D background, bool nightMode,
+        float scale, float left, float top, Rect panelRect)
+    {
+        if (panel2Config == null)
             return;
+        // Hide the scenery outside the panel rectangle behind black bars;
+        // the slide strips and diagnostics sit on those bars. The panel
+        // itself is clipped to its visible rectangle so bitmap padding
+        // outside Left/Right/Top/Bottom cannot spill onto the bars.
+        DrawPanelBlackBars(panelRect);
+        GUI.BeginGroup(panelRect);
+        float localLeft = left - panelRect.x;
+        float localTop = top - panelRect.y;
         if (background != null)
         {
-            float width = background.width * scale;
-            float height = background.height * scale;
-            Rect panelRect = new Rect(left, top, width, height);
-            GUI.DrawTexture(panelRect, background);
+            GUI.DrawTexture(new Rect(localLeft, localTop,
+                background.width * scale, background.height * scale),
+                background);
         }
+        left = localLeft;
+        top = localTop;
 
         var order = new List<int>();
         for (int i = 0; i < panel2Config.Elements.Count; i++)
@@ -778,6 +855,57 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                     subjectValue);
             }
         }
+        GUI.EndGroup();
+    }
+
+    private static void DrawPanelBlackBars(Rect panelRect)
+    {
+        Color previousColor = GUI.color;
+        GUI.color = new Color(0f, 0f, 0f, 1f);
+        if (panelRect.x > 0f)
+            GUI.DrawTexture(new Rect(0f, 0f, panelRect.x, Screen.height),
+                Texture2D.whiteTexture);
+        float rightBarX = panelRect.x + panelRect.width;
+        if (rightBarX < Screen.width)
+            GUI.DrawTexture(new Rect(rightBarX, 0f,
+                Screen.width - rightBarX, Screen.height),
+                Texture2D.whiteTexture);
+        if (panelRect.y > 0f)
+            GUI.DrawTexture(new Rect(panelRect.x, 0f, panelRect.width,
+                panelRect.y), Texture2D.whiteTexture);
+        float bottomBarY = panelRect.y + panelRect.height;
+        if (bottomBarY < Screen.height)
+            GUI.DrawTexture(new Rect(panelRect.x, bottomBarY,
+                panelRect.width, Screen.height - bottomBarY),
+                Texture2D.whiteTexture);
+        GUI.color = previousColor;
+    }
+
+    // IMGUI diagnostic box anchored to the bottom of the left black bar,
+    // wrapped to the bar width so numbers are not cut off. Used by the
+    // non-UI-Toolkit fallback and if the toolkit HUD failed to build.
+    private void DrawDiagnosticBoxOnBlackBar(string text, float leftBarWidth)
+    {
+        if (string.IsNullOrEmpty(text))
+            return;
+        float width = CalculateDiagnosticWidthPixels(Screen.width,
+            leftBarWidth);
+        string wrapped = WrapDiagnosticText(text,
+            Math.Max(12f, (width - 20f) / 12f));
+        int lineCount = 1;
+        for (int i = 0; i < wrapped.Length; i++)
+            if (wrapped[i] == '\n') lineCount++;
+        float height = lineCount * 17f + 14f;
+        Rect box = new Rect(8f, Screen.height - height - 10f, width, height);
+        Color previousColor = GUI.color;
+        GUI.color = new Color(0.02f, 0.035f, 0.05f, 0.85f);
+        GUI.DrawTexture(box, Texture2D.whiteTexture);
+        GUI.color = Color.white;
+        GUIStyle style = new GUIStyle(GUI.skin.label);
+        style.wordWrap = true;
+        GUI.Label(new Rect(box.x + 8f, box.y + 6f, width - 16f,
+            height - 10f), wrapped, style);
+        GUI.color = previousColor;
     }
 
     private void UpdatePanelNeedleMotion(double deltaTimeSeconds)
@@ -944,42 +1072,149 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     }
 
     /// <summary>
-    /// Panel2 layout fitted to the viewport height: at the default 100%
-    /// size the panel's top and bottom edges align exactly with the screen
-    /// (no vertical cropping or margin), centred horizontally. The user's
-    /// size/position preferences adjust from that default.
+    /// Panel2 layout fitted to the screen height: at the default 100%
+    /// size the visible panel rectangle's top and bottom edges align
+    /// exactly with the screen, centred horizontally. The user's
+    /// size/position preferences adjust from that default. Returns the
+    /// panel-coordinate origin (left/top) and the visible rectangle in
+    /// screen coordinates (panelRect); everything outside panelRect is
+    /// covered by black bars.
     /// </summary>
-    internal static bool TryCalculatePanel2FullscreenLayout(
-        float viewportWidth, float viewportHeight,
-        double resolutionWidth, double resolutionHeight,
+    internal static bool TryCalculatePanel2HeightFitLayout(
+        float screenWidth, float screenHeight,
+        double viewLeft, double viewTop, double viewRight, double viewBottom,
         float userScale, float offsetX, float offsetY,
-        out float scale, out float left, out float top)
+        out float scale, out float left, out float top, out Rect panelRect)
     {
         scale = left = top = 0f;
-        if (viewportWidth <= 0f || viewportHeight <= 0f ||
-            !IsFinitePanelValue(resolutionWidth) ||
-            !IsFinitePanelValue(resolutionHeight) ||
-            resolutionWidth <= 0.0 || resolutionHeight <= 0.0 ||
+        panelRect = new Rect();
+        if (screenWidth <= 0f || screenHeight <= 0f ||
+            !IsFinitePanelValue(viewLeft) ||
+            !IsFinitePanelValue(viewTop) ||
+            !IsFinitePanelValue(viewRight) ||
+            !IsFinitePanelValue(viewBottom) ||
+            viewRight <= viewLeft || viewBottom <= viewTop ||
             float.IsNaN(userScale) || float.IsInfinity(userScale) ||
             userScale <= 0f ||
             float.IsNaN(offsetX) || float.IsInfinity(offsetX) ||
             float.IsNaN(offsetY) || float.IsInfinity(offsetY))
             return false;
-        double coverScale =
-            viewportHeight / resolutionHeight * userScale;
-        double calculatedLeft =
-            (viewportWidth - resolutionWidth * coverScale) * 0.5 + offsetX;
-        double calculatedTop =
-            (viewportHeight - resolutionHeight * coverScale) * 0.5 + offsetY;
-        if (!IsFinitePanelValue(coverScale) || coverScale <= 0.0 ||
-            coverScale > float.MaxValue ||
+        double viewWidth = viewRight - viewLeft;
+        double viewHeight = viewBottom - viewTop;
+        double calculatedScale = screenHeight / viewHeight * userScale;
+        double rectWidth = viewWidth * calculatedScale;
+        double rectHeight = viewHeight * calculatedScale;
+        double rectX = (screenWidth - rectWidth) * 0.5 + offsetX;
+        double rectY = (screenHeight - rectHeight) * 0.5 + offsetY;
+        double calculatedLeft = rectX - viewLeft * calculatedScale;
+        double calculatedTop = rectY - viewTop * calculatedScale;
+        if (!IsFinitePanelValue(calculatedScale) ||
+            calculatedScale <= 0.0 || calculatedScale > float.MaxValue ||
+            !IsFinitePanelValue(rectX) || !IsFinitePanelValue(rectY) ||
+            !IsFinitePanelValue(rectWidth) ||
+            !IsFinitePanelValue(rectHeight) ||
             !IsFinitePanelValue(calculatedLeft) ||
             !IsFinitePanelValue(calculatedTop))
             return false;
-        scale = (float)coverScale;
+        scale = (float)calculatedScale;
         left = (float)calculatedLeft;
         top = (float)calculatedTop;
+        panelRect = new Rect((float)rectX, (float)rectY,
+            (float)rectWidth, (float)rectHeight);
         return true;
+    }
+
+    /// <summary>
+    /// Slide-control zones beside the panel: each zone covers its black
+    /// bar, with a minimum overlay width when the panel fills the screen
+    /// width and a cap so the centre of the panel stays touch-safe.
+    /// </summary>
+    internal static void CalculateSideControlEdges(
+        float screenWidth, bool hasPanelRect, Rect panelRect,
+        float fallbackLeftEdge, float fallbackRightEdge,
+        out float leftEdge, out float rightEdge)
+    {
+        leftEdge = fallbackLeftEdge;
+        rightEdge = fallbackRightEdge;
+        if (!hasPanelRect || screenWidth <= 0f || panelRect.width <= 0f)
+            return;
+        float minimumEdge = screenWidth * 0.14f;
+        float maximumEdge = screenWidth * 0.45f;
+        leftEdge = Mathf.Clamp(panelRect.x, minimumEdge, maximumEdge);
+        float rightBarWidth = screenWidth - (panelRect.x + panelRect.width);
+        rightEdge = screenWidth -
+            Mathf.Clamp(rightBarWidth, minimumEdge, maximumEdge);
+    }
+
+    /// <summary>
+    /// Diagnostic label width in screen pixels: the left black bar when
+    /// it is wide enough, otherwise a readable overlay width, so wrapped
+    /// diagnostic numbers are never cut off at the screen edge.
+    /// </summary>
+    internal static float CalculateDiagnosticWidthPixels(
+        float screenWidth, float leftBarWidth)
+    {
+        if (screenWidth <= 0f)
+            return 0f;
+        float width = Mathf.Clamp(leftBarWidth - 16f, 300f, 620f);
+        return Math.Min(width, Math.Max(120f, screenWidth - 24f));
+    }
+
+    /// <summary>
+    /// Wraps diagnostic text to a weighted width (full-width glyph = 1,
+    /// half-width = 0.55), preferring breaks after separators so tokens
+    /// such as "mainTextureなし材質 12/345" stay on one line.
+    /// </summary>
+    internal static string WrapDiagnosticText(string text,
+        float maxWidthUnits)
+    {
+        if (string.IsNullOrEmpty(text) || maxWidthUnits < 8f)
+            return text ?? string.Empty;
+        string[] lines = text.Replace("\r\n", "\n").Split('\n');
+        var wrapped = new System.Text.StringBuilder();
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (wrapped.Length > 0)
+                wrapped.Append('\n');
+            AppendWrappedDiagnosticLine(wrapped, lines[i], maxWidthUnits);
+        }
+        return wrapped.ToString();
+    }
+
+    private static void AppendWrappedDiagnosticLine(
+        System.Text.StringBuilder wrapped, string line, float maxWidthUnits)
+    {
+        int start = 0;
+        while (start < line.Length)
+        {
+            float width = 0f;
+            int lastBreak = -1;
+            int index = start;
+            while (index < line.Length)
+            {
+                float charWidth = line[index] < 0x1100 ? 0.55f : 1f;
+                if (width + charWidth > maxWidthUnits && index > start)
+                    break;
+                width += charWidth;
+                index++;
+                char c = line[index - 1];
+                if (c == ' ' || c == ',' || c == '、' || c == '。' ||
+                    c == ';' || c == ':')
+                    lastBreak = index;
+            }
+            if (index >= line.Length)
+            {
+                wrapped.Append(line, start, line.Length - start);
+                return;
+            }
+            int breakAt = lastBreak > start + (index - start) / 3
+                ? lastBreak : index;
+            wrapped.Append(line, start, breakAt - start);
+            wrapped.Append('\n');
+            start = breakAt;
+            while (start < line.Length && line[start] == ' ')
+                start++;
+        }
     }
 
     /// <summary>
@@ -1358,7 +1593,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private void RecordUnavailablePanelSubject(string subject)
     {
         string message = "Panel2計器「" + subject +
-            "」はATS等のプラグイン値のため未対応です（表示されません）";
+            "」: ATSプラグイン値のため未対応";
         if (panelTextureDiagnostic.IndexOf(
             message, StringComparison.OrdinalIgnoreCase) >= 0)
             return;
@@ -1661,9 +1896,11 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             toolkitStatusLabel = BveRuntimeUiToolkit.CreateLabel(
                 string.Empty, 13, false);
             toolkitStatusLabel.style.position = Position.Absolute;
-            toolkitStatusLabel.style.left = 12;
-            toolkitStatusLabel.style.bottom = 82;
-            toolkitStatusLabel.style.maxWidth = new Length(55, LengthUnit.Percent);
+            toolkitStatusLabel.style.left = 6;
+            toolkitStatusLabel.style.bottom = 10;
+            // Width and wrapping follow the left black bar width in
+            // UpdateToolkitHud; the text is pre-wrapped there so long
+            // diagnostic lines are never clipped at the bar edge.
             toolkitStatusLabel.style.paddingLeft = 8;
             toolkitStatusLabel.style.paddingRight = 8;
             toolkitStatusLabel.style.paddingTop = 6;
@@ -1677,33 +1914,33 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
             // The five bottom touch buttons were removed from the gameplay HUD.
 
-            // Visual-only side labels; the existing multi-touch swipe reader
-            // continues to process the actual left/right lever gestures.
-            // On letterboxed wide screens the strips must stay inside
-            // the black side margins: a fixed 14% width spilled ~82px
-            // over the scenery on a 2048x921 device, showing as grey
-            // bars that also covered the diagnostic label. Match the
-            // touch zone (GameplayViewportLeft) instead.
-            float stripWidth = UsesLetterboxedWideLayout
-                ? Math.Max(64f, GameplayViewportLeft)
-                : Screen.width * 0.14f;
-            var leftStrip = CreateToolkitSideStrip(
+            // Visual-only side labels; the existing multi-touch swipe
+            // reader continues to process the actual left/right lever
+            // gestures. Strip widths follow the black bars beside the
+            // height-fitted panel (see UpdateToolkitHud), expressed in
+            // percent so they match the bars at any UI scale. The left
+            // strip occupies the upper half of its bar because the
+            // diagnostic label sits at the bottom of the same bar.
+            toolkitLeftStrip = CreateToolkitSideStrip(
                 "マスコン", "上へ: 力行↓", "下へ: 力行↑");
-            leftStrip.style.position = Position.Absolute;
-            leftStrip.style.left = 0;
-            leftStrip.style.top = 110;
-            leftStrip.style.bottom = 90;
-            leftStrip.style.width = stripWidth;
-            toolkitHudRoot.Add(leftStrip);
+            toolkitLeftStrip.style.position = Position.Absolute;
+            toolkitLeftStrip.style.left = 0;
+            toolkitLeftStrip.style.top = 110;
+            toolkitLeftStrip.style.bottom =
+                new Length(48, LengthUnit.Percent);
+            toolkitLeftStrip.style.width =
+                new Length(14, LengthUnit.Percent);
+            toolkitHudRoot.Add(toolkitLeftStrip);
 
-            var rightStrip = CreateToolkitSideStrip(
+            toolkitRightStrip = CreateToolkitSideStrip(
                 "ブレーキ", "上へ: 制動↑", "下へ: 制動↓");
-            rightStrip.style.position = Position.Absolute;
-            rightStrip.style.right = 0;
-            rightStrip.style.top = 110;
-            rightStrip.style.bottom = 90;
-            rightStrip.style.width = stripWidth;
-            toolkitHudRoot.Add(rightStrip);
+            toolkitRightStrip.style.position = Position.Absolute;
+            toolkitRightStrip.style.right = 0;
+            toolkitRightStrip.style.top = 110;
+            toolkitRightStrip.style.bottom = 10;
+            toolkitRightStrip.style.width =
+                new Length(14, LengthUnit.Percent);
+            toolkitHudRoot.Add(toolkitRightStrip);
             toolkitStatusLabel.BringToFront();
         }
         catch (Exception ex)
@@ -1718,7 +1955,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     {
         var strip = new VisualElement();
         strip.pickingMode = PickingMode.Ignore;
-        strip.style.backgroundColor = new Color(0.02f, 0.035f, 0.05f, 0.28f);
+        strip.style.backgroundColor = new Color(0.02f, 0.035f, 0.05f, 0.5f);
         strip.style.justifyContent = Justify.SpaceBetween;
         strip.style.alignItems = Align.Center;
         strip.style.paddingTop = 10;
@@ -1798,15 +2035,93 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             if (!string.IsNullOrEmpty(liveSummary))
                 renderDiagnosticsSummary = liveSummary;
         }
-        if (toolkitStatusLabel != null)
+        UpdateToolkitSideStripsAndDiagnostics();
+    }
+
+    // Keeps the slide strips on the black bars beside the height-fitted
+    // panel and the diagnostic label wrapped inside the left bar, so
+    // diagnostic numbers are readable and never cut off. Widths are
+    // percent lengths, matching the bars at any UI scale.
+    private void UpdateToolkitSideStripsAndDiagnostics()
+    {
+        float fallbackLeftEdge = UsesLetterboxedWideLayout
+            ? GameplayViewportLeft : Screen.width * 0.14f;
+        float fallbackRightEdge = UsesLetterboxedWideLayout
+            ? fallbackLeftEdge + GameplayViewportWidth
+            : Screen.width - fallbackLeftEdge;
+        Rect panelRect = new Rect();
+        bool hasPanelRect = cabView &&
+            TryComputePanel2Layout(out Texture2D ignoredBackground,
+                out float ignoredScale, out float ignoredLeft,
+                out float ignoredTop, out panelRect);
+        float leftEdge, rightEdge;
+        CalculateSideControlEdges(Screen.width, hasPanelRect, panelRect,
+            fallbackLeftEdge, fallbackRightEdge,
+            out leftEdge, out rightEdge);
+        if (Screen.width > 0)
         {
-            string atsStatus = controller.AtsRuntime != null
-                ? controller.AtsRuntime.Status : "ATS: --";
-            toolkitStatusLabel.text = atsStatus +
-                (string.IsNullOrEmpty(renderDiagnosticsSummary)
-                    ? string.Empty : "\n" + renderDiagnosticsSummary) +
-                (string.IsNullOrEmpty(lastDiagnostic) ? string.Empty :
-                    "\n" + lastDiagnostic);
+            float leftPercent = leftEdge / Screen.width * 100f;
+            float rightPercent =
+                (Screen.width - rightEdge) / Screen.width * 100f;
+            if (toolkitLeftStrip != null &&
+                Math.Abs(leftPercent - toolkitLeftStripPercent) > 0.05f)
+            {
+                toolkitLeftStripPercent = leftPercent;
+                toolkitLeftStrip.style.width =
+                    new Length(leftPercent, LengthUnit.Percent);
+            }
+            if (toolkitRightStrip != null &&
+                Math.Abs(rightPercent - toolkitRightStripPercent) > 0.05f)
+            {
+                toolkitRightStripPercent = rightPercent;
+                toolkitRightStrip.style.width =
+                    new Length(rightPercent, LengthUnit.Percent);
+            }
+        }
+        if (toolkitStatusLabel == null)
+            return;
+        float leftBarWidth = hasPanelRect
+            ? Math.Max(0f, panelRect.x) : fallbackLeftEdge;
+        float diagnosticWidth = CalculateDiagnosticWidthPixels(
+            Screen.width, leftBarWidth);
+        if (Screen.width > 0)
+        {
+            float widthPercent = diagnosticWidth / Screen.width * 100f;
+            if (Math.Abs(widthPercent - toolkitStatusWidthPercent) > 0.05f)
+            {
+                toolkitStatusWidthPercent = widthPercent;
+                toolkitStatusLabel.style.width =
+                    new Length(widthPercent, LengthUnit.Percent);
+            }
+        }
+        string atsStatus = controller.AtsRuntime != null
+            ? controller.AtsRuntime.Status : "ATS: --";
+        string rawText = atsStatus +
+            (string.IsNullOrEmpty(renderDiagnosticsSummary)
+                ? string.Empty : "\n" + renderDiagnosticsSummary) +
+            // The basic-instrument fallback already shows the panel
+            // diagnostic inside its box; only add it here when the real
+            // panel (and its black bars) is on screen.
+            (!hasPanelRect || string.IsNullOrEmpty(panelTextureDiagnostic)
+                ? string.Empty : "\n" + panelTextureDiagnostic) +
+            (string.IsNullOrEmpty(lastDiagnostic) ? string.Empty :
+                "\n" + lastDiagnostic);
+        // PanelSettings expands a 1920x1080 reference resolution, so one
+        // UI unit is min(screenW/1920, screenH/1080) screen pixels and
+        // the 13-unit diagnostic font is that many times 13 pixels.
+        float uiScale = Math.Min(Screen.width / 1920f,
+            Screen.height / 1080f);
+        float fontPixels = 13f * Math.Max(0.25f, uiScale);
+        float wrapUnits = Math.Max(14f,
+            (diagnosticWidth - 24f * Math.Max(0.25f, uiScale)) /
+            fontPixels * 0.92f);
+        if (rawText != lastStatusRawText ||
+            Math.Abs(wrapUnits - lastStatusWrapUnits) > 0.5f)
+        {
+            lastStatusRawText = rawText;
+            lastStatusWrapUnits = wrapUnits;
+            lastStatusWrappedText = WrapDiagnosticText(rawText, wrapUnits);
+            toolkitStatusLabel.text = lastStatusWrappedText;
         }
     }
 
@@ -1817,6 +2132,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         toolkitPanelSettings = null;
         toolkitDocument = null;
         toolkitHudRoot = null;
+        toolkitLeftStrip = null;
+        toolkitRightStrip = null;
+        toolkitStatusLabel = null;
     }
 #endif
 #if !UNITY_2021_3_OR_NEWER
@@ -1826,33 +2144,36 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             return;
 
         bool wideLayout = UsesWideControlLayout;
-        float viewportLeft = UsesLetterboxedWideLayout ? GameplayViewportLeft : 0f;
-        float viewportWidth = UsesLetterboxedWideLayout ? GameplayViewportWidth : Screen.width;
-        GUI.BeginGroup(new Rect(viewportLeft, 0f, viewportWidth, Screen.height));
+        float viewportWidth = UsesLetterboxedWideLayout
+            ? GameplayViewportWidth : Screen.width;
+
+        // The cab panel (with its black side bars) is drawn first in
+        // full-screen coordinates; HUD elements then sit on the bars.
+        if (cabView)
+            DrawCabInstrumentPanel();
 
         float headerWidth = viewportWidth < 520f ? 100f : 244f;
-        if (GUI.Button(new Rect(viewportWidth - 244f, 8f, 112f, 38f),
+        if (GUI.Button(new Rect(Screen.width - 244f, 8f, 112f, 38f),
             "路線選択へ"))
         {
             BveWorldRuntime world = BveWorldRuntime.Active;
             if (world != null)
                 world.ReturnToSelection();
         }
-        if (GUI.Button(new Rect(viewportWidth - 126f, 8f, 118f, 38f),
+        if (GUI.Button(new Rect(Screen.width - 126f, 8f, 118f, 38f),
             simulationPaused ? "運転再開" : "一時停止"))
             simulationPaused = !simulationPaused;
 
         if (simulationPaused)
         {
-            float panelWidth = (float)Math.Min(320.0, Math.Max(120.0, (double)viewportWidth - 32.0));
+            float panelWidth = (float)Math.Min(320.0, Math.Max(120.0, (double)Screen.width - 32.0));
             float panelHeight = 112f;
-            float panelX = (viewportWidth - panelWidth) * 0.5f;
+            float panelX = (Screen.width - panelWidth) * 0.5f;
             float panelY = (Screen.height - panelHeight) * 0.5f;
             GUI.Box(new Rect(panelX, panelY, panelWidth, panelHeight),
                 "シミュレーション一時停止中");
             GUI.Label(new Rect(panelX + 12f, panelY + 38f,
                 panelWidth - 24f, 28f), "列車位置と運転時刻を保持しています。");
-            GUI.EndGroup();
             return;
         }
 
@@ -1868,39 +2189,50 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             controller.BrakeCurrentA.ToString("0") + "A" : "--";
         GUI.Label(new Rect(18f, 76f, headerWidth - 20f, 20f),
             "電流  力行 " + powerCurrent + "  制動 " + brakeCurrent);
-        GUI.Label(new Rect(18f, 98f, viewportWidth - 36f, 20f),
-            controller.AtsRuntime != null ? controller.AtsRuntime.Status : "ATS: --");
 
         DrawTimetableNextStop(viewportWidth);
 
-        if (cabView)
-            DrawCabInstrumentPanel();
-
-        if (!string.IsNullOrEmpty(renderDiagnosticsSummary))
-            GUI.Label(new Rect(8f, 108f, viewportWidth - 16f, 20f),
-                renderDiagnosticsSummary);
-        if (!string.IsNullOrEmpty(lastDiagnostic))
-            GUI.Label(new Rect(8f, 128f, viewportWidth - 16f, 36f), lastDiagnostic);
-        GUI.EndGroup();
-
         if (wideLayout)
         {
-            // Wider-than-16:9 screens use the letterbox gutters. At exactly
-            // 16:9 there are no gutters, so place translucent control panels
-            // over the left and right edge zones instead of disabling touch.
-            float sideWidth = UsesLetterboxedWideLayout
-                ? viewportLeft : viewportWidth * 0.18f;
-            float rightControlX = UsesLetterboxedWideLayout
-                ? viewportLeft + viewportWidth : Screen.width - sideWidth;
-            DrawSideSlideControl(new Rect(0f, 0f, sideWidth, Screen.height),
+            // Slide strips cover the black bars beside the panel; at
+            // exactly 16:9 (or a full-width panel) a minimum overlay
+            // zone stays available instead of disabling touch.
+            float fallbackLeftEdge = UsesLetterboxedWideLayout
+                ? GameplayViewportLeft : Screen.width * 0.18f;
+            float fallbackRightEdge = UsesLetterboxedWideLayout
+                ? fallbackLeftEdge + GameplayViewportWidth
+                : Screen.width - fallbackLeftEdge;
+            Rect panelRect = new Rect();
+            bool hasPanelRect = cabView &&
+                TryComputePanel2Layout(out Texture2D ignoredBackground,
+                    out float ignoredScale, out float ignoredLeft,
+                    out float ignoredTop, out panelRect);
+            float leftEdge, rightEdge;
+            CalculateSideControlEdges(Screen.width, hasPanelRect,
+                panelRect, fallbackLeftEdge, fallbackRightEdge,
+                out leftEdge, out rightEdge);
+            DrawSideSlideControl(new Rect(0f, 0f, leftEdge, Screen.height),
                 "マスコン", powerNotch,
                 controller.MotionConfig == null ? 5 : controller.MotionConfig.PowerNotchCount,
                 true);
-            DrawSideSlideControl(new Rect(rightControlX, 0f,
-                sideWidth, Screen.height),
+            DrawSideSlideControl(new Rect(rightEdge, 0f,
+                Screen.width - rightEdge, Screen.height),
                 "ブレーキ", brakeNotch,
                 controller.MotionConfig == null ? 8 : controller.MotionConfig.BrakeNotchCount,
                 false);
+            // Diagnostics wrapped inside the left black bar, over the
+            // strip's lower area, so numbers are not cut off.
+            string diagnosticText =
+                (controller.AtsRuntime != null
+                    ? controller.AtsRuntime.Status : "ATS: --") +
+                (string.IsNullOrEmpty(renderDiagnosticsSummary)
+                    ? string.Empty : "\n" + renderDiagnosticsSummary) +
+                (string.IsNullOrEmpty(panelTextureDiagnostic)
+                    ? string.Empty : "\n" + panelTextureDiagnostic) +
+                (string.IsNullOrEmpty(lastDiagnostic)
+                    ? string.Empty : "\n" + lastDiagnostic);
+            DrawDiagnosticBoxOnBlackBar(diagnosticText,
+                hasPanelRect ? Math.Max(0f, panelRect.x) : leftEdge);
         }
     }
 
@@ -1908,33 +2240,36 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 #if UNITY_2021_3_OR_NEWER
     // Unity 2021+ uses UI Toolkit for the HUD, but the BVE Panel2 artwork is
     // still a 2D immediate-mode overlay. Keep this renderer enabled so that
-    // the real background, needles, lamps and digital instruments are visible.
+    // the real background, needles, lamps and digital instruments are
+    // visible. The panel is laid out in full-screen coordinates (height
+    // fit with black side bars); the toolkit HUD draws above it.
     private void OnGUI()
     {
         if (controller == null || controller.MotionState == null || !cabView)
             return;
-
-        float viewportLeft = UsesLetterboxedWideLayout ? GameplayViewportLeft : 0f;
-        float viewportWidth = UsesLetterboxedWideLayout ? GameplayViewportWidth : Screen.width;
-        GUI.BeginGroup(new Rect(viewportLeft, 0f, viewportWidth, Screen.height));
         DrawCabInstrumentPanel();
-        GUI.EndGroup();
     }
 #endif
 
     private static void DrawSideSlideControl(Rect area, string title,
         int currentNotch, int maximumNotch, bool powerControl)
     {
-        GUI.Box(area, GUIContent.none);
-        float centerX = area.width * 0.5f;
-        GUI.Label(new Rect(3f, 12f, area.width - 6f, 28f), title);
-        GUI.Label(new Rect(3f, 42f, area.width - 6f, 30f),
+        // Dark backing over the black bar (or panel edge) so the labels
+        // stay readable; coordinates are full-screen, offset by area.x.
+        Color previousColor = GUI.color;
+        GUI.color = new Color(0.02f, 0.035f, 0.05f, 0.5f);
+        GUI.DrawTexture(area, Texture2D.whiteTexture);
+        GUI.color = Color.white;
+        float centerX = area.x + area.width * 0.5f;
+        GUI.Label(new Rect(area.x + 3f, 12f, area.width - 6f, 28f), title);
+        GUI.Label(new Rect(area.x + 3f, 42f, area.width - 6f, 30f),
             currentNotch.ToString() + " / " + maximumNotch.ToString());
         // The power lever is intentionally reversed: up reduces power and down increases it.
         // Brake direction follows the conventional strength mapping.
-        GUI.Label(new Rect(2f, 78f, area.width - 4f, 24f),
+        GUI.Label(new Rect(area.x + 2f, 78f, area.width - 4f, 24f),
             powerControl ? "上: P-" : "上: B+");
-        GUI.Label(new Rect(2f, area.height - 38f, area.width - 4f, 24f),
+        GUI.Label(new Rect(area.x + 2f, area.height - 38f,
+            area.width - 4f, 24f),
             powerControl ? "下: P+" : "下: B-");
 
         float trackTop = 116f;
@@ -1952,7 +2287,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             Mathf.Clamp(currentNotch, 0, safeMaximum) / safeMaximum;
         GUI.Box(new Rect(centerX - 13f, markerY - 5f, 26f, 10f),
             powerControl ? "P" : "B");
-        GUI.Label(new Rect(3f, area.height * 0.5f - 18f,
+        GUI.Label(new Rect(area.x + 3f, area.height * 0.5f - 18f,
             area.width - 6f, 36f), "上下に\nスライド");
+        GUI.color = previousColor;
     }
 }

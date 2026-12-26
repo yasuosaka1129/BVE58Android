@@ -427,12 +427,18 @@ namespace UnityEngine
         }
     }
 
+    // Real Unity API: UnityEngine.CameraClearFlags.
+    public enum CameraClearFlags { Skybox = 1, Color = 2, Depth = 3, Nothing = 4 }
+
     public sealed class Camera : MonoBehaviour
     {
         public static Camera main { get; set; }
         public float fieldOfView;
         public float farClipPlane;
         public Rect rect;
+        // Real Unity API: Camera.clearFlags / Camera.backgroundColor.
+        public CameraClearFlags clearFlags;
+        public Color backgroundColor;
     }
 
     public enum LightType { Directional, Point, Spot, Area }
@@ -440,6 +446,8 @@ namespace UnityEngine
     public enum ShadowQuality { Disable, HardOnly, All }
     public enum ShadowResolution { Low, Medium, High, VeryHigh }
     public enum AnisotropicFiltering { Disable, Enable, ForceEnable }
+    // Real Unity API: UnityEngine.ColorSpace.
+    public enum ColorSpace { Gamma, Linear }
     public static class QualitySettings
     {
         public static ShadowQuality shadows;
@@ -450,6 +458,19 @@ namespace UnityEngine
         public static int masterTextureLimit;
         public static int antiAliasing;
         public static AnisotropicFiltering anisotropicFiltering;
+        // Real Unity API: QualitySettings.asyncUploadTimeSlice (int ms),
+        // QualitySettings.asyncUploadBufferSize (int MB) and
+        // QualitySettings.activeColorSpace (ColorSpace, read-only).
+        public static int asyncUploadTimeSlice;
+        public static int asyncUploadBufferSize;
+        public static ColorSpace activeColorSpace { get; set; }
+    }
+
+    // Real Unity API: UnityEngine.SystemInfo.graphicsDeviceType.
+    public static class SystemInfo
+    {
+        public static UnityEngine.Rendering.GraphicsDeviceType
+            graphicsDeviceType { get; set; }
     }
     public sealed class Light : MonoBehaviour
     {
@@ -505,6 +526,20 @@ namespace UnityEngine
         {
             return new Shader { name = name };
         }
+
+        // Real Unity API: Shader.SetGlobalColor / Shader.GetGlobalColor.
+        private static readonly Dictionary<string, Color> globalColors =
+            new Dictionary<string, Color>();
+        public static void SetGlobalColor(string name, Color value)
+        {
+            globalColors[name] = value;
+        }
+        public static Color GetGlobalColor(string name)
+        {
+            Color value;
+            return globalColors.TryGetValue(name, out value)
+                ? value : new Color(0f, 0f, 0f, 0f);
+        }
     }
 
     public sealed class Material : Object
@@ -532,6 +567,9 @@ namespace UnityEngine
         public string name;
         public Color color;
         public Texture mainTexture;
+        // Real Unity API: Material.mainTextureScale / mainTextureOffset.
+        public Vector2 mainTextureScale = new Vector2(1f, 1f);
+        public Vector2 mainTextureOffset = new Vector2(0f, 0f);
         public int renderQueue = -1;
         public Material(Shader shader)
         {
@@ -638,13 +676,14 @@ namespace UnityEngine
         public string name;
         public TextureWrapMode wrapMode;
         public FilterMode filterMode;
+        // Real Unity API: Texture.width / Texture.height.
+        public int width;
+        public int height;
     }
 
     public sealed class Texture2D : Texture
     {
         public static Texture2D whiteTexture { get { return new Texture2D(1, 1, TextureFormat.RGBA32, false); } }
-        public int width;
-        public int height;
         public bool mipChain;
         public bool mipmapsGenerated;
         public bool isReadable = true;
@@ -968,6 +1007,15 @@ namespace UnityEngine.Rendering
     public enum AmbientMode { Skybox, Trilight, Flat, Custom }
     public enum IndexFormat { UInt16, UInt32 }
     public enum ShadowCastingMode { Off, On, TwoSided, ShadowsOnly }
+    // Real Unity API: UnityEngine.Rendering.GraphicsDeviceType.
+    public enum GraphicsDeviceType
+    {
+        OpenGL2, Direct3D9, Direct3D11, PlayStation3, Xbox360,
+        OpenGLES2, OpenGLES3, PlayStationVita, PlayStation4, XboxOne,
+        PlayStationMobile, Metal, OpenGLCore, Direct3D12, Vulkan,
+        Switch, XboxOneD3D12, GameCoreXboxOne, GameCoreXboxSeries,
+        PlayStation5, PlayStation5NGGC, WebGPU
+    }
 }
 
 namespace UnityEngine.Networking

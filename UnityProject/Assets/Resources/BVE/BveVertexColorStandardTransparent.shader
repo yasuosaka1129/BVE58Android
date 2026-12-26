@@ -17,45 +17,82 @@ Shader "BVE/VertexColorStandardTransparent"
     {
         Tags { "Queue"="Transparent" "RenderType"="Transparent" }
         LOD 250
-        // Only materials that actually carry alpha (diffuse, texture or
-        // vertex-colour) are switched to this shader. Keeping blending and
-        // depth-write-off here, instead of on the shared opaque shader,
-        // stops opaque scenery from being sorted/blended by draw order.
+        // BVE scenery textures are authored at final brightness and the
+        // original simulator shades them as diffuse x texture with no
+        // dynamic lighting model. This shader therefore samples the
+        // texture explicitly (texture x material colour x vertex colour,
+        // scaled by the global day/night tint) instead of going through
+        // a surface-shader lighting model: on device every scenery
+        // material rendered as a white silhouette through both the old
+        // StandardSpecular and the Lambert surface variants while the
+        // same textures decoded and bound correctly in the harness, so
+        // the lighting machinery is removed from the path entirely.
+        // Only materials that actually carry alpha (diffuse, texture
+        // or vertex-colour) are switched to this shader. Keeping
+        // blending and depth-write-off here, instead of on the shared
+        // opaque shader, stops opaque scenery from being
+        // sorted/blended by draw order.
         Blend SrcAlpha OneMinusSrcAlpha
         ZWrite Off
         Cull Off
+        Fog { Mode Off }
 
-        CGPROGRAM
-        #pragma surface surf Lambert fullforwardshadows addshadow nofog alpha:fade
-        #pragma target 3.0
-
-        sampler2D _MainTex;
-        fixed4 _Color;
-        fixed4 _SpecColor;
-        fixed4 _EmissionColor;
-        half _Glossiness;
-
-        struct Input
+        Pass
         {
-            float2 uv_MainTex;
-            fixed4 color : COLOR;
-        };
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #pragma target 3.0
+            #include "UnityCG.cginc"
 
-        void surf(Input IN, inout SurfaceOutput o)
-        {
-            fixed4 sampleColor = tex2D(_MainTex, IN.uv_MainTex);
-            fixed4 diffuse = sampleColor * _Color * IN.color;
-            o.Albedo = diffuse.rgb;
-            // BVE textures are authored near-final brightness. The old
-            // StandardSpecular model added a broad specular sheen plus
-            // full ambient+sun on top and washed scenery out to white
-            // silhouettes on device; plain Lambert diffuse cannot blow
-            // out beyond the authored texture colour.
-            o.Emission = _EmissionColor.rgb;
-            o.Alpha = diffuse.a;
+            sampler2D _MainTex;
+            float4 _MainTex_ST;
+            half4 _Color;
+            half4 _EmissionColor;
+            // Global day/night tint set by BveDayNightLightingRuntime.
+            // Declared only here (not in Properties) so the global value
+            // is what every scenery material sees.
+            half4 _BveLightColor;
+
+            struct appdata
+            {
+                float4 vertex : POSITION;
+                float2 uv : TEXCOORD0;
+                half4 color : COLOR;
+            };
+
+            struct v2f
+            {
+                float4 pos : SV_POSITION;
+                float2 uv : TEXCOORD0;
+                half4 color : COLOR;
+            };
+
+            v2f vert(appdata v)
+            {
+                v2f o;
+                o.pos = UnityObjectToClipPos(v.vertex);
+                o.uv = TRANSFORM_TEX(v.uv, _MainTex);
+                o.color = v.color * _Color;
+                return o;
+            }
+
+            half4 frag(v2f i) : SV_Target
+            {
+                half4 tex = tex2D(_MainTex, i.uv);
+                // An unset global reads as zero; treat that as full
+                // daylight instead of black scenery.
+                half unset = 1.0 - saturate(
+                    dot(_BveLightColor.rgb, half3(1.0, 1.0, 1.0)) * 1000.0);
+                half3 light = _BveLightColor.rgb + unset;
+                half3 rgb = tex.rgb * i.color.rgb * light +
+                    _EmissionColor.rgb;
+                return half4(rgb, tex.a * i.color.a);
+            }
+            ENDCG
         }
-        ENDCG
+
     }
 
-    FallBack "Standard"
+    FallBack "Unlit/Texture"
 }
