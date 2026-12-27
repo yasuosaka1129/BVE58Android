@@ -126,12 +126,18 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
         try
         {
             toolkitDocument = BveRuntimeUiToolkit.CreateDocument(
-                transform, "BVE Graphics Settings UI", 45, out toolkitPanelSettings);
+                transform, "BVE Graphics Settings UI",
+                BveRuntimeUiToolkit.GraphicsSettingsSortingOrder,
+                out toolkitPanelSettings);
             toolkitRoot = toolkitDocument.rootVisualElement;
             BveRuntimeUiToolkit.ConfigureFullScreenRoot(
                 toolkitRoot, new Color(0f, 0f, 0f, 0f));
+            // Transparent full-screen root: only its button and panel may
+            // take taps, never the whole screen above the HUD.
+            toolkitRoot.pickingMode = PickingMode.Ignore;
 
             var top = new VisualElement();
+            top.pickingMode = PickingMode.Ignore;
             top.style.position = Position.Absolute;
             top.style.left = 12;
             top.style.top = 10;
@@ -140,6 +146,7 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
 
             toolkitFpsLabel = BveRuntimeUiToolkit.CreateLabel(
                 "FPS: --", 16, true);
+            toolkitFpsLabel.pickingMode = PickingMode.Ignore;
             toolkitFpsLabel.style.backgroundColor =
                 new Color(0.02f, 0.035f, 0.05f, 0.82f);
             toolkitFpsLabel.style.paddingLeft = 8;

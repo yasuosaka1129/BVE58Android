@@ -9,6 +9,25 @@ using UnityEngine.UIElements;
 /// </summary>
 public static class BveRuntimeUiToolkit
 {
+    // Shown on the scenario menu and as the first line of the driving
+    // diagnostic so a screenshot immediately tells whether it came from
+    // the current build. Bump the suffix on every shipped fix.
+    public const string BuildId = "build 2026-12-27a";
+
+    // The single source of truth for overlay layering. Every UIDocument
+    // is created through CreateDocument with one of these values (set on
+    // both PanelSettings and UIDocument), so the paint/tap order never
+    // depends on component creation order. Wide gaps leave room for a
+    // future layer without renumbering. Back to front:
+    //   cab panel + black bars < driving HUD/controls
+    //     < graphics settings < scenario menu + its settings.
+    // The driving settings panel lives inside the HUD document and is
+    // brought to front within it; the menu is hidden while driving.
+    public const int CabPanelSortingOrder = 100;
+    public const int DrivingHudSortingOrder = 1000;
+    public const int GraphicsSettingsSortingOrder = 2000;
+    public const int ScenarioMenuSortingOrder = 3000;
+
     private static Font japaneseFont;
     private static bool japaneseFontResolved;
 

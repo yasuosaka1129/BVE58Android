@@ -50,6 +50,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private Label toolkitPauseLabel;
     private Label toolkitStatusLabel;
     private Button toolkitPauseButton;
+    private Button toolkitSettingsButton;
     private VisualElement toolkitSettingsPanel;
     private VisualElement toolkitLeftStrip;
     private VisualElement toolkitRightStrip;
@@ -61,7 +62,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private string lastStatusWrappedText;
     private float lastStatusWrapUnits = -1f;
     // Panel2 artwork lives in its own UI Toolkit document below the HUD
-    // (sortingOrder 10 < HUD 30 < graphics settings 45). IMGUI OnGUI is
+    // (see the sorting-order constants in BveRuntimeUiToolkit). IMGUI OnGUI is
     // always drawn after UI Toolkit panels regardless of sortingOrder,
     // so the old IMGUI panel and its black bars covered the HUD and the
     // settings menu; only the settings button showed through the cab
@@ -1782,7 +1783,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         try
         {
             toolkitPanelDocument = BveRuntimeUiToolkit.CreateDocument(
-                transform, "BVE Cab Panel", 10,
+                transform, "BVE Cab Panel",
+                BveRuntimeUiToolkit.CabPanelSortingOrder,
                 PanelScaleMode.ConstantPixelSize,
                 out toolkitPanelPanelSettings);
             toolkitPanelRoot = toolkitPanelDocument.rootVisualElement;
@@ -2104,13 +2106,18 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         try
         {
             toolkitDocument = BveRuntimeUiToolkit.CreateDocument(
-                transform, "BVE Driving HUD", 30, out toolkitPanelSettings);
+                transform, "BVE Driving HUD",
+                BveRuntimeUiToolkit.DrivingHudSortingOrder,
+                out toolkitPanelSettings);
             toolkitHudRoot = toolkitDocument.rootVisualElement;
             BveRuntimeUiToolkit.ConfigureFullScreenRoot(
                 toolkitHudRoot, new Color(0f, 0f, 0f, 0f));
             toolkitHudRoot.pickingMode = PickingMode.Ignore;
 
             var top = new VisualElement();
+            // Only the buttons in the bar take taps; the bar itself and
+            // the telemetry text must not block the lever swipes below.
+            top.pickingMode = PickingMode.Ignore;
             top.style.flexDirection = FlexDirection.Row;
             top.style.alignItems = Align.Center;
             top.style.justifyContent = Justify.SpaceBetween;
@@ -2122,6 +2129,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
             toolkitTelemetryLabel = BveRuntimeUiToolkit.CreateLabel(
                 "速度 --  P0  B0", 18, true);
+            toolkitTelemetryLabel.pickingMode = PickingMode.Ignore;
             toolkitTelemetryLabel.style.flexGrow = 1;
             top.Add(toolkitTelemetryLabel);
 
@@ -2167,8 +2175,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
             toolkitHudRoot.Add(top);
 
-            Button settingsButton = BveRuntimeUiToolkit.CreateButton(
+            toolkitSettingsButton = BveRuntimeUiToolkit.CreateButton(
                 "⚙ 設定", ToggleDrivingSettings);
+            Button settingsButton = toolkitSettingsButton;
             settingsButton.style.position = Position.Absolute;
             settingsButton.style.left = new Length(42, LengthUnit.Percent);
             settingsButton.style.top = 8;
@@ -2225,6 +2234,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
             toolkitInstrumentLabel = BveRuntimeUiToolkit.CreateLabel(
                 "速度計 0.0 km/h", 18, true);
+            toolkitInstrumentLabel.pickingMode = PickingMode.Ignore;
             toolkitInstrumentLabel.style.position = Position.Absolute;
             toolkitInstrumentLabel.style.left = 12;
             toolkitInstrumentLabel.style.top = 74;
@@ -2238,6 +2248,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
             toolkitPauseLabel = BveRuntimeUiToolkit.CreateLabel(
                 "一時停止中", 26, true);
+            toolkitPauseLabel.pickingMode = PickingMode.Ignore;
             toolkitPauseLabel.style.position = Position.Absolute;
             toolkitPauseLabel.style.left = new Length(35, LengthUnit.Percent);
             toolkitPauseLabel.style.right = new Length(35, LengthUnit.Percent);
@@ -2249,6 +2260,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
             toolkitStatusLabel = BveRuntimeUiToolkit.CreateLabel(
                 string.Empty, 13, false);
+            toolkitStatusLabel.pickingMode = PickingMode.Ignore;
             toolkitStatusLabel.style.position = Position.Absolute;
             toolkitStatusLabel.style.left = 6;
             toolkitStatusLabel.style.bottom = 10;
@@ -2295,7 +2307,15 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             toolkitRightStrip.style.width =
                 new Length(14, LengthUnit.Percent);
             toolkitHudRoot.Add(toolkitRightStrip);
+            // Front-to-back inside the HUD document: the settings panel
+            // is the modal layer and must paint and pick above the side
+            // strips, diagnostics and pause label that were added after
+            // it; the settings button stays above the top bar so it is
+            // always reachable, and diagnostics stay above the strips.
             toolkitStatusLabel.BringToFront();
+            toolkitPauseLabel.BringToFront();
+            toolkitSettingsButton.BringToFront();
+            toolkitSettingsPanel.BringToFront();
         }
         catch (Exception ex)
         {
@@ -2342,6 +2362,14 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (toolkitSettingsPanel != null)
             toolkitSettingsPanel.style.display = settingsVisible
                 ? DisplayStyle.Flex : DisplayStyle.None;
+        if (settingsVisible)
+        {
+            // A visible modal must remain the topmost element in its panel.
+            if (toolkitSettingsButton != null)
+                toolkitSettingsButton.BringToFront();
+            if (toolkitSettingsPanel != null)
+                toolkitSettingsPanel.BringToFront();
+        }
     }
 
     private void UpdateToolkitHud()
@@ -2451,7 +2479,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
         string atsStatus = controller.AtsRuntime != null
             ? controller.AtsRuntime.Status : "ATS: --";
-        string rawText = atsStatus +
+        string rawText = BveRuntimeUiToolkit.BuildId + "\n" + atsStatus +
             (string.IsNullOrEmpty(renderDiagnosticsSummary)
                 ? string.Empty : "\n" + renderDiagnosticsSummary) +
             // The basic-instrument fallback already shows the panel

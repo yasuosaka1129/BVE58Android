@@ -97,6 +97,24 @@ public static class BveVehicleSoundConfigLoader
                     }
                     continue;
                 }
+                // Gear/fan bands keep sounding while coasting.
+                // GearIndex lives under [VVVF] or [FWCH] depending
+                // on the vehicle, FanIndex under [Fan]; both are
+                // comma-separated band indices.
+                if (string.Equals(entry.Key, "GearIndex",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    ParseIndexList(entry.OriginalPath,
+                        tables.GearIndices);
+                    continue;
+                }
+                if (string.Equals(entry.Key, "FanIndex",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    ParseIndexList(entry.OriginalPath,
+                        tables.FanIndices);
+                    continue;
+                }
                 bool power = string.Equals(entry.Section, "Power",
                     StringComparison.OrdinalIgnoreCase);
                 bool brake = string.Equals(entry.Section, "Brake",
@@ -126,6 +144,24 @@ public static class BveVehicleSoundConfigLoader
                 diagnostics.Add(
                     "モーター音テーブルを読み込めません: " + ex.Message);
             return null;
+        }
+    }
+
+    private static void ParseIndexList(string text,
+        List<int> indices)
+    {
+        if (string.IsNullOrEmpty(text))
+            return;
+        string[] parts = text.Split(',');
+        for (int i = 0; i < parts.Length; i++)
+        {
+            int index;
+            if (int.TryParse(parts[i].Trim(),
+                    System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out index) && index >= 0 &&
+                !indices.Contains(index))
+                indices.Add(index);
         }
     }
 

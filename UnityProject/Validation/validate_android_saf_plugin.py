@@ -95,7 +95,8 @@ def main():
 
     day_night = DAY_NIGHT.read_text(encoding="utf-8")
     world = WORLD.read_text(encoding="utf-8")
-    require('transform, "BVE Scenario Selection UI", 100' in ui and
+    require('transform, "BVE Scenario Selection UI",' in ui and
+            "BveRuntimeUiToolkit.ScenarioMenuSortingOrder" in ui and
             "toolkitSettingsPanel.BringToFront()" in ui and
             "toolkitSettingsButton.BringToFront()" in ui,
             "Home settings overlay must be brought above other runtime UI layers")

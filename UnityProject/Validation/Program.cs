@@ -121,6 +121,7 @@ internal static class Program
             TestPanel2ConfigParser();
             TestRuntimeUiToolkitThemeFallback();
             TestMotorNoiseTable();
+            TestMotorAudioGain();
             TestPutBetweenPlatformMargin();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
@@ -183,6 +184,121 @@ internal static class Program
         Assert(frequency.TryEvaluate(0, 50.0, true, out value) &&
             Math.Abs(value - 1.0) < 1e-9,
             "shock band keeps pitch 1");
+    }
+
+
+    private static void TestMotorAudioGain()
+    {
+        // Quiet vehicle (1000系-like: MasterVolume -15 dB, band RMS
+        // near -50 dBFS) must receive far more makeup than a hot
+        // one (6000系-like: +5.5 dB), and neither may exceed the
+        // predicted RMS/peak ceilings.
+        var quietTables = new BVE.Unity.Import.BveMotorNoiseTables
+        {
+            PowerVolume = BVE.Unity.Import.BveMotorNoiseTable.Parse(
+                "bvets motor noise table 0.01,,,\n#,0,1,2\n" +
+                "0,1,0,0\n20,0,1,0\n60,0,0,1\n"),
+            MasterVolumeDb = -15.0,
+            HasMasterVolume = true
+        };
+        var quietRms = new Dictionary<int, double>
+            { { 0, -52.0 }, { 1, -50.0 }, { 2, -38.0 } };
+        var quietPeak = new Dictionary<int, double>
+            { { 0, -40.0 }, { 1, -38.0 }, { 2, -26.0 } };
+        double quietMakeup =
+            BVE.Unity.Import.BveMotorAudioGain.ComputeMakeupDb(
+                quietTables, quietRms, quietPeak);
+        Assert(quietMakeup > 15.0 && quietMakeup <= 24.0,
+            "quiet vehicle receives large makeup, got " +
+            quietMakeup);
+        var hotTables = new BVE.Unity.Import.BveMotorNoiseTables
+        {
+            PowerVolume = quietTables.PowerVolume,
+            MasterVolumeDb = 5.5,
+            HasMasterVolume = true
+        };
+        var hotRms = new Dictionary<int, double>
+            { { 0, -30.0 }, { 1, -28.0 }, { 2, -20.0 } };
+        var hotPeak = new Dictionary<int, double>
+            { { 0, -18.0 }, { 1, -16.0 }, { 2, -8.0 } };
+        double hotMakeup =
+            BVE.Unity.Import.BveMotorAudioGain.ComputeMakeupDb(
+                hotTables, hotRms, hotPeak);
+        Assert(hotMakeup >= 0.0 && hotMakeup < quietMakeup - 10.0,
+            "hot vehicle receives little makeup, got " + hotMakeup);
+        Assert(Math.Abs(
+                BVE.Unity.Import.BveMotorAudioGain.ComputeMakeupDb(
+                    quietTables, new Dictionary<int, double>(),
+                    quietPeak) -
+                BVE.Unity.Import.BveMotorAudioGain
+                    .ProvisionalMakeupDb) < 1e-9,
+            "unmeasured vehicle keeps provisional makeup");
+
+        // Notch factors: notch 1 already excites, full notch
+        // saturates, electric brake fades out at a standstill.
+        Assert(BVE.Unity.Import.BveMotorAudioGain
+                .PowerNotchFactor(0) == 0.0 &&
+            BVE.Unity.Import.BveMotorAudioGain
+                .PowerNotchFactor(1) > 0.5 &&
+            BVE.Unity.Import.BveMotorAudioGain
+                .PowerNotchFactor(9) == 1.0,
+            "power notch factor saturates");
+        Assert(BVE.Unity.Import.BveMotorAudioGain
+                .BrakeNotchFactor(7, 0.0) == 0.0 &&
+            BVE.Unity.Import.BveMotorAudioGain
+                .BrakeNotchFactor(7, 2.0) > 0.0 &&
+            BVE.Unity.Import.BveMotorAudioGain
+                .BrakeNotchFactor(7, 40.0) == 1.0,
+            "brake notch factor fades at standstill");
+
+        // Clip preparation: DC removed, quiet clip pre-amplified
+        // toward peak-normalized, loud peaks soft-limited below
+        // full scale instead of clipping.
+        float[] quiet = new float[4410];
+        for (int i = 0; i < quiet.Length; i++)
+            quiet[i] = 0.02f + 0.01f *
+                (float)Math.Sin(i * 0.3);
+        double rmsDb, peakDb;
+        double clipGain =
+            BVE.Unity.Import.BveMotorAudioGain.PrepareMotorSamples(
+                quiet, 1, 44100, out rmsDb, out peakDb);
+        double mean = 0.0, preparedPeak = 0.0;
+        for (int i = 0; i < quiet.Length; i++)
+        {
+            mean += quiet[i];
+            preparedPeak = Math.Max(preparedPeak,
+                Math.Abs(quiet[i]));
+        }
+        Assert(Math.Abs(mean / quiet.Length) < 0.01,
+            "motor clip DC removed");
+        // The 0.01-amplitude clip hits the +18 dB (x8) pre-amp cap,
+        // so its peak lands near 0.08 rather than full scale; the
+        // makeup gain makes up the rest on the volume side.
+        Assert(clipGain > 4.0 && preparedPeak > 0.05 &&
+            preparedPeak <= 1.0,
+            "quiet motor clip peak-normalized, gain " + clipGain);
+        Assert(rmsDb < -30.0 && peakDb < -25.0,
+            "original motor levels measured");
+        Assert(BVE.Unity.Import.BveMotorAudioGain.SoftLimit(0.5) ==
+                0.5 &&
+            BVE.Unity.Import.BveMotorAudioGain.SoftLimit(4.0) < 1.0 &&
+            BVE.Unity.Import.BveMotorAudioGain.SoftLimit(-4.0) > -1.0,
+            "soft limiter is linear below knee, bounded above");
+
+        // Departure-floor peak lookup (5000系 band 1 shape).
+        BVE.Unity.Import.BveMotorNoiseTable floorTable =
+            BVE.Unity.Import.BveMotorNoiseTable.Parse(
+                "bvets motor noise table 0.01,,\n#,1,2\n" +
+                "5,0,\n10.63,1,0\n20,0,1\n");
+        double peakSpeed, peakValue;
+        Assert(floorTable.TryGetPeak(1, out peakSpeed,
+                out peakValue) &&
+            Math.Abs(peakSpeed - 10.63) < 1e-9 &&
+            Math.Abs(peakValue - 1.0) < 1e-9,
+            "motor band peak speed found");
+        Assert(!floorTable.TryGetPeak(99, out peakSpeed,
+                out peakValue),
+            "unknown motor band has no peak");
     }
 
 
@@ -14423,6 +14539,20 @@ internal static class Program
                 "PanelSettings asset was missing");
             Assert(BveRuntimeUiToolkit.JapaneseFont != null,
                 "Japanese OS font was not resolved");
+            // Overlay layering: cab panel/black bars at the back, then the
+            // driving HUD, then settings, with the scenario menu frontmost.
+            Assert(BveRuntimeUiToolkit.CabPanelSortingOrder <
+                    BveRuntimeUiToolkit.DrivingHudSortingOrder &&
+                BveRuntimeUiToolkit.DrivingHudSortingOrder <
+                    BveRuntimeUiToolkit.GraphicsSettingsSortingOrder &&
+                BveRuntimeUiToolkit.GraphicsSettingsSortingOrder <
+                    BveRuntimeUiToolkit.ScenarioMenuSortingOrder,
+                "overlay sorting orders are not back-to-front");
+            Assert(document.sortingOrder == 10 &&
+                    panelSettings.sortingOrder == 10,
+                "sorting order was not applied to both document and panel");
+            Assert(!string.IsNullOrEmpty(BveRuntimeUiToolkit.BuildId),
+                "build identifier shown on menu/HUD is empty");
             UnityEngine.UIElements.Label label =
                 BveRuntimeUiToolkit.CreateLabel("シナリオ一覧", 18, true);
             Assert(label.style.unityFontDefinition != null,

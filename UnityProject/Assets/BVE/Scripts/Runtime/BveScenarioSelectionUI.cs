@@ -591,7 +591,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
         try
         {
             toolkitDocument = BveRuntimeUiToolkit.CreateDocument(
-                transform, "BVE Scenario Selection UI", 100,
+                transform, "BVE Scenario Selection UI",
+                BveRuntimeUiToolkit.ScenarioMenuSortingOrder,
                 out toolkitPanelSettings);
             toolkitRoot = toolkitDocument.rootVisualElement;
             BveRuntimeUiToolkit.ConfigureFullScreenRoot(
@@ -611,7 +612,8 @@ public sealed class BveScenarioSelectionUI : MonoBehaviour
             header.Add(heading);
 
             header.Add(BveRuntimeUiToolkit.CreateLabel(
-                "シナリオを選択して運転を開始できます。", 17, false));
+                "シナリオを選択して運転を開始できます。  " +
+                    BveRuntimeUiToolkit.BuildId, 17, false));
             toolkitRoot.Add(header);
 
             // One translucent settings entry point, centered at the top of

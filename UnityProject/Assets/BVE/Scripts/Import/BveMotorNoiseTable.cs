@@ -37,6 +37,30 @@ namespace BVE.Unity.Import
                 points.Count > 0;
         }
 
+        /// <summary>
+        /// The speed at which a column reaches its maximum value.
+        /// Used to find the band that is about to take over when a
+        /// table leaves departure essentially silent (5000系 band 1
+        /// is 0 until 5 km/h and peaks at 10.6 km/h).
+        /// </summary>
+        public bool TryGetPeak(int index, out double speedKmh,
+            out double value)
+        {
+            speedKmh = 0.0;
+            value = 0.0;
+            List<Point> points;
+            if (!columns.TryGetValue(index, out points) ||
+                points.Count == 0)
+                return false;
+            for (int i = 0; i < points.Count; i++)
+                if (points[i].Value > value)
+                {
+                    value = points[i].Value;
+                    speedKmh = points[i].SpeedKmh;
+                }
+            return value > 0.0;
+        }
+
         public IEnumerable<int> Indices { get { return columns.Keys; } }
 
         public static BveMotorNoiseTable Parse(string text)
@@ -195,6 +219,11 @@ namespace BVE.Unity.Import
         // [SoundMixing] MasterVolume in decibels, when present.
         public double MasterVolumeDb;
         public bool HasMasterVolume;
+        // GearIndex ([VVVF]/[FWCH]) and FanIndex ([Fan]) band
+        // indices: gear-mesh and cooling-fan sounds that keep
+        // turning while coasting, unlike the excitation bands.
+        public readonly List<int> GearIndices = new List<int>();
+        public readonly List<int> FanIndices = new List<int>();
 
         public bool HasPowerTable
         {
