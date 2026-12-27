@@ -71,12 +71,54 @@ public sealed class BveDistanceLodController : MonoBehaviour
 
     internal static int SpatialCellSearchRadiusForDistance(float farDistance)
     {
+        return SpatialCellSearchRadiusForDistance(farDistance, 0f);
+    }
+
+    internal static int SpatialCellSearchRadiusForDistance(
+        float farDistance, float maxBoundsRadius)
+    {
+        // A renderer stays visible while its bounds sphere reaches the
+        // far-exit distance, so cells holding large parts (a 25 m
+        // tunnel-wall segment has a ~13 m bounds radius, a ground
+        // plane several hundred metres) must be revisited from
+        // correspondingly farther away.
         float threshold = FarExitDistanceFor(farDistance) +
-            SpatialCellHalfDiagonalMeters;
+            SpatialCellHalfDiagonalMeters +
+            CappedBoundsRadius(maxBoundsRadius);
         int radius = (int)Math.Ceiling(
             (threshold - SpatialCellSize * 0.5f) / SpatialCellSize);
         return radius < SpatialCellSearchRadiusInCells
             ? SpatialCellSearchRadiusInCells : radius;
+    }
+
+    // Bounds-radius contribution to the LOD distance test, capped so a
+    // single huge ground plane cannot keep every cell active forever.
+    internal const float MaxBoundsRadiusContributionMeters = 500f;
+
+    internal static float CappedBoundsRadius(float boundsRadius)
+    {
+        if (float.IsNaN(boundsRadius) || float.IsInfinity(boundsRadius) ||
+            boundsRadius <= 0f)
+            return 0f;
+        return boundsRadius > MaxBoundsRadiusContributionMeters
+            ? MaxBoundsRadiusContributionMeters : boundsRadius;
+    }
+
+    /// <summary>
+    /// Distance from the camera to the nearest point of a renderer's
+    /// bounds sphere. Culling by bounds centre alone hid long parts
+    /// (tunnel walls, platforms, ground planes) whose centre had
+    /// passed the draw distance while their geometry was still in
+    /// front of the train.
+    /// </summary>
+    internal static float EffectiveDistance(
+        float centerDistance, float boundsRadius)
+    {
+        if (float.IsNaN(centerDistance) ||
+            float.IsInfinity(centerDistance) || centerDistance < 0f)
+            return centerDistance;
+        float effective = centerDistance - CappedBoundsRadius(boundsRadius);
+        return effective > 0f ? effective : 0f;
     }
 
     private sealed class Entry
@@ -87,6 +129,8 @@ public sealed class BveDistanceLodController : MonoBehaviour
         public ShadowCastingMode OriginalShadowMode;
         public bool OriginalReceiveShadows;
         public LodLevel CurrentLevel;
+        public float BoundsRadius;
+        public SpatialCellKey CellKey;
     }
 
     private struct SpatialCellKey : IEquatable<SpatialCellKey>
@@ -149,6 +193,11 @@ public sealed class BveDistanceLodController : MonoBehaviour
     private float staleEntrySweepElapsed;
     private bool entryListNeedsCompaction;
     private float lastAppliedDrawDistanceMeters = DefaultFarDistance;
+    private float maxBoundsRadius;
+    private bool hasLastGridSearchKey;
+    private SpatialCellKey lastGridSearchKey;
+    private float lastGridSearchDrawDistance;
+    private float lastGridSearchMaxBoundsRadius;
 
     public int RegisteredRendererCount { get { return registeredRenderers.Count; } }
 
@@ -182,7 +231,17 @@ public sealed class BveDistanceLodController : MonoBehaviour
     internal static bool TryGetRendererLodPosition(
         Transform target, Renderer renderer, out Vector3 position)
     {
+        float boundsRadius;
+        return TryGetRendererLodPosition(
+            target, renderer, out position, out boundsRadius);
+    }
+
+    internal static bool TryGetRendererLodPosition(
+        Transform target, Renderer renderer,
+        out Vector3 position, out float boundsRadius)
+    {
         position = new Vector3();
+        boundsRadius = 0f;
         if (renderer != null)
         {
             Bounds bounds = renderer.bounds;
@@ -194,6 +253,11 @@ public sealed class BveDistanceLodController : MonoBehaviour
             if (hasSize && IsFiniteVector(center) && IsFiniteVector(size))
             {
                 position = center;
+                double halfX = size.x * 0.5;
+                double halfY = size.y * 0.5;
+                double halfZ = size.z * 0.5;
+                boundsRadius = (float)Math.Sqrt(
+                    halfX * halfX + halfY * halfY + halfZ * halfZ);
                 return true;
             }
         }
@@ -231,6 +295,7 @@ public sealed class BveDistanceLodController : MonoBehaviour
 
         pendingInitialCellKeys.Clear();
         activeCellKeys.Clear();
+        hasLastGridSearchKey = false;
         foreach (KeyValuePair<SpatialCellKey, SpatialCell> pair in cells)
         {
             pair.Value.IsActive = false;
@@ -253,8 +318,10 @@ public sealed class BveDistanceLodController : MonoBehaviour
             return;
 
         Vector3 position;
+        float boundsRadius;
         int cellX, cellY, cellZ;
-        if (!TryGetRendererLodPosition(target, renderer, out position) ||
+        if (!TryGetRendererLodPosition(
+                target, renderer, out position, out boundsRadius) ||
             !TryGetSpatialCellCoordinates(
                 position.x, position.y, position.z,
                 out cellX, out cellY, out cellZ))
@@ -271,9 +338,13 @@ public sealed class BveDistanceLodController : MonoBehaviour
             OriginalEnabled = renderer.enabled,
             OriginalShadowMode = renderer.shadowCastingMode,
             OriginalReceiveShadows = renderer.receiveShadows,
-            CurrentLevel = LodLevel.Near
+            CurrentLevel = LodLevel.Near,
+            BoundsRadius = boundsRadius,
+            CellKey = key
         };
         entries.Add(entry);
+        if (boundsRadius > maxBoundsRadius)
+            maxBoundsRadius = boundsRadius;
 
         SpatialCell cell;
         if (!cells.TryGetValue(key, out cell))
@@ -337,7 +408,11 @@ public sealed class BveDistanceLodController : MonoBehaviour
                 ProcessCell(key, cell, cameraPosition);
             processedCellKeys.Add(key);
         }
-        pendingInitialCellKeys.Clear();
+        // Remove only the keys just processed: ProcessCell can migrate
+        // an entry into another cell and queue that cell for its first
+        // evaluation, and clearing the whole set would drop it.
+        for (int i = 0; i < cellWork.Count; i++)
+            pendingInitialCellKeys.Remove(cellWork[i]);
 
         // Continue updating only cells which could still contain a visible or
         // near/middle renderer. Cells beyond the conservative far shell receive
@@ -358,12 +433,32 @@ public sealed class BveDistanceLodController : MonoBehaviour
         // camera sized from the configured draw distance. The cell-centre
         // distance test in ProcessCell removes corner cells which cannot
         // cross the renderer's far-exit threshold.
-        int searchRadius = SpatialCellSearchRadiusForDistance(drawDistanceMeters);
+        int searchRadius = SpatialCellSearchRadiusForDistance(
+            drawDistanceMeters, maxBoundsRadius);
         int cameraCellX, cameraCellY, cameraCellZ;
-        if (TryGetSpatialCellCoordinates(
+        // The grid lookup is (2*radius+1)^3 dictionary probes; with a
+        // large bounds radius in play that is tens of thousands per
+        // tick. Culled cells can only become relevant when the camera
+        // moves or the distances change, so repeat the search only
+        // after the camera crosses a 32 m quantum (or a distance
+        // parameter changes). Pending/active cells above are still
+        // evaluated every tick.
+        var gridSearchKey = new SpatialCellKey(
+            (int)Math.Floor(cameraPosition.x / 32f),
+            (int)Math.Floor(cameraPosition.y / 32f),
+            (int)Math.Floor(cameraPosition.z / 32f));
+        bool gridSearchNeeded = !hasLastGridSearchKey ||
+            !gridSearchKey.Equals(lastGridSearchKey) ||
+            lastGridSearchDrawDistance != drawDistanceMeters ||
+            lastGridSearchMaxBoundsRadius != maxBoundsRadius;
+        if (gridSearchNeeded && TryGetSpatialCellCoordinates(
             cameraPosition.x, cameraPosition.y, cameraPosition.z,
             out cameraCellX, out cameraCellY, out cameraCellZ))
         {
+            hasLastGridSearchKey = true;
+            lastGridSearchKey = gridSearchKey;
+            lastGridSearchDrawDistance = drawDistanceMeters;
+            lastGridSearchMaxBoundsRadius = maxBoundsRadius;
             for (int x = -searchRadius; x <= searchRadius; x++)
             {
                 long candidateX = (long)cameraCellX + x;
@@ -393,6 +488,13 @@ public sealed class BveDistanceLodController : MonoBehaviour
         for (int i = 0; i < emptyCellKeys.Count; i++)
         {
             SpatialCellKey key = emptyCellKeys[i];
+            SpatialCell cell;
+            // An entry may have migrated into this cell after it was
+            // marked empty earlier in the same update; only remove
+            // cells that are still empty.
+            if (cells.TryGetValue(key, out cell) &&
+                cell != null && cell.Entries.Count > 0)
+                continue;
             cells.Remove(key);
             activeCellKeys.Remove(key);
             pendingInitialCellKeys.Remove(key);
@@ -424,7 +526,7 @@ public sealed class BveDistanceLodController : MonoBehaviour
 
         if (!ShouldProcessSpatialCell(
             centerDistance, cell.IsActive, cell.NeedsInitialUpdate,
-            drawDistanceMeters))
+            drawDistanceMeters, maxBoundsRadius))
             return;
 
         for (int i = cell.Entries.Count - 1; i >= 0; i--)
@@ -439,9 +541,48 @@ public sealed class BveDistanceLodController : MonoBehaviour
             }
 
             Vector3 objectPosition;
+            float boundsRadius;
             if (!TryGetRendererLodPosition(
-                entry.Target, entry.Renderer, out objectPosition))
+                entry.Target, entry.Renderer,
+                out objectPosition, out boundsRadius))
                 continue;
+            entry.BoundsRadius = boundsRadius;
+            if (boundsRadius > maxBoundsRadius)
+                maxBoundsRadius = boundsRadius;
+
+            // Registration can happen before the instance hierarchy is
+            // parented/active, when renderer.bounds may not yet report
+            // the world position; the entry then lands in the wrong
+            // spatial cell, is culled on its first evaluation, and is
+            // never revisited because the camera-neighbourhood search
+            // only looks at cells around the camera. Move the entry to
+            // the cell its current bounds centre belongs to so a
+            // misplaced tunnel wall/platform segment recovers instead
+            // of staying invisible for the whole session.
+            int entryCellX, entryCellY, entryCellZ;
+            if (TryGetSpatialCellCoordinates(
+                    objectPosition.x, objectPosition.y, objectPosition.z,
+                    out entryCellX, out entryCellY, out entryCellZ))
+            {
+                var entryKey = new SpatialCellKey(
+                    entryCellX, entryCellY, entryCellZ);
+                if (!entryKey.Equals(key))
+                {
+                    cell.Entries.RemoveAt(i);
+                    entry.CellKey = entryKey;
+                    SpatialCell targetCell;
+                    if (!cells.TryGetValue(entryKey, out targetCell))
+                    {
+                        targetCell = new SpatialCell();
+                        cells.Add(entryKey, targetCell);
+                    }
+                    targetCell.Entries.Add(entry);
+                    targetCell.NeedsInitialUpdate = true;
+                    pendingInitialCellKeys.Add(entryKey);
+                    continue;
+                }
+            }
+
             float objectDx = objectPosition.x - cameraPosition.x;
             float objectDy = objectPosition.y - cameraPosition.y;
             float objectDz = objectPosition.z - cameraPosition.z;
@@ -453,8 +594,12 @@ public sealed class BveDistanceLodController : MonoBehaviour
                 float.IsInfinity(objectDistanceSquared))
                 continue;
 
+            float effectiveDistance = EffectiveDistance(
+                (float)Math.Sqrt(objectDistanceSquared), boundsRadius);
             LodLevel next = EvaluateWithHysteresis(
-                entry.CurrentLevel, objectDistanceSquared, drawDistanceMeters);
+                entry.CurrentLevel,
+                effectiveDistance * effectiveDistance,
+                drawDistanceMeters);
             if (next == entry.CurrentLevel) continue;
             entry.CurrentLevel = next;
             ApplyLevel(entry, next);
@@ -463,7 +608,7 @@ public sealed class BveDistanceLodController : MonoBehaviour
         cell.NeedsInitialUpdate = false;
         pendingInitialCellKeys.Remove(key);
         cell.IsActive = IsSpatialCellActiveAtDistance(
-            centerDistance, drawDistanceMeters);
+            centerDistance, drawDistanceMeters, maxBoundsRadius);
         if (cell.IsActive)
             activeCellKeys.Add(key);
         else
@@ -560,15 +705,26 @@ public sealed class BveDistanceLodController : MonoBehaviour
         float centerDistance, bool currentlyActive, bool needsInitialUpdate,
         float farDistance)
     {
+        return ShouldProcessSpatialCell(
+            centerDistance, currentlyActive, needsInitialUpdate,
+            farDistance, 0f);
+    }
+
+    internal static bool ShouldProcessSpatialCell(
+        float centerDistance, bool currentlyActive, bool needsInitialUpdate,
+        float farDistance, float maxBoundsRadius)
+    {
         if (needsInitialUpdate || currentlyActive) return true;
         if (float.IsNaN(centerDistance) || float.IsInfinity(centerDistance) ||
             centerDistance < 0f)
             return false;
 
-        // A previously culled cell is revisited only when one of its renderer
-        // pivots could have crossed the far-exit threshold.
+        // A previously culled cell is revisited only when one of its
+        // renderers' bounds spheres could have crossed the far-exit
+        // threshold.
         return centerDistance <= FarExitDistanceFor(farDistance) +
-            SpatialCellHalfDiagonalMeters;
+            SpatialCellHalfDiagonalMeters +
+            CappedBoundsRadius(maxBoundsRadius);
     }
 
     internal static bool IsSpatialCellActiveAtDistance(float centerDistance)
@@ -579,11 +735,18 @@ public sealed class BveDistanceLodController : MonoBehaviour
     internal static bool IsSpatialCellActiveAtDistance(
         float centerDistance, float farDistance)
     {
+        return IsSpatialCellActiveAtDistance(centerDistance, farDistance, 0f);
+    }
+
+    internal static bool IsSpatialCellActiveAtDistance(
+        float centerDistance, float farDistance, float maxBoundsRadius)
+    {
         return !float.IsNaN(centerDistance) &&
             !float.IsInfinity(centerDistance) &&
             centerDistance >= 0f &&
             centerDistance <= FarEnterDistanceFor(farDistance) +
-                SpatialCellHalfDiagonalMeters;
+                SpatialCellHalfDiagonalMeters +
+                CappedBoundsRadius(maxBoundsRadius);
     }
 
     private static Vector3 GetSpatialCellCenter(SpatialCellKey key)

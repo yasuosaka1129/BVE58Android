@@ -15,5 +15,6 @@
     <Compile Include="../Assets/BVE/Scripts/**/*.cs" />
     <Compile Include="UnityEngineStubs.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="BackgroundTunnelValidation.cs" />
   </ItemGroup>
 </Project>

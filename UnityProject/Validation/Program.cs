@@ -124,6 +124,7 @@ internal static class Program
             TestMotorAudioGain();
             TestPutBetweenPlatformMargin();
             TestHankyuIntrusionAndAccelerationFixes();
+            TestBrakeCalibrationAndDoors();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -1216,18 +1217,16 @@ internal static class Program
             BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("er") &&
             BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("mr") &&
             BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("sap") &&
-            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("door") &&
-            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("csc"),
-            "Panel2 pneumatic, door or constant-speed subjects were not marked as awaiting subsystem telemetry");
-        Assert(BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("doorl0") &&
-            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("doorl99") &&
-            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("doorr0") &&
+            BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("csc") &&
+            !BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("door"),
+            "Panel2 pneumatic or constant-speed subjects were not marked as awaiting subsystem telemetry, or the now-supported door subject still was");
+        Assert(!BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("doorl0") &&
+            !BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("doorr0") &&
             BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("ats0") &&
             BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("ats255") &&
-            !BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("doorl100") &&
             !BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("ats256") &&
             !BveDrivingInputRuntime.IsPanelSubjectWaitingForRuntime("unknown"),
-            "Panel2 indexed door/ATS subjects were accepted outside their supported index ranges");
+            "Panel2 indexed ATS subjects were accepted outside their supported index ranges, or door subjects are still awaiting telemetry");
         UnityEngine.Color[] keyedPixels =
         {
             new UnityEngine.Color(0f, 0f, 1f, 1f),
@@ -13491,13 +13490,18 @@ internal static class Program
                 "M-car-only electric brake blending failed: " + diagnostic);
             state = smeeNext;
         }
+        // Blending is a consist-wide BC command: the trailer receives
+        // the same reduced BC target as the motor car (previously it
+        // stayed at full pressure on top of the electric brake), while
+        // the electric force itself is still assigned to motor cars.
         Assert(result.Cars[0].ElectricBrakeForceN > 999.0 &&
             result.Cars[1].ElectricBrakeForceN < 1e-9 &&
-            state.Cars[0].BrakeCylinderPressurePa <
-                state.Cars[1].BrakeCylinderPressurePa &&
+            Math.Abs(state.Cars[0].BrakeCylinderPressurePa -
+                state.Cars[1].BrakeCylinderPressurePa) < 1.0 &&
+            state.Cars[1].BrakeCylinderPressurePa < 200000.0 &&
             Math.Abs(result.Cars[0].BrakePistonAreaM2 - 0.4) < 1e-9 &&
             result.Cars[0].ShoeFrictionCoefficient > 0.0,
-            "electric-brake blending was not assigned to powered cars or did not change their BC target");
+            "electric-brake blending was not applied consist-wide or did not reduce the BC target");
         double expectedCombinedBrakeForce =
             result.TotalPneumaticBrakeForceN +
             result.TotalElectricBrakeForceN;
@@ -15177,6 +15181,315 @@ internal static class Program
             UnityEngine.Resources.SetForValidation(
                 "BVE/UnityDefaultTheme", null);
         }
+    }
+
+    // 2026-12-27 device report: brake far too strong, doors never
+    // operated. Reproduces the Hankyu 5300-series chopper brake table
+    // (14 step curves, RequiredNotch_Up = 2 on every curve, 305 A
+    // authored limit) and a 9300-series single-curve table, and checks
+    // the applied deceleration stages by notch within nominal rates.
+    private static void TestBrakeCalibrationAndDoors()
+    {
+        string diagnostic;
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 200000.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, states, 100.0, out geometry),
+            "brake calibration rail was rejected");
+
+        // 5300-series brake force/current per motor car at 60 km/h.
+        double[] chopperForce =
+        {
+            0, 0, 0, 0, 13137, 21110, 31620, 43760, 58981, 80635,
+            104825, 104825, 104825, 104825
+        };
+        double[] chopperCurrent =
+        {
+            0, 0, 0, 0, 143, 214, 288, 366, 454, 570, 700, 700, 700, 700
+        };
+        var decelByNotch = new double[8];
+        for (int notch = 1; notch <= 7; notch++)
+        {
+            BveVehicleRuntimeController controller =
+                BuildBrakeTestController(geometry, chopperForce,
+                    chopperCurrent, 305.0, 7,
+                    "MotorcarWeight = 36700\nTrailerWeight = 24600\n" +
+                    "MotorcarCount = 6\nTrailerCount = 2\n" +
+                    "MotorcarInertiaFactor = 0.12\n" +
+                    "TrailerInertiaFactor = 0.5\n",
+                    new BveAirBrakeConfiguration
+                    {
+                        Type = BveAirBrakeType.Ecb,
+                        BrakeNotchCount = 7,
+                        MaximumPressurePa = 350000.0,
+                        PressureRates = new[]
+                        {
+                            0.0, 0.142857, 0.285714, 0.428571, 0.571429,
+                            0.714286, 0.857143, 1.0, 1.115
+                        },
+                        LeverDelaySeconds = 0.0,
+                        BlendMode = BveAirBrakeBlendMode.LockoutValve,
+                        BlendMaximumPressurePa = 350000.0,
+                        BlendInitialPressurePa = 0.0,
+                        RegenerationLimitKph = 15.0,
+                        BrakePistonAreaM2 = 0.7,
+                        BcApplySpeed = 700.0,
+                        BcReleaseSpeed = 350.0,
+                        BcApplyStartPa = 20000.0,
+                        BcReleaseStartPa = 20000.0
+                    }, 8, out diagnostic);
+            Assert(controller != null,
+                "5300 brake test controller failed: " + diagnostic);
+            controller.MotionState.SpeedMps = 60.0 / 3.6;
+            controller.SetController(0, notch, 1);
+            for (int i = 0; i < 180; i++)
+                Assert(controller.Step(1.0 / 60.0, out diagnostic),
+                    "5300 brake step failed: " + diagnostic);
+            decelByNotch[notch] =
+                controller.LastBrakeDecelerationKmhPerSecond;
+        }
+        Console.WriteLine("5300 brake decel by notch km/h/s: B1=" +
+            decelByNotch[1].ToString("0.00") + " B2=" +
+            decelByNotch[2].ToString("0.00") + " B3=" +
+            decelByNotch[3].ToString("0.00") + " B4=" +
+            decelByNotch[4].ToString("0.00") + " B5=" +
+            decelByNotch[5].ToString("0.00") + " B6=" +
+            decelByNotch[6].ToString("0.00") + " B7=" +
+            decelByNotch[7].ToString("0.00"));
+        for (int notch = 2; notch <= 7; notch++)
+            Assert(decelByNotch[notch] >= decelByNotch[notch - 1] - 0.05,
+                "5300 brake deceleration did not stage monotonically at B" +
+                notch);
+        Assert(decelByNotch[1] < 1.0 && decelByNotch[2] < 1.3,
+            "5300 low brake notches are still too strong");
+        Assert(decelByNotch[7] > 2.4 && decelByNotch[7] <= 4.0,
+            "5300 full service brake is outside the nominal range: " +
+            decelByNotch[7]);
+
+        // 9300-series single-curve brake (61.5 kN / 523 A per motor
+        // car, 453 A authored limit, air supplement).
+        var singleDecel = new double[7];
+        for (int notch = 1; notch <= 6; notch++)
+        {
+            BveVehicleRuntimeController controller =
+                BuildBrakeTestController(geometry,
+                    new[] { 61506.0 }, new[] { 523.0 }, 453.0, 6,
+                    "MotorcarWeight = 34500\nTrailerWeight = 26060\n" +
+                    "MotorcarCount = 3\nTrailerCount = 5\n" +
+                    "MotorcarInertiaFactor = 0.1\n" +
+                    "TrailerInertiaFactor = 0.05\n",
+                    new BveAirBrakeConfiguration
+                    {
+                        Type = BveAirBrakeType.Ecb,
+                        BrakeNotchCount = 6,
+                        MaximumPressurePa = 270000.0,
+                        PressureRates = new[]
+                        {
+                            0.0, 0.245, 0.39, 0.536, 0.681, 0.855, 1.0,
+                            1.135
+                        },
+                        LeverDelaySeconds = 0.0,
+                        BlendMode = BveAirBrakeBlendMode.AirSupplement,
+                        BlendMaximumPressurePa = 310000.0,
+                        BlendInitialPressurePa = 40000.0,
+                        RegenerationLimitKph = 1.2,
+                        AirSupplementShoeFriction = 0.28,
+                        BrakePistonAreaM2 = 0.52,
+                        BrakeShoeFrictionA = 0.415,
+                        BrakeShoeFrictionB = 0.009,
+                        BrakeShoeFrictionC = 0.022,
+                        BcApplySpeed = 600.0,
+                        BcReleaseSpeed = 300.0
+                    }, 8, out diagnostic);
+            Assert(controller != null,
+                "9300 brake test controller failed: " + diagnostic);
+            controller.MotionState.SpeedMps = 60.0 / 3.6;
+            controller.SetController(0, notch, 1);
+            for (int i = 0; i < 300; i++)
+                Assert(controller.Step(1.0 / 60.0, out diagnostic),
+                    "9300 brake step failed: " + diagnostic);
+            singleDecel[notch] =
+                controller.LastBrakeDecelerationKmhPerSecond;
+        }
+        Console.WriteLine("9300 brake decel by notch km/h/s: B1=" +
+            singleDecel[1].ToString("0.00") + " B3=" +
+            singleDecel[3].ToString("0.00") + " B6=" +
+            singleDecel[6].ToString("0.00"));
+        Assert(singleDecel[1] < 1.8 &&
+            singleDecel[1] < singleDecel[3] &&
+            singleDecel[3] < singleDecel[6] &&
+            singleDecel[6] > 2.2 && singleDecel[6] <= 4.0,
+            "9300 single-curve brake did not stage within nominal rates");
+
+        // Door operation at a booked stop.
+        var doors = new BveDoorRuntime();
+        doors.Configure(3.0);
+        var stop = new BveRouteTimetableStop
+        {
+            StationName = "京都河原町",
+            DoorDirection = -1,
+            HasStoppageTime = true,
+            StoppageTimeSeconds = 30.0
+        };
+        doors.Update(0.05, 0.0, stop, true, 30.0, 1);
+        Assert(doors.State == BveDoorState.Opening &&
+            doors.OpenSide == -1 && doors.IsNotFullyClosed,
+            "doors did not start opening on arrival at the stop");
+        bool opening;
+        int side;
+        Assert(doors.TryConsumeSoundRequest(out opening, out side) &&
+            opening && side == -1,
+            "door open sound was not requested for the left side");
+        for (int i = 0; i < 70; i++)
+            doors.Update(0.05, 0.0, stop, true, 26.0, 1);
+        Assert(doors.State == BveDoorState.Open,
+            "doors did not reach the open state");
+        doors.Update(0.05, 0.0, stop, true, 3.5, 1);
+        Assert(doors.State == BveDoorState.Closing,
+            "doors did not start closing before departure");
+        Assert(doors.TryConsumeSoundRequest(out opening, out side) &&
+            !opening,
+            "door close sound was not requested");
+        for (int i = 0; i < 70; i++)
+            doors.Update(0.05, 0.0, stop, true, 0.0, 1);
+        Assert(doors.State == BveDoorState.Closed &&
+            !doors.IsNotFullyClosed,
+            "doors did not close fully");
+        doors.Update(0.05, 0.0, stop, true, 0.0, 1);
+        Assert(doors.State == BveDoorState.Closed,
+            "doors reopened automatically at the served stop");
+        doors.RequestToggle();
+        doors.Update(0.05, 0.0, stop, true, 0.0, 1);
+        Assert(doors.State == BveDoorState.Opening,
+            "manual door button did not reopen the doors");
+    }
+
+    private static BveVehicleRuntimeController BuildBrakeTestController(
+        BveTrackRailGeometry geometry,
+        double[] brakeForce, double[] brakeCurrent,
+        double currentLimitA, int brakeNotchCount,
+        string dynamics, BveAirBrakeConfiguration airBrake,
+        int carCount, out string diagnostic)
+    {
+        diagnostic = string.Empty;
+        int curves = brakeForce.Length;
+        var performance = new BveVehiclePerformanceLoader.Result();
+        var powerForce = new BveVehiclePerformanceTable { CurveCount = 1 };
+        powerForce.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0, Values = new[] { 0.0 }
+        });
+        powerForce.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 120.0, Values = new[] { 0.0 }
+        });
+        var powerCurrent = new BveVehiclePerformanceTable { CurveCount = 1 };
+        powerCurrent.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0, Values = new[] { 0.0 }
+        });
+        powerCurrent.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 120.0, Values = new[] { 0.0 }
+        });
+        var brakeForceTable =
+            new BveVehiclePerformanceTable { CurveCount = curves };
+        brakeForceTable.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0, Values = brakeForce
+        });
+        brakeForceTable.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 120.0, Values = brakeForce
+        });
+        var brakeCurrentTable =
+            new BveVehiclePerformanceTable { CurveCount = curves };
+        brakeCurrentTable.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0, Values = brakeCurrent
+        });
+        brakeCurrentTable.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 120.0, Values = brakeCurrent
+        });
+        performance.Tables.Add("Power.Force", powerForce);
+        performance.Tables.Add("Power.Current", powerCurrent);
+        performance.Tables.Add("Brake.Force", brakeForceTable);
+        performance.Tables.Add("Brake.Current", brakeCurrentTable);
+        var parameters = new BveVehicleStepParameterTable
+        {
+            CurveCount = curves
+        };
+        var requiredUp = new double[curves];
+        var requiredDown = new double[curves];
+        var stepUp = new double[curves];
+        var stepDown = new double[curves];
+        var limitEmpty = new double[curves];
+        var limitFull = new double[curves];
+        for (int i = 0; i < curves; i++)
+        {
+            requiredUp[i] = 2.0;
+            stepUp[i] = 0.33;
+            limitEmpty[i] = currentLimitA;
+            limitFull[i] = currentLimitA * 1.3;
+        }
+        parameters.Rows.Add("RequiredNotch_Up",
+            new BveVehicleStepParameterRow
+            { Name = "RequiredNotch_Up", Values = requiredUp });
+        parameters.Rows.Add("RequiredNotch_Down",
+            new BveVehicleStepParameterRow
+            { Name = "RequiredNotch_Down", Values = requiredDown });
+        parameters.Rows.Add("StepDelay_Up",
+            new BveVehicleStepParameterRow
+            { Name = "StepDelay_Up", Values = stepUp });
+        parameters.Rows.Add("StepDelay_Down",
+            new BveVehicleStepParameterRow
+            { Name = "StepDelay_Down", Values = stepDown });
+        parameters.Rows.Add("CurrentLimitingValue_Empty",
+            new BveVehicleStepParameterRow
+            { Name = "CurrentLimitingValue_Empty", Values = limitEmpty });
+        parameters.Rows.Add("CurrentLimitingValue_Full",
+            new BveVehicleStepParameterRow
+            { Name = "CurrentLimitingValue_Full", Values = limitFull });
+        performance.StepParameters.Add("Brake.Params", parameters);
+
+        BveVehicleParametersDocument document =
+            BveVehicleParametersParser.Parse("BrakeTest.txt",
+                "BveTs Vehicle Parameters 2.01:utf-8\nFirstCar = M\n" +
+                "[Cab]\nPowerNotchCount = 5\nBrakeNotchCount = " +
+                brakeNotchCount + "\n[Ecb]\nMaximumPressure = 350000\n" +
+                "[Dynamics]\n" + dynamics + "CarLength = 18.9\n");
+        BveVehicleConsistLayout layout;
+        if (!BveVehicleConsistLayout.TryCreate(
+                document, out layout, out diagnostic))
+            return null;
+        var controller = new BveVehicleRuntimeController();
+        var config = new BveVehicleMotionConfig
+        {
+            MassKg = layout.EffectiveInertialMassKg,
+            PowerNotchCount = 5,
+            BrakeNotchCount = brakeNotchCount,
+            MotorcarCount = document.MotorcarCount,
+            TotalCarCount = carCount
+        };
+        if (!controller.Initialize(
+                new UnityEngine.GameObject("Brake Test"), geometry, 0.0,
+                config))
+        {
+            diagnostic = "Initialize failed";
+            return null;
+        }
+        controller.SetConsistLayout(layout);
+        if (!controller.ConfigurePerformance(performance, out diagnostic))
+            return null;
+        if (!controller.ConfigureAirBrakeSystem(
+                airBrake, carCount, out diagnostic))
+            return null;
+        return controller;
     }
 
     private static void Assert(bool condition, string message)

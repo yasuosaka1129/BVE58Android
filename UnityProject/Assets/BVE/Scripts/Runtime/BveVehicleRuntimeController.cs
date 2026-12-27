@@ -71,6 +71,16 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     {
         get { return StationStopRuntime != null && StationStopRuntime.CanDepart; }
     }
+    /// <summary>Passenger-door state machine (station stops + manual).</summary>
+    public BveDoorRuntime DoorRuntime { get; private set; }
+    /// <summary>
+    /// Applied total brake deceleration [km/h/s] from the last step
+    /// (electric + pneumatic, after the service/emergency cap).
+    /// HUD diagnostic.
+    /// </summary>
+    public double LastBrakeDecelerationKmhPerSecond { get; private set; }
+    /// <summary>Applied electric brake force [N] from the last step.</summary>
+    public double LastElectricBrakeForceN { get; private set; }
     private int lastAppliedSignalStateRevision = int.MinValue;
     public BveVehicleStepControlState PowerStepState { get; private set; }
     public BveVehicleStepControlState BrakeStepState { get; private set; }
@@ -361,6 +371,9 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         bool loadCompensatingEnabled =
             loadResult.VehicleParameters != null &&
             loadResult.VehicleParameters.LoadCompensating;
+        if (DoorRuntime == null) DoorRuntime = new BveDoorRuntime();
+        DoorRuntime.Configure(loadResult.VehicleParameters == null
+            ? 0.0 : loadResult.VehicleParameters.DoorCloseTimeSeconds);
         return ConfigurePerformance(
             loadResult.VehiclePerformance,
             loadCompensatingEnabled,
@@ -453,6 +466,10 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         SignalSceneController = null;
         BackgroundSceneController = null;
         StationStopRuntime = null;
+        if (DoorRuntime == null) DoorRuntime = new BveDoorRuntime();
+        else DoorRuntime.Reset();
+        LastBrakeDecelerationKmhPerSecond = 0.0;
+        LastElectricBrakeForceN = 0.0;
         lastAppliedSignalStateRevision = int.MinValue;
         AudioRuntime = vehicleObject.GetComponent<BVE.Unity.BveVehicleAudioRuntime>();
         AirBrakeConfiguration = null;
@@ -719,9 +736,17 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         var runtime = new BveStationStopRuntime();
         runtime.Configure(stationStops);
         StationStopRuntime = runtime;
+        if (DoorRuntime == null) DoorRuntime = new BveDoorRuntime();
         if (CurrentPose != null && MotionState != null)
             StationStopRuntime.Update(CurrentPose.TrackPosition,
                 LastTravelDirection, MotionState.SpeedMps, 0.0);
+    }
+
+    /// <summary>Driver door button (HUD / key): toggle doors at a standstill.</summary>
+    public void ToggleDoors()
+    {
+        if (DoorRuntime == null) DoorRuntime = new BveDoorRuntime();
+        DoorRuntime.RequestToggle();
     }
 
     public bool SetAtsSpeedPattern(double targetSpeedKph, double distanceMeters)
@@ -778,7 +803,11 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         AtsRuntime.Update(MotionState.SpeedMps,
             MotionConfig.MaximumBrakeDecelerationMps2);
         bool atsBrakeOverride = AtsRuntime.IsBrakeInterventionActive;
-        int effectivePowerNotch = atsBrakeOverride ? 0 : PowerNotch;
+        // Door interlock: no traction until the doors are fully closed.
+        bool doorInterlock = DoorRuntime != null &&
+            DoorRuntime.IsNotFullyClosed;
+        int effectivePowerNotch = atsBrakeOverride || doorInterlock
+            ? 0 : PowerNotch;
         int effectiveBrakeNotch = atsBrakeOverride
             ? MotionConfig.BrakeNotchCount : BrakeNotch;
 
@@ -863,17 +892,45 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             if (tractiveForceN > maximumTractiveForceN)
                 tractiveForceN = maximumTractiveForceN;
             double brakingForceN = electricBrakeForceN + pneumaticBrakeForceN;
+            // Service/emergency deceleration cap. Authored tables and
+            // shoe-friction curves can sum well past the nominal rate
+            // (low-speed shoe friction alone exceeds 5 km/h/s on some
+            // packs); real brake equipment is rated about 3.5-4.0
+            // km/h/s service and about 4.5 km/h/s emergency, so the
+            // applied force is capped there while notch staging below
+            // the cap follows the authored data.
+            double brakeDecelerationCapKmhPerSecond =
+                atsBrakeOverride ? 4.7 : 4.0;
+            double maximumBrakingForceN = MotionConfig.MassKg *
+                brakeDecelerationCapKmhPerSecond / 3.6;
+            if (brakingForceN > maximumBrakingForceN)
+                brakingForceN = maximumBrakingForceN;
+            LastElectricBrakeForceN = electricBrakeForceN;
+            LastBrakeDecelerationKmhPerSecond = MotionConfig.MassKg > 0.0
+                ? brakingForceN / MotionConfig.MassKg * 3.6 : 0.0;
             if (!BveVehicleMotionModel.TryStepWithForces(
                 MotionConfig, MotionState, tractiveForceN, brakingForceN,
                 Direction, deltaTimeSeconds, gradientRatio,
                 curvaturePerMeter, out nextState, out diagnostic))
                 return false;
         }
-        else if (!BveVehicleMotionModel.TryStep(
-            MotionConfig, MotionState, effectivePowerNotch, effectiveBrakeNotch,
-            Direction, deltaTimeSeconds, gradientRatio,
-            curvaturePerMeter, out nextState, out diagnostic))
-            return false;
+        else
+        {
+            LastElectricBrakeForceN = 0.0;
+            LastBrakeDecelerationKmhPerSecond =
+                MotionConfig.BrakeNotchCount > 0
+                    ? MotionConfig.MaximumBrakeDecelerationMps2 * 3.6 *
+                        Math.Min(effectiveBrakeNotch,
+                            MotionConfig.BrakeNotchCount) /
+                        MotionConfig.BrakeNotchCount
+                    : 0.0;
+            if (!BveVehicleMotionModel.TryStep(
+                MotionConfig, MotionState, effectivePowerNotch,
+                effectiveBrakeNotch,
+                Direction, deltaTimeSeconds, gradientRatio,
+                curvaturePerMeter, out nextState, out diagnostic))
+                return false;
+        }
 
         // Stop at the end of the sampled route instead of letting the
         // accumulated travel distance move the train beyond available geometry.
@@ -915,6 +972,26 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             StationStopRuntime.Update(
                 nextPose.TrackPosition, LastTravelDirection,
                 nextState.SpeedMps, deltaTimeSeconds);
+        if (DoorRuntime != null)
+        {
+            DoorRuntime.Update(deltaTimeSeconds, nextState.SpeedMps,
+                StationStopRuntime == null
+                    ? null : StationStopRuntime.NextStop,
+                StationStopRuntime != null &&
+                    StationStopRuntime.IsStoppedAtStop,
+                StationStopRuntime == null
+                    ? 0.0 : StationStopRuntime.RemainingDwellSeconds,
+                LastTravelDirection);
+            bool doorOpening;
+            int doorSide;
+            if (AudioRuntime != null &&
+                DoorRuntime.TryConsumeSoundRequest(
+                    out doorOpening, out doorSide))
+                AudioRuntime.PlayDoorSound(doorOpening, doorSide);
+            else
+                DoorRuntime.TryConsumeSoundRequest(
+                    out doorOpening, out doorSide);
+        }
         double lateralAcceleration = EstimateLateralAcceleration(
             nextPose.TrackPosition, nextState.SpeedMps, LastTravelDirection);
         for (int i = 0; i < passengerRuntimes.Count; i++)
@@ -1016,6 +1093,35 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
                 nextState.CurveIndex, handleNotchCount, loadRatio, isPower,
                 MotionConfig.MassKg,
                 Math.Max(1, MotionConfig.MotorcarCount));
+
+        // Brake table shapes (2026-12-27 device report: brake far too
+        // strong). Chopper packs (5300/3300) author one curve per
+        // control step for the absent plugin; single-curve VVVF packs
+        // (7300/9300) author only the maximum curve. Both were applied
+        // at full force from the first notch. The plugin staged them
+        // by a current command following the handle's pressure-rate
+        // ratio, so the authored current limit is scaled by that
+        // ratio and the chopper curve is capped proportionally (see
+        // BveVehicleStepController.IsPluginStepBrakeTable).
+        bool pluginStepBrake = !isPower && hasParameters &&
+            BveVehicleStepController.IsPluginStepBrakeTable(
+                parameters, handleNotchCount);
+        bool singleCurveBrake = !isPower && forceTable != null &&
+            forceTable.CurveCount == 1;
+        double brakeCommandRatio = 0.0;
+        if (!isPower && effectiveNotch > 0)
+        {
+            brakeCommandRatio = AirBrakeConfiguration != null
+                ? BveAirBrakeModel.BrakeCommandRatio(
+                    AirBrakeConfiguration, effectiveNotch)
+                : Math.Min(1.0, (double)effectiveNotch /
+                    Math.Max(1, handleNotchCount));
+            if ((pluginStepBrake || singleCurveBrake) &&
+                currentLimitA > 0.0)
+                currentLimitA *= brakeCommandRatio;
+        }
+        int previousRequestedNotch = nextState.HasRequestedNotch
+            ? nextState.LastRequestedNotch : 0;
 
         // Re-application (切り直し) handling. ResetTime, BreakerDelay_On
         // and CurrentReducingTime were previously unimplemented: cutting
@@ -1162,6 +1268,33 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
                 nextState.ReapplyJumpPending = false;
             }
 
+            // Plugin-step brake application: when the handle notch
+            // rises, jump straight to the highest step at or below the
+            // notch ceiling whose current fits the scaled limit, so
+            // braking force arrives promptly instead of climbing one
+            // 0.33 s step at a time through zero-force curves. Force
+            // limiting below then trims the remainder to the limit.
+            if (pluginStepBrake && currentTable != null &&
+                effectiveNotch > previousRequestedNotch)
+            {
+                int ceiling = BveVehicleStepController
+                    .ResolvePluginStepBrakeCeilingCurve(
+                        parameters.CurveCount, effectiveNotch,
+                        handleNotchCount);
+                int best = Math.Min(nextState.CurveIndex, ceiling);
+                for (int curve = 0; curve <= ceiling; curve++)
+                {
+                    double current;
+                    string ignored;
+                    if (currentTable.TrySample(speedKph, curve,
+                            out current, out ignored) &&
+                        (currentLimitA <= 0.0 ||
+                         current <= currentLimitA))
+                        best = curve;
+                }
+                nextState.CurveIndex = best;
+            }
+
             BveVehicleStepAdvanceContext context = null;
             if (currentLimitA > 0.0)
             {
@@ -1183,6 +1316,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             if (!BveVehicleStepController.TryAdvance(
                     parameters, nextState, effectiveNotch,
                     handleNotchCount, deltaTimeSeconds, context,
+                    pluginStepBrake,
                     out advanced, out diagnostic))
                 return false;
             if (sample != null &&
@@ -1198,10 +1332,25 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
                 out sample, out diagnostic))
             return false;
 
+        // Single-curve brake tables without an authored current limit
+        // (7300 series) stage by scaling the maximum curve with the
+        // handle command ratio; with a limit (9300 series) the current
+        // limiter below does the staging.
+        if (singleCurveBrake && currentLimitA <= 0.0 &&
+            brakeCommandRatio > 0.0 && brakeCommandRatio < 1.0)
+        {
+            sample.AppliedForceN *= brakeCommandRatio;
+            sample.TractiveOrBrakeForceN *= brakeCommandRatio;
+            sample.AppliedCurrentA *= brakeCommandRatio;
+            sample.MotorCurrentA *= brakeCommandRatio;
+        }
+
         // Force limiting by current is the plugin approximation for
-        // many-step power tables; authored limits on other tables only
-        // gate stepping, as in the BVE core.
-        double forceLimitA = isPower && manyStep ? currentLimitA : 0.0;
+        // many-step power tables and for plugin-step / single-curve
+        // brake tables (scaled limit above); authored limits on other
+        // tables only gate stepping, as in the BVE core.
+        double forceLimitA = (isPower && manyStep) ||
+            pluginStepBrake || singleCurveBrake ? currentLimitA : 0.0;
         double sentinelReplacementN = MotionConfig.MassKg * 0.85 /
             Math.Max(1, MotionConfig.MotorcarCount);
 

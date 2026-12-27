@@ -664,8 +664,27 @@ public static class BveAirBrakeModel
             // The lockout valve holds the initial fill pressure while the
             // electric brake covers the pressure demand up to MaximumPressure.
             // Any demand above that threshold becomes delayed pneumatic fill.
-            targetBcPressure = config.BlendInitialPressurePa +
-                Math.Max(0.0, targetBcPressure - config.BlendMaximumPressurePa);
+            // When the electric brake is weaker than the demand (low
+            // notch on a chopper table, fading regeneration), the delayed
+            // fill also covers the shortfall: without it B2 on the
+            // 5300 series braked weaker than B1, where no electric
+            // brake meant full pneumatic pressure for the notch.
+            double lockoutShoeFriction = CalculateShoeFriction(speedKph,
+                config.BrakeShoeFrictionA, config.BrakeShoeFrictionB,
+                config.BrakeShoeFrictionC);
+            double blendArea = config.BrakePistonAreaM2 *
+                lockoutShoeFriction * carCount;
+            double electricEquivalentPressure = blendArea > 1e-9
+                ? electricBrakeForceN / blendArea : 0.0;
+            double delayedFill = Math.Max(
+                Math.Max(0.0,
+                    targetBcPressure - config.BlendMaximumPressurePa),
+                targetBcPressure - electricEquivalentPressure);
+            // Never fill beyond the notch's own pressure demand (the
+            // initial fill alone may exceed a low notch's demand).
+            targetBcPressure = Math.Min(
+                Math.Max(config.BlendInitialPressurePa, targetBcPressure),
+                config.BlendInitialPressurePa + delayedFill);
         }
 
         targetBcPressure = Math.Max(0.0, Math.Min(
@@ -849,6 +868,26 @@ public static class BveAirBrakeModel
 
         pressureKPa = value / 1000.0;
         return BveAirBrakeConfiguration.IsFinite(pressureKPa);
+    }
+
+    /// <summary>
+    /// Brake-handle command ratio for a notch: the authored
+    /// PressureRates value normalized so the maximum service notch is
+    /// 1. Electric-brake current commands on chopper / single-curve
+    /// VVVF tables follow the same ratio as the pneumatic pressure
+    /// command, which is how the absent ATS plugin staged the brake.
+    /// </summary>
+    public static double BrakeCommandRatio(
+        BveAirBrakeConfiguration config, int notch)
+    {
+        if (config == null || notch <= 0)
+            return 0.0;
+        double maximumRate = GetNotchRate(config, config.BrakeNotchCount);
+        if (!(maximumRate > 0.0))
+            return Math.Min(1.0,
+                (double)notch / Math.Max(1, config.BrakeNotchCount));
+        double ratio = GetNotchRate(config, notch) / maximumRate;
+        return ratio < 0.0 ? 0.0 : (ratio > 1.0 ? 1.0 : ratio);
     }
 
     private static double GetNotchRate(

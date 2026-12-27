@@ -29,6 +29,8 @@ public sealed class BveVehicleParametersDocument
     public double MotorcarInertiaFactor = 0.1;
     public double TrailerInertiaFactor = 0.05;
     public double CarLengthM = 20.0;
+    /// <summary>[Door] CloseTime [s]; 0 when the pack omits it.</summary>
+    public double DoorCloseTimeSeconds;
 
     public readonly Dictionary<string, Dictionary<string, string>> Sections =
         new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
@@ -300,6 +302,8 @@ public static class BveVehicleParametersParser
             ref result.TrailerInertiaFactor, 0.0, 100.0);
         ReadDouble(result, "Dynamics", "CarLength",
             ref result.CarLengthM, 0.1, 100.0);
+        ReadDouble(result, "Door", "CloseTime",
+            ref result.DoorCloseTimeSeconds, 0.0, 60.0);
 
         if (result.MotorcarCount + result.TrailerCount <= 0)
             result.Diagnostics.Add("Dynamics の編成車両数が 0 です。");

@@ -52,6 +52,10 @@ namespace BVE.Unity
         private AudioSource flangeSource;
         private readonly Dictionary<string, AudioClip> brakeClips =
             new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
+        // [Door] OpenLeft/OpenRight/CloseLeft/CloseRight one-shots.
+        private AudioSource doorSource;
+        private readonly Dictionary<string, AudioClip> doorClips =
+            new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
         private IBveScenarioTree scenarioTree;
         private int previousBrakeNotch = -1;
         private int requestedClipCount;
@@ -160,6 +164,8 @@ namespace BVE.Unity
             brakeSource.volume = 0.85f;
             jointSource = CreateSource("Joint Audio", false);
             jointSource.volume = 0.8f;
+            doorSource = CreateSource("Door Audio", false);
+            doorSource.volume = 0.9f;
             flangeSource = CreateSource("Flange Audio", true);
         }
 
@@ -271,7 +277,8 @@ namespace BVE.Unity
                 // the motor section the sort below orders by band index
                 // so low-speed bands decode first.
                 int priority = IsSection(entry, "Horn") ? 0
-                    : IsBrakeSection(entry) ? 1
+                    : IsBrakeSection(entry) ||
+                        IsSection(entry, "Door") ? 1
                     : IsSection(entry, "Motor") ? 2
                     : IsJointSection(entry) ? 3 : 4;
                 jobs.Add(new KeyValuePair<int, BveVehicleSoundEntry>(priority, entry));
@@ -329,6 +336,10 @@ namespace BVE.Unity
                 else if (IsJointSection(entry))
                 {
                     RequestClip(entry, "Joint", entry.Key);
+                }
+                else if (IsSection(entry, "Door"))
+                {
+                    RequestClip(entry, "Door", entry.Key);
                 }
                 // [Run] bands are registered in Configure and decoded
                 // lazily by EnsureRunBandLoaded on first selection.
@@ -789,6 +800,25 @@ namespace BVE.Unity
             flangeSource.volume = flangeVolume;
             flangeSource.pitch =
                 (float)BveFlangeNoiseGain.ComputePitch(speedMps);
+        }
+
+        /// <summary>
+        /// Plays the [Door] open/close clip for the given side
+        /// (-1 left, 1 right), falling back to the other side's clip
+        /// when a pack defines only one.
+        /// </summary>
+        public void PlayDoorSound(bool opening, int side)
+        {
+            EnsureSources();
+            if (doorSource == null) return;
+            string primary = (opening ? "Open" : "Close") +
+                (side > 0 ? "Right" : "Left");
+            string fallback = (opening ? "Open" : "Close") +
+                (side > 0 ? "Left" : "Right");
+            AudioClip clip;
+            if ((doorClips.TryGetValue(primary, out clip) && clip != null) ||
+                (doorClips.TryGetValue(fallback, out clip) && clip != null))
+                doorSource.PlayOneShot(clip);
         }
 
         private void PlayBrakeSound(bool releasing, bool fullyReleased)
@@ -1417,6 +1447,8 @@ namespace BVE.Unity
             }
             else if (target == "Brake" && key != null)
                 brakeClips[key] = clip;
+            else if (target == "Door" && key != null)
+                doorClips[key] = clip;
         }
 
         // Recomputes the makeup target from every band measured so
@@ -1530,6 +1562,11 @@ namespace BVE.Unity
                 flangeSource.Stop();
                 flangeSource.clip = null;
             }
+            if (doorSource != null)
+            {
+                doorSource.Stop();
+                doorSource.clip = null;
+            }
         }
 
         private void ReleaseLoadedClips()
@@ -1547,6 +1584,7 @@ namespace BVE.Unity
             hornSecondaryEndClip = null;
             motorSamples.Clear();
             brakeClips.Clear();
+            doorClips.Clear();
             runClips.Clear();
             runLoadingKeys.Clear();
             jointClips.Clear();

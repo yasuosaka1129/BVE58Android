@@ -128,6 +128,41 @@ public static class BveVehicleStepController
             MaximumRequiredNotchUp(parameters) > handleNotchCount + 2;
     }
 
+    /// <summary>
+    /// True for a chopper / resistance brake table whose curves are
+    /// control steps driven by the absent ATS plugin. Unlike the power
+    /// tables, RequiredNotch_Up does not reveal them: the Hankyu
+    /// 5300-series authors 2 on every one of its 14 brake curves, so
+    /// the raw handle notch satisfied every step-up threshold and any
+    /// notch from B2 climbed to the top curve (about 7 km/h/s of
+    /// electric brake alone on device, 2026-12-27 report). The curve
+    /// count far beyond the handle notch count is the reliable sign.
+    /// </summary>
+    public static bool IsPluginStepBrakeTable(
+        BveVehicleStepParameterTable parameters, int handleNotchCount)
+    {
+        if (parameters == null || handleNotchCount <= 0) return false;
+        return parameters.CurveCount > handleNotchCount + 2;
+    }
+
+    /// <summary>
+    /// Highest curve a brake handle notch may reach on a plugin-step
+    /// brake table: the handle maps proportionally across the control
+    /// steps, so each notch stages the electric brake instead of every
+    /// notch reaching the top curve.
+    /// </summary>
+    public static int ResolvePluginStepBrakeCeilingCurve(
+        int curveCount, int requestedHandleNotch, int handleNotchCount)
+    {
+        if (curveCount < 1 || handleNotchCount <= 0 ||
+            requestedHandleNotch <= 0)
+            return 0;
+        int notch = Math.Min(requestedHandleNotch, handleNotchCount);
+        int ceiling = (int)Math.Round(
+            (double)notch / handleNotchCount * (curveCount - 1));
+        return Math.Max(0, Math.Min(curveCount - 1, ceiling));
+    }
+
     public static bool TryAdvance(
         BveVehicleStepParameterTable parameters,
         BveVehicleStepControlState state,
@@ -168,6 +203,29 @@ public static class BveVehicleStepController
         out BveVehicleStepControlState next,
         out string diagnostic)
     {
+        return TryAdvance(parameters, state, requestedHandleNotch,
+            handleNotchCount, deltaTimeSeconds, context, false,
+            out next, out diagnostic);
+    }
+
+    /// <summary>
+    /// Advances with the plugin-step brake mapping: RequiredNotch
+    /// thresholds are ignored (the plugin owned them) and the curve is
+    /// held at or below the handle notch's proportional ceiling,
+    /// stepping down toward it when the notch is reduced. Current-limit
+    /// gating still applies to step-up.
+    /// </summary>
+    public static bool TryAdvance(
+        BveVehicleStepParameterTable parameters,
+        BveVehicleStepControlState state,
+        int requestedHandleNotch,
+        int handleNotchCount,
+        double deltaTimeSeconds,
+        BveVehicleStepAdvanceContext context,
+        bool pluginStepBrakeMapping,
+        out BveVehicleStepControlState next,
+        out string diagnostic)
+    {
         next = null;
         diagnostic = string.Empty;
         if (parameters == null || state == null ||
@@ -200,7 +258,24 @@ public static class BveVehicleStepController
 
         int direction = 0;
         string delayName = null;
-        if (state.CurveIndex < parameters.CurveCount - 1 &&
+        if (pluginStepBrakeMapping)
+        {
+            int ceiling = ResolvePluginStepBrakeCeilingCurve(
+                parameters.CurveCount, requestedHandleNotch,
+                handleNotchCount);
+            if (state.CurveIndex < ceiling &&
+                CurrentAllowsStepUp(context))
+            {
+                direction = 1;
+                delayName = "StepDelay_Up";
+            }
+            else if (state.CurveIndex > ceiling)
+            {
+                direction = -1;
+                delayName = "StepDelay_Down";
+            }
+        }
+        else if (state.CurveIndex < parameters.CurveCount - 1 &&
             MeetsThreshold(parameters, "RequiredNotch_Up",
                 state.CurveIndex, internalNotch) &&
             CurrentAllowsStepUp(context))
@@ -224,8 +299,14 @@ public static class BveVehicleStepController
         double delay;
         if (!TryGetValue(parameters, delayName, state.CurveIndex, out delay))
         {
-            diagnostic = delayName + " が現在の特性曲線に定義されていません。";
-            return false;
+            // Plugin-step brake packs may omit a StepDelay row entirely;
+            // the plugin paced the steps, so step without delay.
+            if (!pluginStepBrakeMapping)
+            {
+                diagnostic = delayName + " が現在の特性曲線に定義されていません。";
+                return false;
+            }
+            delay = 0.0;
         }
         if (delay < 0.0)
         {

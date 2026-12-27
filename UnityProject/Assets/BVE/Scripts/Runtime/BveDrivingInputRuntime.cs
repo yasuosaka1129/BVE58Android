@@ -78,6 +78,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private Label toolkitPauseLabel;
     private Label toolkitStatusLabel;
     private Button toolkitPauseButton;
+    private Button toolkitDoorButton;
     private Button toolkitSettingsButton;
     private VisualElement toolkitSettingsPanel;
     private VisualElement toolkitLeftStrip;
@@ -307,6 +308,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     {
         panelTextures.Clear();
         panelTextureDiagnostic = string.Empty;
+        unavailablePanelSubjects.Clear();
+        unavailablePanelSubjectsLine = string.Empty;
         for (int i = 0; i < ownedPanelTextures.Count; i++)
             if (ownedPanelTextures[i] != null)
                 UnityEngine.Object.Destroy(ownedPanelTextures[i]);
@@ -476,6 +479,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
         if (Input.GetKeyDown(KeyCode.A))
             controller.ResetAts();
+        if (Input.GetKeyDown(KeyCode.D))
+            controller.ToggleDoors();
         if (Input.GetKeyDown(KeyCode.H))
             controller.SetHornHeld(true);
         if (Input.GetKeyUp(KeyCode.H))
@@ -1548,6 +1553,25 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 return false;
             }
         }
+        else if (key == "door" ||
+            IsIndexedPanelSubject(key, "doorl", 0, 99) ||
+            IsIndexedPanelSubject(key, "doorr", 0, 99) ||
+            key == "doorl" || key == "doorr")
+        {
+            // Pilot lamp "door" lights when every door is closed;
+            // doorl/doorr report that side being open.
+            if (controller == null || controller.DoorRuntime == null)
+                return false;
+            BveDoorRuntime doors = controller.DoorRuntime;
+            if (key == "door")
+                baseValue = doors.IsNotFullyClosed ? 0.0 : 1.0;
+            else if (key.StartsWith("doorl", StringComparison.Ordinal))
+                baseValue = doors.IsNotFullyClosed &&
+                    doors.OpenSide < 0 ? 1.0 : 0.0;
+            else
+                baseValue = doors.IsNotFullyClosed &&
+                    doors.OpenSide > 0 ? 1.0 : 0.0;
+        }
         else if (key == "kmph" || key == "mph" ||
             key == "ms" || key == "acc")
         {
@@ -1638,13 +1662,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     {
         string key = (subject ?? string.Empty).Trim().ToLowerInvariant();
         if (key == "bc" || key == "bp" || key == "er" ||
-            key == "mr" || key == "sap" || key == "door" ||
-            key == "csc")
+            key == "mr" || key == "sap" || key == "csc")
             return true;
 
-        if (IsIndexedPanelSubject(key, "doorl", 0, 99) ||
-            IsIndexedPanelSubject(key, "doorr", 0, 99) ||
-            IsIndexedPanelSubject(key, "ats", 0, 255))
+        if (IsIndexedPanelSubject(key, "ats", 0, 255))
             return true;
         return false;
     }
@@ -1663,15 +1684,44 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             index >= minimum && index <= maximum;
     }
 
+    // Brake/door diagnostic lines shown under the ATS status so a
+    // single screenshot carries notch, applied deceleration and door
+    // state for device verification.
+    private string BuildBrakeDoorDiagnosticText()
+    {
+        if (controller == null)
+            return "ブレーキ: --\nドア: --";
+        string brake = "ブレーキ: 段B" + brakeNotch + " 減速度" +
+            controller.LastBrakeDecelerationKmhPerSecond
+                .ToString("0.00") + "km/h/s";
+        string door = controller.DoorRuntime == null
+            ? "ドア: --" : controller.DoorRuntime.StatusText;
+        return brake + "\n" + door;
+    }
+
+    // Unavailable Panel2 subjects (ATS plugin values) are compressed
+    // into a single diagnostic line instead of one line per subject,
+    // which pushed the useful diagnostics off the black bar.
+    private readonly List<string> unavailablePanelSubjects =
+        new List<string>();
+    private string unavailablePanelSubjectsLine = string.Empty;
+
     private void RecordUnavailablePanelSubject(string subject)
     {
-        string message = "Panel2計器「" + subject +
-            "」: ATSプラグイン値のため未対応";
-        if (panelTextureDiagnostic.IndexOf(
-            message, StringComparison.OrdinalIgnoreCase) >= 0)
+        if (string.IsNullOrEmpty(subject) ||
+            unavailablePanelSubjects.Contains(subject))
             return;
-        panelTextureDiagnostic +=
-            (panelTextureDiagnostic.Length == 0 ? string.Empty : "\n") + message;
+        unavailablePanelSubjects.Add(subject);
+        string line = "Panel2計器未対応(ATSプラグイン値): " +
+            string.Join(",", unavailablePanelSubjects.ToArray());
+        if (unavailablePanelSubjectsLine.Length > 0)
+            panelTextureDiagnostic = panelTextureDiagnostic.Replace(
+                unavailablePanelSubjectsLine, line);
+        else
+            panelTextureDiagnostic +=
+                (panelTextureDiagnostic.Length == 0
+                    ? string.Empty : "\n") + line;
+        unavailablePanelSubjectsLine = line;
     }
 
     internal static int MapPanelReverserValue(int direction)
@@ -2216,6 +2266,20 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             });
             top.Add(hornButton);
 
+            // Large door button in the HUD layer (below the settings
+            // menu, above the cab panel): station doors also open and
+            // close automatically, this is the manual override.
+            toolkitDoorButton = BveRuntimeUiToolkit.CreateButton(
+                "ドア開閉", () =>
+                {
+                    if (controller != null) controller.ToggleDoors();
+                    UpdateToolkitHud();
+                });
+            toolkitDoorButton.style.height = 56;
+            toolkitDoorButton.style.minWidth = 132;
+            toolkitDoorButton.style.fontSize = 20;
+            top.Add(toolkitDoorButton);
+
             toolkitHudRoot.Add(top);
 
             toolkitSettingsButton = BveRuntimeUiToolkit.CreateButton(
@@ -2450,6 +2514,12 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         }
         if (toolkitPauseButton != null)
             toolkitPauseButton.text = simulationPaused ? "運転再開" : "一時停止";
+        if (toolkitDoorButton != null)
+        {
+            bool doorsOpen = controller.DoorRuntime != null &&
+                controller.DoorRuntime.IsNotFullyClosed;
+            toolkitDoorButton.text = doorsOpen ? "ドア閉" : "ドア開";
+        }
         if (toolkitPauseLabel != null)
             toolkitPauseLabel.style.display = simulationPaused
                 ? DisplayStyle.Flex : DisplayStyle.None;
@@ -2523,6 +2593,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         string atsStatus = controller.AtsRuntime != null
             ? controller.AtsRuntime.Status : "ATS: --";
         string rawText = BveRuntimeUiToolkit.BuildId + "\n" + atsStatus +
+            "\n" + BuildBrakeDoorDiagnosticText() +
             (string.IsNullOrEmpty(renderDiagnosticsSummary)
                 ? string.Empty : "\n" + renderDiagnosticsSummary) +
             // The basic-instrument fallback already shows the panel
@@ -2661,6 +2732,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             string diagnosticText =
                 (controller.AtsRuntime != null
                     ? controller.AtsRuntime.Status : "ATS: --") +
+                "\n" + BuildBrakeDoorDiagnosticText() +
                 (string.IsNullOrEmpty(renderDiagnosticsSummary)
                     ? string.Empty : "\n" + renderDiagnosticsSummary) +
                 (string.IsNullOrEmpty(panelTextureDiagnostic)

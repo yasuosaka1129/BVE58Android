@@ -129,7 +129,7 @@ namespace UnityEngine
         public Rect(float x, float y, float width, float height)
         { this.x = x; this.y = y; this.width = width; this.height = height; }
     }
-    public enum KeyCode { W, S, X, Z, R, V, A, H, UpArrow, DownArrow, LeftArrow, RightArrow }
+    public enum KeyCode { W, S, X, Z, R, V, A, H, D, UpArrow, DownArrow, LeftArrow, RightArrow }
     public enum TouchPhase { Began, Moved, Stationary, Ended, Canceled }
     public struct Touch
     {

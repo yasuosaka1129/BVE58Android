@@ -308,6 +308,27 @@ public static class BveAirBrakeConsistModel
                 }
             }
         }
+        // Electro-pneumatic blending (AirSupplement / LockoutValve) is a
+        // consist-wide BC-pressure command in BVE: the electric brake
+        // force per motor car is converted to an equivalent cylinder
+        // pressure and every car, trailers included, receives the same
+        // reduced BC target. Feeding each car only its own electric
+        // share left trailers at full BC pressure on top of the full
+        // electric brake, roughly doubling the deceleration on device
+        // (2026-12-27 report). The per-car electric force accounting
+        // below still assigns the force itself to motor cars only.
+        int blendMotorcarCount = 0;
+        if (consistLayout != null)
+        {
+            for (int i = 0; i < carCount; i++)
+                if (consistLayout.Cars[i] != null &&
+                    consistLayout.Cars[i].IsMotorcar)
+                    blendMotorcarCount++;
+        }
+        double blendElectricForcePerCarN = blendMotorcarCount > 0
+            ? electricBrakeForceN / blendMotorcarCount
+            : electricBrakeForceN / carCount;
+
         BveAirBrakePressureState frontPreview = null;
         BveAirBrakeStepResult frontPreviewResult = null;
 
@@ -319,7 +340,7 @@ public static class BveAirBrakeConsistModel
             if (!BveAirBrakeModel.TryStep(
                 configuration, current.Cars[0],
                 requestedBrakeNotch, emergency,
-                electricForceByCar[0], speedKph, 1, deltaTimeSeconds,
+                blendElectricForcePerCarN, speedKph, 1, deltaTimeSeconds,
                 out frontPreview, out frontPreviewResult, out diagnostic))
             {
                 next = null;
@@ -373,7 +394,7 @@ public static class BveAirBrakeConsistModel
                         configuration.BpInitialPressurePa);
                     if (!BveAirBrakeModel.TryStepWithBrakePipePressure(
                         configuration, current.Cars[i],
-                        0, false, electricForceByCar[i], speedKph, 1,
+                        0, false, blendElectricForcePerCarN, speedKph, 1,
                         deltaTimeSeconds, deliveredPressure,
                         out carNext, out carResult, out diagnostic))
                     {
@@ -401,7 +422,7 @@ public static class BveAirBrakeConsistModel
                 if (!BveAirBrakeModel.TryStep(
                     configuration, current.Cars[i],
                     deliveredNotch, deliveredEmergency,
-                        electricForceByCar[i], speedKph, 1, deltaTimeSeconds,
+                        blendElectricForcePerCarN, speedKph, 1, deltaTimeSeconds,
                     out carNext, out carResult, out diagnostic))
                 {
                     next = null;
