@@ -33,6 +33,10 @@ public static class TokaidoTrainModel
             case 28: return "103miha";   // canary yellow
             case 29: return "14kei";     // JNR livery coaches
             case 30: return "14kei-naniwa";
+            case 32: return "223-2500";  // v1.7 Kansai/Kishu-ji rapid
+            case 33: return "223-6000";  // v1.7 cab cars + 2000 middles
+            case 34: return "14kei-sleeper"; // v1.7 14/15 sleeper
+            case 35: return "14kei-ml";      // v1.7 ML livery
             default: return null;
         }
     }
@@ -48,8 +52,11 @@ public static class TokaidoTrainModel
         if (kind == 0 || kind == 4) return 4;
         if (kind == 5) return 6;          // 221 structure pack set
         if (kind == 24) return 8;         // 223-2000 structure pack
-        if (kind >= 25 && kind <= 28) return 4;  // 103 structure pack
+        if (kind >= 25 && kind <= 28) return 5;  // 103 + trailer (v1.7)
         if (kind == 29 || kind == 30) return 4;  // 14-series coaches
+        if (kind == 32) return 8;         // 223-2500 (v1.7)
+        if (kind == 33) return 4;         // 223-6000 (v1.7)
+        if (kind == 34 || kind == 35) return 4; // 14 sleeper / ML
         return 0;
     }
 
@@ -73,6 +80,14 @@ public static class TokaidoTrainModel
         public Vector3 PoseAPos, PoseBPos;
         public Quaternion PoseAQuat, PoseBQuat;
         public Mesh Mesh;
+        // Raw geometry, kept only for structure-pack assets so chunk
+        // scenery can bake pack objects into one mesh per atlas
+        // (v1.7). Train formations do not retain these arrays.
+        public Vector3[] RawVerts;
+        public Vector3[] RawNormals;
+        public Vector2[] RawUvs;
+        public Color32[] RawColors;
+        public int[] RawTris;
     }
 
     private sealed class CarModel
@@ -85,6 +100,7 @@ public static class TokaidoTrainModel
 
     private sealed class Formation
     {
+        public string Id;
         public Texture2D Atlas;
         public Material Paint, Matte, Glass;
         public readonly List<CarModel> Cars = new List<CarModel>();
@@ -132,7 +148,8 @@ public static class TokaidoTrainModel
                 zip.CopyTo(outMs);
                 raw = outMs.ToArray();
             }
-            Formation f = Parse(raw);
+            Formation f = Parse(raw, id.StartsWith("structures"));
+            f.Id = id;
             Cache[id] = f;
             return f;
         }
@@ -189,7 +206,7 @@ public static class TokaidoTrainModel
         }
     }
 
-    private static Formation Parse(byte[] raw)
+    private static Formation Parse(byte[] raw, bool keepRaw)
     {
         var r = new Reader(raw);
         string magic = r.Str();
@@ -278,6 +295,14 @@ public static class TokaidoTrainModel
                 mesh.triangles = tris;
                 mesh.RecalculateBounds();
                 g.Mesh = mesh;
+                if (keepRaw)
+                {
+                    g.RawVerts = verts;
+                    g.RawNormals = normals;
+                    g.RawUvs = uvs;
+                    g.RawColors = colors;
+                    g.RawTris = tris;
+                }
                 car.Groups.Add(g);
             }
             formation.Cars.Add(car);
@@ -298,6 +323,32 @@ public static class TokaidoTrainModel
         return v.sqrMagnitude > 0.0001f ? v.normalized : Vector3.up;
     }
 
+    // Time-of-day emission for pack models (v1.7): vertex alpha is
+    // the Blender emission factor; _NightWindowScale drives the
+    // shader's dark-window mask so pack building windows light up
+    // at night even though their vertex alpha is 0.
+    private static float emissionScale = 0.55f;
+    private static float nightWindowScale = 0f;
+
+    public static void SetNightEmission(float emission, float windows)
+    {
+        emissionScale = emission;
+        nightWindowScale = windows;
+        foreach (Formation f in Cache.Values)
+        {
+            if (f == null) continue;
+            Material[] mats = { f.Paint, f.Matte, f.Glass };
+            for (int i = 0; i < mats.Length; i++)
+            {
+                if (mats[i] == null) continue;
+                if (mats[i].HasProperty("_EmissionScale"))
+                    mats[i].SetFloat("_EmissionScale", emission);
+                if (mats[i].HasProperty("_NightWindowScale"))
+                    mats[i].SetFloat("_NightWindowScale", windows);
+            }
+        }
+    }
+
     private static Material MakeMaterial(string shaderName, Texture2D atlas,
         float gloss, Color spec)
     {
@@ -307,6 +358,10 @@ public static class TokaidoTrainModel
         m.mainTexture = atlas;
         if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", gloss);
         if (m.HasProperty("_SpecColor")) m.SetColor("_SpecColor", spec);
+        if (m.HasProperty("_EmissionScale"))
+            m.SetFloat("_EmissionScale", emissionScale);
+        if (m.HasProperty("_NightWindowScale"))
+            m.SetFloat("_NightWindowScale", nightWindowScale);
         return m;
     }
 
@@ -372,25 +427,80 @@ public static class TokaidoTrainModel
         return root.transform;
     }
 
-    // Place one structure-pack object (truss bridge span, building,
-    // warehouse, car) from structures.txt at a world position.
-    // Origin is XZ-centred; buildings sit on y=0, bridges have the
-    // railhead at y=0 and run along local Z. Returns false when the
-    // asset or name is missing (caller keeps procedural scenery).
-    public static bool PlaceStructure(Transform parent, string name,
-        Vector3 position, float yawDeg, Vector3 scale)
+    // ---- structure-pack scenery (v1.7) ----
+    // Objects live in structures.txt (26) and structures2.txt (90).
+    // Origin is XZ-centred; buildings/cars/road sit on y=0, bridges
+    // have the railhead at y=0 and run along local Z. Cars: plain
+    // variants face -Z, "b" variants face +Z.
+    private static readonly string[] StructureAssetIds =
+        { "structures", "structures2" };
+
+    public sealed class StructureInfo
     {
-        Formation f = Load("structures");
-        if (f == null) return false;
-        CarModel found = null;
-        for (int i = 0; i < f.Cars.Count; i++)
-            if (f.Cars[i].Name == name) { found = f.Cars[i]; break; }
+        public string Name;
+        public string AssetId;
+        public Vector3 Min;
+        public Vector3 Max;
+        public int Triangles;
+        public Vector3 Size { get { return Max - Min; } }
+    }
+
+    private static CarModel FindStructure(string name, out Formation f)
+    {
+        for (int a = 0; a < StructureAssetIds.Length; a++)
+        {
+            f = Load(StructureAssetIds[a]);
+            if (f == null) continue;
+            for (int i = 0; i < f.Cars.Count; i++)
+                if (f.Cars[i].Name == name) return f.Cars[i];
+        }
+        f = null;
+        return null;
+    }
+
+    public static bool TryGetStructure(string name, out StructureInfo info)
+    {
+        Formation f;
+        CarModel found = FindStructure(name, out f);
+        info = null;
         if (found == null) return false;
+        info = new StructureInfo
+        {
+            Name = name,
+            AssetId = f.Id,
+            Min = new Vector3(float.MaxValue, float.MaxValue,
+                float.MaxValue),
+            Max = new Vector3(float.MinValue, float.MinValue,
+                float.MinValue),
+            Triangles = 0
+        };
+        foreach (Group g in found.Groups)
+        {
+            if (g.Cat == "lod" || g.RawVerts == null) continue;
+            info.Triangles += g.RawTris.Length / 3;
+            for (int i = 0; i < g.RawVerts.Length; i++)
+            {
+                Vector3 v = g.RawVerts[i];
+                info.Min = new Vector3(Math.Min(info.Min.x, v.x),
+                    Math.Min(info.Min.y, v.y),
+                    Math.Min(info.Min.z, v.z));
+                info.Max = new Vector3(Math.Max(info.Max.x, v.x),
+                    Math.Max(info.Max.y, v.y),
+                    Math.Max(info.Max.z, v.z));
+            }
+        }
+        return true;
+    }
+
+    // Place one structure-pack object as its own GameObject (moving
+    // road cars). Static scenery should use StructureBatchBuilder.
+    public static Transform CreateStructure(Transform parent, string name)
+    {
+        Formation f;
+        CarModel found = FindStructure(name, out f);
+        if (found == null) return null;
         var root = new GameObject(name);
         root.transform.SetParent(parent, false);
-        root.transform.localPosition = position;
-        root.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
-        root.transform.localScale = scale;
         foreach (Group g in found.Groups)
         {
             if (g.Cat == "lod") continue;
@@ -404,16 +514,153 @@ public static class TokaidoTrainModel
                 UnityEngine.Rendering.ShadowCastingMode.On;
             renderer.receiveShadows = true;
         }
+        return root.transform;
+    }
+
+    public static bool PlaceStructure(Transform parent, string name,
+        Vector3 position, float yawDeg, Vector3 scale)
+    {
+        Transform root = CreateStructure(parent, name);
+        if (root == null) return false;
+        root.localPosition = position;
+        root.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
+        root.localScale = scale;
         return true;
     }
 
     public static string[] StructureNames()
     {
-        Formation f = Load("structures");
+        return StructureNames("structures");
+    }
+
+    public static string[] StructureNames(string assetId)
+    {
+        Formation f = Load(assetId);
         if (f == null) return new string[0];
         var names = new string[f.Cars.Count];
         for (int i = 0; i < f.Cars.Count; i++) names[i] = f.Cars[i].Name;
         return names;
+    }
+
+    public static string[] AllStructureNames()
+    {
+        var all = new List<string>();
+        for (int a = 0; a < StructureAssetIds.Length; a++)
+            all.AddRange(StructureNames(StructureAssetIds[a]));
+        return all.ToArray();
+    }
+
+    // Bakes many pack objects into one mesh per atlas asset, so a
+    // 400 m chunk with ~150 pack buildings costs ~2 draw calls
+    // instead of one per building (v1.7 plan A). Tint multiplies
+    // vertex RGB; tint alpha is a floor for the emission factor.
+    public sealed class StructureBatchBuilder
+    {
+        private sealed class Batch
+        {
+            public readonly List<Vector3> Verts = new List<Vector3>();
+            public readonly List<Vector3> Normals = new List<Vector3>();
+            public readonly List<Vector2> Uvs = new List<Vector2>();
+            public readonly List<Color> Colors = new List<Color>();
+            public readonly List<int> Tris = new List<int>();
+            public Material Material;
+        }
+
+        private readonly Dictionary<string, Batch> batches =
+            new Dictionary<string, Batch>();
+        public int Count { get; private set; }
+        public int Triangles { get; private set; }
+        public int Vertices { get; private set; }
+
+        public int Add(string name, Vector3 position, float yawDeg,
+            Vector3 scale, Color tint)
+        {
+            Formation f;
+            CarModel found = FindStructure(name, out f);
+            if (found == null) return 0;
+            string assetId = f.Id;
+            Batch batch;
+            if (!batches.TryGetValue(assetId, out batch))
+            {
+                batch = new Batch { Material = f.Paint };
+                batches[assetId] = batch;
+            }
+            double yr = yawDeg * Math.PI / 180.0;
+            float cy = (float)Math.Cos(yr);
+            float sy = (float)Math.Sin(yr);
+            int added = 0;
+            foreach (Group g in found.Groups)
+            {
+                if (g.Cat == "lod" || g.RawVerts == null) continue;
+                int baseIndex = batch.Verts.Count;
+                for (int i = 0; i < g.RawVerts.Length; i++)
+                {
+                    Vector3 v = g.RawVerts[i];
+                    float lx = v.x * scale.x;
+                    float lz = v.z * scale.z;
+                    batch.Verts.Add(new Vector3(
+                        position.x + lx * cy + lz * sy,
+                        position.y + v.y * scale.y,
+                        position.z - lx * sy + lz * cy));
+                    Vector3 n = g.RawNormals[i];
+                    float nx = n.x / Math.Max(0.05f, scale.x);
+                    float ny = n.y / Math.Max(0.05f, scale.y);
+                    float nz = n.z / Math.Max(0.05f, scale.z);
+                    var rn = new Vector3(nx * cy + nz * sy, ny,
+                        -nx * sy + nz * cy);
+                    batch.Normals.Add(rn.sqrMagnitude > 0.0001f
+                        ? rn.normalized : Vector3.up);
+                    batch.Uvs.Add(g.RawUvs[i]);
+                    Color32 c = g.RawColors[i];
+                    batch.Colors.Add(new Color(
+                        Math.Min(1f, c.r / 255f * tint.r),
+                        Math.Min(1f, c.g / 255f * tint.g),
+                        Math.Min(1f, c.b / 255f * tint.b),
+                        Math.Max(c.a / 255f, tint.a)));
+                }
+                for (int i = 0; i < g.RawTris.Length; i++)
+                    batch.Tris.Add(baseIndex + g.RawTris[i]);
+                added += g.RawTris.Length / 3;
+                Vertices += g.RawVerts.Length;
+            }
+            if (added > 0) Count++;
+            Triangles += added;
+            return added;
+        }
+
+        public GameObject[] Build(Transform parent, string namePrefix,
+            bool castShadow)
+        {
+            var made = new List<GameObject>();
+            foreach (KeyValuePair<string, Batch> pair in batches)
+            {
+                Batch batch = pair.Value;
+                if (batch.Verts.Count == 0) continue;
+                var mesh = new Mesh();
+                mesh.name = namePrefix + "-" + pair.Key;
+                if (batch.Verts.Count > 65535)
+                    mesh.indexFormat =
+                        UnityEngine.Rendering.IndexFormat.UInt32;
+                mesh.SetVertices(batch.Verts);
+                mesh.SetNormals(batch.Normals);
+                mesh.SetColors(batch.Colors);
+                mesh.SetUVs(0, batch.Uvs);
+                mesh.SetTriangles(batch.Tris, 0, true);
+                mesh.RecalculateBounds();
+                var go = new GameObject(mesh.name);
+                go.transform.SetParent(parent, false);
+                var filter = go.AddComponent<MeshFilter>();
+                filter.sharedMesh = mesh;
+                var renderer = go.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = batch.Material;
+                renderer.shadowCastingMode = castShadow
+                    ? UnityEngine.Rendering.ShadowCastingMode.On
+                    : UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = true;
+                made.Add(go);
+            }
+            return made.ToArray();
+        }
     }
 }
 

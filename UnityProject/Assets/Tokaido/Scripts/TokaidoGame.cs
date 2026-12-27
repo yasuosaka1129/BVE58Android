@@ -304,7 +304,13 @@ public sealed class TokaidoGame : MonoBehaviour
 
     private void ApplyQuality()
     {
-        if (world != null) world.SetViewDistance(ViewDistanceForQuality());
+        if (world != null)
+        {
+            world.SetViewDistance(ViewDistanceForQuality());
+            // v1.7: pack-building layer follows quality
+            // (high 100 m / medium 60 m / low off on the Tokaido)
+            world.SetQuality(qualityIndex);
+        }
         if (qualityIndex == 0)
         {
             QualitySettings.shadows = ShadowQuality.Disable;
@@ -349,6 +355,7 @@ public sealed class TokaidoGame : MonoBehaviour
             RenderSettings.ambientMode = AmbientMode.Flat;
             RenderSettings.ambientLight = TokaidoRoute.C(0.42f, 0.46f, 0.52f);
             TokaidoMaterials.SetEmissionScale(0.55f);
+            TokaidoTrainModel.SetNightEmission(0.55f, 0f);
         }
         else if (timeIndex == 1)
         {
@@ -363,6 +370,7 @@ public sealed class TokaidoGame : MonoBehaviour
             RenderSettings.ambientMode = AmbientMode.Flat;
             RenderSettings.ambientLight = TokaidoRoute.C(0.5f, 0.42f, 0.4f);
             TokaidoMaterials.SetEmissionScale(1.25f);
+            TokaidoTrainModel.SetNightEmission(0.9f, 0.35f);
         }
         else
         {
@@ -377,6 +385,7 @@ public sealed class TokaidoGame : MonoBehaviour
             RenderSettings.ambientMode = AmbientMode.Flat;
             RenderSettings.ambientLight = TokaidoRoute.C(0.16f, 0.19f, 0.26f);
             TokaidoMaterials.SetEmissionScale(2.3f);
+            TokaidoTrainModel.SetNightEmission(1.4f, 0.85f);
         }
     }
 
@@ -526,7 +535,8 @@ public sealed class TokaidoGame : MonoBehaviour
             case 6: case 7: case 8: case 9: case 10: case 11:
             case 19: return 0.9f;                // limited express
             case 25: case 26: case 27: case 28: return 0.62f; // 103 resistor
-            case 29: case 30: return 0.7f;       // EF210 + 14系
+            case 29: case 30: case 34: case 35: return 0.7f; // EF210+14系
+            case 32: case 33: return 1f;         // 223-2500/6000
             case 31: return 1.12f;               // 323
             default: return 1f;                  // 225 / 223 / 221
         }
@@ -1352,7 +1362,8 @@ public sealed class TokaidoGame : MonoBehaviour
         playerKind = vehicleIndex;
         int setSize = TokaidoTrainModel.SetSizeForKind(playerKind);
         int carCount;
-        if (playerKind == 29 || playerKind == 30)
+        if (playerKind == 29 || playerKind == 30 ||
+            playerKind == 34 || playerKind == 35)
             carCount = 7;               // EF210 + 14系客車6両
         else if (playerKind >= 25 && playerKind <= 28)
             carCount = 8;               // 103系 4+4
@@ -2292,6 +2303,7 @@ public sealed class TokaidoGame : MonoBehaviour
                     : TrackNames[(int)track]) + " / " +
             ViewNames[viewIndex] + "視点  " + placeText + gradeText +
             "  スコア " + score + "  FPS " + fpsEma.ToString("0") +
+            "  " + (world != null ? world.PackDiagnostic : "") +
             "  " + TokaidoRoute.BuildId;
         powerLabel.text = "マスコン P" + powerNotch +
             (reverseMode ? "（後退）" : "");

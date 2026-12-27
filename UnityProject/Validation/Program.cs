@@ -13831,9 +13831,23 @@ internal static class Program
             new UnityEngine.Vector3(0f, 0f, 20f), 3.9f, -0.2f,
             new UnityEngine.Color(1f, 1f, 1f), 0f, 0f, 30f);
         Assert(flat.VertexCount >= 20, "v1.6 primitives build");
-        Assert(TokaidoRoute.BuildId.Contains("v1.6"), "v1.6 build id");
-        Assert(TokaidoWorld.VehicleCount == 32, "32 vehicle kinds");
-        Assert(TokaidoWorld.VehicleNames.Length == 32, "32 vehicle names");
+        Assert(TokaidoRoute.BuildId.Contains("v1.7"), "v1.7 build id");
+        Assert(TokaidoWorld.VehicleCount == 36, "36 vehicle kinds");
+        Assert(TokaidoWorld.VehicleNames.Length == 36, "36 vehicle names");
+        Assert(TokaidoTrainModel.AssetIdForKind(32) == "223-2500",
+            "223-2500 model");
+        Assert(TokaidoTrainModel.AssetIdForKind(33) == "223-6000",
+            "223-6000 model");
+        Assert(TokaidoTrainModel.AssetIdForKind(34) == "14kei-sleeper",
+            "14 sleeper model");
+        Assert(TokaidoTrainModel.AssetIdForKind(35) == "14kei-ml",
+            "14 ML model");
+        Assert(TokaidoTrainModel.SetSizeForKind(25) == 5,
+            "103 set with trailer");
+        Assert(TokaidoTrainModel.SetSizeForKind(32) == 8, "223-2500 set");
+        Assert(TokaidoTrainModel.SetSizeForKind(33) == 4, "223-6000 set");
+        Assert(TokaidoTrainModel.SetSizeForKind(34) == 4, "sleeper set");
+        Assert(TokaidoTrainModel.SetSizeForKind(35) == 4, "ML set");
         Assert(TokaidoTrainModel.AssetIdForKind(5) == "221", "221 model");
         Assert(TokaidoTrainModel.AssetIdForKind(24) == "223-2000",
             "223-2000 model");
@@ -13886,7 +13900,7 @@ internal static class Program
             if (assetDir != null) break;
         }
         Assert(assetDir != null, "train model asset dir found");
-        int[] modelKinds = { 4, 0, 22, 23, 5, 24, 25, 26, 27, 28, 29, 30 };
+        int[] modelKinds = { 4, 0, 22, 23, 5, 24, 25, 26, 27, 28, 29, 30, 32, 33, 34, 35 };
         foreach (int kind in modelKinds)
         {
             string id = TokaidoTrainModel.AssetIdForKind(kind);
@@ -14083,6 +14097,70 @@ internal static class Program
             "bridge-truss1-single-20m-blue-mid",
             new UnityEngine.Vector3(0f, 0f, 0f), 0f,
             new UnityEngine.Vector3(1f, 1f, 1f)), "truss bridge places");
+        // v1.7 structures2: remaining 90 pack objects
+        string structures2Text = File.ReadAllText(
+            Path.Combine(assetDir, "structures2.txt"));
+        Assert(structures2Text.Length < 4 * 1024 * 1024,
+            "structures2 under 4MB");
+        UnityEngine.Resources.SetForValidation("TrainModels/structures2",
+            new UnityEngine.TextAsset(structures2Text));
+        string[] names2 = TokaidoTrainModel.StructureNames("structures2");
+        Assert(names2.Length == 90, "structures2 objects " + names2.Length);
+        Assert(TokaidoTrainModel.AllStructureNames().Length == 116,
+            "all 116 generic pack objects converted");
+        int bld = 0, brg = 0, car = 0, road = 0;
+        foreach (string n in names2)
+        {
+            if (n.StartsWith("house-") || n.StartsWith("office-") ||
+                n.StartsWith("apartment-") || n.StartsWith("mansion-") ||
+                n.StartsWith("warehouse-")) bld++;
+            else if (n.StartsWith("bridge-")) brg++;
+            else if (n.StartsWith("car-")) car++;
+            else road++;
+        }
+        Assert(bld == 36 && brg == 12 && car == 10 && road == 32,
+            "structures2 categories " + bld + "/" + brg + "/" + car +
+            "/" + road);
+        TokaidoTrainModel.StructureInfo info;
+        Assert(TokaidoTrainModel.TryGetStructure(
+            "bridge-truss2-double-20m-white-end1", out info),
+            "double truss info");
+        Assert(info.Size.x > 9f && info.Size.x < 10.5f &&
+            info.Size.z > 19f && info.Size.z < 21f,
+            "double truss size " + info.Size);
+        // side wall 2.51 m from each track centre of the pair:
+        // outside the vehicle half width
+        Assert(info.Size.x * 0.5f - 2.3f >
+            TokaidoRoute.TrainHalfWidth,
+            "double truss clears vehicle gauge");
+        Assert(TokaidoTrainModel.TryGetStructure(
+            "viaduct-highway-160x10-h26", out info) &&
+            info.Size.x > 150f, "hama1 is a highway viaduct");
+        Assert(TokaidoTrainModel.TryGetStructure(
+            "car-sedan-4x2-5b", out info) && info.Triangles > 500,
+            "pack sedan triangles");
+        // batch baking: one mesh per atlas, counted triangles
+        var batch = new TokaidoTrainModel.StructureBatchBuilder();
+        int batchTris = 0;
+        batchTris += batch.Add("house-10x10-h9-c03",
+            new UnityEngine.Vector3(0f, 0f, 0f), 30f,
+            new UnityEngine.Vector3(1f, 1f, 1f),
+            new UnityEngine.Color(1f, 1f, 1f, 0f));
+        batchTris += batch.Add("bridge-truss2-double-20m-blue-mid",
+            new UnityEngine.Vector3(0f, 0f, 40f), 0f,
+            new UnityEngine.Vector3(1f, 1f, 1f),
+            new UnityEngine.Color(1f, 1f, 1f, 0f));
+        batchTris += batch.Add("building-office-10x10-h19",
+            new UnityEngine.Vector3(30f, 0f, 0f), 0f,
+            new UnityEngine.Vector3(1f, 1f, 1f),
+            new UnityEngine.Color(0.9f, 0.9f, 0.9f, 0f));
+        Assert(batch.Count == 3 && batch.Triangles == batchTris &&
+            batchTris > 900, "batch counts " + batchTris);
+        UnityEngine.GameObject[] batchRoots = batch.Build(
+            structureParent, "TestPack", true);
+        Assert(batchRoots.Length == 2, "batch one mesh per atlas");
+        TokaidoTrainModel.SetNightEmission(1.4f, 0.85f);
+        TokaidoTrainModel.SetNightEmission(0.55f, 0f);
         // v1.5 curvature/grade continuity (transition curves): no
         // step changes between 25 m samples
         float prevCurv = TokaidoRoute.CurvatureAt(0f);
@@ -14115,6 +14193,39 @@ internal static class Program
             TokaidoBuildingData.BuildingCount);
         Assert(TokaidoBuildingData.BuildingCount > 50000,
             "tokaido building count");
+        // v1.7 pack replacement in a dense chunk (Osaka) and a
+        // residential chunk: pack count / triangles bounded, and
+        // every pack building keeps the building-gauge clearance
+        // (enforced inside TryPackBuilding; stats prove placement)
+        foreach (float chunkS in new[] { 42400f, 20000f, 60000f, 10000f, 50000f })
+        {
+            var matteB = new TokaidoMeshBuilder();
+            var emisB = new TokaidoMeshBuilder();
+            var glassB = new TokaidoMeshBuilder();
+            var nearB = new TokaidoMeshBuilder();
+            var packB = new TokaidoTrainModel.StructureBatchBuilder();
+            var statsB = new TokaidoBuildingData.PackStats();
+            bool built = TokaidoBuildingData.BuildChunkBuildings(
+                matteB, emisB, glassB, nearB, packB, chunkS,
+                chunkS + 400f, 100f, statsB);
+            Console.WriteLine("Pack chunk " + chunkS + ": pack " +
+                statsB.PackCount + " tris " + statsB.PackTriangles +
+                " prism " + statsB.PrismCount + " fallback " +
+                statsB.FallbackCount);
+            Assert(built, "chunk buildings build " + chunkS);
+            Assert(statsB.PackCount >= 3,
+                "pack buildings placed " + chunkS);
+            Assert(statsB.PackCount < 500 &&
+                statsB.PackTriangles < 90000,
+                "pack chunk budget " + chunkS);
+            Assert(packB.Count == statsB.PackCount &&
+                packB.Triangles == statsB.PackTriangles,
+                "pack stats match batch " + chunkS);
+            Assert(nearB.VertexCount > 0,
+                "near prism LOD fallback emitted " + chunkS);
+        }
+        Assert(!TokaidoBuildingData.IsOccupied(42800f, 0f, 2f),
+            "track centre not occupied by a building");
         // v1.5 Osaka Loop Line
         TokaidoRoute.SetLine(TokaidoRoute.Line.OsakaLoop);
         Assert(TokaidoRoute.Stations.Length == 19, "19 loop stations");
@@ -14162,8 +14273,22 @@ internal static class Program
             TokaidoBuildingData.BuildingCount);
         Assert(TokaidoBuildingData.BuildingCount > 5000,
             "loop building count");
+        {
+            var matteL = new TokaidoMeshBuilder();
+            var emisL = new TokaidoMeshBuilder();
+            var glassL = new TokaidoMeshBuilder();
+            var nearL = new TokaidoMeshBuilder();
+            var packL = new TokaidoTrainModel.StructureBatchBuilder();
+            var statsL = new TokaidoBuildingData.PackStats();
+            TokaidoBuildingData.BuildChunkBuildings(matteL, emisL,
+                glassL, nearL, packL, 0f, 400f, 80f, statsL);
+            Console.WriteLine("Loop pack chunk: pack " +
+                statsL.PackCount + " tris " + statsL.PackTriangles);
+            Assert(statsL.PackCount >= 5, "loop pack buildings placed");
+            Assert(statsL.PackTriangles < 90000, "loop pack budget");
+        }
         TokaidoRoute.SetLine(TokaidoRoute.Line.Tokaido);
-        Console.WriteLine("Tokaido v1.5 route/clearance/audio checks passed.");
+        Console.WriteLine("Tokaido v1.7 route/clearance/audio/pack checks passed.");
     }
 
     private static void Assert(bool condition, string message)

@@ -517,6 +517,13 @@ public static class TokaidoMapData
                 matte.SetTexture(TokaidoMeshBuilder.TexAsphalt);
                 matte.Box(new Vector3(c.x, elev - 0.12f, c.z),
                     new Vector3(span, 0.24f, 7f), yaw, C(0.4f, 0.4f, 0.42f));
+                // barrier livery varies by crossing (v1.7)
+                int variant = (int)(cr.Arc / 137f) % 3;
+                Color armCol = variant == 0 ? C(0.92f, 0.85f, 0.2f)
+                    : variant == 1 ? C(0.9f, 0.9f, 0.88f)
+                    : C(0.85f, 0.3f, 0.22f);
+                Color boxCol = variant == 1 ? C(0.6f, 0.62f, 0.64f)
+                    : C(0.85f, 0.8f, 0.2f);
                 for (int side = 0; side < 2; side++)
                 {
                     float lat = loop
@@ -525,12 +532,24 @@ public static class TokaidoMapData
                     Vector3 p = TokaidoRoute.Pos(cr.Arc, lat);
                     matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
                     matte.Box(new Vector3(p.x, elev + 0.6f, p.z),
-                        new Vector3(0.4f, 1.2f, 0.4f), yaw,
-                        C(0.85f, 0.8f, 0.2f));
+                        new Vector3(0.4f, 1.2f, 0.4f), yaw, boxCol);
                     Vector3 arm = TokaidoWorld.Offset(p, yaw,
                         side == 0 ? -3.4f : 3.4f, 1.05f, 3.2f);
                     matte.Box(arm, new Vector3(6.8f, 0.16f, 0.16f), yaw,
-                        C(0.92f, 0.85f, 0.2f));
+                        armCol);
+                    // striped tip + crossbuck sign
+                    Vector3 tip = TokaidoWorld.Offset(p, yaw,
+                        side == 0 ? -6.4f : 6.4f, 1.05f, 3.2f);
+                    matte.Box(tip, new Vector3(0.9f, 0.2f, 0.2f), yaw,
+                        C(0.12f, 0.12f, 0.13f));
+                    matte.SetTexture(TokaidoMeshBuilder.TexPlain);
+                    Vector3 buck = TokaidoWorld.Offset(p, yaw, 0f, 3.85f,
+                        0f);
+                    matte.Box(buck, new Vector3(1.15f, 0.22f, 0.06f),
+                        yaw + 32f, C(0.94f, 0.94f, 0.9f));
+                    matte.Box(buck, new Vector3(1.15f, 0.22f, 0.06f),
+                        yaw - 32f, C(0.94f, 0.94f, 0.9f));
+                    matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
                     emissive.SetTexture(TokaidoMeshBuilder.TexPlain);
                     Vector3 lamp = TokaidoWorld.Offset(p, yaw, 0f, 3.1f, 0f);
                     matte.Box(new Vector3(p.x, elev + 1.9f, p.z),
@@ -554,7 +573,15 @@ public static class TokaidoMapData
                     new Vector3(span + 34f, 0.9f, deckW), yaw,
                     cr.Type == 2 ? C(0.5f, 0.48f, 0.45f)
                                  : C(0.44f, 0.44f, 0.46f));
-                matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
+                int parVariant = (int)(cr.Arc / 211f) % 3;
+                matte.SetTexture(parVariant == 0
+                    ? TokaidoMeshBuilder.TexConcrete
+                    : parVariant == 1
+                        ? TokaidoMeshBuilder.TexBrick
+                        : TokaidoMeshBuilder.TexMetalPanel);
+                Color parCol = parVariant == 0 ? C(0.62f, 0.63f, 0.62f)
+                    : parVariant == 1 ? C(0.6f, 0.44f, 0.38f)
+                    : C(0.46f, 0.54f, 0.52f);
                 for (int side = 0; side < 2; side++)
                 {
                     float off = (deckW * 0.5f - 0.25f) *
@@ -562,7 +589,7 @@ public static class TokaidoMapData
                     Vector3 par = TokaidoWorld.Offset(c, yaw, 0f,
                         7.4f + 0.85f, off);
                     matte.Box(par, new Vector3(span + 34f, 0.85f, 0.45f),
-                        yaw, C(0.62f, 0.63f, 0.62f));
+                        yaw, parCol);
                     float lat = loop
                         ? (side == 0 ? 10f : -10f)
                         : (side == 0 ? 17f : -27f);
@@ -575,8 +602,16 @@ public static class TokaidoMapData
             }
             else if (cr.Type == 0 && rel <= -1)
             {
-                // road passes under: retaining walls either side
-                matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
+                // road passes under: retaining walls either side,
+                // concrete / stone / brick by location (v1.7)
+                int wallVariant = (int)(cr.Arc / 173f) % 3;
+                matte.SetTexture(wallVariant == 2
+                    ? TokaidoMeshBuilder.TexBrick
+                    : TokaidoMeshBuilder.TexConcrete);
+                Color wallCol = wallVariant == 0
+                    ? C(0.58f, 0.58f, 0.56f)
+                    : wallVariant == 1 ? C(0.52f, 0.5f, 0.46f)
+                    : C(0.58f, 0.42f, 0.36f);
                 for (int side = 0; side < 2; side++)
                 {
                     float lat = loop
@@ -584,8 +619,11 @@ public static class TokaidoMapData
                         : (side == 0 ? 16f : -26f);
                     Vector3 p = TokaidoRoute.Pos(cr.Arc, lat);
                     matte.Box(new Vector3(p.x, elev - 2.2f, p.z),
-                        new Vector3(0.7f, 4.6f, 11f), yaw,
-                        C(0.58f, 0.58f, 0.56f));
+                        new Vector3(0.7f, 4.6f, 11f), yaw, wallCol);
+                    matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
+                    matte.Box(new Vector3(p.x, elev + 0.65f, p.z),
+                        new Vector3(0.12f, 1.1f, 11f), yaw,
+                        C(0.5f, 0.56f, 0.54f));
                 }
             }
         }
