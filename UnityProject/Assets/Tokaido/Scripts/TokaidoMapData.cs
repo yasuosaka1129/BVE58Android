@@ -359,6 +359,7 @@ public static class TokaidoMapData
         {
             LandUse lu = list[i];
             if (lu.Cat == 14) continue; // railway land: track bed owns it
+            if (lu.Xs.Length > 400) continue; // perf guard, huge parcels
             float y = GroundY(lu.Arc, lu.Cx, lu.Cz);
             Color col; int tex = TokaidoMeshBuilder.TexGround;
             bool onWater = false;
