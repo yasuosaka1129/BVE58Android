@@ -240,8 +240,15 @@ public static class BveStructurePlacementParser
         {
             // A repeater with no End() stays active to the end of the
             // route in BVE (Hankyu 1130 leaves Ground/Rail0 etc. open).
-            // Expand to the farthest command distance instead of dropping
-            // the whole segment.
+            // Expand instead of dropping the whole segment, but cap the
+            // expansion near the farthest authored placement: real maps
+            // carry dummy end-marker distances far beyond the terminus
+            // (Hankyu 821 has commands at 100,325 m for a 44,675 m route,
+            // the Osaka Monorail at 100,000 m), and expanding open
+            // repeaters to those distances generated tens of thousands of
+            // placements with no rail geometry under them. The allowance
+            // past the last placement covers ballast/rail repeaters that
+            // legitimately run a little beyond the final structure.
             double routeEnd = 0.0;
             for (int i = 0; i < document.Commands.Count; i++)
             {
@@ -249,6 +256,26 @@ public static class BveStructurePlacementParser
                 if (command != null && IsFinite(command.TrackPosition) &&
                     command.TrackPosition > routeEnd)
                     routeEnd = command.TrackPosition;
+            }
+            double farthestPlacement = 0.0;
+            for (int i = 0; i < result.Placements.Count; i++)
+            {
+                BveStructurePlacement placement = result.Placements[i];
+                if (placement != null && IsFinite(placement.TrackPosition) &&
+                    placement.TrackPosition > farthestPlacement)
+                    farthestPlacement = placement.TrackPosition;
+            }
+            const double openRepeaterAllowanceMeters = 500.0;
+            if (farthestPlacement > 0.0 &&
+                routeEnd > farthestPlacement + openRepeaterAllowanceMeters)
+            {
+                result.Diagnostics.Add(
+                    "End のない Repeater の展開を最終配置距離 " +
+                    farthestPlacement.ToString("0") + "m の先 " +
+                    openRepeaterAllowanceMeters.ToString("0") +
+                    "m までに制限しました（路線コマンド最大距離 " +
+                    routeEnd.ToString("0") + "m）。");
+                routeEnd = farthestPlacement + openRepeaterAllowanceMeters;
             }
             foreach (KeyValuePair<string, BveRepeaterPlacementState> active
                 in activeRepeaters)

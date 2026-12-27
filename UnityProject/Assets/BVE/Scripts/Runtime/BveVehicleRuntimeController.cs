@@ -41,6 +41,11 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     // derived from the sampled rail tangents each step; drives the
     // [Flange] squeal volume.
     public double CurrentCurveCurvature { get; private set; }
+    /// <summary>Consist-averaged gradient [permille], signed in the
+    /// direction of travel (+ = uphill). HUD diagnostic.</summary>
+    public double CurrentGradientPermille { get; private set; }
+    /// <summary>Curve radius [m] at the train centre; 0 = straight.</summary>
+    public double CurrentCurveRadiusM { get; private set; }
     public BveStationStopRuntime StationStopRuntime { get; private set; }
     public BveRouteTimetableStop NextStationStop
     {
@@ -261,6 +266,15 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             diagnostic = "車両性能データがありません。";
             return false;
         }
+        if (performance.HasDummyPowerTable)
+        {
+            // Plugin dummy tables (Hankyu 3300 series: Force = Current =
+            // curve index x 100) carry no driveable force curve. Reject
+            // so the caller falls back to the synthesized
+            // nominal-acceleration model instead of a constant weak force.
+            diagnostic = "Power 性能テーブルはプラグイン用ダミー表です。";
+            return false;
+        }
 
         BveVehiclePerformanceTable powerForce;
         BveVehiclePerformanceTable powerCurrent;
@@ -463,6 +477,10 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             PowerNotchCount = motionConfig.PowerNotchCount,
             BrakeNotchCount = motionConfig.BrakeNotchCount,
             MotorcarCount = Math.Max(1, motionConfig.MotorcarCount),
+            TotalCarCount = motionConfig.TotalCarCount,
+            UseDavisResistance = motionConfig.UseDavisResistance,
+            NominalAccelerationKmhPerSecond =
+                motionConfig.NominalAccelerationKmhPerSecond,
             MaximumSpeedKph = motionConfig.MaximumSpeedKph
         };
         ConsistLayout = null;
@@ -571,6 +589,8 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             // Dynamics inertia factors represent rotating mass. Motion and
             // per-car brake telemetry use the same effective-mass basis.
             MotionConfig.MassKg = layout.EffectiveInertialMassKg;
+            if (layout.Cars != null && layout.Cars.Count > 0)
+                MotionConfig.TotalCarCount = layout.Cars.Count;
         }
         // The world launcher attaches the aggregate consist metadata after
         // creating the train controller. Rebuild the not-yet-stepped brake
@@ -811,16 +831,27 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
                 nextAirBrakeConsistResult.TotalPneumaticBrakeForceN;
         }
 
+        double gradientRatio;
+        double curvaturePerMeter;
+        SampleGradientAndCurvature(currentTrackPosition,
+            out gradientRatio, out curvaturePerMeter);
+
         BveVehicleMotionState nextState;
         if (VehiclePerformance != null || AirBrakeConfiguration != null)
         {
+            // Without performance tables (dummy-table vehicles) the
+            // synthesized nominal-acceleration curve drives traction even
+            // when the air brake is connected; this branch previously
+            // applied a constant tractive effort with no speed taper.
             double tractiveForceN = VehiclePerformance != null
                 ? regulatedPowerForcePerMotorcarN *
                     Math.Max(1, MotionConfig.MotorcarCount)
-                : MotionConfig.MaximumTractiveEffortN *
-                    (MotionConfig.PowerNotchCount > 0
+                : BveVehicleMotionModel.FallbackTractiveForceN(
+                    MotionConfig,
+                    MotionConfig.PowerNotchCount > 0
                         ? (double)effectivePowerNotch / MotionConfig.PowerNotchCount
-                        : 0.0);
+                        : 0.0,
+                    MotionState.SpeedMps * 3.6);
             double electricBrakeForceN =
                 regulatedBrakeForcePerMotorcarN *
                     Math.Max(1, MotionConfig.MotorcarCount);
@@ -834,12 +865,14 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             double brakingForceN = electricBrakeForceN + pneumaticBrakeForceN;
             if (!BveVehicleMotionModel.TryStepWithForces(
                 MotionConfig, MotionState, tractiveForceN, brakingForceN,
-                Direction, deltaTimeSeconds, out nextState, out diagnostic))
+                Direction, deltaTimeSeconds, gradientRatio,
+                curvaturePerMeter, out nextState, out diagnostic))
                 return false;
         }
         else if (!BveVehicleMotionModel.TryStep(
             MotionConfig, MotionState, effectivePowerNotch, effectiveBrakeNotch,
-            Direction, deltaTimeSeconds, out nextState, out diagnostic))
+            Direction, deltaTimeSeconds, gradientRatio,
+            curvaturePerMeter, out nextState, out diagnostic))
             return false;
 
         // Stop at the end of the sampled route instead of letting the
@@ -953,14 +986,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         // state if a later part of Step rejects the motion.
         nextState = state == null
             ? new BveVehicleStepControlState()
-            : new BveVehicleStepControlState
-            {
-                CurveIndex = state.CurveIndex,
-                PendingDirection = state.PendingDirection,
-                PendingTimeSeconds = state.PendingTimeSeconds,
-                AppliedCurrentA = state.AppliedCurrentA,
-                HasAppliedCurrent = state.HasAppliedCurrent
-            };
+            : state.Clone();
         sample = null;
         regulatedForcePerMotorcarN = 0.0;
         diagnostic = string.Empty;
@@ -971,22 +997,173 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         BveVehicleStepParameterTable parameters;
         bool hasParameters = VehiclePerformance.StepParameters.TryGetValue(
             section + ".Params", out parameters);
-        double currentLimitA = 0.0;
+        BveVehiclePerformanceTable currentTable = null;
+        BveVehiclePerformanceTable forceTable = null;
+        BveVehiclePerformanceTable noLoadTable = null;
+        VehiclePerformance.Tables.TryGetValue(
+            section + ".Current", out currentTable);
+        VehiclePerformance.Tables.TryGetValue(
+            section + ".Force", out forceTable);
+        VehiclePerformance.Tables.TryGetValue(
+            section + ".NoLoadCurrent", out noLoadTable);
         bool manyStep = hasParameters &&
             BveVehicleStepController.IsManyStepTable(
                 parameters, handleNotchCount);
+        double currentLimitA = 0.0;
+        if (hasParameters)
+            currentLimitA = BveVehicleStepController.ResolveCurrentLimitA(
+                parameters, currentTable, forceTable, noLoadTable,
+                nextState.CurveIndex, handleNotchCount, loadRatio, isPower,
+                MotionConfig.MassKg,
+                Math.Max(1, MotionConfig.MotorcarCount));
+
+        // Re-application (切り直し) handling. ResetTime, BreakerDelay_On
+        // and CurrentReducingTime were previously unimplemented: cutting
+        // the notch stepped the internal curve straight down and the next
+        // application had to climb every step again, so 90% force
+        // recovery after a 3 s coast at 80 km/h took 2.7 s (1000 series)
+        // to over 10 s (6000 series). Real equipment keeps the step for
+        // ResetTime, decays current over CurrentReducingTime, and delays
+        // re-application by BreakerDelay_On.
+        bool wasOn = nextState.HasRequestedNotch &&
+            nextState.LastRequestedNotch > 0;
+        bool isOn = effectiveNotch > 0;
+        if (wasOn && !isOn)
+        {
+            nextState.CurveIndexAtCoastStart = nextState.CurveIndex;
+            nextState.CoastTimeSeconds = 0.0;
+            nextState.CoastStartCurrentA = nextState.HasAppliedCurrent
+                ? nextState.AppliedCurrentA : 0.0;
+            nextState.CoastStartForcePerMotorcarN =
+                nextState.LastRegulatedForcePerMotorcarN;
+        }
+        if (!wasOn && isOn && nextState.HasRequestedNotch)
+        {
+            // BreakerDelay_On is read at the curve held when coasting
+            // began: some packs author a long delay only on curve 1.
+            double breakerDelay;
+            if (isPower && hasParameters &&
+                BveVehicleStepController.TryGetStepParameterValue(
+                    parameters, "BreakerDelay_On",
+                    nextState.CurveIndexAtCoastStart, out breakerDelay) &&
+                breakerDelay > 0.0)
+                nextState.BreakerDelayRemainingSeconds = breakerDelay;
+            if (speedKph > 10.0)
+            {
+                nextState.ReapplyBoostPending = true;
+                nextState.ReapplyJumpPending = true;
+            }
+        }
+        nextState.LastRequestedNotch = effectiveNotch;
+        nextState.HasRequestedNotch = true;
+
+        if (!isOn)
+        {
+            nextState.CoastTimeSeconds += deltaTimeSeconds;
+            double resetTime = StepParameterOrDefault(parameters,
+                "ResetTime", nextState.CurveIndexAtCoastStart, 0.0);
+            double reducingTime = StepParameterOrDefault(parameters,
+                "CurrentReducingTime", nextState.CurveIndexAtCoastStart,
+                0.0);
+            // Hold the internal step until ResetTime (with a floor so a
+            // quick cut-and-reapply keeps the step even on packs that
+            // author no ResetTime); after that the step resets to zero.
+            double freezeTime = Math.Max(resetTime,
+                Math.Min(Math.Max(reducingTime, 0.3), 1.5));
+            if (nextState.CoastTimeSeconds > freezeTime)
+                nextState.CurveIndex = 0;
+            else
+                nextState.CurveIndex = nextState.CurveIndexAtCoastStart;
+            nextState.PendingDirection = 0;
+            nextState.PendingTimeSeconds = 0.0;
+
+            // Current (and with it force) decays over
+            // CurrentReducingTime instead of vanishing instantly.
+            double decayFactor = reducingTime > 0.0
+                ? Math.Max(0.0, 1.0 -
+                    nextState.CoastTimeSeconds / reducingTime)
+                : 0.0;
+            regulatedForcePerMotorcarN =
+                nextState.CoastStartForcePerMotorcarN * decayFactor;
+            if (decayFactor > 0.0 &&
+                nextState.CoastStartForcePerMotorcarN > 0.0)
+            {
+                if (!BveVehiclePerformanceEvaluator.TryEvaluate(
+                        VehiclePerformance, section, speedKph,
+                        nextState.CurveIndexAtCoastStart, loadRatio,
+                        out sample, out diagnostic))
+                {
+                    sample = null;
+                    diagnostic = string.Empty;
+                }
+                else
+                {
+                    sample.AppliedCurrentA =
+                        nextState.CoastStartCurrentA * decayFactor;
+                    sample.AppliedForceN = regulatedForcePerMotorcarN;
+                }
+            }
+            if (decayFactor <= 0.0)
+            {
+                nextState.HasAppliedCurrent = false;
+                nextState.AppliedCurrentA = 0.0;
+                nextState.LastRegulatedForcePerMotorcarN = 0.0;
+                regulatedForcePerMotorcarN = 0.0;
+                sample = null;
+            }
+            else
+            {
+                nextState.AppliedCurrentA =
+                    nextState.CoastStartCurrentA * decayFactor;
+                nextState.HasAppliedCurrent = true;
+                nextState.LastRegulatedForcePerMotorcarN =
+                    regulatedForcePerMotorcarN;
+            }
+            return true;
+        }
+
+        nextState.CoastTimeSeconds = 0.0;
+
+        if (nextState.BreakerDelayRemainingSeconds > 0.0)
+        {
+            // Breaker still open: no force yet, step held.
+            nextState.BreakerDelayRemainingSeconds =
+                Math.Max(0.0, nextState.BreakerDelayRemainingSeconds -
+                    deltaTimeSeconds);
+            regulatedForcePerMotorcarN = 0.0;
+            nextState.LastRegulatedForcePerMotorcarN = 0.0;
+            return true;
+        }
 
         if (hasParameters)
         {
-            BveVehiclePerformanceTable currentTable;
-            VehiclePerformance.Tables.TryGetValue(
-                section + ".Current", out currentTable);
-            currentLimitA = BveVehicleStepController.ResolveCurrentLimitA(
-                parameters, currentTable, nextState.CurveIndex,
-                handleNotchCount, loadRatio, isPower);
+            // Many-step re-application at speed: jump straight to the
+            // highest step whose current at this speed fits the limit
+            // (capped by the handle notch's internal ceiling), instead of
+            // climbing one step per interval from wherever coasting left
+            // the curve.
+            if (isPower && manyStep && nextState.ReapplyJumpPending &&
+                currentLimitA > 0.0 && currentTable != null)
+            {
+                int ceiling = BveVehicleStepController
+                    .ResolveInternalNotchCeiling(parameters, effectiveNotch,
+                        handleNotchCount);
+                int best = nextState.CurveIndex;
+                for (int curve = 0; curve <= ceiling; curve++)
+                {
+                    double current;
+                    string ignored;
+                    if (currentTable.TrySample(speedKph, curve,
+                            out current, out ignored) &&
+                        current <= currentLimitA)
+                        best = curve;
+                }
+                nextState.CurveIndex = best;
+                nextState.ReapplyJumpPending = false;
+            }
 
             BveVehicleStepAdvanceContext context = null;
-            if (effectiveNotch > 0 && currentLimitA > 0.0)
+            if (currentLimitA > 0.0)
             {
                 BveVehiclePerformanceSample presentSample;
                 if (!BveVehiclePerformanceEvaluator.TryEvaluate(
@@ -1014,21 +1191,6 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             nextState = advanced;
         }
 
-        if (effectiveNotch <= 0)
-        {
-            // Breaker off: the next application ramps current from the
-            // no-load value again under jerk regulation.
-            nextState = new BveVehicleStepControlState
-            {
-                CurveIndex = nextState.CurveIndex,
-                PendingDirection = nextState.PendingDirection,
-                PendingTimeSeconds = nextState.PendingTimeSeconds,
-                HasAppliedCurrent = false
-            };
-            sample = null;
-            return true;
-        }
-
         if (sample == null &&
             !BveVehiclePerformanceEvaluator.TryEvaluate(
                 VehiclePerformance, section, speedKph,
@@ -1042,14 +1204,149 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         double forceLimitA = isPower && manyStep ? currentLimitA : 0.0;
         double sentinelReplacementN = MotionConfig.MassKg * 0.85 /
             Math.Max(1, MotionConfig.MotorcarCount);
+
+        if (nextState.ReapplyBoostPending)
+        {
+            // Re-establishing current at speed is much faster than the
+            // starting jerk ramp from standstill (the motor is already
+            // turning and fluxed). Floor the applied current near the
+            // target so recovery takes a fraction of a second; starting
+            // from standstill keeps the authored jerk ramp untouched.
+            double targetCurrent = sample.AppliedCurrentA;
+            if (forceLimitA > 0.0 && targetCurrent > forceLimitA)
+                targetCurrent = forceLimitA;
+            double floorCurrent = targetCurrent * 0.85;
+            if (!nextState.HasAppliedCurrent ||
+                nextState.AppliedCurrentA < floorCurrent)
+            {
+                nextState.AppliedCurrentA = floorCurrent;
+                nextState.HasAppliedCurrent = true;
+            }
+            // Keep the floor applied while the internal step is still
+            // climbing back to the notch ceiling; clearing it on the
+            // first step would leave the jerk ramp to cover the rest.
+            int ceiling = hasParameters
+                ? BveVehicleStepController.ResolveInternalNotchCeiling(
+                    parameters, effectiveNotch, handleNotchCount)
+                : nextState.CurveIndex;
+            if (nextState.CurveIndex >= ceiling)
+                nextState.ReapplyBoostPending = false;
+        }
+
         regulatedForcePerMotorcarN =
             BveVehicleCurrentRegulator.RegulateForceN(
                 sample, nextState, forceLimitA, sentinelReplacementN,
                 deltaTimeSeconds);
+        nextState.LastRegulatedForcePerMotorcarN =
+            regulatedForcePerMotorcarN;
         // Cab ammeter telemetry follows the jerk-regulated current, not
         // the raw table value.
         if (nextState.HasAppliedCurrent)
             sample.AppliedCurrentA = nextState.AppliedCurrentA;
+        return true;
+    }
+
+    private static double StepParameterOrDefault(
+        BveVehicleStepParameterTable parameters,
+        string name,
+        int curveIndex,
+        double fallback)
+    {
+        double value;
+        return BveVehicleStepController.TryGetStepParameterValue(
+            parameters, name, curveIndex, out value) && value > 0.0
+            ? value : fallback;
+    }
+
+    /// <summary>
+    /// Consist-averaged gradient and curve resistance inputs. Samples the
+    /// rail over the consist length (rear to front) so a grade or curve
+    /// under only part of the train counts proportionally. Gradient is
+    /// signed in the direction of travel; curvature is the mean absolute
+    /// value, while the HUD radius uses the centre curvature.
+    /// </summary>
+    private void SampleGradientAndCurvature(
+        double trackPosition,
+        out double gradientRatio,
+        out double curvaturePerMeter)
+    {
+        gradientRatio = 0.0;
+        curvaturePerMeter = 0.0;
+        if (RailGeometry == null || RailGeometry.Samples == null ||
+            RailGeometry.Samples.Count < 2)
+        {
+            CurrentGradientPermille = 0.0;
+            CurrentCurveRadiusM = 0.0;
+            return;
+        }
+        double consistLength = ConsistLayout != null &&
+            ConsistLayout.Cars != null && ConsistLayout.Cars.Count > 0
+            ? ConsistLayout.CarLengthM * ConsistLayout.Cars.Count
+            : 20.0 * Math.Max(1, MotionConfig.TotalCarCount);
+        double half = consistLength * 0.5;
+        int sampleCount = Math.Max(2,
+            Math.Min(21, (int)Math.Ceiling(consistLength / 10.0) + 1));
+        double gradientSum = 0.0;
+        double curvatureSum = 0.0;
+        for (int i = 0; i < sampleCount; i++)
+        {
+            double offset = -half + consistLength * i / (sampleCount - 1);
+            double position = trackPosition + offset;
+            BveRailSample a;
+            BveRailSample b;
+            if (!TryBracketSamples(position, out a, out b))
+                continue;
+            double span = b.TrackPosition - a.TrackPosition;
+            double gradient = span > 1e-6
+                ? (b.Position.Y - a.Position.Y) / span : 0.0;
+            gradientSum += gradient;
+            curvatureSum += Math.Abs(EstimateCurveCurvature(position));
+        }
+        gradientRatio = gradientSum / sampleCount *
+            (LastTravelDirection < 0 ? -1.0 : 1.0);
+        curvaturePerMeter = curvatureSum / sampleCount;
+        if (!IsFinite(gradientRatio)) gradientRatio = 0.0;
+        if (!IsFinite(curvaturePerMeter)) curvaturePerMeter = 0.0;
+        CurrentGradientPermille = gradientRatio * 1000.0;
+        double centreCurvature = EstimateCurveCurvature(trackPosition);
+        CurrentCurveCurvature = centreCurvature;
+        CurrentCurveRadiusM = Math.Abs(centreCurvature) > 1e-9
+            ? 1.0 / Math.Abs(centreCurvature) : 0.0;
+    }
+
+    private bool TryBracketSamples(
+        double trackPosition, out BveRailSample before, out BveRailSample after)
+    {
+        before = null;
+        after = null;
+        List<BveRailSample> samples = RailGeometry.Samples;
+        if (samples.Count < 2)
+            return false;
+        if (trackPosition <= samples[0].TrackPosition)
+        {
+            before = samples[0];
+            after = samples[1];
+            return true;
+        }
+        int last = samples.Count - 1;
+        if (trackPosition >= samples[last].TrackPosition)
+        {
+            before = samples[last - 1];
+            after = samples[last];
+            return true;
+        }
+        int low = 0;
+        int high = last;
+        while (low < high)
+        {
+            int middle = low + (high - low) / 2;
+            if (samples[middle].TrackPosition < trackPosition)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+        after = samples[low];
+        before = samples[Math.Max(0, low - 1)];
         return true;
     }
 

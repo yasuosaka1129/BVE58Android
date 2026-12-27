@@ -27,6 +27,34 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private bool placeholderTrainVisible = true;
     private Renderer placeholderTrainRenderer;
     private bool simulationPaused;
+    // Fixed-step accumulator: simulation advances in substeps of at most
+    // 1/60 s, so frame rates below 20 fps no longer slow the train down
+    // (the previous single clamped step capped simulated time at 0.05 s
+    // per frame).
+    private double simulationAccumulatorSeconds;
+    internal const double MaximumSimulationSubstepSeconds = 1.0 / 60.0;
+    internal const double MaximumAccumulatedSeconds = 0.25;
+
+    /// <summary>
+    /// Splits accumulated frame time into substeps of at most 1/60 s.
+    /// Returns the number of substeps and the leftover remainder.
+    /// </summary>
+    internal static int PlanSimulationSubsteps(
+        double accumulatedSeconds, out double remainderSeconds)
+    {
+        if (!(accumulatedSeconds > 0.0))
+        {
+            remainderSeconds = 0.0;
+            return 0;
+        }
+        double capped = Math.Min(accumulatedSeconds,
+            MaximumAccumulatedSeconds);
+        int substeps = (int)Math.Floor(
+            capped / MaximumSimulationSubstepSeconds + 1e-9);
+        remainderSeconds = capped -
+            substeps * MaximumSimulationSubstepSeconds;
+        return substeps;
+    }
     private BvePanel2ConfigDocument panel2Config;
     private readonly Dictionary<string, Texture2D> panelTextures =
         new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
@@ -454,20 +482,35 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             controller.SetHornHeld(false);
 
         controller.SetController(powerNotch, brakeNotch, direction);
-        string diagnostic;
-        float simulationDelta = Mathf.Clamp(Time.deltaTime, 0.001f, 0.05f);
-        if (!controller.Step(simulationDelta, out diagnostic))
+        string diagnostic = string.Empty;
+        simulationAccumulatorSeconds += Math.Max(0.0, (double)Time.deltaTime);
+        double remainderSeconds;
+        int substeps = PlanSimulationSubsteps(
+            simulationAccumulatorSeconds, out remainderSeconds);
+        simulationAccumulatorSeconds = remainderSeconds;
+        bool stepped = false;
+        for (int i = 0; i < substeps; i++)
         {
-            lastDiagnostic = diagnostic;
+            if (!controller.Step(MaximumSimulationSubstepSeconds,
+                    out diagnostic))
+            {
+                lastDiagnostic = diagnostic;
+                simulationAccumulatorSeconds = 0.0;
+                break;
+            }
+            stepped = true;
         }
-        else
+        if (stepped)
         {
+            double simulatedSeconds =
+                substeps * MaximumSimulationSubstepSeconds;
             // Needle dynamics are simulation state, not GUI state. Advance them
             // exactly once per simulation frame instead of once per OnGUI event.
-            UpdatePanelNeedleMotion(simulationDelta);
+            for (int i = 0; i < substeps; i++)
+                UpdatePanelNeedleMotion(MaximumSimulationSubstepSeconds);
             BveDayNightLightingRuntime clock = BveDayNightLightingRuntime.Active;
             if (clock != null && clock.ScheduleLinked)
-                clock.AdvanceScheduleClock(simulationDelta);
+                clock.AdvanceScheduleClock(simulatedSeconds);
         }
         UpdateCamera();
 #if UNITY_2021_3_OR_NEWER

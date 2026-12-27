@@ -42,8 +42,18 @@ public static class BveStructurePlacementTransform
         // In BVE 5.8 the modern Put z value is a distance from the current
         // route position, not a local tangent offset. Legacy Structure.Put
         // keeps its historical local-Z behavior.
+        //
+        // With a span, the chord runs from the current route position to
+        // span metres ahead and z then offsets the origin along that
+        // chord direction. Anchoring the chord at TrackPosition + z
+        // instead (the previous behaviour) rotated long parts around the
+        // wrong point on curves and swung their ends across the track.
+        // Span-less placements keep the distance-shifted centre, which is
+        // how their z is authored.
+        bool spanChord = placement.HasBveOrientation &&
+            placement.Span > 1e-6;
         double geometryDistance = placement.TrackPosition +
-            (placement.HasBveOrientation ? placement.Z : 0.0);
+            (placement.HasBveOrientation && !spanChord ? placement.Z : 0.0);
         BveRailSample a, b;
         double t;
         if (!TryFindSampleInterval(
@@ -54,7 +64,7 @@ public static class BveStructurePlacementTransform
         }
         BveRouteVector3 center = Lerp(a.Position, b.Position, t);
         BveRouteVector3 tangent = Lerp(a.Tangent, b.Tangent, t).Normalized;
-        if (placement.HasBveOrientation && placement.Span > 1e-6)
+        if (spanChord)
         {
             if (!TrySampleChordTangent(
                 geometry, geometryDistance, placement.Span, out tangent))
@@ -153,7 +163,10 @@ public static class BveStructurePlacementTransform
 
         position = center + binormal * placement.X +
             normal * placement.Y +
-            (placement.HasBveOrientation ? new BveRouteVector3() : tangent * placement.Z);
+            (spanChord ? tangent * placement.Z
+                : placement.HasBveOrientation
+                    ? new BveRouteVector3()
+                    : tangent * placement.Z);
         forward = tangent;
         up = normal;
         if (!IsFiniteVector(position))
@@ -1474,14 +1487,26 @@ public static class BveStructurePlacementSceneBuilder
             // range-to-centres mapping.
             double lateralTarget;
             double verticalFactor = u;
-            bool rightSideModel = minX >= 0.0 && lateralSeparation > 0.0;
-            bool leftSideModel = maxX <= 0.0 && lateralSeparation < 0.0;
+            bool rightSideModel = minX >= 0.0;
+            bool leftSideModel = maxX <= 0.0;
             if (rightSideModel || leftSideModel)
             {
+                // Keep the near-edge margin in metres even when the track
+                // separation has the opposite sign to the model's side
+                // (the two rails were listed in the other order, or the
+                // alignment crosses between them). Mapping the model range
+                // onto the two centres in that case collapsed the near
+                // edge onto the first track centre. The margin is applied
+                // toward the second track, whichever side that is.
+                double nearMargin = rightSideModel ? minX : -maxX;
                 double nearX = rightSideModel ? minX : maxX;
                 double farX = rightSideModel ? maxX : minX;
+                double side = lateralSeparation > 0.0 ? 1.0
+                    : lateralSeparation < 0.0 ? -1.0
+                    : (rightSideModel ? 1.0 : -1.0);
                 double t = (vertex.x - nearX) / (farX - nearX);
-                lateralTarget = nearX + t * (lateralSeparation - 2.0 * nearX);
+                lateralTarget = side * nearMargin +
+                    t * (lateralSeparation - 2.0 * side * nearMargin);
                 verticalFactor = t;
             }
             else

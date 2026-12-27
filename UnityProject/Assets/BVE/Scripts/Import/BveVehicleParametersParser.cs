@@ -60,7 +60,8 @@ public sealed class BveVehicleParametersDocument
             MassKg = mass,
             PowerNotchCount = PowerNotchCount,
             BrakeNotchCount = BrakeNotchCount,
-            MotorcarCount = Math.Max(1, MotorcarCount)
+            MotorcarCount = Math.Max(1, MotorcarCount),
+            TotalCarCount = MotorcarCount + TrailerCount
         };
         diagnostic =
             "Dynamics の編成総質量と Cab のノッチ数を走行設定に反映しました。" +

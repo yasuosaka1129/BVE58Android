@@ -123,6 +123,7 @@ internal static class Program
             TestMotorNoiseTable();
             TestMotorAudioGain();
             TestPutBetweenPlatformMargin();
+            TestHankyuIntrusionAndAccelerationFixes();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -374,6 +375,600 @@ internal static class Program
         Assert(Math.Abs(deformed[1].x - 9.27f) < 1e-4,
             "PutBetween platform far edge did not keep its margin: " +
             deformed[1].x);
+    }
+
+    // Regression tests for the 2026-12-27 Hankyu reports: buildings
+    // intruding onto the player's track and acceleration anomalies
+    // (missing gradient resistance, slow re-application, many-step
+    // current-limit miscalibration, dummy performance tables).
+    private static void TestHankyuIntrusionAndAccelerationFixes()
+    {
+        // A curve snapshot at the same distance must not discard a
+        // genuine Track[key].Position, and a duplicate Position at the
+        // same distance keeps the first value.
+        BveRouteDocument positionDocument = BveRouteTextParser.Parse(
+            "position-duplicate.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track['Side'].Position(4, 0)\n" +
+            "100; .Curve.Begin(500, 0.08); .Track['Side'].Position(6, 0)\n" +
+            "200; .Track['Side'].Position(6, 0); .Track['Side'].Position(9, 0)\n" +
+            "300; .Track['Side'].X.Interpolate(7); .Track['Side'].Position(9, 1)\n");
+        BveRouteTrackStateResult positionResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(positionDocument));
+        List<BveRailState> sideStates = positionResult.RailStates[1];
+        BveRailState at100 = null, at200 = null, at300 = null;
+        foreach (BveRailState state in sideStates)
+        {
+            if (Math.Abs(state.TrackPosition - 100.0) < 1e-9) at100 = state;
+            if (Math.Abs(state.TrackPosition - 200.0) < 1e-9) at200 = state;
+            if (Math.Abs(state.TrackPosition - 300.0) < 1e-9) at300 = state;
+        }
+        Assert(at100 != null && Math.Abs(at100.LateralOffset - 6.0) < 1e-9,
+            "same-distance curve snapshot discarded a genuine Track Position");
+        Assert(at200 != null && Math.Abs(at200.LateralOffset - 6.0) < 1e-9,
+            "duplicate Track Position did not keep the first value");
+        Assert(at300 != null && Math.Abs(at300.LateralOffset - 7.0) < 1e-9 &&
+            Math.Abs(at300.VerticalOffset - 1.0) < 1e-9,
+            "Position after X.Interpolate did not apply only the unseen axis");
+
+        // Derived named-track geometry follows the player's alignment
+        // plus the authored offset instead of integrating independently,
+        // and holds the first offset before the first Position.
+        var playerStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, CurveRadius = 500.0 },
+            new BveRailState { TrackPosition = 1000.0, CurveRadius = 500.0 }
+        };
+        BveTrackRailGeometry playerGeometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, playerStates, 10.0, 1200.0, out playerGeometry) &&
+            Math.Abs(playerGeometry.Samples[
+                playerGeometry.Samples.Count - 1].TrackPosition - 1200.0) < 1e-9,
+            "player geometry was not extended to the placement distance");
+        var namedStates = new List<BveRailState>
+        {
+            new BveRailState
+            {
+                TrackPosition = 200.0, LateralOffset = 4.0,
+                ExplicitTrackPositionMask = 3
+            },
+            new BveRailState
+            {
+                TrackPosition = 1000.0, LateralOffset = 4.0,
+                ExplicitTrackPositionMask = 3
+            }
+        };
+        BveTrackRailGeometry derivedGeometry;
+        Assert(BveTrackGeometryBuilder.TryBuildDerivedRail(
+            1, namedStates, playerGeometry, 10.0, 1200.0,
+            out derivedGeometry),
+            "derived named-track geometry was rejected");
+        foreach (double probe in new[] { 0.0, 500.0, 1000.0 })
+        {
+            BveRailSample playerSample = null, derivedSample = null;
+            foreach (BveRailSample sample in playerGeometry.Samples)
+                if (Math.Abs(sample.TrackPosition - probe) < 1e-9)
+                    playerSample = sample;
+            foreach (BveRailSample sample in derivedGeometry.Samples)
+                if (Math.Abs(sample.TrackPosition - probe) < 1e-9)
+                    derivedSample = sample;
+            Assert(playerSample != null && derivedSample != null,
+                "derived geometry probe sample missing at " + probe);
+            double dx = derivedSample.Position.X - playerSample.Position.X;
+            double dy = derivedSample.Position.Y - playerSample.Position.Y;
+            double dz = derivedSample.Position.Z - playerSample.Position.Z;
+            double separation = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            Assert(Math.Abs(separation - 4.0) < 0.05,
+                "derived named track drifted from its authored offset at " +
+                probe + " m: separation " + separation);
+        }
+
+        // PutBetween one-sided model with the separation sign reversed:
+        // the near-edge margin is preserved toward the second track.
+        var straightStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 100.0 }
+        };
+        BveTrackRailGeometry firstGeometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            1, straightStates, 10.0, out firstGeometry),
+            "reference rail for PutBetween sign test was rejected");
+        var reversedStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0, LateralOffset = -12.47 },
+            new BveRailState { TrackPosition = 100.0, LateralOffset = -12.47 }
+        };
+        BveTrackRailGeometry reversedGeometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            2, reversedStates, 10.0, out reversedGeometry),
+            "second rail for PutBetween sign test was rejected");
+        var betweenSource = new BveStructureModelLoadResult { IsValid = true };
+        betweenSource.Root = new UnityEngine.GameObject("between-source");
+        var betweenTemplate = new UnityEngine.GameObject("between-template");
+        UnityEngine.Mesh betweenMesh = new UnityEngine.Mesh();
+        betweenMesh.vertices = new[]
+        {
+            new UnityEngine.Vector3(3.2f, 1.05f, 0.0f),
+            new UnityEngine.Vector3(7.2f, 1.05f, 0.0f),
+            new UnityEngine.Vector3(3.2f, 1.05f, 25.1f),
+            new UnityEngine.Vector3(7.2f, 1.05f, 25.1f)
+        };
+        betweenMesh.subMeshCount = 1;
+        betweenMesh.SetTriangles(new[] { 0, 1, 2, 1, 3, 2 }, 0, false);
+        betweenTemplate.AddComponent<UnityEngine.MeshFilter>().sharedMesh =
+            betweenMesh;
+        betweenTemplate.AddComponent<UnityEngine.MeshRenderer>().sharedMaterials =
+            new[] { new UnityEngine.Material(
+                UnityEngine.Shader.Find("Standard")) };
+        betweenSource.Models[3] =
+            new List<UnityEngine.GameObject> { betweenTemplate };
+        var betweenPlacements = new BveStructurePlacementCatalog();
+        betweenPlacements.TrackKeyToRailIndex[""] = 1;
+        betweenPlacements.TrackKeyToRailIndex["2"] = 2;
+        betweenPlacements.Placements.Add(new BveStructurePlacement
+        {
+            StructureIndex = 3,
+            RailIndex = 1,
+            IsBetween = true,
+            RailKey = "",
+            RailKey2 = "2",
+            BetweenFlag = 1,
+            TrackPosition = 50.0
+        });
+        BveStructureModelLoadResult betweenPlaced =
+            BveStructurePlacementSceneBuilder.Build(betweenSource,
+                betweenPlacements,
+                new List<BveTrackRailGeometry>
+                    { firstGeometry, reversedGeometry });
+        UnityEngine.Vector3[] betweenDeformed = betweenPlaced.Models[3][0]
+            .GetComponent<UnityEngine.MeshFilter>().sharedMesh.vertices;
+        Assert(Math.Abs(betweenDeformed[0].x + 3.2f) < 1e-4 &&
+            Math.Abs(betweenDeformed[1].x + 9.27f) < 1e-4,
+            "PutBetween sign anomaly collapsed the near edge onto the " +
+            "track centre: " + betweenDeformed[0].x + " / " +
+            betweenDeformed[1].x);
+
+        // Span chord anchored at the current distance; negative z extends
+        // rearward along the chord, span=0 keeps distance-shifted centre.
+        var spanPlacement = new BveStructurePlacement
+        {
+            RailIndex = 1,
+            TrackPosition = 50.0,
+            HasBveOrientation = true,
+            Tilt = 3,
+            Span = 25.0,
+            Z = -5.0
+        };
+        BveRouteVector3 spanPosition, spanForward, spanUp;
+        string spanDiagnostic;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            firstGeometry, spanPlacement, out spanPosition, out spanForward,
+            out spanUp, out spanDiagnostic) &&
+            Math.Abs(spanPosition.Z - 45.0) < 1e-6,
+            "span+z rearward extension did not offset along the chord: " +
+            spanPosition.Z);
+        spanPlacement.Span = 0.0;
+        spanPlacement.Z = 10.0;
+        Assert(BveStructurePlacementTransform.TryEvaluate(
+            firstGeometry, spanPlacement, out spanPosition, out spanForward,
+            out spanUp, out spanDiagnostic) &&
+            Math.Abs(spanPosition.Z - 60.0) < 1e-6,
+            "span=0 placement lost its distance-shifted centre: " +
+            spanPosition.Z);
+
+        // Open-ended repeater expansion is capped near the last authored
+        // placement instead of running to dummy end-marker distances.
+        BveRouteDocument openRepeaterRoute = BveRouteTextParser.Parse(
+            "open-repeater.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Repeater['Ballast'].Begin0('0', 3, 25, 10, 'Ballast')\n" +
+            "1000; .Structure['Station'].Put('0', 0, 0, 0, 0, 0, 0, 3, 25)\n" +
+            "100000; .Curve.Begin(0, 0)\n");
+        BveStructurePlacementCatalog openRepeaterPlacements =
+            BveStructurePlacementParser.ParseDocument(openRepeaterRoute);
+        double farthestOpenPlacement = 0.0;
+        foreach (BveStructurePlacement placement in
+            openRepeaterPlacements.Placements)
+            farthestOpenPlacement = Math.Max(farthestOpenPlacement,
+                placement.TrackPosition);
+        Assert(farthestOpenPlacement <= 1500.0 &&
+            farthestOpenPlacement >= 1000.0,
+            "open repeater expanded to the dummy end distance: " +
+            farthestOpenPlacement);
+
+        // Gradient and curve resistance in the motion model.
+        var motionConfig = new BveVehicleMotionConfig
+        {
+            MassKg = 250000.0,
+            TotalCarCount = 8,
+            MotorcarCount = 4,
+            PowerNotchCount = 5,
+            BrakeNotchCount = 8
+        };
+        var atSixty = new BveVehicleMotionState
+        {
+            SpeedMps = 60.0 / 3.6,
+            TrackDistanceM = 0.0
+        };
+        string motionDiagnostic;
+        BveVehicleMotionState flatNext = null, upNext = null,
+            downNext = null, curveNext = null;
+        Assert(BveVehicleMotionModel.TryStepWithForces(motionConfig,
+            atSixty, 60000.0, 0.0, 1, 1.0, 0.0, 0.0,
+            out flatNext, out motionDiagnostic) &&
+            BveVehicleMotionModel.TryStepWithForces(motionConfig,
+            atSixty, 60000.0, 0.0, 1, 1.0, 0.0303, 0.0,
+            out upNext, out motionDiagnostic) &&
+            BveVehicleMotionModel.TryStepWithForces(motionConfig,
+            atSixty, 60000.0, 0.0, 1, 1.0, -0.0303, 0.0,
+            out downNext, out motionDiagnostic) &&
+            BveVehicleMotionModel.TryStepWithForces(motionConfig,
+            atSixty, 60000.0, 0.0, 1, 1.0, 0.0, 1.0 / 300.0,
+            out curveNext, out motionDiagnostic),
+            "gradient/curve motion step failed: " + motionDiagnostic);
+        double upDifferenceKmh =
+            (flatNext.SpeedMps - upNext.SpeedMps) * 3.6;
+        double downDifferenceKmh =
+            (downNext.SpeedMps - flatNext.SpeedMps) * 3.6;
+        Assert(Math.Abs(upDifferenceKmh - 1.07) < 0.02 &&
+            Math.Abs(downDifferenceKmh - 1.07) < 0.02,
+            "30.3 permille gradient did not change acceleration by " +
+            "1.07 km/h/s: up " + upDifferenceKmh + " down " +
+            downDifferenceKmh);
+        Assert(flatNext.SpeedMps > curveNext.SpeedMps,
+            "curve resistance did not oppose motion");
+        // Holding brake wins over a downhill grade at standstill; without
+        // a brake the train rolls, and uphill without power it stays.
+        var stoppedState = new BveVehicleMotionState();
+        BveVehicleMotionState heldNext = null, rollNext = null,
+            uphillNext = null;
+        Assert(BveVehicleMotionModel.TryStepWithForces(motionConfig,
+            stoppedState, 0.0, motionConfig.MassKg * 0.5, 1, 1.0,
+            -0.0303, 0.0, out heldNext, out motionDiagnostic) &&
+            heldNext.SpeedMps == 0.0,
+            "braked train rolled on a downhill grade");
+        Assert(BveVehicleMotionModel.TryStepWithForces(motionConfig,
+            stoppedState, 0.0, 0.0, 1, 1.0,
+            -0.0303, 0.0, out rollNext, out motionDiagnostic) &&
+            rollNext.SpeedMps > 0.0,
+            "unbraked train did not roll downhill");
+        Assert(BveVehicleMotionModel.TryStepWithForces(motionConfig,
+            stoppedState, 0.0, 0.0, 1, 1.0,
+            0.0303, 0.0, out uphillNext, out motionDiagnostic) &&
+            uphillNext.SpeedMps == 0.0,
+            "unpowered train moved uphill");
+
+        // Davis resistance magnitude and fallback synthesized curve.
+        double resistance100 = BveVehicleMotionModel.RunningResistanceN(
+            motionConfig, 100.0 / 3.6);
+        double coastDecelKmhPerSecond =
+            resistance100 / motionConfig.MassKg * 3.6;
+        Assert(resistance100 > 14000.0 && resistance100 < 22000.0 &&
+            coastDecelKmhPerSecond > 0.18 &&
+            coastDecelKmhPerSecond < 0.33,
+            "Davis resistance out of range at 100 km/h: " + resistance100);
+        var dummyConfig = new BveVehicleMotionConfig
+        {
+            MassKg = 277412.0,
+            TotalCarCount = 8,
+            MotorcarCount = 6,
+            PowerNotchCount = 5,
+            BrakeNotchCount = 8
+        };
+        double fallbackStartAccel =
+            BveVehicleMotionModel.FallbackTractiveForceN(
+                dummyConfig, 1.0, 0.0) / dummyConfig.MassKg * 3.6;
+        Assert(Math.Abs(fallbackStartAccel - 2.6) < 0.01,
+            "fallback starting acceleration is not nominal: " +
+            fallbackStartAccel);
+        var fallbackState = new BveVehicleMotionState();
+        double fallbackTopKph = 0.0;
+        for (int i = 0; i < 3000; i++)
+        {
+            BveVehicleMotionState fallbackNext;
+            Assert(BveVehicleMotionModel.TryStep(dummyConfig,
+                fallbackState, 5, 0, 1, 0.1,
+                out fallbackNext, out motionDiagnostic),
+                "dummy-table fallback step failed");
+            fallbackState = fallbackNext;
+            fallbackTopKph = Math.Max(fallbackTopKph,
+                fallbackState.SpeedMps * 3.6);
+        }
+        Assert(fallbackTopKph > 108.0 && fallbackTopKph < 123.0,
+            "dummy-table fallback top speed out of range: " +
+            fallbackTopKph);
+
+        // Single-row (no-load current) table is constant at speed.
+        BveVehiclePerformanceTable noLoadTable =
+            BveVehiclePerformanceTableParser.Parse(
+                "Vehicle/noload.csv",
+                "BveTs Vehicle Performance Table 2.01:utf-8\n0,320\n");
+        double noLoadValue;
+        string tableDiagnostic;
+        Assert(noLoadTable.TrySample(100.0, 0, out noLoadValue,
+                out tableDiagnostic) &&
+            Math.Abs(noLoadValue - 320.0) < 1e-9,
+            "single-row no-load current table tapered at speed");
+
+        // Many-step current-limit estimation on the effective-current
+        // force relation, and authored limits still win.
+        var manyParameters = new BveVehicleStepParameterTable
+        {
+            CurveCount = 20
+        };
+        double[] requiredNotch = new double[20];
+        for (int i = 0; i < 20; i++) requiredNotch[i] = i;
+        manyParameters.Rows.Add("RequiredNotch_Up",
+            new BveVehicleStepParameterRow
+            {
+                Name = "RequiredNotch_Up", Values = requiredNotch
+            });
+        var manyForce = new BveVehiclePerformanceTable { CurveCount = 20 };
+        var manyCurrent = new BveVehiclePerformanceTable { CurveCount = 20 };
+        var manyNoLoad = new BveVehiclePerformanceTable { CurveCount = 20 };
+        double[] forceValues = new double[20];
+        double[] currentValues = new double[20];
+        double[] noLoadValues = new double[20];
+        for (int i = 0; i < 20; i++)
+        {
+            forceValues[i] = i * 10000.0;
+            currentValues[i] = 100.0 + i * 40.0;
+            noLoadValues[i] = 100.0;
+        }
+        manyForce.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0, Values = forceValues
+        });
+        manyForce.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 100.0, Values = forceValues
+        });
+        manyCurrent.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0, Values = currentValues
+        });
+        manyCurrent.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 100.0, Values = currentValues
+        });
+        manyNoLoad.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0, Values = noLoadValues
+        });
+        double estimatedLimit = BveVehicleStepController.ResolveCurrentLimitA(
+            manyParameters, manyCurrent, manyForce, manyNoLoad,
+            0, 5, 0.0, true, 250000.0, 4);
+        // Needed force per motor car for 2.55 km/h/s is about 44.3 kN,
+        // between curves 4 (260 A) and 5 (300 A): limit about 277 A, far
+        // below the old plateau estimate (860 x 0.70 = 602 A).
+        Assert(estimatedLimit > 260.0 && estimatedLimit < 295.0,
+            "many-step estimated current limit off the force relation: " +
+            estimatedLimit);
+        double[] authoredLimit = new double[20];
+        for (int i = 0; i < 20; i++) authoredLimit[i] = 350.0;
+        manyParameters.Rows.Add("CurrentLimitingValue_Empty",
+            new BveVehicleStepParameterRow
+            {
+                Name = "CurrentLimitingValue_Empty", Values = authoredLimit
+            });
+        double authoredResolved =
+            BveVehicleStepController.ResolveCurrentLimitA(
+                manyParameters, manyCurrent, manyForce, manyNoLoad,
+                0, 5, 0.0, true, 250000.0, 4);
+        Assert(Math.Abs(authoredResolved - 350.0) < 1e-9,
+            "authored current limit did not win over the estimate");
+        Assert(BveVehicleStepController.ResolveInternalNotchCeiling(
+                manyParameters, 5, 5) == 19,
+            "many-step internal notch ceiling is not the top curve");
+        var offsetParameters = new BveVehicleStepParameterTable
+        {
+            CurveCount = 36
+        };
+        double[] offsetRequired = new double[36];
+        for (int i = 0; i < 36; i++)
+            offsetRequired[i] = Math.Max(2.0, i - 7.0);
+        offsetParameters.Rows.Add("RequiredNotch_Up",
+            new BveVehicleStepParameterRow
+            {
+                Name = "RequiredNotch_Up", Values = offsetRequired
+            });
+        Assert(BveVehicleStepController.ResolveInternalNotchCeiling(
+                offsetParameters, 5, 5) == 35,
+            "internal notch ceiling treated the notch as a curve index");
+
+        // Fixed-step accumulator planning.
+        double remainder;
+        Assert(BveDrivingInputRuntime.PlanSimulationSubsteps(0.1,
+                out remainder) == 6 && Math.Abs(remainder) < 1e-9,
+            "accumulator did not split 0.1 s into 1/60 s substeps");
+        Assert(BveDrivingInputRuntime.PlanSimulationSubsteps(0.5,
+                out remainder) == 15 && Math.Abs(remainder) < 1e-9,
+            "accumulator did not cap accumulated time");
+        Assert(BveDrivingInputRuntime.PlanSimulationSubsteps(0.001,
+                out remainder) == 0 && Math.Abs(remainder - 0.001) < 1e-12,
+            "accumulator dropped a sub-frame remainder");
+
+        TestReapplyRecovery();
+    }
+
+    private static BveVehiclePerformanceLoader.Result
+        CreateStepTestPerformance(
+            int curveCount,
+            Func<int, double> forceForCurve,
+            Func<int, double> currentForCurve,
+            Func<int, double> requiredNotchForCurve,
+            double noLoadCurrent,
+            double jerkUp)
+    {
+        var performance = new BveVehiclePerformanceLoader.Result();
+        Func<Func<int, double>, BveVehiclePerformanceTable> makeTable =
+            delegate(Func<int, double> valueForCurve)
+            {
+                var table = new BveVehiclePerformanceTable
+                {
+                    CurveCount = curveCount
+                };
+                double[] values = new double[curveCount];
+                for (int i = 0; i < curveCount; i++)
+                    values[i] = valueForCurve(i);
+                table.Rows.Add(new BveVehiclePerformanceRow
+                {
+                    SpeedKph = 0.0, Values = values
+                });
+                table.Rows.Add(new BveVehiclePerformanceRow
+                {
+                    SpeedKph = 120.0, Values = values
+                });
+                return table;
+            };
+        performance.Tables.Add("Power.Force", makeTable(forceForCurve));
+        performance.Tables.Add("Power.Current", makeTable(currentForCurve));
+        performance.Tables.Add("Power.NoLoadCurrent",
+            makeTable(delegate(int i) { return noLoadCurrent; }));
+        var brakeForce = new BveVehiclePerformanceTable { CurveCount = 2 };
+        brakeForce.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0, Values = new[] { 0.0, 60000.0 }
+        });
+        brakeForce.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 120.0, Values = new[] { 0.0, 60000.0 }
+        });
+        var brakeCurrent = new BveVehiclePerformanceTable { CurveCount = 2 };
+        brakeCurrent.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0, Values = new[] { 0.0, 0.0 }
+        });
+        brakeCurrent.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 120.0, Values = new[] { 0.0, 0.0 }
+        });
+        performance.Tables.Add("Brake.Force", brakeForce);
+        performance.Tables.Add("Brake.Current", brakeCurrent);
+
+        var parameters = new BveVehicleStepParameterTable
+        {
+            CurveCount = curveCount
+        };
+        Action<string, Func<int, double>> addRow =
+            delegate(string name, Func<int, double> valueForCurve)
+            {
+                double[] values = new double[curveCount];
+                for (int i = 0; i < curveCount; i++)
+                    values[i] = valueForCurve(i);
+                parameters.Rows.Add(name, new BveVehicleStepParameterRow
+                {
+                    Name = name, Values = values
+                });
+            };
+        addRow("RequiredNotch_Up", requiredNotchForCurve);
+        addRow("RequiredNotch_Down", delegate(int i) { return -1.0; });
+        addRow("StepDelay_Up", delegate(int i) { return 0.01; });
+        addRow("StepDelay_Down", delegate(int i) { return 0.01; });
+        addRow("JerkRegulation_Up", delegate(int i) { return jerkUp; });
+        addRow("JerkRegulation_Down", delegate(int i) { return 1000.0; });
+        addRow("ResetTime", delegate(int i) { return 0.5; });
+        addRow("CurrentReducingTime", delegate(int i) { return 0.5; });
+        addRow("BreakerDelay_On", delegate(int i) { return 0.1; });
+        performance.StepParameters.Add("Power.Params", parameters);
+        return performance;
+    }
+
+    private static double MeasureReapplyRecoverySeconds(
+        BveVehiclePerformanceLoader.Result performance,
+        string label)
+    {
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 20000.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, states, 10.0, out geometry),
+            label + " reapply reference rail was rejected");
+        var vehicleObject = new UnityEngine.GameObject(label + " Vehicle");
+        var controller = new BveVehicleRuntimeController();
+        var config = new BveVehicleMotionConfig
+        {
+            MassKg = 250000.0,
+            TotalCarCount = 8,
+            MotorcarCount = 4,
+            PowerNotchCount = 5,
+            BrakeNotchCount = 8
+        };
+        Assert(controller.Initialize(vehicleObject, geometry, 0.0, config),
+            label + " reapply controller initialization failed");
+        string diagnostic;
+        Assert(controller.ConfigurePerformance(performance, out diagnostic),
+            label + " reapply performance rejected: " + diagnostic);
+        double dt = 1.0 / 60.0;
+        controller.SetController(5, 0, 1);
+        for (int i = 0; i < 60 * 180 &&
+            controller.MotionState.SpeedMps * 3.6 < 80.0; i++)
+            Assert(controller.Step(dt, out diagnostic),
+                label + " reapply acceleration step failed: " + diagnostic);
+        Assert(controller.MotionState.SpeedMps * 3.6 >= 80.0,
+            label + " reapply test never reached 80 km/h");
+        double preCoastCurrent = controller.PowerCurrentA;
+        int preCoastCurve = controller.PowerStepState.CurveIndex;
+        Assert(preCoastCurrent > 0.0,
+            label + " reapply test had no power current at 80 km/h");
+
+        controller.SetController(0, 0, 1);
+        for (int i = 0; i < 18; i++)
+            Assert(controller.Step(dt, out diagnostic),
+                label + " coast step failed: " + diagnostic);
+        Assert(controller.PowerStepState.CurveIndex == preCoastCurve,
+            label + " internal step dropped immediately on notch-off");
+        for (int i = 18; i < 180; i++)
+            Assert(controller.Step(dt, out diagnostic),
+                label + " coast step failed: " + diagnostic);
+
+        controller.SetController(5, 0, 1);
+        double elapsed = 0.0;
+        for (int i = 0; i < 60 * 15; i++)
+        {
+            Assert(controller.Step(dt, out diagnostic),
+                label + " reapply step failed: " + diagnostic);
+            elapsed += dt;
+            if (controller.HasPowerCurrent &&
+                controller.PowerCurrentA >= 0.9 * preCoastCurrent)
+                return elapsed;
+        }
+        return elapsed;
+    }
+
+    private static void TestReapplyRecovery()
+    {
+        // VVVF-like: one curve per handle notch, slow starting jerk.
+        double vvvfRecovery = MeasureReapplyRecoverySeconds(
+            CreateStepTestPerformance(
+                6,
+                delegate(int i) { return i * 12000.0; },
+                delegate(int i) { return i * 120.0; },
+                delegate(int i) { return i; },
+                50.0, 100.0),
+            "VVVF");
+        Assert(vvvfRecovery < 1.0,
+            "VVVF re-application recovery too slow: " + vvvfRecovery + " s");
+        // Many-step: 20 internal curves behind a 5-notch handle.
+        double manyStepRecovery = MeasureReapplyRecoverySeconds(
+            CreateStepTestPerformance(
+                20,
+                delegate(int i) { return i * 8000.0; },
+                delegate(int i) { return 100.0 + i * 35.0; },
+                delegate(int i) { return i; },
+                100.0, 1000.0),
+            "ManyStep");
+        Assert(manyStepRecovery < 1.0,
+            "many-step re-application recovery too slow: " +
+            manyStepRecovery + " s");
+        Console.WriteLine("Reapply recovery: VVVF " +
+            vvvfRecovery.ToString("0.00") + " s, many-step " +
+            manyStepRecovery.ToString("0.00") + " s");
     }
 
     private static void TestScenarioListModel()
@@ -2530,8 +3125,9 @@ internal static class Program
             Math.Abs(delayedNamedTrackStates[1].CurveRadius - 500.0) < 1e-9 &&
             Math.Abs(delayedNamedTrackStates[1].Gradient - 0.01) < 1e-9 &&
             Math.Abs(delayedNamedTrackStates[2].TrackPosition - 200.0) < 1e-9 &&
-            Math.Abs(delayedNamedTrackStates[0].LateralOffset) < 1e-9,
-            "a named track first referenced after route start did not retain its origin and prior player alignment history");
+            Math.Abs(delayedNamedTrackStates[0].LateralOffset - 5.0) < 1e-9 &&
+            Math.Abs(delayedNamedTrackStates[1].LateralOffset - 5.0) < 1e-9,
+            "a named track first referenced after route start did not hold its first Position value constant before that point");
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             1, delayedNamedTrackStates, 25.0, out geometry) &&
             geometry.Samples.Count > 5,
@@ -9144,23 +9740,37 @@ internal static class Program
             "Structure.Put accepted a tilt outside the supported range");
         placement.Tilt = savedTilt;
 
-        // Modern BVE z advances the route distance. Span samples a chord
-        // around that resulting position and must remain inside the rail range.
+        // With a span, the chord runs from the current route position to
+        // span metres ahead and z offsets the origin along that chord
+        // direction (not along the arc to TrackPosition + z).
         placement.TrackPosition = 50.0;
         placement.Z = 10.0;
         placement.Span = 20.0;
         Assert(BveStructurePlacementTransform.TryEvaluate(
             bankedGeometry, placement, out position, out forward, out up, out diagnostic),
             "BVE Structure span placement failed: " + diagnostic);
-        BveRailSample expectedAtZ = null;
+        BveRailSample sampleAt50 = null;
+        BveRailSample sampleAt70 = null;
         for (int i = 0; i < bankedGeometry.Samples.Count; i++)
-            if (Math.Abs(bankedGeometry.Samples[i].TrackPosition - 60.0) < 1e-6)
-                expectedAtZ = bankedGeometry.Samples[i];
-        Assert(expectedAtZ != null &&
-            Math.Abs(position.X - expectedAtZ.Position.X) < 1e-5 &&
-            Math.Abs(position.Y - expectedAtZ.Position.Y) < 1e-5 &&
-            Math.Abs(position.Z - expectedAtZ.Position.Z) < 1e-5,
-            "BVE Structure z did not move the placement along the route distance");
+        {
+            if (Math.Abs(bankedGeometry.Samples[i].TrackPosition - 50.0) < 1e-6)
+                sampleAt50 = bankedGeometry.Samples[i];
+            if (Math.Abs(bankedGeometry.Samples[i].TrackPosition - 70.0) < 1e-6)
+                sampleAt70 = bankedGeometry.Samples[i];
+        }
+        BveRouteVector3 chordDirection = new BveRouteVector3(
+            sampleAt70.Position.X - sampleAt50.Position.X,
+            sampleAt70.Position.Y - sampleAt50.Position.Y,
+            sampleAt70.Position.Z - sampleAt50.Position.Z).Normalized;
+        BveRouteVector3 expectedSpanZ = new BveRouteVector3(
+            sampleAt50.Position.X + chordDirection.X * 10.0,
+            sampleAt50.Position.Y + chordDirection.Y * 10.0,
+            sampleAt50.Position.Z + chordDirection.Z * 10.0);
+        Assert(sampleAt50 != null && sampleAt70 != null &&
+            Math.Abs(position.X - expectedSpanZ.X) < 0.05 &&
+            Math.Abs(position.Y - expectedSpanZ.Y) < 0.05 &&
+            Math.Abs(position.Z - expectedSpanZ.Z) < 0.05,
+            "BVE Structure span+z did not anchor the chord at the current distance with z along the chord");
         placement.TrackPosition = 0.0;
         placement.Z = 0.0;
         placement.Span = 20.0;
@@ -13273,9 +13883,12 @@ internal static class Program
         Assert(table.TrySample(100.0, 0, out value, out diagnostic) &&
             Math.Abs(value - 50000.0) < 1e-6,
             "performance table final-row sample failed");
-        Assert(table.TrySample(110.0, 0, out value, out diagnostic) &&
+        Assert(table.TrySample(103.0, 0, out value, out diagnostic) &&
             Math.Abs(value - 25000.0) < 1e-6,
             "performance table did not taper above its maximum speed");
+        Assert(table.TrySample(106.0, 0, out value, out diagnostic) &&
+            Math.Abs(value) < 1e-6,
+            "performance table taper did not reach zero 6 km/h above its maximum speed");
         Assert(table.TrySample(150.0, 0, out value, out diagnostic) &&
             Math.Abs(value) < 1e-6,
             "performance table held its final row far above maximum speed");
@@ -13917,6 +14530,7 @@ internal static class Program
             MaximumBrakeDecelerationMps2 = 1.0,
             RollingResistanceN = 0.0,
             AerodynamicDragNPerMpsSquared = 0.0,
+            UseDavisResistance = false,
             PowerNotchCount = 5,
             BrakeNotchCount = 8
         };

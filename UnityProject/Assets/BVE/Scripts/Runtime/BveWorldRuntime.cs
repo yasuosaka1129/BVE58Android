@@ -917,7 +917,28 @@ public sealed class BveWorldRuntime : MonoBehaviour
             " 色空間=" + QualitySettings.activeColorSpace +
             streamingText +
             (playerTrain == null ? string.Empty
-                : "\n" + AudioDiagnosticText());
+                : "\n" + AudioDiagnosticText() +
+                    "\n" + MotionDiagnosticText());
+    }
+
+    // Gradient / curve radius / acceleration on one short line so a
+    // single screenshot can tell whether gradient and curve resistance
+    // are acting on the train.
+    private string MotionDiagnosticText()
+    {
+        BveVehicleRuntimeController controller = playerTrain == null
+            ? null
+            : playerTrain.GetComponent<BveVehicleRuntimeController>();
+        if (controller == null)
+            return "走行: ランタイムなし";
+        string radiusText = controller.CurrentCurveRadiusM > 0.0
+            ? "R" + controller.CurrentCurveRadiusM.ToString("0")
+            : "直線";
+        return "走行: 勾配 " +
+            controller.CurrentGradientPermille.ToString("+0.0;-0.0;0.0") +
+            "‰ " + radiusText + " 加速度 " +
+            (controller.LongitudinalAccelerationMps2 * 3.6)
+                .ToString("+0.00;-0.00;0.00") + "km/h/s";
     }
 
     private string AudioDiagnosticText()
@@ -1131,30 +1152,91 @@ public sealed class BveWorldRuntime : MonoBehaviour
         if (interpreted.Diagnostics != null)
             prepared.Diagnostics.AddRange(interpreted.Diagnostics);
 
+        // Geometry must reach the farthest structure placement (plus its
+        // span/z reach) or terminus scenery is dropped for lack of a rail
+        // sample, but cap the extension past the last alignment state so
+        // dummy end-marker distances cannot stretch the route. Named
+        // Track[key] rails are derived from the player's alignment plus
+        // their authored offsets; integrating them independently let them
+        // drift across the player's track. Legacy Rail(index) streams
+        // keep independent integration.
+        double extensionTarget = 0.0;
+        if (prepared.PlacementCatalog != null)
+        {
+            foreach (BveStructurePlacement placement in
+                prepared.PlacementCatalog.Placements)
+            {
+                if (placement == null) continue;
+                double reach = placement.TrackPosition +
+                    Math.Max(0.0, placement.Z) +
+                    Math.Max(0.0, placement.Span);
+                if (reach > extensionTarget) extensionTarget = reach;
+            }
+        }
+        List<BveRailState> playerStates;
+        double playerStateEnd = 0.0;
+        if (interpreted.RailStates.TryGetValue(0, out playerStates) &&
+            playerStates != null && playerStates.Count > 0)
+            playerStateEnd =
+                playerStates[playerStates.Count - 1].TrackPosition;
+        if (playerStateEnd > 0.0)
+            extensionTarget = Math.Min(extensionTarget,
+                playerStateEnd + 1000.0);
+        var namedRailIndexes = new HashSet<int>();
+        if (interpreted.TrackKeyToRailIndex != null)
+            foreach (KeyValuePair<string, int> pair in
+                interpreted.TrackKeyToRailIndex)
+                namedRailIndexes.Add(pair.Value);
+
         int railTotal = interpreted.RailStates.Count;
         int railCompleted = 0;
-        foreach (KeyValuePair<int, List<BveRailState>> pair in
-            interpreted.RailStates)
+        BveTrackRailGeometry playerGeometry = null;
+        // Build the player's rail first so named tracks can derive from it
+        // regardless of dictionary order.
+        var railOrder = new List<int>(interpreted.RailStates.Keys);
+        railOrder.Sort(delegate(int a, int b)
         {
+            if (a == 0) return -1;
+            if (b == 0) return 1;
+            return a.CompareTo(b);
+        });
+        foreach (int railIndex in railOrder)
+        {
+            List<BveRailState> railStates = interpreted.RailStates[railIndex];
             if (progress != null)
             {
                 int geometryPercent = railTotal <= 0 ? 54 :
                     53 + (int)(10.0 * railCompleted / railTotal);
                 progress.Report(
-                    "線路形状を計算しています（Rail " + pair.Key + " / " +
+                    "線路形状を計算しています（Rail " + railIndex + " / " +
                     railTotal + "）", geometryPercent);
             }
             BveTrackRailGeometry geometry;
-            if (!BveTrackGeometryBuilder.TryBuildRail(
-                pair.Key, pair.Value, 2.0, out geometry))
+            bool built;
+            if (railIndex != 0 && playerGeometry != null &&
+                namedRailIndexes.Contains(railIndex))
+            {
+                built = BveTrackGeometryBuilder.TryBuildDerivedRail(
+                    railIndex, railStates, playerGeometry, 2.0,
+                    extensionTarget, out geometry);
+            }
+            else
+            {
+                built = BveTrackGeometryBuilder.TryBuildRail(
+                    railIndex, railStates, 2.0, extensionTarget,
+                    out geometry);
+            }
+            if (!built)
             {
                 if (geometry != null && geometry.Diagnostics != null)
                     prepared.Diagnostics.AddRange(geometry.Diagnostics);
                 else
-                    prepared.Diagnostics.Add("Rail " + pair.Key +
+                    prepared.Diagnostics.Add("Rail " + railIndex +
                         " の幾何データを生成できませんでした。");
                 continue;
             }
+            if (railIndex == 0)
+                playerGeometry = geometry;
             prepared.Geometries.Add(geometry);
             railCompleted++;
         }

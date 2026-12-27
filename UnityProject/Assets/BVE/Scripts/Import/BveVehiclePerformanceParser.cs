@@ -195,8 +195,12 @@ public sealed class BveVehiclePerformanceTable
             return false;
         }
 
-        if (speedKph <= Rows[0].SpeedKph)
+        if (Rows.Count == 1 || speedKph <= Rows[0].SpeedKph)
         {
+            // A single-row table is a constant. NoLoadCurrent tables ship
+            // as one row at 0 km/h; tapering them above the table speed
+            // zeroed the no-load current at running speed and distorted
+            // current limiting and jerk regulation.
             value = Rows[0].Values[curveIndex];
             return true;
         }
@@ -206,11 +210,15 @@ public sealed class BveVehiclePerformanceTable
             // Do not hold the final row forever: a table that ends at e.g.
             // 110 km/h with residual force would otherwise keep
             // accelerating without bound. Taper linearly to zero over the
-            // 20 km/h above the table's maximum speed.
+            // 6 km/h above the table's maximum speed. The previous
+            // 20 km/h taper let VVVF tables ending near 116-131 km/h
+            // reach 130-140 km/h on the flat; with Davis resistance the
+            // 6 km/h taper keeps measured Hankyu formations at roughly
+            // 120-135 km/h.
             double lastValue = Rows[last].Values[curveIndex];
             double overspeed = speedKph - Rows[last].SpeedKph;
-            double factor = overspeed >= 20.0
-                ? 0.0 : 1.0 - overspeed / 20.0;
+            double factor = overspeed >= 6.0
+                ? 0.0 : 1.0 - overspeed / 6.0;
             value = lastValue * factor;
             return true;
         }
@@ -418,6 +426,15 @@ public static class BveVehiclePerformanceLoader
         public readonly Dictionary<string, BveVehicleStepParameterTable> StepParameters =
             new Dictionary<string, BveVehicleStepParameterTable>(StringComparer.OrdinalIgnoreCase);
         public readonly List<string> Diagnostics = new List<string>();
+        /// <summary>
+        /// True when the Power tables are a plugin dummy (for example the
+        /// Hankyu 3300-series tables with 1001 curves where
+        /// Force = Current = curve index x 100 in a single row, meant for
+        /// an ATS plugin to drive the internal notch directly). Such data
+        /// cannot drive the step controller, so the runtime falls back to
+        /// the synthesized nominal-acceleration model.
+        /// </summary>
+        public bool HasDummyPowerTable;
     }
 
     public static Result Load(IBveScenarioTree tree, string performanceFilePath)
@@ -531,6 +548,11 @@ public static class BveVehiclePerformanceLoader
 
         ValidateTableCompatibility(result, "Power");
         ValidateTableCompatibility(result, "Brake");
+        result.HasDummyPowerTable = IsDummyPowerTable(result);
+        if (result.HasDummyPowerTable)
+            result.Diagnostics.Add(
+                "Power 性能テーブルはプラグイン用ダミー表のため、" +
+                "公称加速度ベースの簡易モデルで運転します。");
         return result;
     }
 
@@ -582,6 +604,41 @@ public static class BveVehiclePerformanceLoader
             BveVehicleStepParameterTableParser.Parse(path, text);
         diagnostics.AddRange(table.Diagnostics);
         return table;
+    }
+
+    private static bool IsDummyPowerTable(Result result)
+    {
+        BveVehiclePerformanceTable force;
+        BveVehiclePerformanceTable current;
+        if (!result.Tables.TryGetValue("Power.Force", out force) ||
+            !result.Tables.TryGetValue("Power.Current", out current))
+            return false;
+        // Column-count overflow or a missing/short table leaves no usable
+        // curves (the 3300-series dummy has 1002 columns, over the parser
+        // cap, so no rows survive).
+        if (force.CurveCount < 1 || current.CurveCount < 1 ||
+            force.Rows.Count < 2 || current.Rows.Count < 2)
+            return true;
+        // Force identical to Current in a single speed row is the other
+        // dummy shape: the plugin sets force by choosing the curve whose
+        // index encodes it.
+        if (force.Rows.Count == 1 && current.Rows.Count == 1 &&
+            force.CurveCount == current.CurveCount &&
+            force.CurveCount > 8)
+        {
+            double[] forceValues = force.Rows[0].Values;
+            double[] currentValues = current.Rows[0].Values;
+            bool identical = true;
+            for (int i = 0; i < forceValues.Length; i++)
+                if (forceValues[i] != currentValues[i])
+                {
+                    identical = false;
+                    break;
+                }
+            if (identical)
+                return true;
+        }
+        return false;
     }
 
     private static void ValidateTableCompatibility(Result result, string section)

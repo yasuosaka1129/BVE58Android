@@ -65,6 +65,21 @@ public static class BveRouteTrackStateInterpreter
             new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var activeStates = new Dictionary<int, BveRailState>();
         var namedTrackIndexes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        // Explicit Track[key] position commands already accepted, keyed by
+        // rail index then route distance, as an axis mask (1 = X, 2 = Y).
+        // BVE keeps the first position specification at a given distance,
+        // but that rule applies per axis and only to genuine position
+        // commands: a curve/gradient snapshot copied at the same distance
+        // (which inherits HasTrackPosition from the active state) must not
+        // cause the authored Position at that distance to be discarded.
+        // The previous check did exactly that and dropped 299 authored
+        // positions on each Hankyu map, pulling buildings onto the track.
+        var acceptedPositionAxes =
+            new Dictionary<int, Dictionary<double, int>>();
+        // First authored offset per rail/axis, for holding the first value
+        // constant back to distance zero (see the backfill after the loop).
+        var firstAuthoredOffset = new Dictionary<int, double[]>();
+        var firstAuthoredDistance = new Dictionary<int, double[]>();
         // Reserve every explicit legacy Rail(index) before assigning internal
         // indexes to Track[key] streams, regardless of command order.
         int maximumExplicitRailIndex = 0;
@@ -269,8 +284,10 @@ public static class BveRouteTrackStateInterpreter
                                 "Track[key].Position は X, Y, RadiusH, RadiusV の0～4引数が必要です。");
                             continue;
                         }
-                        if (HasNamedTrackPositionAt(result, namedRailIndex,
-                            command.TrackPosition))
+                        int acceptedAxes = AcceptedPositionAxes(
+                            acceptedPositionAxes, namedRailIndex,
+                            command.TrackPosition);
+                        if (acceptedAxes == 3)
                         {
                             AddDiagnostic(result, command,
                                 "同じ距離に複数の Track[key] 位置指定があります。BVE仕様に従い最初の指定を採用しました。");
@@ -278,29 +295,47 @@ public static class BveRouteTrackStateInterpreter
                         }
 
                         double x = 0.0, y = 0.0, relativeRadius = 0.0, relativePitch = 0.0;
-                        if ((command.Arguments.Count > 0 &&
-                                !TryReadArgument(command, 0, out x)) ||
-                            (command.Arguments.Count > 1 &&
-                                !TryReadArgument(command, 1, out y)) ||
-                            (command.Arguments.Count > 2 &&
-                                !TryReadArgument(command, 2, out relativeRadius)) ||
-                            (command.Arguments.Count > 3 &&
-                                !TryReadArgument(command, 3, out relativePitch)))
+                        if (!TryReadOptionalArgument(command, 0, 0.0, out x) ||
+                            !TryReadOptionalArgument(command, 1, 0.0, out y) ||
+                            !TryReadOptionalArgument(command, 2, 0.0, out relativeRadius) ||
+                            !TryReadOptionalArgument(command, 3, 0.0, out relativePitch))
                         {
                             AddDiagnostic(result, command,
                                 "Track[key].Position の引数が不正です。");
                             continue;
                         }
 
+                        // First specification wins per axis: an axis already
+                        // authored at this distance (for example by an
+                        // X.Interpolate just before this Position) keeps its
+                        // value and relative radius.
+                        int appliedAxes = 0;
                         MarkLastStateForTrackPositionInterpolation(
                             result, namedRailIndex, command.TrackPosition);
-                        namedState.LateralOffset = x;
-                        namedState.VerticalOffset = y;
-                        namedState.RelativeHorizontalRadius = relativeRadius;
-                        namedState.RelativeVerticalRadius = relativePitch;
+                        if ((acceptedAxes & 1) == 0)
+                        {
+                            namedState.LateralOffset = x;
+                            namedState.RelativeHorizontalRadius = relativeRadius;
+                            appliedAxes |= 1;
+                            RecordFirstAuthoredOffset(firstAuthoredOffset,
+                                firstAuthoredDistance, namedRailIndex, 0,
+                                command.TrackPosition, x);
+                        }
+                        if ((acceptedAxes & 2) == 0)
+                        {
+                            namedState.VerticalOffset = y;
+                            namedState.RelativeVerticalRadius = relativePitch;
+                            appliedAxes |= 2;
+                            RecordFirstAuthoredOffset(firstAuthoredOffset,
+                                firstAuthoredDistance, namedRailIndex, 1,
+                                command.TrackPosition, y);
+                        }
+                        RecordAcceptedPositionAxes(acceptedPositionAxes,
+                            namedRailIndex, command.TrackPosition, appliedAxes);
                         namedState.HasTrackPosition = true;
                         namedState.TrackPositionTransitionToNext = false;
-                        AppendState(result, namedRailIndex, command.TrackPosition, namedState);
+                        AppendState(result, namedRailIndex,
+                            command.TrackPosition, namedState, appliedAxes);
                     }
                     else if (string.Equals(trackCommand, "X.Interpolate",
                         StringComparison.OrdinalIgnoreCase) ||
@@ -314,24 +349,24 @@ public static class BveRouteTrackStateInterpreter
                                 "Track[key].X/Y.Interpolate は位置と相対半径の0～2引数が必要です。");
                             continue;
                         }
-                        if (HasNamedTrackPositionAt(result, namedRailIndex,
-                            command.TrackPosition))
+                        bool isXInterpolate = trackCommand.StartsWith(
+                            "X.", StringComparison.OrdinalIgnoreCase);
+                        int axisMask = isXInterpolate ? 1 : 2;
+                        if ((AcceptedPositionAxes(acceptedPositionAxes,
+                                namedRailIndex, command.TrackPosition) &
+                                axisMask) != 0)
                         {
                             AddDiagnostic(result, command,
                                 "同じ距離に複数の Track[key] 位置指定があります。BVE仕様に従い最初の指定を採用しました。");
                             continue;
                         }
-                        bool isXInterpolate = trackCommand.StartsWith(
-                            "X.", StringComparison.OrdinalIgnoreCase);
                         // BVE5 reuses the previous explicit value for this axis
                         // when an X/Y.Interpolate argument is omitted.
                         double offset = isXInterpolate
                             ? namedState.LateralOffset : namedState.VerticalOffset;
                         double relativeRadius = 0.0;
-                        if ((command.Arguments.Count > 0 &&
-                                !TryReadArgument(command, 0, out offset)) ||
-                            (command.Arguments.Count > 1 &&
-                                !TryReadArgument(command, 1, out relativeRadius)))
+                        if (!TryReadOptionalArgument(command, 0, offset, out offset) ||
+                            !TryReadOptionalArgument(command, 1, 0.0, out relativeRadius))
                         {
                             AddDiagnostic(result, command,
                                 "Track[key].X/Y.Interpolate の引数が不正です。");
@@ -349,9 +384,16 @@ public static class BveRouteTrackStateInterpreter
                             namedState.VerticalOffset = offset;
                             namedState.RelativeVerticalRadius = relativeRadius;
                         }
+                        RecordFirstAuthoredOffset(firstAuthoredOffset,
+                            firstAuthoredDistance, namedRailIndex,
+                            isXInterpolate ? 0 : 1,
+                            command.TrackPosition, offset);
+                        RecordAcceptedPositionAxes(acceptedPositionAxes,
+                            namedRailIndex, command.TrackPosition, axisMask);
                         namedState.HasTrackPosition = true;
                         namedState.TrackPositionTransitionToNext = false;
-                        AppendState(result, namedRailIndex, command.TrackPosition, namedState);
+                        AppendState(result, namedRailIndex,
+                            command.TrackPosition, namedState, axisMask);
                     }
                     else
                     {
@@ -742,6 +784,28 @@ public static class BveRouteTrackStateInterpreter
             }
         }
 
+        // Hold each axis at its first authored value back to the start of
+        // the route. The initial named-track state sits at offset zero, so
+        // without this the geometry interpolated from zero to the first
+        // Position and early structures leaned onto the player's track.
+        foreach (KeyValuePair<int, double[]> pair in firstAuthoredOffset)
+        {
+            List<BveRailState> states;
+            if (!result.RailStates.TryGetValue(pair.Key, out states) ||
+                states == null)
+                continue;
+            double[] firstDistances = firstAuthoredDistance[pair.Key];
+            for (int i = 0; i < states.Count; i++)
+            {
+                BveRailState state = states[i];
+                if (state == null) continue;
+                if (state.TrackPosition < firstDistances[0] - 1e-9)
+                    state.LateralOffset = pair.Value[0];
+                if (state.TrackPosition < firstDistances[1] - 1e-9)
+                    state.VerticalOffset = pair.Value[1];
+            }
+        }
+
         if (result.SuppressedDiagnosticCount > 0)
             result.Diagnostics.Add(
                 "geometry interpreter の診断 " +
@@ -916,14 +980,63 @@ public static class BveRouteTrackStateInterpreter
         return true;
     }
 
-    private static bool HasNamedTrackPositionAt(
-        BveRouteTrackStateResult result, int railIndex, double position)
+    private static int AcceptedPositionAxes(
+        Dictionary<int, Dictionary<double, int>> accepted,
+        int railIndex, double position)
     {
-        List<BveRailState> states;
-        return result.RailStates.TryGetValue(railIndex, out states) &&
-            states != null && states.Count > 0 &&
-            states[states.Count - 1].HasTrackPosition &&
-            Math.Abs(states[states.Count - 1].TrackPosition - position) < 1e-9;
+        Dictionary<double, int> byDistance;
+        int mask;
+        return accepted.TryGetValue(railIndex, out byDistance) &&
+            byDistance.TryGetValue(position, out mask) ? mask : 0;
+    }
+
+    private static void RecordAcceptedPositionAxes(
+        Dictionary<int, Dictionary<double, int>> accepted,
+        int railIndex, double position, int mask)
+    {
+        Dictionary<double, int> byDistance;
+        if (!accepted.TryGetValue(railIndex, out byDistance))
+        {
+            byDistance = new Dictionary<double, int>();
+            accepted.Add(railIndex, byDistance);
+        }
+        byDistance[position] =
+            AcceptedPositionAxes(accepted, railIndex, position) | mask;
+    }
+
+    private static void RecordFirstAuthoredOffset(
+        Dictionary<int, double[]> firstOffset,
+        Dictionary<int, double[]> firstDistance,
+        int railIndex, int axis, double position, double value)
+    {
+        double[] offsets;
+        if (!firstOffset.TryGetValue(railIndex, out offsets))
+        {
+            offsets = new double[2];
+            firstOffset.Add(railIndex, offsets);
+            firstDistance.Add(railIndex,
+                new[] { double.PositiveInfinity, double.PositiveInfinity });
+        }
+        if (position < firstDistance[railIndex][axis])
+        {
+            firstDistance[railIndex][axis] = position;
+            offsets[axis] = value;
+        }
+    }
+
+    // An omitted (missing or empty) argument takes the fallback value;
+    // a present argument must still be a finite number.
+    private static bool TryReadOptionalArgument(
+        BveRouteCommand command, int index, double fallback, out double value)
+    {
+        value = fallback;
+        if (command == null || command.Arguments == null ||
+            index < 0 || index >= command.Arguments.Count)
+            return true;
+        string text = command.Arguments[index];
+        if (string.IsNullOrWhiteSpace(text))
+            return true;
+        return TryParseFinite(text, out value);
     }
 
     private static void MarkLastStateForTrackPositionInterpolation(
@@ -1083,6 +1196,16 @@ public static class BveRouteTrackStateInterpreter
         double position,
         BveRailState activeState)
     {
+        AppendState(result, railIndex, position, activeState, 0);
+    }
+
+    private static void AppendState(
+        BveRouteTrackStateResult result,
+        int railIndex,
+        double position,
+        BveRailState activeState,
+        int explicitTrackPositionMask)
+    {
         List<BveRailState> states;
         if (!result.RailStates.TryGetValue(railIndex, out states))
         {
@@ -1111,14 +1234,22 @@ public static class BveRouteTrackStateInterpreter
             HasTrackPosition = activeState.HasTrackPosition,
             TrackPositionInterpolationFunction = activeState.TrackPositionInterpolationFunction,
             GradientTransitionToNext = activeState.GradientTransitionToNext,
-            CurveInterpolationFunction = activeState.CurveInterpolationFunction
+            CurveInterpolationFunction = activeState.CurveInterpolationFunction,
+            ExplicitTrackPositionMask = explicitTrackPositionMask
         };
 
         // Several commands can change the same rail at the same distance.
         // Replace the snapshot so the last command at that position wins.
         if (states.Count > 0 &&
             Math.Abs(states[states.Count - 1].TrackPosition - position) < 1e-9)
+        {
+            // A curve/gradient snapshot at the same distance replaces the
+            // position snapshot (and vice versa); keep the authored-axis
+            // record from whichever command carried it.
+            snapshot.ExplicitTrackPositionMask |=
+                states[states.Count - 1].ExplicitTrackPositionMask;
             states[states.Count - 1] = snapshot;
+        }
         else if (states.Count == 0 || position > states[states.Count - 1].TrackPosition)
             states.Add(snapshot);
         else
