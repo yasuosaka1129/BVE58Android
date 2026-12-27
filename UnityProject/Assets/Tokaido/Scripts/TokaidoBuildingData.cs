@@ -293,8 +293,9 @@ public static class TokaidoBuildingData
         float yaw = TokaidoRoute.YawAt(s, 0f) * (float)(Math.PI / 180.0);
         float dx = x - c.x;
         float dz = z - c.z;
-        // forward = (sin yaw, cos yaw); left = (cos yaw, -sin yaw)
-        return dx * (float)Math.Cos(yaw) - dz * (float)Math.Sin(yaw);
+        // forward = (sin yaw, cos yaw); left = (-cos yaw, sin yaw)
+        // (v1.6: sign was inverted, swapping north/south clearance)
+        return -(dx * (float)Math.Cos(yaw) - dz * (float)Math.Sin(yaw));
     }
 
     public static bool BuildChunkBuildings(TokaidoMeshBuilder matte,

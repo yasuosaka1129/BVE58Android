@@ -46,7 +46,7 @@ using UnityEngine.Rendering;
 // haisenryakuzu.net Tokaido Line diagrams. See README_TOKAIDO.md.
 public static class TokaidoRoute
 {
-    public const string BuildId = "TOKAIDO-UNITY v1.5 20261227";
+    public const string BuildId = "TOKAIDO-UNITY v1.6 20261227";
     // Design metres per operating kilometre (real metres).
     public const float MetresPerKm = 1000f;
     // Uniform render scale applied at the world root: 1/4.
@@ -1874,8 +1874,8 @@ public sealed class TokaidoMeshBuilder
         Color side = shadeFaces ? TokaidoRoute.Shade(col, 0.92f) : col;
         Color end = shadeFaces ? TokaidoRoute.Shade(col, 0.82f) : col;
         Color dark = shadeFaces ? TokaidoRoute.Shade(col, 0.62f) : col;
-        Quad(p[4], p[5], p[7], p[6], top);        // top (+Y)
-        Quad(p[1], p[0], p[2], p[3], dark);       // bottom
+        Quad(p[4], p[6], p[7], p[5], top);        // top (+Y) v1.6 winding
+        Quad(p[1], p[3], p[2], p[0], dark);       // bottom (-Y)
         Quad(p[2], p[3], p[7], p[6], side);       // front (+Z)
         Quad(p[1], p[0], p[4], p[5], end);        // back (-Z)
         Quad(p[3], p[1], p[5], p[7], side);       // right (+X)
@@ -1945,8 +1945,9 @@ public sealed class TokaidoMeshBuilder
         for (int i = 0; i < segments; i++)
         {
             int j = (i + 1) % segments;
-            if (axis == 0) Quad(ringB[i], ringB[j], ringA[j], ringA[i], sideCol);
-            else Quad(ringA[i], ringA[j], ringB[j], ringB[i], sideCol);
+            if (axis == 2) Quad(ringA[i], ringA[j], ringB[j], ringB[i], sideCol);
+            else if (axis == 0) Quad(ringB[j], ringB[i], ringA[i], ringA[j], sideCol);
+            else Quad(ringA[j], ringA[i], ringB[i], ringB[j], sideCol);
             Quad(center, ringA[i], ringA[j], ringA[j], capCol);
             Quad(center, ringB[j], ringB[i], ringB[i], capCol);
         }
@@ -1977,8 +1978,8 @@ public sealed class TokaidoMeshBuilder
         Color dark = TokaidoRoute.Shade(col, 0.6f);
         if (zSign > 0f)
         {
-            Quad(back[3], back[2], front[2], front[3], top);
-            Quad(back[1], back[0], front[0], front[1], dark);
+            Quad(back[3], front[3], front[2], back[2], top);
+            Quad(back[1], front[1], front[0], back[0], dark);
             Quad(back[1], back[2], front[2], front[1], side);
             Quad(back[3], back[0], front[0], front[3], side);
             Quad(front[0], front[1], front[2], front[3], end);
@@ -1986,8 +1987,8 @@ public sealed class TokaidoMeshBuilder
         }
         else
         {
-            Quad(front[3], front[2], back[2], back[3], top);
-            Quad(front[1], front[0], back[0], back[1], dark);
+            Quad(front[3], back[3], back[2], front[2], top);
+            Quad(front[1], back[1], back[0], front[0], dark);
             Quad(front[1], front[2], back[2], back[1], side);
             Quad(front[3], front[0], back[0], back[3], side);
             Quad(back[0], back[1], back[2], back[3], end);
@@ -2087,8 +2088,8 @@ public sealed class TokaidoMeshBuilder
         Vector3[] p = new Vector3[6];
         for (int i = 0; i < 6; i++)
             p[i] = Add(center, Rot(local[i], yawDeg, 0f));
-        Quad(p[0], p[4], p[5], p[3], TokaidoRoute.Shade(col, 1.05f));
-        Quad(p[4], p[1], p[2], p[5], TokaidoRoute.Shade(col, 0.88f));
+        Quad(p[0], p[3], p[5], p[4], TokaidoRoute.Shade(col, 1.05f));
+        Quad(p[4], p[5], p[2], p[1], TokaidoRoute.Shade(col, 0.88f));
         // gable ends as degenerate quads (triangles)
         Quad(p[1], p[0], p[4], p[4], TokaidoRoute.Shade(col, 0.8f));
         Quad(p[3], p[2], p[5], p[5], TokaidoRoute.Shade(col, 0.8f));
@@ -2104,6 +2105,110 @@ public sealed class TokaidoMeshBuilder
     public void Tri(Vector3 a, Vector3 b, Vector3 c, Color col)
     {
         Quad(a, b, c, c, col);
+    }
+
+    // Quad with explicit UVs (v1.6 track bed: u across, v along track
+    // so sleeper bands baked into the ballast cell stay perpendicular).
+    public void QuadUv(Vector3 a, Vector3 b, Vector3 c, Vector3 d,
+        Color col, Vector2 ua, Vector2 ub, Vector2 uc, Vector2 ud)
+    {
+        int baseIndex = verts.Count;
+        Vector3 n = Cross(Sub(b, a), Sub(d, a));
+        float len = (float)Math.Sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+        if (len > 0.0001f) n = new Vector3(n.x / len, n.y / len, n.z / len);
+        verts.Add(a); verts.Add(b); verts.Add(c); verts.Add(d);
+        Vector2[] quv = { ua, ub, uc, ud };
+        for (int i = 0; i < 4; i++)
+        {
+            normals.Add(n); colors.Add(col); uvs.Add(quv[i]);
+            uv2s.Add(new Vector2(texRegion, 0f));
+        }
+        tris.Add(baseIndex); tris.Add(baseIndex + 1); tris.Add(baseIndex + 2);
+        tris.Add(baseIndex); tris.Add(baseIndex + 2); tris.Add(baseIndex + 3);
+    }
+
+    // Horizontal ribbon with u 0..1 across and v = vA..vB along.
+    public void RibbonUv(Vector3 a, Vector3 b, float width, float yOff,
+        Color col, float rollDeg, float vA, float vB)
+    {
+        Vector3 dir = Sub(b, a);
+        float len = (float)Math.Sqrt(dir.x * dir.x + dir.z * dir.z);
+        if (len < 0.001f) return;
+        Vector3 side = new Vector3(dir.z / len, 0f, -dir.x / len);
+        float hw = width * 0.5f;
+        float dy = hw * (float)Math.Sin(rollDeg * Math.PI / 180.0);
+        Vector3 aL = new Vector3(a.x - side.x * hw, a.y + yOff - dy, a.z - side.z * hw);
+        Vector3 aR = new Vector3(a.x + side.x * hw, a.y + yOff + dy, a.z + side.z * hw);
+        Vector3 bL = new Vector3(b.x - side.x * hw, b.y + yOff - dy, b.z - side.z * hw);
+        Vector3 bR = new Vector3(b.x + side.x * hw, b.y + yOff + dy, b.z + side.z * hw);
+        QuadUv(aR, aL, bL, bR, col,
+            new Vector2(1f, vA), new Vector2(0f, vA),
+            new Vector2(0f, vB), new Vector2(1f, vB));
+    }
+
+    // Vertical ribbon (catenary wires): visible from below and both
+    // sides as a thin band of the given height centred at yOff.
+    public void RibbonVertical(Vector3 a, Vector3 b, float height,
+        float yOff, Color col)
+    {
+        float hh = height * 0.5f;
+        Vector3 aT = new Vector3(a.x, a.y + yOff + hh, a.z);
+        Vector3 aB = new Vector3(a.x, a.y + yOff - hh, a.z);
+        Vector3 bT = new Vector3(b.x, b.y + yOff + hh, b.z);
+        Vector3 bB = new Vector3(b.x, b.y + yOff - hh, b.z);
+        Quad(aT, bT, bB, aB, col);
+        Quad(bT, aT, aB, bB, col);
+    }
+
+    // Flat ear-clipped polygon at height y (land-use patches, v1.6).
+    public void PolygonFlat(float[] xs, float[] zs, float y, Color col)
+    {
+        int n = xs.Length;
+        if (n < 3) return;
+        float area = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            int j = (i + 1) % n;
+            area += xs[i] * zs[j] - xs[j] * zs[i];
+        }
+        var idx = new List<int>();
+        for (int i = 0; i < n; i++) idx.Add(i);
+        if (area < 0f) idx.Reverse();
+        int guard = 0;
+        while (idx.Count > 3 && guard++ < 600)
+        {
+            bool clipped = false;
+            for (int i = 0; i < idx.Count; i++)
+            {
+                int i0 = idx[(i + idx.Count - 1) % idx.Count];
+                int i1 = idx[i];
+                int i2 = idx[(i + 1) % idx.Count];
+                float cross = (xs[i1] - xs[i0]) * (zs[i2] - zs[i1]) -
+                    (zs[i1] - zs[i0]) * (xs[i2] - xs[i1]);
+                if (cross <= 0.0001f) continue;
+                bool inside = false;
+                for (int k = 0; k < idx.Count; k++)
+                {
+                    int ik = idx[k];
+                    if (ik == i0 || ik == i1 || ik == i2) continue;
+                    if (PointInTri(xs[ik], zs[ik], xs[i0], zs[i0],
+                        xs[i1], zs[i1], xs[i2], zs[i2]))
+                    { inside = true; break; }
+                }
+                if (inside) continue;
+                Tri(new Vector3(xs[i0], y, zs[i0]),
+                    new Vector3(xs[i2], y, zs[i2]),
+                    new Vector3(xs[i1], y, zs[i1]), col);
+                idx.RemoveAt(i);
+                clipped = true;
+                break;
+            }
+            if (!clipped) break;
+        }
+        if (idx.Count == 3)
+            Tri(new Vector3(xs[idx[0]], y, zs[idx[0]]),
+                new Vector3(xs[idx[2]], y, zs[idx[2]]),
+                new Vector3(xs[idx[1]], y, zs[idx[1]]), col);
     }
 
     // Extruded footprint prism (real building outlines from public
@@ -2451,10 +2556,23 @@ public static class TokaidoTextures
                 // angular stones: coarse cells with hard shading steps
                 float stone = Hash(px / 7, py / 7, 41);
                 float facet = Hash(px / 3, py / 3, 43);
-                float shade = 0.5f + stone * 0.42f + facet * 0.16f
-                    + (blotch - 0.5f) * 0.22f;
+                float shade = 0.62f + stone * 0.4f + facet * 0.14f
+                    + (blotch - 0.5f) * 0.2f;
                 if (grain > 0.93f) shade *= 0.55f;      // dark gaps
-                if (grain < 0.05f) shade *= 1.25f;      // pale chips
+                if (grain < 0.05f) shade *= 1.2f;       // pale chips
+                // v1.6: concrete sleeper band baked across the cell
+                // (u = across track, v = along, one sleeper per tile)
+                if (u > 0.16f && u < 0.84f && v < 0.36f)
+                {
+                    float sl = 0.34f + facet * 0.1f
+                        + (grain - 0.5f) * 0.08f;
+                    if (v < 0.03f || v > 0.33f) sl *= 0.7f;
+                    if (Math.Abs(u - 0.335f) < 0.035f ||
+                        Math.Abs(u - 0.665f) < 0.035f)
+                        sl *= 0.55f;                    // rail seat shadow
+                    return Grey(sl, 0.01f);
+                }
+                if (u <= 0.16f || u >= 0.84f) shade *= 0.82f; // shoulder
                 return Grey(shade, 0.03f);
             }
             case TokaidoMeshBuilder.TexConcrete:
@@ -2505,7 +2623,7 @@ public static class TokaidoTextures
             {
                 float col = Frac(u * 4f), row = Frac(v * 4f);
                 int wid = (int)(u * 4f) + (int)(v * 4f) * 7;
-                float wall = 0.92f + (blotch - 0.5f) * 0.12f;
+                float wall = 0.74f + (blotch - 0.5f) * 0.12f;
                 // faint wall tile grid
                 if (Frac(u * 32f) < 0.06f || Frac(v * 32f) < 0.06f)
                     wall *= 0.94f;
@@ -2515,9 +2633,9 @@ public static class TokaidoTextures
                     bool frame = col < 0.25f || col > 0.75f
                         || row < 0.45f || row > 0.79f
                         || Math.Abs(col - 0.5f) < 0.02f;
-                    if (frame) return Grey(0.82f, 0f);
-                    float glassShade = 0.3f + Hash(wid, 3, 91) * 0.3f
-                        + row * 0.12f;
+                    if (frame) return Grey(0.62f, 0f);
+                    float glassShade = 0.16f + Hash(wid, 3, 91) * 0.22f
+                        + row * 0.08f;
                     if (Hash(wid, 9, 93) > 0.82f)      // lit / curtained
                         return Rgb(0.98f, 0.88f, 0.66f);
                     return Rgb(glassShade * 0.85f, glassShade,
@@ -2539,9 +2657,9 @@ public static class TokaidoTextures
                 float col = Frac(u * 6f), row = Frac(v * 4f);
                 int pid = (int)(u * 6f) * 3 + (int)(v * 4f) * 11;
                 if (col < 0.07f || col > 0.93f || row < 0.1f || row > 0.9f)
-                    return Grey(0.55f, 0f);             // mullions / spandrel
-                float pane = 0.42f + Hash(pid, 5, 101) * 0.34f
-                    + row * 0.18f + (blotch - 0.5f) * 0.1f;
+                    return Grey(0.42f, 0f);             // mullions / spandrel
+                float pane = 0.24f + Hash(pid, 5, 101) * 0.3f
+                    + row * 0.14f + (blotch - 0.5f) * 0.1f;
                 if (Hash(pid, 8, 103) > 0.86f)
                     return Rgb(0.95f, 0.86f, 0.64f);    // lit office
                 return Rgb(pane * 0.82f, pane * 0.98f, pane * 1.3f);

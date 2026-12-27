@@ -340,14 +340,14 @@ public sealed class TokaidoGame : MonoBehaviour
         {
             sun.transform.rotation = Quaternion.Euler(52f, -38f, 0f);
             sun.color = TokaidoRoute.C(1f, 0.97f, 0.9f);
-            sun.intensity = 1.3f;
+            sun.intensity = 1.12f; // v1.6 exposure
             sun.shadowStrength = 0.82f;
             cam.backgroundColor = TokaidoRoute.C(0.52f, 0.71f, 0.9f);
             RenderSettings.fogColor = TokaidoRoute.C(0.68f, 0.79f, 0.9f);
             RenderSettings.fogStartDistance = 420f;
             RenderSettings.fogEndDistance = 1900f;
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = TokaidoRoute.C(0.5f, 0.54f, 0.6f);
+            RenderSettings.ambientLight = TokaidoRoute.C(0.42f, 0.46f, 0.52f);
             TokaidoMaterials.SetEmissionScale(0.55f);
         }
         else if (timeIndex == 1)
@@ -761,7 +761,8 @@ public sealed class TokaidoGame : MonoBehaviour
         right.Add(menuSummary);
 
         Label credit = BveRuntimeUiToolkit.CreateLabel(
-            "建物・線形: © OpenStreetMap contributors (ODbL)。" +
+            "建物・線形・土地利用・道路・交差: © OpenStreetMap contributors (ODbL)。" +
+            "標高・構造形式: 出典：国土地理院（地理院タイル）。" +
             "標高: 国土地理院DEM5A。車両・橋梁: サハ209氏" +
             "ストラクチャパック（自由使用可）。駅座標・営業キロ: " +
             "公開情報（Wikipedia CC BY-SA等）。Google Mapsは" +
@@ -1851,8 +1852,9 @@ public sealed class TokaidoGame : MonoBehaviour
             else
             {
                 if (radius < 450f) limit = Math.Min(limit, 65f);
-                else if (radius < 700f) limit = Math.Min(limit, 85f);
-                else if (radius < 1000f) limit = Math.Min(limit, 105f);
+                else if (radius < 600f) limit = Math.Min(limit, 80f);
+                else if (radius < 800f) limit = Math.Min(limit, 95f);
+                else if (radius < 1200f) limit = Math.Min(limit, 110f);
             }
         }
         if (service == Service.DepotIn || service == Service.DepotOut)
@@ -2025,9 +2027,11 @@ public sealed class TokaidoGame : MonoBehaviour
         if (target != null && !IsTorikai)
         {
             float dist = (target.S - frontS) * direction;
-            if (dist < 80f) aspect = 0;
-            else if (dist < 500f || Math.Abs(speedKmh) > SpeedLimit())
-                aspect = 1;
+            // v1.6: home/departure aspect from the stopping
+            // approach: red only at the stop point itself, yellow
+            // (caution, 55 km/h) on the braking approach, else green
+            if (dist < 40f) aspect = 0;
+            else if (dist < 700f) aspect = 1;
         }
         world.UpdateSignals(StreamS, IsTorikai ? 1 : direction, aspect);
     }

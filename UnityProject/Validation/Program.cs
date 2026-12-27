@@ -13811,6 +13811,27 @@ internal static class Program
             if (probe.uv[i].x != probe.uv[0].x
                 || probe.uv[i].y != probe.uv[0].y) variedUv = true;
         Assert(variedUv, "varied planar uvs");
+        // v1.6 winding: box top face normal must point up (was
+        // inverted, culling every box top / ground band / roof)
+        bool topNormal = false, bottomNormal = false;
+        for (int i = 0; i < probe.normals.Length; i++)
+        {
+            if (probe.normals[i].y > 0.99f) topNormal = true;
+            if (probe.normals[i].y < -0.99f) bottomNormal = true;
+        }
+        Assert(topNormal && bottomNormal, "box top/bottom normals");
+        var flat = new TokaidoMeshBuilder();
+        flat.PolygonFlat(new float[] { 0f, 10f, 10f, 0f },
+            new float[] { 0f, 0f, 10f, 10f }, 1f,
+            new UnityEngine.Color(1f, 1f, 1f));
+        flat.RibbonVertical(new UnityEngine.Vector3(0f, 0f, 0f),
+            new UnityEngine.Vector3(0f, 0f, 20f), 0.1f, 5f,
+            new UnityEngine.Color(1f, 1f, 1f));
+        flat.RibbonUv(new UnityEngine.Vector3(0f, 0f, 0f),
+            new UnityEngine.Vector3(0f, 0f, 20f), 3.9f, -0.2f,
+            new UnityEngine.Color(1f, 1f, 1f), 0f, 0f, 30f);
+        Assert(flat.VertexCount >= 20, "v1.6 primitives build");
+        Assert(TokaidoRoute.BuildId.Contains("v1.6"), "v1.6 build id");
         Assert(TokaidoWorld.VehicleCount == 32, "32 vehicle kinds");
         Assert(TokaidoWorld.VehicleNames.Length == 32, "32 vehicle names");
         Assert(TokaidoTrainModel.AssetIdForKind(5) == "221", "221 model");

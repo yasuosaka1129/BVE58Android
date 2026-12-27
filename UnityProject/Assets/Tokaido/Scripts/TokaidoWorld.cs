@@ -231,27 +231,54 @@ public sealed class TokaidoWorld : MonoBehaviour
     {
         var matte = new TokaidoMeshBuilder();
         matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
-        float sigStep = TokaidoRoute.IsLoop ? 400f : 500f;
-        for (float s = 200f; s < TokaidoRoute.TotalLength; s += sigStep)
+        // v1.6: signals on the driver's left of each running line:
+        // departure signals at station ends, home signals 220 m
+        // before stations, block signals between (about 900 m
+        // spacing on the Tokaido, 700 m on the loop).
+        var sigPositions = new List<float>();
+        float sigStep = TokaidoRoute.IsLoop ? 700f : 900f;
+        for (float s = 450f; s < TokaidoRoute.TotalLength; s += sigStep)
+            sigPositions.Add(s);
+        for (int i = 0; i < TokaidoRoute.Stations.Length; i++)
         {
+            float ss = TokaidoRoute.Stations[i].S;
+            sigPositions.Add(ss + 150f);   // departure (Kobe-bound)
+            sigPositions.Add(ss - 150f);   // departure (Kyoto-bound)
+            sigPositions.Add(ss - 280f);   // home (Kobe-bound)
+            sigPositions.Add(ss + 280f);   // home (Kyoto-bound)
+        }
+        sigPositions.Sort();
+        float lastSig = -10000f;
+        for (int spi = 0; spi < sigPositions.Count; spi++)
+        {
+            float s = sigPositions[spi];
+            if (s < 60f || s > TokaidoRoute.TotalLength - 60f) continue;
+            if (s - lastSig < 180f) continue;
+            lastSig = s;
             for (int d = 0; d < 2; d++)
             {
                 int dir = d == 0 ? 1 : -1;
                 float lateral;
                 if (TokaidoRoute.IsLoop)
                 {
-                    // outside the double track, on the driver's side
                     lateral = dir > 0 ? 5.6f : -5.6f;
                 }
                 else if (dir > 0)
                 {
-                    lateral = TokaidoRoute.SignalLateral;
+                    // left of the down outer line, clear of platforms
+                    lateral = NearStation(s, 170f)
+                        ? TokaidoRoute.SignalLateral : 13.6f;
                 }
                 else
                 {
-                    // north-side signals sit outside the freight pair
-                    lateral = TokaidoRoute.FreightUp - 3.7f +
-                        Math.Min(0f, TokaidoRoute.FreightBypass(s));
+                    // left of the up outer line is the freight pair;
+                    // stand between outer and freight where clear,
+                    // else outside the freight pair
+                    lateral = NearStation(s, 170f)
+                        ? TokaidoRoute.FreightUp - 3.7f +
+                            Math.Min(0f, TokaidoRoute.FreightBypass(s))
+                        : -13.6f +
+                            Math.Min(0f, TokaidoRoute.FreightBypass(s));
                 }
                 Vector3 basePos = TokaidoRoute.Pos(s, lateral);
                 float yaw = TokaidoRoute.YawAt(s, lateral);
@@ -302,6 +329,45 @@ public sealed class TokaidoWorld : MonoBehaviour
                     S = s, Direction = dir, Lamp = mr
                 });
             }
+        }
+        // v1.6 speed restriction signs where the curve limit
+        // changes (white board, black band; value in HUD)
+        matte.SetTexture(TokaidoMeshBuilder.TexPlain);
+        int prevLimit = -1;
+        for (float s = 300f; s < TokaidoRoute.TotalLength - 300f; s += 100f)
+        {
+            float radius = TokaidoRoute.CurveRadius(s + 150f);
+            int lim = 130;
+            if (TokaidoRoute.IsLoop)
+            {
+                if (radius < 350f) lim = 55;
+                else if (radius < 500f) lim = 70;
+                else if (radius < 700f) lim = 85;
+                else lim = 95;
+            }
+            else
+            {
+                if (radius < 450f) lim = 65;
+                else if (radius < 600f) lim = 80;
+                else if (radius < 800f) lim = 95;
+                else if (radius < 1200f) lim = 110;
+            }
+            if (lim != prevLimit && prevLimit != -1 && lim < 130)
+            {
+                float lat = TokaidoRoute.IsLoop ? 5.6f : 13.6f;
+                Vector3 bp = TokaidoRoute.Pos(s, lat);
+                float byaw = TokaidoRoute.YawAt(s, lat);
+                matte.Box(new Vector3(bp.x, bp.y + 1.4f, bp.z),
+                    new Vector3(0.14f, 2.8f, 0.14f), byaw,
+                    C(0.4f, 0.42f, 0.44f));
+                matte.Box(new Vector3(bp.x, bp.y + 2.9f, bp.z),
+                    new Vector3(0.85f, 0.85f, 0.08f), byaw,
+                    C(0.95f, 0.95f, 0.93f));
+                matte.Box(new Vector3(bp.x, bp.y + 2.9f, bp.z),
+                    new Vector3(0.87f, 0.22f, 0.09f), byaw,
+                    C(0.12f, 0.12f, 0.13f));
+            }
+            prevLimit = lim;
         }
         GameObject posts = TokaidoMaterials.MeshObject("SignalPosts",
             transform, matte, TokaidoMaterials.Matte, true);
@@ -371,6 +437,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         var rng = new TokaidoRoute.Rng(idx * 7919 + 13);
 
         BuildGroundAndRoads(matte, emissive, water, s0, s1, ref rng);
+        TokaidoMapData.BuildChunkMap(matte, emissive, water, s0, s1);
         BuildTrackBed(matte, s0, s1);
         BuildTracks(matte, shiny, s0, s1);
         BuildCatenary(matte, s0, s1);
@@ -560,7 +627,7 @@ public sealed class TokaidoWorld : MonoBehaviour
                 if (midLat > 260f)
                     bandCol = TokaidoRoute.Shade(
                         C(0.3f, 0.44f, 0.32f), rng.Range(0.92f, 1.05f));
-                matte.QuadPublic(a1, a0, b0, b1, bandCol);
+                matte.QuadPublic(a0, a1, b1, b0, bandCol); // v1.6 winding (was culled)
             }
             // field / park patches well away from the line and roads
             if (urban <= 1 && rng.Chance(0.7f))
@@ -655,11 +722,12 @@ public sealed class TokaidoWorld : MonoBehaviour
                     C(0.4f, 0.36f, 0.32f));
             }
         }
-        // occasional road overbridge: deck clears catenary portals,
-        // piers stand outside the barriers, never in the tracks
+        // v1.6: real crossings come from map data; the random
+        // overbridge is only a fallback when no map data is present
         float cs = s0 + 60f + rng.Range(0f, 280f);
-        if (!TokaidoRoute.IsLoop && !NearRiver(cs, 30f) &&
-            !NearStation(cs, 220f) && rng.Chance(0.6f))
+        if (!TokaidoMapData.HasData && !TokaidoRoute.IsLoop &&
+            !NearRiver(cs, 30f) && !NearStation(cs, 220f) &&
+            rng.Chance(0.6f))
         {
             Vector3 c = TokaidoRoute.Pos(cs, -5f);
             float yaw = TokaidoRoute.YawAt(cs, 0f);
@@ -750,10 +818,12 @@ public sealed class TokaidoWorld : MonoBehaviour
                         C(0.56f, 0.56f, 0.55f));
                 }
             }
-            else if (structure > 4.6f)
+            else if (structure > 4.6f ||
+                TokaidoMapData.FormAt(mid) == 1)
             {
-                // concrete viaduct: deck, parapets, piers to terrain
-                matte.Box(new Vector3(c.x, elev - 0.85f, c.z),
+                // concrete viaduct: deck top below ballast (v1.6:
+                // was elev-0.2, burying the ballast), parapets, piers
+                matte.Box(new Vector3(c.x, elev - 1.0f, c.z),
                     new Vector3(bedWidth, 1.3f, 25.4f), yaw,
                     C(0.6f, 0.6f, 0.59f));
                 for (int side = 0; side < 2; side++)
@@ -795,13 +865,33 @@ public sealed class TokaidoWorld : MonoBehaviour
             }
             else
             {
-                // embankment / cutting: grass slopes and retaining
-                // walls from terrain up to railhead
+                // embankment / cutting (v1.6): trapezoid formation
+                // whose top is below the ballast (was a green box
+                // 0.4 m above railhead burying the track bed), with
+                // grass slopes and retaining walls
                 matte.SetTexture(TokaidoMeshBuilder.TexGround);
-                float embH = Math.Max(0.8f, structure + 0.8f);
-                matte.Box(new Vector3(c.x, ground + embH * 0.5f - 0.4f,
+                float formTop = elev - 0.42f;
+                float embH = Math.Max(0.5f, formTop - ground);
+                matte.Box(new Vector3(c.x, ground + embH * 0.5f,
                     c.z), new Vector3(bedWidth + 0.6f, embH, 25.4f), yaw,
                     C(0.45f, 0.52f, 0.36f));
+                // sloped shoulders down to terrain on both sides
+                for (int side = 0; side < 2; side++)
+                {
+                    float latIn = side == 0 ? southEdge : northEdge;
+                    float latOut = latIn + (side == 0 ? 4.5f : -4.5f);
+                    Vector3 i0 = TokaidoRoute.Pos(s, latIn);
+                    Vector3 i1 = TokaidoRoute.Pos(s + 25f, latIn);
+                    Vector3 o0 = TokaidoRoute.GroundPos(s, latOut);
+                    Vector3 o1 = TokaidoRoute.GroundPos(s + 25f, latOut);
+                    i0.y = formTop; i1.y = formTop;
+                    if (side == 0)
+                        matte.QuadPublic(i0, o0, o1, i1,
+                            C(0.42f, 0.54f, 0.34f));
+                    else
+                        matte.QuadPublic(o0, i0, i1, o1,
+                            C(0.42f, 0.54f, 0.34f));
+                }
                 matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
                 for (int side = 0; side < 2; side++)
                 {
@@ -818,7 +908,7 @@ public sealed class TokaidoWorld : MonoBehaviour
             if (bypass < -40f)
             {
                 Vector3 fc = TokaidoRoute.Pos(mid, bypass - 18.8f);
-                matte.Box(new Vector3(fc.x, elev - 0.85f, fc.z),
+                matte.Box(new Vector3(fc.x, elev - 1.0f, fc.z),
                     new Vector3(13f, 1.3f, 25.4f), yaw, C(0.58f, 0.58f, 0.57f));
                 if (((int)(s / 25f)) % 2 == 0)
                 {
@@ -850,10 +940,36 @@ public sealed class TokaidoWorld : MonoBehaviour
                 Vector3 a = TokaidoRoute.Pos(s, latA);
                 Vector3 b = TokaidoRoute.Pos(s + 20f, latB);
                 float cant = TokaidoRoute.CantRollDeg(s + 10f);
+                // v1.6 track bed: ballast crown with sleeper bands
+                // baked into the texture (u across, v along at real
+                // 0.65 m sleeper pitch), plus sloped shoulders
                 matte.SetTexture(TokaidoMeshBuilder.TexBallast);
-                matte.Ribbon(a, b, 4.3f, -0.22f,
-                    freight ? C(0.4f, 0.38f, 0.35f) : C(0.44f, 0.43f, 0.41f),
-                    cant);
+                matte.RibbonUv(a, b, 3.9f, -0.2f,
+                    freight ? C(0.62f, 0.58f, 0.52f)
+                            : C(0.78f, 0.76f, 0.72f),
+                    cant, s / 0.65f, (s + 20f) / 0.65f);
+                for (int sh = 0; sh < 2; sh++)
+                {
+                    float sign = sh == 0 ? 1f : -1f;
+                    Vector3 ia = TokaidoRoute.Pos(s, latA + sign * 1.95f);
+                    Vector3 ib = TokaidoRoute.Pos(s + 20f, latB + sign * 1.95f);
+                    Vector3 oa = TokaidoRoute.Pos(s, latA + sign * 2.6f);
+                    Vector3 ob = TokaidoRoute.Pos(s + 20f, latB + sign * 2.6f);
+                    ia.y -= 0.2f; ib.y -= 0.2f; oa.y -= 0.48f; ob.y -= 0.48f;
+                    if (sh == 0)
+                        matte.QuadPublic(ia, oa, ob, ib, C(0.5f, 0.48f, 0.44f));
+                    else
+                        matte.QuadPublic(oa, ia, ib, ob, C(0.5f, 0.48f, 0.44f));
+                }
+                // cable trough along the outer side of each pair
+                if (t == 1 || t == 3 || t == 5)
+                {
+                    float troughLat = t == 1 ? 4.9f : t == 3 ? -4.9f : -2.9f;
+                    Vector3 ta = TokaidoRoute.Pos(s, latA + troughLat);
+                    Vector3 tb = TokaidoRoute.Pos(s + 20f, latB + troughLat);
+                    matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
+                    matte.Ribbon(ta, tb, 0.45f, -0.3f, C(0.6f, 0.6f, 0.58f));
+                }
                 for (int r = 0; r < 2; r++)
                 {
                     float off = r == 0 ? -0.72f : 0.72f;
@@ -862,26 +978,28 @@ public sealed class TokaidoWorld : MonoBehaviour
                     ra.y += TokaidoRoute.CantHeight(s, off);
                     rb.y += TokaidoRoute.CantHeight(s + 20f, off);
                     shiny.Ribbon(ra, rb, 0.11f, 0.06f, C(0.86f, 0.89f, 0.92f));
-                    // rusty rail web / foot under the polished head
+                    // rusty rail web as a vertical band + foot
                     matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
-                    matte.Ribbon(ra, rb, 0.17f, -0.05f, C(0.42f, 0.3f, 0.22f));
+                    matte.RibbonVertical(ra, rb, 0.15f, -0.03f,
+                        C(0.42f, 0.3f, 0.22f));
+                    matte.Ribbon(ra, rb, 0.17f, -0.11f, C(0.36f, 0.27f, 0.2f));
                 }
             }
             // sleepers (concrete on passenger lines, wood on freight)
             matte.SetTexture(freight
                 ? TokaidoMeshBuilder.TexWood
                 : TokaidoMeshBuilder.TexConcrete);
-            for (float s = s0; s < s1; s += 6f)
+            for (float s = s0; s < s1; s += 3.25f)
             {
                 float lat = offsets[t] +
                     (freight ? TokaidoRoute.FreightBypass(s) : 0f);
                 Vector3 p = TokaidoRoute.Pos(s, lat);
                 matte.Box(new Vector3(p.x, p.y - 0.1f, p.z),
-                    new Vector3(2.5f, 0.16f, 0.55f),
+                    new Vector3(2.5f, 0.14f, 0.62f),
                     TokaidoRoute.YawAt(s, lat),
                     -TokaidoRoute.PitchDegAt(s),
                     TokaidoRoute.CantRollDeg(s),
-                    freight ? C(0.32f, 0.27f, 0.22f) : C(0.38f, 0.36f, 0.34f),
+                    freight ? C(0.3f, 0.25f, 0.2f) : C(0.34f, 0.33f, 0.32f),
                     true);
             }
         }
@@ -937,10 +1055,22 @@ public sealed class TokaidoWorld : MonoBehaviour
                     (freight ? TokaidoRoute.FreightBypass(s + 25f) : 0f);
                 Vector3 a = TokaidoRoute.Pos(s, latA);
                 Vector3 b = TokaidoRoute.Pos(s + 25f, latB);
-                matte.Ribbon(a, b, 0.06f, TokaidoRoute.WireHeight,
-                    C(0.18f, 0.18f, 0.19f));
-                matte.Ribbon(a, b, 0.05f, TokaidoRoute.WireHeight + 0.8f,
-                    C(0.22f, 0.22f, 0.23f));
+                // v1.6: vertical bands so wires are visible from
+                // below (horizontal ribbons were culled), with
+                // stagger zigzag and messenger sag
+                float stagA = ((int)(s / 50f) % 2 == 0) ? 0.2f : -0.2f;
+                Vector3 wa = TokaidoRoute.Pos(s, latA + stagA);
+                Vector3 wb = TokaidoRoute.Pos(s + 25f, latB - stagA);
+                matte.RibbonVertical(wa, wb, 0.07f,
+                    TokaidoRoute.WireHeight, C(0.16f, 0.16f, 0.17f));
+                Vector3 ma = TokaidoRoute.Pos(s, latA);
+                Vector3 mm = TokaidoRoute.Pos(s + 12.5f,
+                    (latA + latB) * 0.5f);
+                Vector3 mb = TokaidoRoute.Pos(s + 25f, latB);
+                matte.RibbonVertical(ma, mm, 0.06f,
+                    TokaidoRoute.WireHeight + 0.62f, C(0.2f, 0.2f, 0.21f));
+                matte.RibbonVertical(mm, mb, 0.06f,
+                    TokaidoRoute.WireHeight + 0.62f, C(0.2f, 0.2f, 0.21f));
                 // droppers between messenger and contact wire
                 for (int h = 1; h < 4; h++)
                 {
@@ -1570,16 +1700,18 @@ public sealed class TokaidoWorld : MonoBehaviour
             // between barrier and road, canopy clear of both
             float lat = sign > 0f
                 ? TokaidoRoute.TreeSouthLateral + rng.Range(-1f, 1f)
-                : TokaidoRoute.TreeNorthLateral + rng.Range(-1f, 1f);
+                : (TokaidoRoute.IsLoop
+                    ? TokaidoRoute.TreeNorthLateral
+                    : -28.5f) + rng.Range(-1f, 1f); // clear of freight
             if (sign < 0f && !NorthSideClear(s)) continue;
             if (!TokaidoRoute.IsLoop && sign > 0f && s > 72500f) continue;
             Vector3 p = TokaidoRoute.GroundPos(s, lat);
             float h = rng.Range(4.2f, 7f);
             matte.SetTexture(TokaidoMeshBuilder.TexWood);
-            matte.Box(new Vector3(p.x, p.y + h * 0.32f, p.z),
-                new Vector3(0.36f, h * 0.64f, 0.36f), 0f, C(0.36f, 0.27f, 0.2f));
-            Color leaf = rng.Chance(0.18f)
-                ? C(0.92f, 0.62f, 0.68f)
+            matte.Box(new Vector3(p.x, p.y + h * 0.5f, p.z),
+                new Vector3(0.36f, h, 0.36f), 0f, C(0.36f, 0.27f, 0.2f));
+            Color leaf = rng.Chance(0.07f)
+                ? C(0.94f, 0.78f, 0.82f)
                 : C(rng.Range(0.2f, 0.34f), rng.Range(0.42f, 0.58f),
                     rng.Range(0.2f, 0.3f));
             matte.SetTexture(TokaidoMeshBuilder.TexFoliage);
@@ -1643,6 +1775,25 @@ public sealed class TokaidoWorld : MonoBehaviour
         bool loop = TokaidoRoute.IsLoop;
         float platLen = loop ? 180f : (major ? 240f : 210f);
         float platWidth = loop ? 3.8f : TokaidoRoute.PlatformWidth;
+        // v1.6: real platform length/width from OSM platform shapes
+        int stationIdx = Array.IndexOf(TokaidoRoute.Stations, station);
+        var realPlats = TokaidoMapData.PlatformsFor(stationIdx);
+        if (realPlats != null)
+        {
+            float bestLen = 0f, bestWid = 0f;
+            for (int i = 0; i < realPlats.Count; i++)
+            {
+                if (realPlats[i].Length > bestLen)
+                {
+                    bestLen = realPlats[i].Length;
+                    bestWid = realPlats[i].Width;
+                }
+            }
+            if (bestLen > 80f)
+                platLen = TokaidoRoute.Clamp(bestLen, 140f, 280f);
+            if (bestWid > 2f && !loop)
+                platWidth = TokaidoRoute.Clamp(bestWid, 3.4f, 7f);
+        }
         // Tokaido: two island platforms between inner/outer tracks.
         // Loop: side platforms outside the double track (edge 1.65 m
         // from the track centre at +/-2.3 m, centre at +/-5.85 m).
@@ -1664,6 +1815,16 @@ public sealed class TokaidoWorld : MonoBehaviour
                 matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
                 matte.Ribbon(a, b, platWidth, 0.55f,
                     C(0.62f, 0.62f, 0.6f));
+                // platform side walls down to the track bed
+                for (int e = 0; e < 2; e++)
+                {
+                    float wallLat = lat + (e == 0
+                        ? -platWidth * 0.5f : platWidth * 0.5f);
+                    Vector3 wa = TokaidoRoute.Pos(ss + d, wallLat);
+                    Vector3 wb = TokaidoRoute.Pos(ss + d + 20f, wallLat);
+                    matte.RibbonVertical(wa, wb, 1.15f, 0.55f,
+                        C(0.58f, 0.58f, 0.56f));
+                }
                 // white safety line inside the tactile paving
                 for (int e = 0; e < (loop ? 1 : 2); e++)
                 {
@@ -1691,9 +1852,10 @@ public sealed class TokaidoWorld : MonoBehaviour
             matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
             for (float d = -platLen * 0.39f; d < platLen * 0.39f; d += 20f)
             {
-                Vector3 a = TokaidoRoute.Pos(ss + d, lat);
-                Vector3 b = TokaidoRoute.Pos(ss + d + 20f, lat);
-                matte.Ribbon(a, b, loop ? 3.4f : 4.6f, 4.9f,
+                Vector3 mid = TokaidoRoute.Pos(ss + d + 10f, lat);
+                float canYaw = TokaidoRoute.YawAt(ss + d + 10f, lat);
+                matte.Box(new Vector3(mid.x, mid.y + 4.9f, mid.z),
+                    new Vector3(loop ? 3.4f : 4.6f, 0.22f, 20.4f), canYaw,
                     major ? C(0.42f, 0.48f, 0.54f) : C(0.55f, 0.58f, 0.6f));
             }
             for (float d = -platLen * 0.36f; d <= platLen * 0.36f; d += 18f)

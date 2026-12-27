@@ -484,9 +484,11 @@ public sealed class TokaidoTrainCarAnim : MonoBehaviour
                 part.Cat == "lever";
             bool on;
             if (mode == 0)
-                on = part.Cat == "cab" || part.Cat == "lever" ||
-                    part.Cat == "door" || part.Cat == "bogie" ||
-                    part.Cat == "wheel" || part.Cat == "pantograph";
+                // v1.6: keep the body shell (front wall, window
+                // pillars, side walls) - the train shader is
+                // Cull Off so interior faces render; hiding it
+                // left the cab open on the right (v1.5 screenshot)
+                on = part.Cat != "interior";
             else if (mode == 1)
                 on = part.Cat != "body" && part.Cat != "cab" &&
                     part.Cat != "lever";
