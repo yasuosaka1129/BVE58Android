@@ -361,6 +361,102 @@ public static class TokaidoRoute
         new[] { 34.6922, 135.1910 }, new[] { 34.6845, 135.1825 },
     };
 
+    // Tokaido centreline corrected against OpenStreetMap railway
+    // geometry (© OpenStreetMap contributors, ODbL): station
+    // coordinates merged with nearest-rail points every 1 km. The
+    // old station-only spline deviated up to 771 m from the real
+    // line (Shimamoto-Takatsuki), which would have left the real
+    // OSM buildings stranded away from the tracks.
+    private static readonly double[][] TokaidoCentreline =
+    {
+        new[] { 0.00f, 34.9854580, 135.7577560 },
+        new[] { 1.00f, 34.9846780, 135.7480260 },
+        new[] { 2.00f, 34.9831700, 135.7374560 },
+        new[] { 2.50f, 34.9809950, 135.7324000 },
+        new[] { 3.00f, 34.9788520, 135.7277900 },
+        new[] { 4.00f, 34.9726260, 135.7194240 },
+        new[] { 5.30f, 34.9645030, 135.7103780 },
+        new[] { 6.00f, 34.9583590, 135.7099600 },
+        new[] { 6.40f, 34.9549360, 135.7096000 },
+        new[] { 7.00f, 34.9492070, 135.7094330 },
+        new[] { 8.00f, 34.9417830, 135.7039930 },
+        new[] { 9.00f, 34.9328170, 135.7051620 },
+        new[] { 10.10f, 34.9235170, 135.7006940 },
+        new[] { 11.00f, 34.9161620, 135.6972620 },
+        new[] { 12.00f, 34.9086240, 135.6913650 },
+        new[] { 13.00f, 34.9006200, 135.6854400 },
+        new[] { 14.10f, 34.8921940, 135.6798890 },
+        new[] { 15.00f, 34.8890970, 135.6705290 },
+        new[] { 16.30f, 34.8806470, 135.6627800 },
+        new[] { 17.00f, 34.8755010, 135.6595540 },
+        new[] { 18.00f, 34.8667460, 135.6539670 },
+        new[] { 19.00f, 34.8615210, 135.6418290 },
+        new[] { 20.00f, 34.8582580, 135.6323300 },
+        new[] { 21.00f, 34.8547170, 135.6229480 },
+        new[] { 21.60f, 34.8517140, 135.6176810 },
+        new[] { 22.00f, 34.8498790, 135.6144330 },
+        new[] { 23.00f, 34.8448900, 135.6056630 },
+        new[] { 24.00f, 34.8403560, 135.5980830 },
+        new[] { 24.50f, 34.8376720, 135.5933500 },
+        new[] { 25.00f, 34.8352700, 135.5893520 },
+        new[] { 26.20f, 34.8286100, 135.5777800 },
+        new[] { 27.00f, 34.8242760, 135.5705230 },
+        new[] { 28.20f, 34.8153530, 135.5622440 },
+        new[] { 29.00f, 34.8085830, 135.5591470 },
+        new[] { 30.00f, 34.8001610, 135.5558010 },
+        new[] { 31.10f, 34.7912890, 135.5513440 },
+        new[] { 32.00f, 34.7833670, 135.5464230 },
+        new[] { 32.80f, 34.7768140, 135.5416220 },
+        new[] { 34.00f, 34.7698780, 135.5328560 },
+        new[] { 35.20f, 34.7631750, 135.5236690 },
+        new[] { 36.00f, 34.7568670, 135.5190850 },
+        new[] { 37.00f, 34.7493700, 135.5126050 },
+        new[] { 38.30f, 34.7395080, 135.5041920 },
+        new[] { 39.00f, 34.7334830, 135.5001140 },
+        new[] { 40.00f, 34.7256590, 135.4983210 },
+        new[] { 41.00f, 34.7134030, 135.4982850 },
+        new[] { 42.00f, 34.7088620, 135.4961590 },
+        new[] { 42.80f, 34.7018890, 135.4949720 },
+        new[] { 44.00f, 34.6998060, 135.4828900 },
+        new[] { 45.00f, 34.7040910, 135.4764250 },
+        new[] { 46.20f, 34.7125810, 135.4688780 },
+        new[] { 47.00f, 34.7175580, 135.4645000 },
+        new[] { 48.00f, 34.7199500, 135.4555480 },
+        new[] { 49.00f, 34.7289220, 135.4468830 },
+        new[] { 50.00f, 34.7309370, 135.4361440 },
+        new[] { 50.50f, 34.7316330, 135.4316860 },
+        new[] { 51.00f, 34.7327700, 135.4263100 },
+        new[] { 52.00f, 34.7349460, 135.4152940 },
+        new[] { 53.00f, 34.7370990, 135.4037230 },
+        new[] { 53.50f, 34.7379610, 135.3991220 },
+        new[] { 54.00f, 34.7388730, 135.3934890 },
+        new[] { 55.00f, 34.7390990, 135.3827710 },
+        new[] { 55.70f, 34.7389530, 135.3747030 },
+        new[] { 57.00f, 34.7389710, 135.3614760 },
+        new[] { 58.20f, 34.7387640, 135.3478670 },
+        new[] { 59.00f, 34.7389670, 135.3392170 },
+        new[] { 59.70f, 34.7389890, 135.3310440 },
+        new[] { 61.00f, 34.7359850, 135.3165810 },
+        new[] { 62.00f, 34.7342420, 135.3070690 },
+        new[] { 63.00f, 34.7316960, 135.2969610 },
+        new[] { 63.40f, 34.7305830, 135.2924250 },
+        new[] { 64.00f, 34.7291210, 135.2865830 },
+        new[] { 64.90f, 34.7266810, 135.2764500 },
+        new[] { 66.00f, 34.7213230, 135.2662190 },
+        new[] { 66.50f, 34.7195720, 135.2618560 },
+        new[] { 67.00f, 34.7190570, 135.2570760 },
+        new[] { 68.00f, 34.7182910, 135.2450690 },
+        new[] { 68.70f, 34.7149890, 135.2385080 },
+        new[] { 70.10f, 34.7086670, 135.2251670 },
+        new[] { 71.00f, 34.7060000, 135.2158000 },
+        new[] { 72.00f, 34.7030150, 135.2057590 },
+        new[] { 73.00f, 34.6973190, 135.1978110 },
+        new[] { 73.40f, 34.6948390, 135.1949420 },
+        new[] { 74.30f, 34.6895670, 135.1873720 },
+        new[] { 75.00f, 34.6863030, 135.1821480 },
+        new[] { 75.90f, 34.6795280, 135.1780250 },
+    };
+
     // Loop centreline from the OpenStreetMap inner-loop route
     // relation (© OpenStreetMap contributors, ODbL), simplified to
     // ~150 points: { operating km from Osaka, lat, lon }. The last
@@ -554,61 +650,19 @@ public static class TokaidoRoute
     {
         if (samples != null) return;
         bool loop = IsLoop;
-        Station[] stations = Stations;
-        double[][] mids = TokaidoMidWaypoints;
-        int[] midsPerGap = new[]
-        {
-            1, 1, 1, 2, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 3, 2, 2, 1, 1,
-            1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
-        };
         // Build waypoint list: stations merged with mid waypoints.
         // On the loop the last gap runs Temma -> Osaka (km wraps to
         // the full 21.7 km), and the spline is closed.
         var wps = new List<Waypoint>();
-        if (loop)
-        {
-            for (int i = 0; i < LoopCentreline.Length; i++)
-                wps.Add(new Waypoint
-                {
-                    Km = (float)LoopCentreline[i][0],
-                    Lat = LoopCentreline[i][1],
-                    Lon = LoopCentreline[i][2]
-                });
-        }
-        int midIndex = 0;
-        int gaps = loop ? 0 : stations.Length - 1;
-        for (int i = 0; !loop && i < stations.Length; i++)
-        {
+        double[][] centreline = loop
+            ? LoopCentreline : TokaidoCentreline;
+        for (int i = 0; i < centreline.Length; i++)
             wps.Add(new Waypoint
             {
-                Km = stations[i].Km, Lat = stations[i].Lat,
-                Lon = stations[i].Lon
+                Km = (float)centreline[i][0],
+                Lat = centreline[i][1],
+                Lon = centreline[i][2]
             });
-            if (i >= gaps) break;
-            Station next = stations[(i + 1) % stations.Length];
-            float nextKm = loop && i == stations.Length - 1
-                ? LoopLengthKm : next.Km;
-            int count = i < midsPerGap.Length ? midsPerGap[i] : 0;
-            double[] frac = new double[count];
-            double total = 0;
-            double prevLat = stations[i].Lat, prevLon = stations[i].Lon;
-            for (int m = 0; m < count; m++)
-            {
-                double[] mid = mids[midIndex + m];
-                total += Chord(prevLat, prevLon, mid[0], mid[1]);
-                frac[m] = total;
-                prevLat = mid[0]; prevLon = mid[1];
-            }
-            total += Chord(prevLat, prevLon, next.Lat, next.Lon);
-            for (int m = 0; m < count; m++)
-            {
-                double[] mid = mids[midIndex + m];
-                float km = stations[i].Km + (nextKm - stations[i].Km) *
-                    (float)(frac[m] / total);
-                wps.Add(new Waypoint { Km = km, Lat = mid[0], Lon = mid[1] });
-            }
-            midIndex += count;
-        }
 
         // Project waypoints and build Catmull-Rom samples every ~10 m
         // (v1.5: halved from 20 m so heading changes are spread over
