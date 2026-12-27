@@ -13831,7 +13831,7 @@ internal static class Program
             new UnityEngine.Vector3(0f, 0f, 20f), 3.9f, -0.2f,
             new UnityEngine.Color(1f, 1f, 1f), 0f, 0f, 30f);
         Assert(flat.VertexCount >= 20, "v1.6 primitives build");
-        Assert(TokaidoRoute.BuildId.Contains("v1.7"), "v1.7 build id");
+        Assert(TokaidoRoute.BuildId.Contains("v1.8"), "v1.8 build id");
         Assert(TokaidoWorld.VehicleCount == 36, "36 vehicle kinds");
         Assert(TokaidoWorld.VehicleNames.Length == 36, "36 vehicle names");
         Assert(TokaidoTrainModel.AssetIdForKind(32) == "223-2500",
@@ -14193,37 +14193,60 @@ internal static class Program
             TokaidoBuildingData.BuildingCount);
         Assert(TokaidoBuildingData.BuildingCount > 50000,
             "tokaido building count");
-        // v1.7 pack replacement in a dense chunk (Osaka) and a
-        // residential chunk: pack count / triangles bounded, and
-        // every pack building keeps the building-gauge clearance
-        // (enforced inside TryPackBuilding; stats prove placement)
+        // v1.8: EVERY building wears a structure-pack image.
+        // Every candidate the chooser can emit must carry a real
+        // facade image (no point-UV plain-colour conversions).
+        foreach (string candName in
+            TokaidoBuildingData.PackCandidateNames())
+            Assert(TokaidoTrainModel.StructureBatchBuilder
+                    .HasPackFacade(candName),
+                "pack facade image for " + candName);
+        // Dense (Osaka) and residential chunks: pack-image ratio
+        // 100%, overlap pairs resolved to zero, grounding bounded.
         foreach (float chunkS in new[] { 42400f, 20000f, 60000f, 10000f, 50000f })
         {
             var matteB = new TokaidoMeshBuilder();
-            var emisB = new TokaidoMeshBuilder();
-            var glassB = new TokaidoMeshBuilder();
-            var nearB = new TokaidoMeshBuilder();
-            var packB = new TokaidoTrainModel.StructureBatchBuilder();
+            var packNearB = new TokaidoTrainModel.StructureBatchBuilder();
+            var packFbB = new TokaidoTrainModel.StructureBatchBuilder();
+            var packAllB = new TokaidoTrainModel.StructureBatchBuilder();
             var statsB = new TokaidoBuildingData.PackStats();
             bool built = TokaidoBuildingData.BuildChunkBuildings(
-                matteB, emisB, glassB, nearB, packB, chunkS,
+                matteB, packNearB, packFbB, packAllB, chunkS,
                 chunkS + 400f, 100f, statsB);
-            Console.WriteLine("Pack chunk " + chunkS + ": pack " +
-                statsB.PackCount + " tris " + statsB.PackTriangles +
-                " prism " + statsB.PrismCount + " fallback " +
-                statsB.FallbackCount);
+            Console.WriteLine("Pack chunk " + chunkS + ": packImage " +
+                (statsB.PackCount + statsB.PrismCount) + "/" +
+                statsB.TotalCount + " tris " + statsB.PackTriangles +
+                " overlap " + statsB.OverlapBefore + "->" +
+                statsB.OverlapAfter + " skipped " +
+                statsB.SkippedOverlap + " zone " + statsB.SkippedZone +
+                " groundSlopeMax " +
+                statsB.GroundErrorMax.ToString("0.00"));
             Assert(built, "chunk buildings build " + chunkS);
-            Assert(statsB.PackCount >= 3,
-                "pack buildings placed " + chunkS);
-            Assert(statsB.PackCount < 500 &&
-                statsB.PackTriangles < 90000,
+            Assert(statsB.TotalCount > 0 &&
+                statsB.PackCount + statsB.PrismCount ==
+                    statsB.TotalCount,
+                "every building uses pack image " + chunkS);
+            Assert(statsB.OverlapAfter == 0,
+                "no overlapping buildings remain " + chunkS);
+            Assert(statsB.PackTriangles < 120000,
                 "pack chunk budget " + chunkS);
-            Assert(packB.Count == statsB.PackCount &&
-                packB.Triangles == statsB.PackTriangles,
-                "pack stats match batch " + chunkS);
-            Assert(nearB.VertexCount > 0,
-                "near prism LOD fallback emitted " + chunkS);
+            Assert(packFbB.Count == statsB.PackCount,
+                "LOD fallback is pack-image prism " + chunkS);
         }
+        // v1.8 altitude profile: Kyoto high, Osaka low, Kobe
+        // foothills in between; grades stay realistic.
+        float kyotoAlt = TokaidoRoute.StationRailAltitude(0);
+        float osakaAlt = TokaidoRoute.StationRailAltitude(16);
+        float kobeAlt = TokaidoRoute.StationRailAltitude(32);
+        Console.WriteLine("Rail altitude Kyoto " +
+            kyotoAlt.ToString("0.0") + "m Osaka " +
+            osakaAlt.ToString("0.0") + "m Kobe " +
+            kobeAlt.ToString("0.0") + "m");
+        Assert(kyotoAlt > 26f && kyotoAlt < 42f, "Kyoto altitude");
+        Assert(osakaAlt > 2f && osakaAlt < 16f, "Osaka altitude");
+        Assert(kobeAlt > 2f && kobeAlt < 20f, "Kobe altitude");
+        Assert(kyotoAlt > osakaAlt + 15f,
+            "Kyoto basin above Osaka plain");
         Assert(!TokaidoBuildingData.IsOccupied(42800f, 0f, 2f),
             "track centre not occupied by a building");
         // v1.5 Osaka Loop Line
@@ -14275,20 +14298,38 @@ internal static class Program
             "loop building count");
         {
             var matteL = new TokaidoMeshBuilder();
-            var emisL = new TokaidoMeshBuilder();
-            var glassL = new TokaidoMeshBuilder();
-            var nearL = new TokaidoMeshBuilder();
-            var packL = new TokaidoTrainModel.StructureBatchBuilder();
+            var packNearL = new TokaidoTrainModel.StructureBatchBuilder();
+            var packFbL = new TokaidoTrainModel.StructureBatchBuilder();
+            var packAllL = new TokaidoTrainModel.StructureBatchBuilder();
             var statsL = new TokaidoBuildingData.PackStats();
-            TokaidoBuildingData.BuildChunkBuildings(matteL, emisL,
-                glassL, nearL, packL, 0f, 400f, 80f, statsL);
-            Console.WriteLine("Loop pack chunk: pack " +
-                statsL.PackCount + " tris " + statsL.PackTriangles);
-            Assert(statsL.PackCount >= 5, "loop pack buildings placed");
-            Assert(statsL.PackTriangles < 90000, "loop pack budget");
+            TokaidoBuildingData.BuildChunkBuildings(matteL,
+                packNearL, packFbL, packAllL, 0f, 400f, 80f, statsL);
+            Console.WriteLine("Loop pack chunk: packImage " +
+                (statsL.PackCount + statsL.PrismCount) + "/" +
+                statsL.TotalCount + " tris " + statsL.PackTriangles +
+                " overlap " + statsL.OverlapBefore + "->" +
+                statsL.OverlapAfter);
+            Assert(statsL.TotalCount > 0 &&
+                statsL.PackCount + statsL.PrismCount ==
+                    statsL.TotalCount,
+                "loop every building uses pack image");
+            Assert(statsL.OverlapAfter == 0,
+                "loop no overlapping buildings remain");
+            Assert(statsL.PackTriangles < 120000, "loop pack budget");
+            // loop altitude: Tennoji plateau above Osaka
+            float loopOsaka = TokaidoRoute.StationRailAltitude(0);
+            float loopTennoji = TokaidoRoute.StationRailAltitude(9);
+            Console.WriteLine("Loop rail altitude Osaka " +
+                loopOsaka.ToString("0.0") + "m Tennoji " +
+                loopTennoji.ToString("0.0") + "m");
+            Assert(TokaidoRoute.StationGroundAltitude(9) >
+                TokaidoRoute.StationGroundAltitude(0) + 8f,
+                "Tennoji plateau ground above Osaka");
+            Assert(loopTennoji > 5f && loopTennoji < 16f,
+                "Tennoji cutting rail altitude sane");
         }
         TokaidoRoute.SetLine(TokaidoRoute.Line.Tokaido);
-        Console.WriteLine("Tokaido v1.7 route/clearance/audio/pack checks passed.");
+        Console.WriteLine("Tokaido v1.8 route/clearance/audio/pack/altitude checks passed.");
     }
 
     private static void Assert(bool condition, string message)

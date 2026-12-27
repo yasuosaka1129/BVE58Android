@@ -397,7 +397,11 @@ public static class TokaidoMapData
             float lift = onWater ? 0.06f : 0.1f + (lu.Cat % 5) * 0.015f;
             TokaidoMeshBuilder b = onWater ? water : matte;
             b.SetTexture(tex);
-            b.PolygonFlat(lu.Xs, lu.Zs, y + lift, col);
+            // v1.8 altitude: each vertex sits on the DEM terrain
+            var ys = new float[lu.Xs.Length];
+            for (int v = 0; v < lu.Xs.Length; v++)
+                ys[v] = GroundY(lu.Arc, lu.Xs[v], lu.Zs[v]) + lift;
+            b.PolygonTerrain(lu.Xs, lu.Zs, ys, col);
             // paddy levees / field borders: outline the parcel
             if (lu.Cat == 1 || lu.Cat == 2)
             {
@@ -407,8 +411,8 @@ public static class TokaidoMapData
                 {
                     int w = (v + 1) % n;
                     matte.Ribbon(
-                        new Vector3(lu.Xs[v], y + lift + 0.05f, lu.Zs[v]),
-                        new Vector3(lu.Xs[w], y + lift + 0.05f, lu.Zs[w]),
+                        new Vector3(lu.Xs[v], ys[v] + 0.05f, lu.Zs[v]),
+                        new Vector3(lu.Xs[w], ys[w] + 0.05f, lu.Zs[w]),
                         0.7f, 0f, C(0.48f, 0.52f, 0.34f));
                 }
             }

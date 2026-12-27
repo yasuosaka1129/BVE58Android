@@ -628,6 +628,295 @@ public static class TokaidoTrainModel
             return added;
         }
 
+        // ---- v1.8: pack-image prism buildings ----
+        // Every building in the game must wear a structure-pack PNG.
+        // Near buildings use the pack model itself; mid/far/background
+        // buildings keep their real footprint prism but the walls are
+        // textured with the facade image extracted from a pack
+        // building (the UV rectangle of its largest textured vertical
+        // face), tiled so windows stay at real size. The geometry is
+        // baked into the same per-atlas batch, so the night-window
+        // shader mask works exactly as on pack models.
+        private sealed class FacadeRegion
+        {
+            public string AssetId;
+            public float U0, V0, U1, V1;      // facade image rect
+            public float WidthM, HeightM;     // metres the image spans
+            public float RU0, RV0, RU1, RV1;  // roof image rect
+            public bool Valid;
+        }
+
+        private static readonly Dictionary<string, FacadeRegion>
+            FacadeCache = new Dictionary<string, FacadeRegion>();
+
+        private static FacadeRegion FacadeFor(string name)
+        {
+            FacadeRegion cached;
+            if (FacadeCache.TryGetValue(name, out cached)) return cached;
+            var region = new FacadeRegion();
+            Formation f;
+            CarModel found = FindStructure(name, out f);
+            if (found != null)
+            {
+                region.AssetId = f.Id;
+                float bestScore = 0f;
+                float bestRoofScore = 0f;
+                foreach (Group g in found.Groups)
+                {
+                    if (g.Cat == "lod" || g.RawVerts == null) continue;
+                    for (int t = 0; t + 2 < g.RawTris.Length; t += 3)
+                    {
+                        Vector3 p0 = g.RawVerts[g.RawTris[t]];
+                        Vector3 p1 = g.RawVerts[g.RawTris[t + 1]];
+                        Vector3 p2 = g.RawVerts[g.RawTris[t + 2]];
+                        Vector3 e1 = p1 - p0, e2 = p2 - p0;
+                        var cr = new Vector3(
+                            e1.y * e2.z - e1.z * e2.y,
+                            e1.z * e2.x - e1.x * e2.z,
+                            e1.x * e2.y - e1.y * e2.x);
+                        float area = cr.magnitude * 0.5f;
+                        if (area < 6f) continue;
+                        float ny = Math.Abs(cr.y) / (2f * area);
+                        Vector2 a = g.RawUvs[g.RawTris[t]];
+                        Vector2 b = g.RawUvs[g.RawTris[t + 1]];
+                        Vector2 c = g.RawUvs[g.RawTris[t + 2]];
+                        float u0 = Math.Min(a.x, Math.Min(b.x, c.x));
+                        float u1 = Math.Max(a.x, Math.Max(b.x, c.x));
+                        float v0 = Math.Min(a.y, Math.Min(b.y, c.y));
+                        float v1 = Math.Max(a.y, Math.Max(b.y, c.y));
+                        float du = u1 - u0, dv = v1 - v0;
+                        if (du < 0.02f || dv < 0.02f) continue;
+                        if (ny < 0.35f)
+                        {
+                            float score = area * du * dv;
+                            if (score > bestScore)
+                            {
+                                bestScore = score;
+                                region.U0 = u0; region.U1 = u1;
+                                region.V0 = v0; region.V1 = v1;
+                                float w = Math.Max(
+                                    HorizDist(p0, p1),
+                                    Math.Max(HorizDist(p1, p2),
+                                        HorizDist(p2, p0)));
+                                float h = Math.Max(p0.y,
+                                    Math.Max(p1.y, p2.y)) -
+                                    Math.Min(p0.y,
+                                        Math.Min(p1.y, p2.y));
+                                region.WidthM = Math.Max(4f, w);
+                                region.HeightM = Math.Max(3f, h);
+                                region.Valid = true;
+                            }
+                        }
+                        else if (ny > 0.8f)
+                        {
+                            float score = area * du * dv;
+                            if (score > bestRoofScore)
+                            {
+                                bestRoofScore = score;
+                                region.RU0 = u0; region.RU1 = u1;
+                                region.RV0 = v0; region.RV1 = v1;
+                            }
+                        }
+                    }
+                }
+                if (region.Valid && bestRoofScore <= 0f)
+                {
+                    region.RU0 = region.U0; region.RU1 = region.U1;
+                    region.RV0 = region.V0; region.RV1 = region.V1;
+                }
+            }
+            FacadeCache[name] = region;
+            return region;
+        }
+
+        private static float HorizDist(Vector3 a, Vector3 b)
+        {
+            float dx = a.x - b.x, dz = a.z - b.z;
+            return (float)Math.Sqrt(dx * dx + dz * dz);
+        }
+
+        // True when the named pack building carries a real facade
+        // image (some v1.5 conversions have point UVs = plain colour;
+        // those must never be used for buildings, v1.8).
+        public static bool HasPackFacade(string name)
+        {
+            return FacadeFor(name).Valid;
+        }
+
+        private Batch BatchFor(string assetId)
+        {
+            Batch batch;
+            if (!batches.TryGetValue(assetId, out batch))
+            {
+                Formation f = Load(assetId);
+                batch = new Batch
+                {
+                    Material = f != null ? f.Paint : null
+                };
+                batches[assetId] = batch;
+            }
+            return batch;
+        }
+
+        private void AddQuad(Batch batch, Vector3 a, Vector3 b,
+            Vector3 c, Vector3 d, Vector2 ua, Vector2 ub, Vector2 uc,
+            Vector2 ud, Vector3 normal, Color tint)
+        {
+            int baseIndex = batch.Verts.Count;
+            batch.Verts.Add(a); batch.Verts.Add(b);
+            batch.Verts.Add(c); batch.Verts.Add(d);
+            for (int i = 0; i < 4; i++) batch.Normals.Add(normal);
+            batch.Uvs.Add(ua); batch.Uvs.Add(ub);
+            batch.Uvs.Add(uc); batch.Uvs.Add(ud);
+            for (int i = 0; i < 4; i++) batch.Colors.Add(tint);
+            batch.Tris.Add(baseIndex); batch.Tris.Add(baseIndex + 1);
+            batch.Tris.Add(baseIndex + 2);
+            batch.Tris.Add(baseIndex); batch.Tris.Add(baseIndex + 2);
+            batch.Tris.Add(baseIndex + 3);
+            Triangles += 2;
+            Vertices += 4;
+        }
+
+        // Footprint prism wearing the named pack building's facade
+        // image on every wall and its roof image on top. Returns
+        // triangles added (0 = no usable facade image).
+        public int AddPrismBuilding(string name, float[] xs, float[] zs,
+            float baseY, float topY, Color tint)
+        {
+            FacadeRegion r = FacadeFor(name);
+            if (!r.Valid || xs == null || xs.Length < 3) return 0;
+            Batch batch = BatchFor(r.AssetId);
+            if (batch.Material == null) return 0;
+            int n = xs.Length;
+            // Signed area decides outward normals.
+            float signed = 0f;
+            float cx = 0f, cz = 0f;
+            float minX = float.MaxValue, maxX = float.MinValue;
+            float minZ = float.MaxValue, maxZ = float.MinValue;
+            for (int i = 0; i < n; i++)
+            {
+                int j = (i + 1) % n;
+                signed += xs[i] * zs[j] - xs[j] * zs[i];
+                cx += xs[i]; cz += zs[i];
+                minX = Math.Min(minX, xs[i]);
+                maxX = Math.Max(maxX, xs[i]);
+                minZ = Math.Min(minZ, zs[i]);
+                maxZ = Math.Max(maxZ, zs[i]);
+            }
+            cx /= n; cz /= n;
+            float orient = signed >= 0f ? 1f : -1f;
+            float height = Math.Max(1f, topY - baseY);
+            int repY = Math.Max(1, Math.Min(8,
+                (int)Math.Round(height / r.HeightM)));
+            int added = 0;
+            Color wallTint = new Color(tint.r, tint.g, tint.b, 0f);
+            for (int i = 0; i < n; i++)
+            {
+                int j = (i + 1) % n;
+                float dx = xs[j] - xs[i], dz = zs[j] - zs[i];
+                float len = (float)Math.Sqrt(dx * dx + dz * dz);
+                if (len < 0.4f) continue;
+                // Outward normal for the polygon orientation.
+                var normal = new Vector3(
+                    orient * dz / len, 0f, -orient * dx / len);
+                int repX = Math.Max(1, Math.Min(10,
+                    (int)Math.Round(len / r.WidthM)));
+                for (int rx = 0; rx < repX; rx++)
+                {
+                    float t0 = (float)rx / repX;
+                    float t1 = (float)(rx + 1) / repX;
+                    float ax = xs[i] + dx * t0, az = zs[i] + dz * t0;
+                    float bx = xs[i] + dx * t1, bz = zs[i] + dz * t1;
+                    for (int ry = 0; ry < repY; ry++)
+                    {
+                        float y0 = baseY + height * ry / repY;
+                        float y1 = baseY + height * (ry + 1) / repY;
+                        // Inset the image a hair so neighbouring
+                        // atlas art never bleeds in at the seams.
+                        float iu = (r.U1 - r.U0) * 0.004f;
+                        float iv = (r.V1 - r.V0) * 0.004f;
+                        AddQuad(batch,
+                            new Vector3(ax, y0, az),
+                            new Vector3(bx, y0, bz),
+                            new Vector3(bx, y1, bz),
+                            new Vector3(ax, y1, az),
+                            new Vector2(r.U0 + iu, r.V0 + iv),
+                            new Vector2(r.U1 - iu, r.V0 + iv),
+                            new Vector2(r.U1 - iu, r.V1 - iv),
+                            new Vector2(r.U0 + iu, r.V1 - iv),
+                            normal, wallTint);
+                        added += 2;
+                    }
+                }
+            }
+            // Roof: fan from the centroid, mapped once into the pack
+            // roof image so the top is pack art too, never plain.
+            float spanX = Math.Max(1f, maxX - minX);
+            float spanZ = Math.Max(1f, maxZ - minZ);
+            Color roofTint = new Color(
+                tint.r * 0.82f, tint.g * 0.82f, tint.b * 0.85f, 0f);
+            int roofBase = batch.Verts.Count;
+            batch.Verts.Add(new Vector3(cx, topY, cz));
+            batch.Normals.Add(Vector3.up);
+            batch.Uvs.Add(new Vector2(
+                (r.RU0 + r.RU1) * 0.5f, (r.RV0 + r.RV1) * 0.5f));
+            batch.Colors.Add(roofTint);
+            for (int i = 0; i < n; i++)
+            {
+                batch.Verts.Add(new Vector3(xs[i], topY, zs[i]));
+                batch.Normals.Add(Vector3.up);
+                batch.Uvs.Add(new Vector2(
+                    r.RU0 + (xs[i] - minX) / spanX * (r.RU1 - r.RU0),
+                    r.RV0 + (zs[i] - minZ) / spanZ * (r.RV1 - r.RV0)));
+                batch.Colors.Add(roofTint);
+            }
+            for (int i = 0; i < n; i++)
+            {
+                int a = roofBase + 1 + i;
+                int b = roofBase + 1 + (i + 1) % n;
+                if (orient > 0f)
+                {
+                    batch.Tris.Add(roofBase);
+                    batch.Tris.Add(b);
+                    batch.Tris.Add(a);
+                }
+                else
+                {
+                    batch.Tris.Add(roofBase);
+                    batch.Tris.Add(a);
+                    batch.Tris.Add(b);
+                }
+                Triangles++;
+                Vertices += 0;
+                added++;
+            }
+            Vertices += n + 1;
+            if (added > 0) Count++;
+            return added;
+        }
+
+        // Rectangular building (background skyline, station blocks,
+        // depot sheds) wearing a pack facade image.
+        public int AddBoxBuilding(string name, Vector3 centre,
+            float width, float depth, float height, float yawDeg,
+            Color tint)
+        {
+            double yr = yawDeg * Math.PI / 180.0;
+            float cy = (float)Math.Cos(yr), sy = (float)Math.Sin(yr);
+            float hw = width * 0.5f, hd = depth * 0.5f;
+            float[] lx = { -hw, hw, hw, -hw };
+            float[] lz = { -hd, -hd, hd, hd };
+            var xs = new float[4];
+            var zs = new float[4];
+            for (int i = 0; i < 4; i++)
+            {
+                xs[i] = centre.x + lx[i] * cy + lz[i] * sy;
+                zs[i] = centre.z - lx[i] * sy + lz[i] * cy;
+            }
+            return AddPrismBuilding(name, xs, zs, centre.y,
+                centre.y + height, tint);
+        }
+
         public GameObject[] Build(Transform parent, string namePrefix,
             bool castShadow)
         {

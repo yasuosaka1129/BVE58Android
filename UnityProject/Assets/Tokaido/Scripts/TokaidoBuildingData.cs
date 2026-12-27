@@ -298,13 +298,40 @@ public static class TokaidoBuildingData
         return -(dx * (float)Math.Cos(yaw) - dz * (float)Math.Sin(yaw));
     }
 
-    // v1.7 pack-building statistics for the HUD diagnostic.
+    // Pack-building statistics for the HUD diagnostic. v1.8: every
+    // emitted building wears a structure-pack image, so PackCount
+    // (near pack models) + PrismCount (pack-image prisms) must equal
+    // TotalCount; the HUD shows that ratio in one screenshot.
     public sealed class PackStats
     {
         public int PackCount;
         public int PackTriangles;
         public int PrismCount;
         public int FallbackCount;
+        public int TotalCount;
+        public int OverlapBefore;
+        public int OverlapAfter;
+        public int SkippedOverlap;
+        public int SkippedZone;
+        public float GroundErrorMax;
+    }
+
+    // All pack building names the chooser can emit (validation
+    // asserts each one carries a real facade image, v1.8).
+    public static string[] PackCandidateNames()
+    {
+        var names = new List<string>();
+        Cand[][] pools =
+        {
+            HousePool, ApartmentLowPool, OfficeLowPool, OfficeMidPool,
+            WidePool, TowerPool, MansionSmallPool, MansionWidePool,
+            WarehousePool, GaragePool, GasStationPool
+        };
+        for (int i = 0; i < pools.Length; i++)
+            for (int j = 0; j < pools[i].Length; j++)
+                if (!names.Contains(pools[i][j].Name))
+                    names.Add(pools[i][j].Name);
+        return names.ToArray();
     }
 
     private struct Cand
@@ -322,8 +349,6 @@ public static class TokaidoBuildingData
     // every variant is in a pool so hash selection uses them all.
     private static readonly Cand[] HousePool =
     {
-        new Cand("house-10x10-h9", 10f, 10f, 9.5f),
-        new Cand("house-10x10-h9b", 10f, 10f, 9.5f),
         new Cand("house-10x10-h9-c01", 10f, 10f, 9.5f),
         new Cand("house-10x10-h9-c02", 10f, 10f, 9.5f),
         new Cand("house-10x10-h9-c03", 10f, 10f, 9.5f),
@@ -340,13 +365,11 @@ public static class TokaidoBuildingData
     };
     private static readonly Cand[] ApartmentLowPool =
     {
-        new Cand("building-low-21x10-h7", 21f, 10.5f, 7.45f),
         new Cand("apartment-low-21x10-h7-c02", 21f, 10.5f, 7.45f),
         new Cand("apartment-low-21x10-h7-c03", 21f, 10.5f, 7.45f)
     };
     private static readonly Cand[] OfficeLowPool =
     {
-        new Cand("building-office-10x10-h11", 10f, 10f, 11.3f),
         new Cand("office-10x10-h11-c02", 10f, 10f, 10.75f),
         new Cand("office-10x10-h11-c03", 10f, 10f, 10.75f),
         new Cand("office-10x10-h11-c05", 10f, 10f, 11.3f),
@@ -356,9 +379,7 @@ public static class TokaidoBuildingData
     };
     private static readonly Cand[] OfficeMidPool =
     {
-        new Cand("building-office-10x10-h19", 10f, 10f, 19f),
         new Cand("office-10x10-h16-c01", 10f, 10f, 16f),
-        new Cand("building-office-10x10-h20", 10f, 10f, 20.5f),
         new Cand("office-10x10-h20-c101", 10f, 10f, 20.5f),
         new Cand("office-10x10-h20-c102", 10f, 10f, 20.5f),
         new Cand("office-10x10-h20-c103", 10f, 10f, 20.5f)
@@ -370,24 +391,19 @@ public static class TokaidoBuildingData
     };
     private static readonly Cand[] TowerPool =
     {
-        new Cand("building-tower-24x24-h43", 24f, 24f, 43.3f),
         new Cand("building-tower-40x20-h32", 40f, 20f, 32f),
         new Cand("mansion-40x40-h62-c02", 40f, 39.7f, 62.4f)
     };
     private static readonly Cand[] MansionSmallPool =
     {
-        new Cand("mansion-18x18-h37", 18.5f, 18.5f, 37.2f),
-        new Cand("mansion-18x20-h40", 17.75f, 19.8f, 40.6f),
         new Cand("mansion-18x20-h40-c04", 17.75f, 19.8f, 40.6f),
         new Cand("mansion-18x20-h40-c05", 17.75f, 19.8f, 40.6f),
         new Cand("mansion-18x20-h40-c06", 17.75f, 19.8f, 40.6f)
     };
     private static readonly Cand[] MansionWidePool =
     {
-        new Cand("mansion-50x15-h39", 50f, 15f, 39.8f),
         new Cand("mansion-50x15-h45-c08", 50f, 15f, 45.4f),
         new Cand("mansion-50x15-h45-c09", 50f, 15f, 45.4f),
-        new Cand("mansion-72x15-h45", 72f, 15f, 45.4f),
         new Cand("mansion-72x15-h45-c11", 72f, 15f, 45.4f),
         new Cand("mansion-36x20-h48-c01", 36f, 20f, 48f)
     };
@@ -574,15 +590,23 @@ public static class TokaidoBuildingData
         return false;
     }
 
-    // Three lateral layers (v1.7): inside packRange the OSM prism is
-    // replaced by a structure-pack building baked into the chunk
-    // pack mesh (the prism is also emitted to nearPrism so the world
-    // can swap back beyond the pack LOD distance); outside it the
-    // prism stays, with facade orientation and colour variation.
+    // v1.8: EVERY building wears a structure-pack image.
+    //  - inside packRange: the pack building model itself, baked
+    //    into packNear (hidden beyond the pack LOD distance, where
+    //    the pack-image prism in packFallback shows instead);
+    //  - outside packRange (mid / far / background): the real OSM
+    //    footprint prism textured with a pack facade image, baked
+    //    into packAll (always visible).
+    // No procedural facade and no plain-colour building remains.
+    // Overlapping footprints are thinned before emission, buildings
+    // in depot/station-forecourt zones are skipped outright (the
+    // procedural station/depot blocks already stand there), and the
+    // base follows the lowest terrain under the footprint so
+    // buildings neither float nor sink on slopes.
     public static bool BuildChunkBuildings(TokaidoMeshBuilder matte,
-        TokaidoMeshBuilder emissive, TokaidoMeshBuilder glass,
-        TokaidoMeshBuilder nearPrism,
-        TokaidoTrainModel.StructureBatchBuilder pack,
+        TokaidoTrainModel.StructureBatchBuilder packNear,
+        TokaidoTrainModel.StructureBatchBuilder packFallback,
+        TokaidoTrainModel.StructureBatchBuilder packAll,
         float s0, float s1, float packRange, PackStats stats)
     {
         EnsureLoaded();
@@ -592,13 +616,50 @@ public static class TokaidoBuildingData
         if (!Buckets.TryGetValue(chunk, out list) || list.Count == 0)
             return false;
         bool loop = TokaidoRoute.IsLoop;
-        bool any = false;
-        for (int i = 0; i < list.Count; i++)
+
+        // Overlap thinning, including the neighbouring chunks so
+        // pairs straddling a chunk boundary are caught too. Only
+        // this chunk's buildings are emitted; neighbours take part
+        // in the decision so both chunks agree on the survivor.
+        var pool = new List<Building>();
+        var own = new List<bool>();
+        for (int dc = -1; dc <= 1; dc++)
         {
-            Building b = list[i];
+            int c = chunk + dc;
+            if (loop)
+            {
+                int totalChunks = (int)Math.Ceiling(
+                    TokaidoRoute.TotalLength / TokaidoRoute.ChunkLength);
+                c = ((c % totalChunks) + totalChunks) % totalChunks;
+            }
+            List<Building> other;
+            if (!Buckets.TryGetValue(c, out other)) continue;
+            for (int i = 0; i < other.Count; i++)
+            {
+                pool.Add(other[i]);
+                own.Add(dc == 0);
+            }
+        }
+        bool[] keep = ResolveOverlaps(pool, stats);
+
+        bool any = false;
+        for (int i = 0; i < pool.Count; i++)
+        {
+            if (!own[i]) continue;
+            Building b = pool[i];
+            float lat = LateralAt(b.Arc, b.Cx, b.Cz);
+            if (InExclusionZone(b, lat))
+            {
+                if (stats != null) stats.SkippedZone++;
+                continue;
+            }
+            if (!keep[i])
+            {
+                if (stats != null) stats.SkippedOverlap++;
+                continue;
+            }
             // Building-gauge guard: never let a footprint foul the
             // tracks, even if the real building hugs the line.
-            float lat = LateralAt(b.Arc, b.Cx, b.Cz);
             float minAbs = float.MaxValue;
             for (int v = 0; v < b.Xs.Length; v++)
             {
@@ -609,27 +670,255 @@ public static class TokaidoBuildingData
             float clearance = loop ? 8.5f : (lat > 0f ? 17f : 27f);
             if (minAbs < clearance) continue;
 
-            float baseY = TokaidoRoute.TerrainHeight(b.Arc, lat) - 0.4f;
-            bool near = pack != null && packRange > 0f &&
-                Math.Abs(lat) <= packRange &&
-                !InExclusionZone(b, lat);
+            // Grounding (altitude): base at the lowest terrain
+            // under the footprint, sunk 0.35 m; the top keeps the
+            // real height above the highest ground point.
+            float groundMin = float.MaxValue;
+            float groundMax = float.MinValue;
+            for (int v = 0; v < b.Xs.Length; v++)
+            {
+                float vl = LateralAt(b.Arc, b.Xs[v], b.Zs[v]);
+                float g = TokaidoRoute.TerrainHeight(b.Arc, vl);
+                groundMin = Math.Min(groundMin, g);
+                groundMax = Math.Max(groundMax, g);
+            }
+            float centreGround = TokaidoRoute.TerrainHeight(b.Arc, lat);
+            groundMin = Math.Min(groundMin, centreGround);
+            groundMax = Math.Max(groundMax, centreGround);
+            // Sink the base into the slope (capped) and keep the
+            // real height above centre ground: never stretch the
+            // building on a hillside.
+            float sink = Math.Min(1.6f,
+                (groundMax - groundMin) * 0.5f);
+            float baseY = centreGround - 0.35f - sink;
+            float topY = centreGround + b.Height;
+            if (stats != null)
+                stats.GroundErrorMax = Math.Max(stats.GroundErrorMax,
+                    groundMax - groundMin);
+
+            bool near = packNear != null && packRange > 0f &&
+                Math.Abs(lat) <= packRange;
             bool packed = false;
             if (near)
                 packed = TryPackBuilding(b, lat, baseY, clearance,
-                    pack, stats);
+                    packNear, stats);
             if (packed)
             {
-                // LOD fallback prism, toggled by chunk distance
-                PrismBuilding(b, lat, baseY, nearPrism, emissive);
+                // LOD fallback: same building as a pack-image prism
+                PackPrismBuilding(b, baseY, topY, packFallback, matte,
+                    stats, false);
+                if (stats != null) stats.TotalCount++;
                 any = true;
                 continue;
             }
             if (near && stats != null) stats.FallbackCount++;
-            PrismBuilding(b, lat, baseY, matte, emissive);
-            if (stats != null) stats.PrismCount++;
-            any = true;
+            if (PackPrismBuilding(b, baseY, topY, packAll, matte,
+                    stats, true))
+            {
+                if (stats != null)
+                {
+                    stats.PrismCount++;
+                    stats.TotalCount++;
+                }
+                any = true;
+            }
         }
         return any;
+    }
+
+    // Footprint overlap resolution: pairs whose AABBs intersect by
+    // more than 12% of the smaller footprint AND that truly overlap
+    // (a vertex or the centroid inside the other polygon) are
+    // counted; the larger/taller building survives, the other is
+    // thinned. Returns keep[] and fills overlap statistics.
+    private static bool[] ResolveOverlaps(List<Building> pool,
+        PackStats stats)
+    {
+        int n = pool.Count;
+        var keep = new bool[n];
+        var minX = new float[n]; var maxX = new float[n];
+        var minZ = new float[n]; var maxZ = new float[n];
+        var area = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            keep[i] = true;
+            Building b = pool[i];
+            minX[i] = maxX[i] = b.Xs[0];
+            minZ[i] = maxZ[i] = b.Zs[0];
+            for (int v = 1; v < b.Xs.Length; v++)
+            {
+                minX[i] = Math.Min(minX[i], b.Xs[v]);
+                maxX[i] = Math.Max(maxX[i], b.Xs[v]);
+                minZ[i] = Math.Min(minZ[i], b.Zs[v]);
+                maxZ[i] = Math.Max(maxZ[i], b.Zs[v]);
+            }
+            area[i] = Math.Max(1f, FootprintArea(b));
+        }
+        // Spatial grid, 48 m cells.
+        var grid = new Dictionary<long, List<int>>();
+        for (int i = 0; i < n; i++)
+        {
+            long gx0 = (long)Math.Floor(minX[i] / 48f);
+            long gx1 = (long)Math.Floor(maxX[i] / 48f);
+            long gz0 = (long)Math.Floor(minZ[i] / 48f);
+            long gz1 = (long)Math.Floor(maxZ[i] / 48f);
+            for (long gx = gx0; gx <= gx1; gx++)
+            for (long gz = gz0; gz <= gz1; gz++)
+            {
+                long key = (gx + 4096) * 16384 + (gz + 4096);
+                List<int> cell;
+                if (!grid.TryGetValue(key, out cell))
+                {
+                    cell = new List<int>();
+                    grid[key] = cell;
+                }
+                cell.Add(i);
+            }
+        }
+        var pairs = new List<int[]>();
+        var seen = new HashSet<long>();
+        foreach (KeyValuePair<long, List<int>> pair in grid)
+        {
+            List<int> cell = pair.Value;
+            for (int a = 0; a < cell.Count; a++)
+            for (int bIdx = a + 1; bIdx < cell.Count; bIdx++)
+            {
+                int i = cell[a], j = cell[bIdx];
+                long key = (long)Math.Min(i, j) * 1000003L +
+                    Math.Max(i, j);
+                if (!seen.Add(key)) continue;
+                float ix = Math.Min(maxX[i], maxX[j]) -
+                    Math.Max(minX[i], minX[j]);
+                float iz = Math.Min(maxZ[i], maxZ[j]) -
+                    Math.Max(minZ[i], minZ[j]);
+                if (ix <= 0f || iz <= 0f) continue;
+                if (ix * iz < 0.12f * Math.Min(area[i], area[j]))
+                    continue;
+                if (!PolygonsOverlap(pool[i], pool[j])) continue;
+                pairs.Add(new[] { i, j });
+            }
+        }
+        if (stats != null) stats.OverlapBefore += pairs.Count;
+        // Greedy: strongest buildings (area x height) claim first.
+        var order = new List<int>();
+        for (int i = 0; i < n; i++) order.Add(i);
+        order.Sort((x, y) =>
+        {
+            float sx = area[x] * pool[x].Height;
+            float sy = area[y] * pool[y].Height;
+            return sy.CompareTo(sx);
+        });
+        var rivals = new Dictionary<int, List<int>>();
+        for (int p = 0; p < pairs.Count; p++)
+        {
+            int i = pairs[p][0], j = pairs[p][1];
+            List<int> li, lj;
+            if (!rivals.TryGetValue(i, out li))
+            {
+                li = new List<int>(); rivals[i] = li;
+            }
+            if (!rivals.TryGetValue(j, out lj))
+            {
+                lj = new List<int>(); rivals[j] = lj;
+            }
+            li.Add(j); lj.Add(i);
+        }
+        var claimed = new bool[n];
+        for (int o = 0; o < order.Count; o++)
+        {
+            int i = order[o];
+            if (claimed[i]) { keep[i] = false; continue; }
+            List<int> r;
+            if (rivals.TryGetValue(i, out r))
+                for (int k = 0; k < r.Count; k++) claimed[r[k]] = true;
+        }
+        if (stats != null)
+        {
+            int after = 0;
+            for (int p = 0; p < pairs.Count; p++)
+                if (keep[pairs[p][0]] && keep[pairs[p][1]]) after++;
+            stats.OverlapAfter += after;
+        }
+        return keep;
+    }
+
+    private static bool PolygonsOverlap(Building a, Building b)
+    {
+        if (PointInPolygon(a.Cx, a.Cz, b)) return true;
+        if (PointInPolygon(b.Cx, b.Cz, a)) return true;
+        for (int v = 0; v < a.Xs.Length; v++)
+            if (PointInPolygon(a.Xs[v], a.Zs[v], b)) return true;
+        for (int v = 0; v < b.Xs.Length; v++)
+            if (PointInPolygon(b.Xs[v], b.Zs[v], a)) return true;
+        return false;
+    }
+
+    private static bool PointInPolygon(float x, float z, Building b)
+    {
+        bool inside = false;
+        int n = b.Xs.Length;
+        for (int i = 0, j = n - 1; i < n; j = i++)
+        {
+            float xi = b.Xs[i], zi = b.Zs[i];
+            float xj = b.Xs[j], zj = b.Zs[j];
+            if ((zi > z) != (zj > z) &&
+                x < (xj - xi) * (z - zi) / (zj - zi) + xi)
+                inside = !inside;
+        }
+        return inside;
+    }
+
+    // Pack-image prism for one OSM building. Rooftop plant boxes on
+    // tall blocks go to the matte builder (they sit on the roof,
+    // clear of the walls). Returns false only if no pack facade
+    // image could be applied at all.
+    private static bool PackPrismBuilding(Building b, float baseY,
+        float topY, TokaidoTrainModel.StructureBatchBuilder pack,
+        TokaidoMeshBuilder matte, PackStats stats, bool countTris)
+    {
+        float area = FootprintArea(b);
+        float edgeLen, edgeYaw;
+        LongestEdge(b, out edgeLen, out edgeYaw);
+        float depth = edgeLen > 0.5f ? area / edgeLen : edgeLen;
+        float aspect = depth > 0.5f
+            ? Math.Max(edgeLen, depth) / Math.Min(edgeLen, depth) : 1f;
+        int hash = HashOf(b.Cx, b.Cz);
+        Cand? chosen = ChoosePack(b, area, aspect, hash);
+        string name = chosen != null ? chosen.Value.Name
+            : (b.Height > 16f ? "office-10x10-h16-c01"
+                : "house-10x10-h9-c01");
+        float bright = 0.86f + (hash % 100) / 100f * 0.22f;
+        float warm = ((hash / 100) % 100) / 100f;
+        var tint = new Color(
+            bright * (0.96f + warm * 0.08f), bright,
+            bright * (1.04f - warm * 0.08f), 0f);
+        int tris = pack.AddPrismBuilding(name, b.Xs, b.Zs,
+            baseY, topY, tint);
+        if (tris <= 0)
+        {
+            // Never fall back to a plain/procedural facade: retry
+            // with a known textured house/office image.
+            tris = pack.AddPrismBuilding(
+                b.Height > 16f ? "mansion-18x20-h40-c04"
+                    : "house-10x10-h9-c03",
+                b.Xs, b.Zs, baseY, topY, tint);
+            if (tris <= 0) return false;
+        }
+        if (countTris && stats != null) stats.PackTriangles += tris;
+        if (matte != null && b.Height > 18f)
+        {
+            matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
+            int boxes = 1 + hash % 3;
+            for (int k = 0; k < boxes; k++)
+            {
+                float ox = ((hash >> (k * 4)) % 7 - 3) * 1.6f;
+                float oz = ((hash >> (k * 4 + 2)) % 7 - 3) * 1.6f;
+                matte.Box(new Vector3(b.Cx + ox, topY + 1f, b.Cz + oz),
+                    new Vector3(3.2f + (hash % 3), 2f, 4f + (hash % 4)),
+                    edgeYaw, new Color(0.6f, 0.62f, 0.64f, 1f));
+            }
+        }
+        return true;
     }
 
     private static bool TryPackBuilding(Building b, float lat,
@@ -678,10 +967,12 @@ public static class TokaidoBuildingData
             minX = Math.Min(minX, px); maxX = Math.Max(maxX, px);
             minZ = Math.Min(minZ, pz); maxZ = Math.Max(maxZ, pz);
         }
+        // v1.8: never scale beyond the real footprint by more than
+        // a hair, or the pack model eats into its neighbours.
         float sx = TokaidoRoute.Clamp((maxX - minX) / cand.W,
-            0.65f, 1.35f);
+            0.6f, 1.08f);
         float sz = TokaidoRoute.Clamp((maxZ - minZ) / cand.D,
-            0.65f, 1.35f);
+            0.6f, 1.08f);
         float syScale = TokaidoRoute.Clamp(b.Height / cand.H,
             0.55f, 1.35f);
 
@@ -726,153 +1017,4 @@ public static class TokaidoBuildingData
         return true;
     }
 
-    private static readonly Color[] RoofPalette =
-    {
-        new Color(0.36f, 0.3f, 0.28f, 1f),
-        new Color(0.3f, 0.36f, 0.42f, 1f),
-        new Color(0.42f, 0.34f, 0.3f, 1f),
-        new Color(0.32f, 0.4f, 0.36f, 1f),
-        new Color(0.48f, 0.46f, 0.44f, 1f),
-        new Color(0.4f, 0.32f, 0.36f, 1f)
-    };
-
-    // OSM footprint prism with v1.7 variation: facade UV follows the
-    // footprint's longest edge (not world yaw 0), tint/roof palettes
-    // vary by hash, low buildings get a pitched roof cap.
-    private static void PrismBuilding(Building b, float lat,
-        float baseY, TokaidoMeshBuilder matte,
-        TokaidoMeshBuilder emissive)
-    {
-        float topY = baseY + b.Height;
-        int hash = HashOf(b.Cx, b.Cz);
-        int region;
-        Color tint;
-        switch (b.Category)
-        {
-            case 1:
-                region = TokaidoMeshBuilder.TexFacadeHome;
-                tint = HashTint(b.Cx, b.Cz, 0.84f, 0.79f, 0.72f);
-                break;
-            case 2:
-                region = TokaidoMeshBuilder.TexFacadeOffice;
-                tint = HashTint(b.Cx, b.Cz, 0.7f, 0.77f, 0.86f);
-                break;
-            case 3:
-                region = TokaidoMeshBuilder.TexFacadeOffice;
-                tint = HashTint(b.Cx, b.Cz, 0.88f, 0.79f, 0.71f);
-                break;
-            case 4:
-                region = TokaidoMeshBuilder.TexFacadeFactory;
-                tint = HashTint(b.Cx, b.Cz, 0.66f, 0.7f, 0.73f);
-                break;
-            case 5:
-                region = TokaidoMeshBuilder.TexFacadeHome;
-                tint = HashTint(b.Cx, b.Cz, 0.87f, 0.8f, 0.68f);
-                break;
-            case 6:
-                region = TokaidoMeshBuilder.TexFacadeOffice;
-                tint = new Color(0.9f, 0.92f, 0.94f, 1f);
-                break;
-            case 7:
-                region = TokaidoMeshBuilder.TexFacadeHome;
-                tint = new Color(0.56f, 0.43f, 0.35f, 1f);
-                break;
-            default:
-                region = b.Height > 25f
-                    ? TokaidoMeshBuilder.TexFacadeOffice
-                    : (hash % 4 == 0
-                        ? TokaidoMeshBuilder.TexFacadeFactory
-                        : TokaidoMeshBuilder.TexFacadeHome);
-                tint = HashTint(b.Cx, b.Cz, 0.81f, 0.79f, 0.75f);
-                break;
-        }
-        float edgeLen, edgeYaw;
-        LongestEdge(b, out edgeLen, out edgeYaw);
-        Color roof = b.Height < 14f
-            ? RoofPalette[hash % RoofPalette.Length]
-            : new Color(0.48f + (hash % 5) * 0.03f,
-                0.5f + (hash % 3) * 0.03f, 0.52f, 1f);
-        matte.SetTexture(region, edgeYaw);
-        matte.Prism(b.Xs, b.Zs, baseY, topY, tint, roof,
-            TokaidoMeshBuilder.TexRoof);
-
-        // Pitched roof cap on low buildings, aligned to the longest
-        // footprint edge, sized from the footprint extents.
-        if (b.Height < 13f && edgeLen > 5f &&
-            (b.Category == 1 || b.Category == 0 || b.Category == 7))
-        {
-            double yr = edgeYaw * Math.PI / 180.0;
-            float cy = (float)Math.Cos(yr);
-            float sy = (float)Math.Sin(yr);
-            float minX = float.MaxValue, maxX = float.MinValue;
-            float minZ = float.MaxValue, maxZ = float.MinValue;
-            for (int v = 0; v < b.Xs.Length; v++)
-            {
-                float dx = b.Xs[v] - b.Cx;
-                float dz = b.Zs[v] - b.Cz;
-                float px = dx * cy - dz * sy;
-                float pz = dx * sy + dz * cy;
-                minX = Math.Min(minX, px); maxX = Math.Max(maxX, px);
-                minZ = Math.Min(minZ, pz); maxZ = Math.Max(maxZ, pz);
-            }
-            float w = (maxX - minX) * 0.98f;
-            float d = (maxZ - minZ) * 0.98f;
-            if (w > 3f && d > 3f && w < 60f && d < 60f)
-            {
-                matte.SetTexture(TokaidoMeshBuilder.TexRoof, edgeYaw);
-                // Roof() ridge runs along local Z; width is local X.
-                matte.Roof(new Vector3(b.Cx, topY - 0.05f, b.Cz),
-                    w, d, 1.4f + (hash % 3) * 0.55f, edgeYaw, roof);
-            }
-        }
-
-        // Rooftop plant rooms / water tanks on taller blocks.
-        if (b.Height > 18f)
-        {
-            matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
-            int boxes = 1 + hash % 3;
-            for (int k = 0; k < boxes; k++)
-            {
-                float ox = ((hash >> (k * 4)) % 7 - 3) * 1.6f;
-                float oz = ((hash >> (k * 4 + 2)) % 7 - 3) * 1.6f;
-                matte.Box(new Vector3(b.Cx + ox, topY + 1f, b.Cz + oz),
-                    new Vector3(3.2f + (hash % 3), 2f, 4f + (hash % 4)),
-                    edgeYaw, new Color(0.6f, 0.62f, 0.64f, 1f));
-            }
-        }
-        // Sign band on commercial / office buildings near the line.
-        if ((b.Category == 3 || b.Category == 2) && b.Height > 10f &&
-            Math.Abs(lat) < 110f)
-        {
-            emissive.SetTexture(TokaidoMeshBuilder.TexPlain);
-            Color sign = SignColor(b.Cx, b.Cz);
-            emissive.Box(new Vector3(b.Cx, topY - 1.2f, b.Cz),
-                new Vector3(6f, 1.6f, 0.4f),
-                TokaidoRoute.YawAt(b.Arc, 0f), sign);
-        }
-    }
-
-    private static Color HashTint(float x, float z, float r, float g,
-        float b)
-    {
-        float h = Math.Abs((float)Math.Sin(x * 12.9898f + z * 78.233f) *
-            43758.5453f) % 1f;
-        float f = 0.8f + h * 0.38f;
-        return new Color(
-            TokaidoRoute.Clamp01(r * f), TokaidoRoute.Clamp01(g * f),
-            TokaidoRoute.Clamp01(b * f), 1f);
-    }
-
-    private static Color SignColor(float x, float z)
-    {
-        int h = (int)(Math.Abs(x * 7f + z * 13f)) % 5;
-        switch (h)
-        {
-            case 0: return new Color(0.9f, 0.25f, 0.2f, 1f);
-            case 1: return new Color(0.2f, 0.45f, 0.9f, 1f);
-            case 2: return new Color(0.95f, 0.75f, 0.2f, 1f);
-            case 3: return new Color(0.25f, 0.75f, 0.45f, 1f);
-            default: return new Color(0.95f, 0.95f, 0.95f, 1f);
-        }
-    }
 }

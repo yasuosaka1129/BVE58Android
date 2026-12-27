@@ -2290,7 +2290,9 @@ public sealed class TokaidoGame : MonoBehaviour
                 "（" + TokaidoRoute.Stations[nearest].Landmark + "）";
             float grade = TokaidoRoute.GradePermille(frontS) * direction;
             float radius = TokaidoRoute.CurveRadius(frontS);
-            gradeText = "  勾配 " + (grade >= 0f ? "+" : "") +
+            gradeText = "  標高 " +
+                TokaidoRoute.Altitude(frontS).ToString("0") + "m" +
+                "  勾配 " + (grade >= 0f ? "+" : "") +
                 grade.ToString("0.0") + "‰ カント " +
                 TokaidoRoute.CantMm(frontS).ToString("0") + "mm" +
                 (radius > 0f ? " R" + radius.ToString("0") : " 直線");

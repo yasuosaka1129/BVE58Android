@@ -46,7 +46,7 @@ using UnityEngine.Rendering;
 // haisenryakuzu.net Tokaido Line diagrams. See README_TOKAIDO.md.
 public static class TokaidoRoute
 {
-    public const string BuildId = "TOKAIDO-UNITY v1.7 20261227";
+    public const string BuildId = "TOKAIDO-UNITY v1.8 20261227";
     // Design metres per operating kilometre (real metres).
     public const float MetresPerKm = 1000f;
     // Uniform render scale applied at the world root: 1/4.
@@ -117,22 +117,22 @@ public static class TokaidoRoute
     // published station coordinates.
     public static readonly Station[] TokaidoStations =
     {
-        St("京都",     0.0f, 34.9854583, 135.7577556, 8f, 3, "京都駅ビル・京都タワー"),
+        St("京都",     0.0f, 34.9854583, 135.7577556, 1.5f, 3, "京都駅ビル・京都タワー"),
         St("西大路",   2.5f, 34.980995,  135.7324,    7f, 2, "京都貨物駅・梅小路"),
         St("桂川",     5.3f, 34.9645028, 135.7103778, 6f, 2, "桂川橋梁"),
-        St("向日町",   6.4f, 34.9549361, 135.7096,    5f, 1, "向日町運転区・竹林"),
+        St("向日町",   6.4f, 34.9549361, 135.7096,    2f, 1, "向日町運転区・竹林"),
         St("長岡京",  10.1f, 34.9235167, 135.700694,  5f, 2, "長岡天満宮方面"),
-        St("山崎",    14.1f, 34.892194,  135.679889,  4f, 1, "天王山・サントリー山崎蒸溜所"),
-        St("島本",    16.3f, 34.8806472, 135.66278,   4f, 1, "水無瀬川"),
-        St("高槻",    21.6f, 34.8517139, 135.6176806, 7f, 3, "高槻駅前・芥川"),
-        St("摂津富田",24.5f, 34.8376722, 135.59335,   6f, 2, "安満遺跡公園"),
+        St("山崎",    14.1f, 34.892194,  135.679889,  2f, 1, "天王山・サントリー山崎蒸溜所"),
+        St("島本",    16.3f, 34.8806472, 135.66278,   2f, 1, "水無瀬川"),
+        St("高槻",    21.6f, 34.8517139, 135.6176806, 1.5f, 3, "高槻駅前・芥川"),
+        St("摂津富田",24.5f, 34.8376722, 135.59335,   2.5f, 2, "安満遺跡公園"),
         St("JR総持寺",26.2f, 34.82861,   135.57778,   6f, 2, "総持寺"),
         St("茨木",    28.2f, 34.8153528, 135.5622444, 6f, 3, "茨木駅前・貨物線分岐"),
         St("千里丘",  31.1f, 34.7912889, 135.5513444, 6f, 2, "千里丘陵"),
         St("岸辺",    32.8f, 34.7768139, 135.5416222, 6f, 2, "吹田総合車両所"),
-        St("吹田",    35.2f, 34.763175,  135.5236694, 6f, 3, "吹田貨物ターミナル"),
+        St("吹田",    35.2f, 34.763175,  135.5236694, 3f, 3, "吹田貨物ターミナル"),
         St("東淀川",  38.3f, 34.7395083, 135.5041917, 8f, 3, "神崎川橋梁・宮原方面分岐"),
-        St("新大阪",  39.0f, 34.7334833, 135.5001139,10f, 3, "新幹線高架・新大阪駅"),
+        St("新大阪",  39.0f, 34.7334833, 135.5001139,1.5f, 3, "新幹線高架・新大阪駅"),
         St("大阪",    42.8f, 34.701889,  135.494972, 10f, 3, "梅田ビル群・淀川橋梁"),
         St("塚本",    46.2f, 34.7125806, 135.4688778, 8f, 2, "塚本信号場・北方貨物線合流"),
         St("尼崎",    50.5f, 34.7316333, 135.4316861, 8f, 3, "尼崎駅前・JR東西線分岐"),
@@ -169,12 +169,12 @@ public static class TokaidoRoute
         St("芦原橋", 8.2f, 34.6587139, 135.4891684, 9f, 2, "南海汐見橋線芦原町駅"),
         St("今宮", 8.8f, 34.6539933, 135.4929565, 11f, 2, "関西本線交差（内回り3階・外回り2階）"),
         St("新今宮", 10.0f, 34.6499494, 135.5022209, 9f, 3, "通天閣・新世界"),
-        St("天王寺", 11.0f, 34.6470562, 135.5155639, 8f, 3, "あべのハルカス・天王寺公園"),
-        St("寺田町", 12.0f, 34.6477826, 135.5232985, 8f, 2, "天王寺区大道"),
-        St("桃谷", 13.2f, 34.6587562, 135.5280475, 8f, 2, "桃谷商店街"),
-        St("鶴橋", 14.0f, 34.6654042, 135.5301885, 9f, 3, "近鉄鶴橋駅・コリアタウン方面"),
-        St("玉造", 14.9f, 34.6732082, 135.5328441, 8f, 2, "大阪城南側・玉造稲荷神社"),
-        St("森ノ宮", 15.8f, 34.6804448, 135.5339814, 8f, 2, "森ノ宮車両所・大阪城公園南端"),
+        St("天王寺", 11.0f, 34.6470562, 135.5155639, 1f, 3, "あべのハルカス・天王寺公園"),
+        St("寺田町", 12.0f, 34.6477826, 135.5232985, 6f, 2, "天王寺区大道"),
+        St("桃谷", 13.2f, 34.6587562, 135.5280475, 6.5f, 2, "桃谷商店街"),
+        St("鶴橋", 14.0f, 34.6654042, 135.5301885, 7.5f, 3, "近鉄鶴橋駅・コリアタウン方面"),
+        St("玉造", 14.9f, 34.6732082, 135.5328441, 7f, 2, "大阪城南側・玉造稲荷神社"),
+        St("森ノ宮", 15.8f, 34.6804448, 135.5339814, 7.5f, 2, "森ノ宮車両所・大阪城公園南端"),
         St("大阪城公園", 16.7f, 34.6877593, 135.5343767, 8f, 2, "大阪城天守閣・大阪城ホール"),
         St("京橋", 17.5f, 34.6967228, 135.5339615, 9f, 3, "京阪京橋駅・寝屋川"),
         St("桜ノ宮", 19.3f, 34.7048244, 135.5202984, 9f, 2, "大川・桜ノ宮公園の桜"),
@@ -1009,13 +1009,13 @@ public static class TokaidoRoute
     private static readonly float[] TokaidoTerrain =
     {
         27f, 18.5f, 17f, 16f, 18f, 16f, 13f, 12f, 13f, 14f, 14f,
-        10f, 7.5f, 7f, 2f, 1f, 0f, 3f, 1f, 3f, 5f, 3.5f, 5.5f, 8f,
-        9f, 12f, 14f, 13f, 12f, 12f, 8f, 4.5f, 2f
+        10f, 7.5f, 7f, 2f, 1f, 0f, 3f, 1f, 3f, 5f, 3.5f, 5.5f, 11f,
+        12f, 15f, 19f, 15f, 13.5f, 13f, 10.5f, 6f, 2f
     };
     private static readonly float[] LoopTerrain =
     {
-        0f, 0f, 0f, 0.5f, 0.5f, 0.5f, 1f, 2f, 4f, 7f, 6.5f, 5.5f,
-        4.5f, 4.5f, 3.5f, 3f, 2.5f, 1.5f, 1f
+        0f, 0f, 0f, 0.5f, 0.5f, 0.5f, 1f, 2f, 4f, 10.5f, 8.5f, 7.5f,
+        6.5f, 5.5f, 4.5f, 3.5f, 2.5f, 1.5f, 1f
     };
     private static float[] StationTerrain
     { get { return IsLoop ? LoopTerrain : TokaidoTerrain; } }
@@ -1162,6 +1162,34 @@ public static class TokaidoRoute
     public static float StructureHeight(float s)
     {
         return Elevation(s) - TerrainHeight(s, 0f);
+    }
+
+    // Altitude datum: Osaka station ground = 0 m in the DEM profile;
+    // real Osaka ground is about 1 m above sea level, Kyoto about
+    // 28 m, so displayed altitude = profile height + 1 m.
+    public const float AltitudeDatum = 1f;
+
+    // Railhead altitude above sea level (approx., for the HUD).
+    public static float Altitude(float s)
+    {
+        return Elevation(s) + AltitudeDatum;
+    }
+
+    // Ground altitude above sea level at a route position/lateral.
+    public static float GroundAltitude(float s, float lateral)
+    {
+        return TerrainHeight(s, lateral) + AltitudeDatum;
+    }
+
+    // Station ground / railhead altitudes (validation + report).
+    public static float StationGroundAltitude(int index)
+    {
+        return StationTerrain[index] + AltitudeDatum;
+    }
+
+    public static float StationRailAltitude(int index)
+    {
+        return Altitude(Stations[index].S);
     }
 
     public static int UrbanAt(float s)
@@ -2163,6 +2191,17 @@ public sealed class TokaidoMeshBuilder
     // Flat ear-clipped polygon at height y (land-use patches, v1.6).
     public void PolygonFlat(float[] xs, float[] zs, float y, Color col)
     {
+        var ys = new float[xs.Length];
+        for (int i = 0; i < ys.Length; i++) ys[i] = y;
+        PolygonTerrain(xs, zs, ys, col);
+    }
+
+    // Ear-clipped polygon with per-vertex heights (v1.8): land-use
+    // patches follow the DEM terrain instead of floating/sinking
+    // as one flat sheet on slopes.
+    public void PolygonTerrain(float[] xs, float[] zs, float[] ys,
+        Color col)
+    {
         int n = xs.Length;
         if (n < 3) return;
         float area = 0f;
@@ -2196,9 +2235,9 @@ public sealed class TokaidoMeshBuilder
                     { inside = true; break; }
                 }
                 if (inside) continue;
-                Tri(new Vector3(xs[i0], y, zs[i0]),
-                    new Vector3(xs[i2], y, zs[i2]),
-                    new Vector3(xs[i1], y, zs[i1]), col);
+                Tri(new Vector3(xs[i0], ys[i0], zs[i0]),
+                    new Vector3(xs[i2], ys[i2], zs[i2]),
+                    new Vector3(xs[i1], ys[i1], zs[i1]), col);
                 idx.RemoveAt(i);
                 clipped = true;
                 break;
@@ -2206,9 +2245,9 @@ public sealed class TokaidoMeshBuilder
             if (!clipped) break;
         }
         if (idx.Count == 3)
-            Tri(new Vector3(xs[idx[0]], y, zs[idx[0]]),
-                new Vector3(xs[idx[2]], y, zs[idx[2]]),
-                new Vector3(xs[idx[1]], y, zs[idx[1]]), col);
+            Tri(new Vector3(xs[idx[0]], ys[idx[0]], zs[idx[0]]),
+                new Vector3(xs[idx[2]], ys[idx[2]], zs[idx[2]]),
+                new Vector3(xs[idx[1]], ys[idx[1]], zs[idx[1]]), col);
     }
 
     // Extruded footprint prism (real building outlines from public
