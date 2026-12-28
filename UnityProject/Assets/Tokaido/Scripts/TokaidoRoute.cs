@@ -46,7 +46,7 @@ using UnityEngine.Rendering;
 // haisenryakuzu.net Tokaido Line diagrams. See README_TOKAIDO.md.
 public static class TokaidoRoute
 {
-    public const string BuildId = "TOKAIDO-UNITY v1.9 20261228";
+    public const string BuildId = "TOKAIDO-UNITY v1.10 20261228";
     // Design metres per operating kilometre (real metres).
     public const float MetresPerKm = 1000f;
     // Uniform render scale applied at the world root: 1/4.
@@ -217,6 +217,14 @@ public static class TokaidoRoute
         public int DownOuterNo;
         public int UpOuterNo;
         public float[] ExtraTracks;
+        // v1.10: per-running-track station-zone lateral targets and
+        // railhead height offsets (design m), indexed like
+        // AllTrackOffsets; NaN / null = schematic spread. Used where
+        // the real track order around other lines differs from the
+        // symmetric schematic (Imamiya 2-level, Shin-Imamiya outer
+        // loop pair around the Yamatoji pair, Tennoji, Kyobashi).
+        public float[] TrackTargets;
+        public float[] TrackHeights;
     }
 
     private static StationLayout Lay(int platforms, int platTracks,
@@ -278,20 +286,20 @@ public static class TokaidoRoute
         Lay(1, 2, 4, "ISLAND2", 1, 2, 0, 0, "引上2線"),
         Lay(1, 2, 3, "ISLAND2", 2, 1, 0, 0, "梅田貨物線並行"),
         Lay(1, 2, 3, "ISLAND2", 2, 1, 0, 0, "貨物線並行・快速通過"),
-        Lay(2, 3, 5, "WESTKUJO", 4, 1, 0, 0, "2面3線・中央線ゆめ咲線・貨物線2本", 0f),
+        Lay(2, 3, 5, "WESTKUJO", 4, 1, 0, 0, "2面3線・中央線ゆめ咲線・貨物線2本"),
         Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式"),
         Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式・快速停車"),
         Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式・快速通過"),
-        Lay(3, 4, 4, "IMAMIYA", 4, 3, 0, 0, "2層・大和路ホーム", 11f, -11f),
-        Lay(2, 4, 4, "SHINIMAMIYA", 1, 4, 0, 0, "外側環状・内側関西本線", 2.3f, -2.3f),
-        Lay(2, 3, 6, "TENNOJI", 11, 14, 0, 0, "2面3線・中央線折返・大和路/阪和線", 0f),
+        Lay(3, 4, 4, "IMAMIYA", 4, 3, 0, 0, "2層・大和路ホーム"),
+        Lay(2, 4, 4, "SHINIMAMIYA", 1, 4, 0, 0, "外側環状・内側大和路線・南海交差"),
+        Lay(2, 3, 6, "TENNOJI", 11, 14, 0, 0, "2面3線・中央線折返・大和路/阪和線"),
         Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式"),
         Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式"),
         Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式・近鉄上層"),
         Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式"),
         Lay(2, 2, 3, "SIDE2", 1, 2, 0, 0, "相対式・森ノ宮支所"),
         Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "地上駅・相対式"),
-        Lay(4, 4, 5, "KYOBASHI", 3, 4, 0, 0, "東西/学研都市線地上ホーム・引上線", -11f, -16.5f),
+        Lay(4, 4, 5, "KYOBASHI", 3, 4, 0, 0, "東西/学研都市線地上ホーム・引上線"),
         Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式"),
         Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式"),
     };
@@ -311,6 +319,120 @@ public static class TokaidoRoute
             l.PlatformTracks + "線";
     }
 
+    // ------------------------------------------------------------------
+    // v1.10 centreline-to-real-track lateral correction. The spline
+    // centreline follows published station coordinates / one running
+    // track, so at many stations the real track group sits metres to
+    // tens of metres to one side of it (OSM cross-sections at each
+    // station, +lateral = left of km-increasing travel). Without this
+    // correction the schematic tracks/platforms landed on top of the
+    // real other-line tracks (Shin-Imamiya, Imamiya, Amagasaki,
+    // Sannomiya...). ShiftAt interpolates the correction between
+    // station centres; loop stations also carry exact inner/outer
+    // track laterals (TrackTargets, index 0 = inner-circle track on
+    // the +lateral/inside, index 1 = outer-circle track).
+    // ------------------------------------------------------------------
+    private static readonly float[] TokaidoShift =
+    {
+        -7.8f, 28.8f, -1.2f, -20.6f, -10.5f, 34f, 2.9f, -8.2f, -0.6f,
+        -1.9f, -0.6f, 2.9f, 31.4f, 4.3f, 6.8f, 0f, 11.2f, 7.1f, 29.6f,
+        -1.6f, 4.8f, 28.6f, 5.7f, 0.5f, -2.2f, -17.5f, -5.4f, -7.2f,
+        1.1f, -26.2f, -8.7f, 9f, -28f
+    };
+    private static readonly float[] LoopShift =
+    {
+        9.5f, 6.8f, 5.9f, 10.5f, 2.3f, 1.8f, 1.9f, 3.6f, 11.7f, 12.3f,
+        2.3f, 1.6f, 1.9f, 1.7f, 2f, 2.3f, 2.6f, 2f, 4.5f
+    };
+    // {inner, outer} real laterals at each loop station (OSM).
+    private static readonly float[][] LoopTrackTargets =
+    {
+        new[] { 18.9f, 0f }, new[] { 13.5f, 0f }, new[] { 11.7f, 0f },
+        new[] { 21f, 0f }, new[] { 4.6f, 0f }, new[] { 3.6f, 0f },
+        new[] { 3.7f, 0f }, new[] { 7.1f, 0.1f }, new[] { 23.3f, 0f },
+        new[] { 24.6f, 0f }, new[] { 4.6f, 0f }, new[] { 3.2f, 0f },
+        new[] { 3.8f, 0f }, new[] { 3.4f, 0f }, new[] { 4f, 0f },
+        new[] { 4.5f, 0f }, new[] { 5.2f, 0f }, new[] { 3.9f, 0f },
+        new[] { 8.9f, 0f }
+    };
+
+    public static float StationShift(int stationIndex)
+    {
+        float[] table = IsLoop ? LoopShift : TokaidoShift;
+        if (stationIndex < 0 || stationIndex >= table.Length) return 0f;
+        return table[stationIndex];
+    }
+
+    // Lateral correction of the whole track group at arc s.
+    public static float ShiftAt(float s)
+    {
+        Station[] st = Stations;
+        float[] table = IsLoop ? LoopShift : TokaidoShift;
+        if (IsLoop)
+        {
+            float w = WrapS(s);
+            for (int i = 0; i < st.Length; i++)
+            {
+                int j = (i + 1) % st.Length;
+                float a = st[i].S;
+                float b = j == 0 ? TotalLength : st[j].S;
+                if (w >= a && w < b)
+                {
+                    float t = b > a ? (w - a) / (b - a) : 0f;
+                    return Lerp(table[i], table[j], t);
+                }
+            }
+            return table[0];
+        }
+        if (s <= st[0].S) return table[0];
+        for (int i = 0; i + 1 < st.Length; i++)
+        {
+            if (s < st[i + 1].S)
+            {
+                float t = (s - st[i].S) / (st[i + 1].S - st[i].S);
+                return Lerp(table[i], table[i + 1], t);
+            }
+        }
+        return table[table.Length - 1];
+    }
+
+    // Real inner/outer track lateral at a loop station (validation).
+    public static float LoopTrackTarget(int stationIndex, int trackIndex)
+    {
+        if (stationIndex < 0 || stationIndex >= LoopTrackTargets.Length)
+            return 0f;
+        return LoopTrackTargets[stationIndex][trackIndex == 0 ? 0 : 1];
+    }
+
+    private static float LoopTargetAt(int trackIndex, float s)
+    {
+        Station[] st = LoopStations;
+        float w = WrapS(s);
+        for (int i = 0; i < st.Length; i++)
+        {
+            int j = (i + 1) % st.Length;
+            float a = st[i].S;
+            float b = j == 0 ? TotalLength : st[j].S;
+            if (w >= a && w < b)
+            {
+                float t = b > a ? (w - a) / (b - a) : 0f;
+                return Lerp(LoopTrackTargets[i][trackIndex],
+                    LoopTrackTargets[j][trackIndex], t);
+            }
+        }
+        return LoopTrackTargets[0][trackIndex];
+    }
+
+    // Railhead height offset of a running track inside a station
+    // zone (Imamiya inner-circle track runs one storey above the
+    // 2/3 island; the outer track and Yamatoji pair are on 2F).
+    public static float TrackHeightAt(int trackIndex, float s)
+    {
+        if (!IsLoop || trackIndex != 0) return 0f;
+        float f = StationZoneFactor(s, LoopStations[7].S);
+        return 5.6f * f;
+    }
+
     // One platform body: centre lateral, width, face mask
     // (1 = face on +lateral edge, 2 = face on -lateral edge).
     public struct PlatformSpec
@@ -318,78 +440,153 @@ public static class TokaidoRoute
         public float Lateral;
         public float Width;
         public int Faces;
+        // v1.10: platform surface height offset from the running
+        // railhead (Imamiya 4番線 is one storey above the 2/3 island)
+        // and along-track centre offset (Shin-Imamiya 3/4番ホーム is
+        // shifted east of the 1/2 island).
+        public float Height;
+        public float ArcOffset;
     }
 
     private static PlatformSpec Spec(float lat, float width, int faces)
     {
+        return SpecH(lat, width, faces, 0f, 0f);
+    }
+
+    private static PlatformSpec SpecH(float lat, float width, int faces,
+        float height, float arcOffset)
+    {
         return new PlatformSpec
-        { Lateral = lat, Width = width, Faces = faces };
+        {
+            Lateral = lat, Width = width, Faces = faces,
+            Height = height, ArcOffset = arcOffset
+        };
     }
 
     public static PlatformSpec[] PlatformSpecsFor(int stationIndex)
     {
         StationLayout l = LayoutFor(stationIndex);
         string code = l != null ? l.Code : "A4";
+        // v1.10: loop platforms sit between the real inner/outer
+        // track laterals; Tokaido schematic platforms shift with the
+        // whole track group (StationShift).
+        if (IsLoop)
+        {
+            float inner = LoopTrackTarget(stationIndex, 0);
+            float outer = LoopTrackTarget(stationIndex, 1);
+            float mid = (inner + outer) * 0.5f;
+            float spacing = Math.Abs(inner - outer);
+            switch (code)
+            {
+                case "ISLAND2":
+                    return new[]
+                    {
+                        Spec(mid, Clamp(spacing - 3.3f, 4.2f, 12f), 3)
+                    };
+                case "SIDE2":
+                    return new[]
+                    {
+                        Spec(inner + 3.55f, 3.8f, 2),
+                        Spec(outer - 3.55f, 3.8f, 1)
+                    };
+                case "WESTKUJO":
+                    // 2面3線: outer 0 / centre (Yumesaki) 10.2 /
+                    // inner 21, two islands sharing the centre track
+                    return new[]
+                    {
+                        Spec(5.1f, 6.9f, 3), Spec(15.6f, 7.5f, 3)
+                    };
+                case "TENNOJI":
+                    // 2面3線 in the cutting: outer 0 / centre 10.7 /
+                    // inner 24.6; Hanwa (south) and Yamatoji (north)
+                    // platforms come from the other-rails data
+                    return new[]
+                    {
+                        Spec(5.35f, 7.4f, 3), Spec(17.65f, 10.6f, 3)
+                    };
+                case "IMAMIYA":
+                    // 3面4線 2層: 1 Yamatoji up side platform (south),
+                    // 2 Yamatoji down / 3 loop outer island on 2F,
+                    // 4 loop inner side platform one storey above.
+                    // Yamatoji tracks themselves are other-rails data.
+                    return new[]
+                    {
+                        Spec(-16.65f, 3.8f, 1),
+                        Spec(-4.85f, 6.6f, 3),
+                        SpecH(3.55f, 3.8f, 1, 5.6f, 0f)
+                    };
+                case "SHINIMAMIYA":
+                    // 島式2面4線: 1 inner / 2 Yamatoji up island and
+                    // 3 Yamatoji down / 4 outer island, the 3/4 island
+                    // shifted east (arc +) of the 1/2 island
+                    return new[]
+                    {
+                        SpecH(18.2f, 6.9f, 3, 0f, -22f),
+                        SpecH(4.75f, 6.2f, 3, 0f, 22f)
+                    };
+                case "KYOBASHI":
+                    // loop side platforms on the viaduct; the ground
+                    // Tozai/Gakkentoshi platforms are other-rails data
+                    return new[]
+                    {
+                        Spec(inner + 3.55f, 3.8f, 2),
+                        Spec(outer - 3.55f, 3.8f, 1)
+                    };
+                default:
+                    return new[] { Spec(mid, 6.6f, 3) };
+            }
+        }
+        float shift = StationShift(stationIndex);
+        PlatformSpec[] specs;
         switch (code)
         {
-            case "I2": case "ISLAND2":
-                return new[] { Spec(0f, 6.6f, 3) };
-            case "SIDE2":
-                return new[] { Spec(5.85f, 3.8f, 2), Spec(-5.85f, 3.8f, 1) };
-            case "WESTKUJO": case "TENNOJI":
-                // 2面3線: two islands sharing the centre track
-                return new[] { Spec(3.75f, 4.2f, 3), Spec(-3.75f, 4.2f, 3) };
+            case "I2":
+                specs = new[] { Spec(0f, 6.6f, 3) }; break;
             case "TAKATSUKI":
-                return new[]
+                specs = new[]
                 {
                     Spec(23.65f, 3.8f, 2), Spec(6.65f, 5.4f, 3),
                     Spec(-6.65f, 5.4f, 3), Spec(-25.65f, 3.8f, 1)
-                };
+                }; break;
             case "KYOTO": case "AMAGASAKI":
-                return new[]
+                specs = new[]
                 {
                     Spec(13.75f, 2.2f, 3), Spec(6.65f, 5.4f, 3),
                     Spec(-6.65f, 5.4f, 3), Spec(-13.75f, 2.2f, 3)
-                };
+                }; break;
             case "SHINOSAKA":
-                return new[]
+                specs = new[]
                 {
                     Spec(19.5f, 2.6f, 3), Spec(13.75f, 2.2f, 3),
                     Spec(6.65f, 5.4f, 3), Spec(-6.65f, 5.4f, 3),
                     Spec(-13.75f, 2.2f, 3)
-                };
+                }; break;
             case "OSAKA_T":
-                return new[]
+                specs = new[]
                 {
                     Spec(19.75f, 3f, 3), Spec(13.75f, 2.2f, 3),
                     Spec(6.65f, 5.4f, 3), Spec(-6.65f, 5.4f, 3),
                     Spec(-13.75f, 2.2f, 3), Spec(-24.75f, 3.8f, 1)
-                };
+                }; break;
             case "KOBE":
-                return new[]
+                specs = new[]
                 {
                     Spec(6.65f, 5.4f, 3), Spec(-6.65f, 5.4f, 3),
                     Spec(-13.75f, 2.2f, 3)
-                };
+                }; break;
             case "ASHIYA":
-                return new[] { Spec(5.55f, 3.3f, 3), Spec(-5.55f, 3.3f, 3) };
+                specs = new[]
+                { Spec(5.55f, 3.3f, 3), Spec(-5.55f, 3.3f, 3) }; break;
             case "KOSHENGUCHI":
-                return new[] { Spec(2.75f, 2.4f, 3), Spec(-2.75f, 2.4f, 3) };
-            case "IMAMIYA":
-                return new[]
-                {
-                    Spec(6.65f, 5.4f, 3), Spec(-6.65f, 5.4f, 3),
-                    Spec(-14.55f, 3.8f, 1)
-                };
-            case "KYOBASHI":
-                return new[]
-                {
-                    Spec(5.85f, 3.8f, 2), Spec(-5.85f, 3.8f, 1),
-                    Spec(-13.75f, 2.2f, 3), Spec(-20.15f, 3.8f, 1)
-                };
-            default: // A4 / A4B / SHINIMAMIYA islands
-                return new[] { Spec(6.65f, 5.4f, 3), Spec(-6.65f, 5.4f, 3) };
+                specs = new[]
+                { Spec(2.75f, 2.4f, 3), Spec(-2.75f, 2.4f, 3) }; break;
+            default: // A4 / A4B islands
+                specs = new[]
+                { Spec(6.65f, 5.4f, 3), Spec(-6.65f, 5.4f, 3) }; break;
         }
+        for (int i = 0; i < specs.Length; i++)
+            specs[i].Lateral += shift;
+        return specs;
     }
 
     // Track spread (half spacing) inside the station zone, so island
@@ -401,9 +598,6 @@ public static class TokaidoRoute
         switch (code)
         {
             case "I2": inner = 4.95f; outer = 12.5f; break;
-            case "ISLAND2": inner = 4.95f; break;
-            case "WESTKUJO": case "TENNOJI": inner = 7.5f; break;
-            case "SHINIMAMIYA": inner = 11f; break;
             case "KOSHENGUCHI": inner = 5.5f; break;
         }
     }
@@ -418,39 +612,50 @@ public static class TokaidoRoute
         return 1f - Smooth01((d - 135f) / 175f);
     }
 
-    // Lateral of a running track (index into AllTrackOffsets) at s,
-    // spreading around island platforms inside station zones.
+    // Lateral of a running track (index into AllTrackOffsets) at s.
+    // Loop: real inner/outer laterals interpolated between stations.
+    // Tokaido: schematic spread plus the centreline shift correction
+    // (freight pair keeps its own bypass geometry).
     public static float TrackLateralAt(int trackIndex, float s)
     {
         float[] offsets = AllTrackOffsets;
         if (trackIndex < 0 || trackIndex >= offsets.Length) return 0f;
+        if (IsLoop) return LoopTargetAt(trackIndex, s);
         float baseLat = offsets[trackIndex];
+        // freight pair shifts with the track group where it runs
+        // alongside, but not on the northern bypass / yard throat
+        float shift = trackIndex < 4 ? ShiftAt(s)
+            : ShiftAt(s) * (1f - Clamp(-FreightBypass(s) / 100f, 0f, 1f));
         int nearest = NearestStationIndex(s);
         StationLayout l = LayoutFor(nearest);
-        if (l == null) return baseLat;
+        if (l == null) return baseLat + shift;
         float f = StationZoneFactor(s, Stations[nearest].S);
-        if (f <= 0f) return baseLat;
+        if (f <= 0f) return baseLat + shift;
         float inner, outer;
         SpreadFor(l.Code, out inner, out outer);
         float target = baseLat;
-        if (IsLoop)
-        {
-            target = (trackIndex == 0 ? 1f : -1f) * inner;
-        }
-        else if (trackIndex == 1) target = inner;
+        if (trackIndex == 1) target = inner;
         else if (trackIndex == 2) target = -inner;
         else if (trackIndex == 0) target = outer;
         else if (trackIndex == 3) target = -outer;
-        return Lerp(baseLat, target, f);
+        return Lerp(baseLat, target, f) + shift;
     }
 
     // South/north extent of tracks+platforms near s, for portals,
-    // barriers, track bed and footbridges.
+    // barriers, track bed and footbridges. Includes the v1.10
+    // centreline shift so lineside structures follow the real
+    // track group instead of standing on it.
     public static void StationExtentAt(float s, out float south,
         out float north)
     {
-        south = IsLoop ? 6.2f : 14.2f;
-        north = IsLoop ? -6.2f : -24.2f;
+        float shift = ShiftAt(s);
+        south = (IsLoop ? 6.2f : 14.2f) + shift;
+        north = (IsLoop ? -6.2f : -24.2f) + shift;
+        if (IsLoop)
+        {
+            south = Math.Max(south, LoopTargetAt(0, s) + 3.4f);
+            north = Math.Min(north, LoopTargetAt(1, s) - 3.4f);
+        }
         int nearest = NearestStationIndex(s);
         if (StationZoneFactor(s, Stations[nearest].S) <= 0f) return;
         PlatformSpec[] specs = PlatformSpecsFor(nearest);
@@ -465,13 +670,17 @@ public static class TokaidoRoute
         if (l != null && l.ExtraTracks != null)
             for (int i = 0; i < l.ExtraTracks.Length; i++)
             {
-                south = Math.Max(south, l.ExtraTracks[i] + 3.2f);
-                north = Math.Min(north, l.ExtraTracks[i] - 3.2f);
+                float lat = l.ExtraTracks[i] + StationShift(nearest);
+                south = Math.Max(south, lat + 3.2f);
+                north = Math.Min(north, lat - 3.2f);
             }
-        float inner, outer;
-        SpreadFor(l != null ? l.Code : "", out inner, out outer);
-        south = Math.Max(south, (IsLoop ? inner : outer) + 3.2f);
-        north = Math.Min(north, -(IsLoop ? inner : outer) - 3.2f);
+        if (!IsLoop)
+        {
+            float inner, outer;
+            SpreadFor(l != null ? l.Code : "", out inner, out outer);
+            south = Math.Max(south, outer + shift + 3.2f);
+            north = Math.Min(north, -outer + shift - 3.2f);
+        }
     }
 
     public static float TotalLength
@@ -1859,38 +2068,273 @@ public static class TokaidoAudioSynth
         return data;
     }
 
-    // Inverter / motor loop: fundamental plus harmonics into the
-    // 600-2400 Hz band a phone speaker reproduces. Played with pitch
-    // tracking speed and notch. Loop length holds whole cycles of the
-    // 110 Hz fundamental so it loops without clicks.
-    public static float[] MotorSamples()
+    // ---- v1.10 motor sound, referenced to real stock ----
+    // Real traction sound = fundamental + gear mesh (proportional to
+    // speed) + inverter carrier sidebands (near-constant in async
+    // mode, sawtooth fc=N*f1 in sync mode) + rolling noise
+    // (30*log10(v)). Groups by control gear (public specs):
+    // A IGBT 3-level (223/207-2000/283/683/289/285), B IGBT 2-level
+    // (225/321/287/521), C full-SiC (323/271), D GTO (281/681),
+    // E DC field-addition (221), F DC resistor (103/EF66),
+    // G VVVF loco (EF210/EF510/M250), H diesel hydraulic
+    // (HOT7000/kiha189), I diesel-electric hybrid (HC85/HD300/DD200).
+    // No recordings are used; fc values are design values inside the
+    // published ranges (IGBT ~1kHz class, GTO few-hundred Hz, SiC
+    // higher). 223/225 have no "doremi" scale (that is Siemens GTO).
+    // Every loop is RMS-normalised to -20 dBFS (the old clip was
+    // peak-normalised pure tones at RMS -6.5 dBFS: monotonous and
+    // headache-loud), with detuned partial triplets, a noise skirt
+    // and slow AM so no single sine sustains.
+    public static int MotorGroupOfKind(int kind)
     {
-        return Generate(1f, delegate(float t)
+        switch (kind)
         {
-            double ph = 2 * Math.PI * 110 * t;
-            return (float)(
-                Math.Sin(ph) * 0.30 +
-                Math.Sin(ph * 2) * 0.24 +
-                Math.Sin(ph * 4) * 0.20 +
-                Math.Sin(ph * 6) * 0.16 +
-                Math.Sin(ph * 8) * 0.18 +
-                Math.Sin(ph * 12) * 0.13 +
-                Math.Sin(ph * 16) * 0.09 +
-                Math.Sin(ph * 22) * 0.05);
-        }, 0.9f);
+            case 3: case 4: case 9: case 11: case 17: case 19:
+            case 24: case 32: case 33: return 0;          // A
+            case 0: case 1: case 8: case 22: case 23: return 1; // B
+            case 7: case 31: return 2;                    // C SiC
+            case 6: case 10: return 3;                    // D GTO
+            case 5: return 4;                             // E 221
+            case 13: case 25: case 26: case 27: case 28: return 5; // F
+            case 2: case 14: case 20: case 29: case 30:
+            case 34: case 35: return 6;                   // G loco
+            case 12: case 18: return 7;                   // H DMU
+            case 15: case 16: case 21: return 8;          // I hybrid
+            default: return 1;
+        }
     }
 
-    // Rolling noise loop (low-passed white noise).
+    public static string MotorGroupName(int group)
+    {
+        string[] names = { "IGBT3レベル", "IGBT2レベル", "SiC",
+            "GTO", "界磁添加", "抵抗制御", "機関車VVVF", "気動車",
+            "ハイブリッド" };
+        return names[Math.Max(0, Math.Min(8, group))];
+    }
+
+    // fundamental Hz per km/h (2*gearRatio/(3.6*pi*wheelDia) for AC,
+    // rotation Hz for DC groups E/F)
+    public static float MotorF1Coef(int group, int kind)
+    {
+        if (kind == 3) return 1.455f;   // 207: gear 7.07
+        if (kind == 9 || kind == 11 || kind == 10) return 1.074f;
+        if (kind == 6 || kind == 7 || kind == 8 || kind == 19)
+            return 1.162f;
+        if (kind == 13) return 0.280f;  // EF66 rotation
+        float[] coef = { 1.343f, 1.343f, 1.343f, 1.162f, 0.534f,
+            0.590f, 0.711f, 0f, 1.162f };
+        return coef[Math.Max(0, Math.Min(8, group))];
+    }
+
+    public static float MotorCarrierGain(int group)
+    {
+        float[] g = { 0.42f, 0.46f, 0.26f, 0.55f, 0f, 0f, 0.44f,
+            0f, 0.24f };
+        return g[Math.Max(0, Math.Min(8, group))];
+    }
+
+    // carrier frequency at speed v km/h: async ramp then sync
+    // fc = N*f1 with N stepping down (the gear-change whine)
+    public static float MotorCarrierFreq(int group, int kind, float v)
+    {
+        float fc0, fc1, vsync, fcmax;
+        switch (group)
+        {
+            case 0: fc0 = 750; fc1 = 1050; vsync = 55; fcmax = 1400; break;
+            case 1: fc0 = 950; fc1 = 1350; vsync = 60; fcmax = 1400; break;
+            case 2: fc0 = 1600; fc1 = 2100; vsync = 70; fcmax = 2300; break;
+            case 3: fc0 = 420; fc1 = 560; vsync = 40; fcmax = 950; break;
+            case 6: fc0 = 650; fc1 = 900; vsync = 45; fcmax = 1100; break;
+            case 8: fc0 = 1200; fc1 = 1600; vsync = 65; fcmax = 1900; break;
+            default: return 0f;
+        }
+        if (v < vsync)
+            return fc0 + (fc1 - fc0) *
+                (float)Math.Pow(Math.Max(0f, v) / vsync, 0.8);
+        float f1 = Math.Max(1f, MotorF1Coef(group, kind) * v);
+        int[] pulses = { 27, 21, 15, 11, 9, 7, 5, 3 };
+        for (int i = 0; i < pulses.Length; i++)
+            if (pulses[i] * f1 <= fcmax) return pulses[i] * f1;
+        return 3f * f1;
+    }
+
+    public static float Rms(float[] data)
+    {
+        double sum = 0;
+        for (int i = 0; i < data.Length; i++) sum += data[i] * data[i];
+        return (float)Math.Sqrt(sum / Math.Max(1, data.Length));
+    }
+
+    private static float[] FinishLoop(float[] data, float targetRms)
+    {
+        // equal-power crossfade of the last 100 ms into the head so
+        // detuned/noise content loops without a click, then RMS norm
+        int fade = SampleRate / 10;
+        int n = data.Length;
+        for (int i = 0; i < fade; i++)
+        {
+            float t = i / (float)fade;
+            float a = (float)Math.Cos(t * Math.PI * 0.5);
+            float b = (float)Math.Sin(t * Math.PI * 0.5);
+            data[i] = data[i] * b + data[n - fade + i] * a;
+        }
+        float rms = Rms(data);
+        if (rms > 0.0001f)
+        {
+            float gain = targetRms / rms;
+            for (int i = 0; i < n; i++) data[i] *= gain;
+        }
+        return data;
+    }
+
+    private static void PartialTable(int group, out float[] mult,
+        out float[] amp, out float noiseAmt)
+    {
+        switch (group)
+        {
+            case 0:
+                mult = new float[] { 1, 2, 3, 5, 6, 7.5f, 12, 15 };
+                amp = new float[] { .20f, .40f, .20f, .13f, .24f,
+                    .30f, .11f, .07f };
+                noiseAmt = 0.14f; break;
+            case 2:
+                mult = new float[] { 1, 2, 3, 6, 7.5f, 12 };
+                amp = new float[] { .18f, .36f, .16f, .18f, .26f, .08f };
+                noiseAmt = 0.13f; break;
+            case 3:
+                mult = new float[] { 1, 2, 3, 5, 6, 8.5f, 12, 17 };
+                amp = new float[] { .22f, .42f, .26f, .18f, .26f,
+                    .30f, .14f, .09f };
+                noiseAmt = 0.16f; break;
+            case 4: // 221, multiples of rotation freq
+                mult = new float[] { 2, 4, 6, 8, 12, 16 };
+                amp = new float[] { .30f, .34f, .20f, .30f, .16f, .20f };
+                noiseAmt = 0.22f; break;
+            case 5: // 103 / EF66 resistor control
+                mult = new float[] { 2, 4, 6, 8, 12, 15 };
+                amp = new float[] { .26f, .36f, .22f, .34f, .18f, .24f };
+                noiseAmt = 0.30f; break;
+            case 6:
+                mult = new float[] { 1, 2, 3, 6, 9, 12, 18 };
+                amp = new float[] { .12f, .30f, .26f, .30f, .34f,
+                    .16f, .10f };
+                noiseAmt = 0.30f; break;
+            case 8:
+                mult = new float[] { 1, 2, 6, 8.5f };
+                amp = new float[] { .16f, .30f, .14f, .22f };
+                noiseAmt = 0.13f; break;
+            default: // B (225/321/287/521) and fallback
+                mult = new float[] { 1, 2, 3, 5, 6, 7.5f, 12 };
+                amp = new float[] { .20f, .38f, .18f, .12f, .22f,
+                    .28f, .10f };
+                noiseAmt = 0.14f; break;
+        }
+    }
+
+    // fundamental + gear-mesh loop at reference f1 = 100 Hz
+    public static float[] MotorFundSamples(int group)
+    {
+        float[] mult, amp; float noiseAmt;
+        PartialTable(group, out mult, out amp, out noiseAmt);
+        int count = 2 * SampleRate;
+        var data = new float[count];
+        var rng = new TokaidoRoute.Rng(7000 + group);
+        float lp = 0f;
+        for (int i = 0; i < count; i++)
+        {
+            float t = i / (float)SampleRate;
+            double v = 0;
+            for (int k = 0; k < mult.Length; k++)
+            {
+                double f = 100.0 * mult[k];
+                double am = 1.0 + 0.18 *
+                    Math.Sin(2 * Math.PI * (0.7 + 0.23 * k) * t + k * 1.7);
+                v += amp[k] * am * (
+                    0.55 * Math.Sin(2 * Math.PI * f * 0.9984 * t + k) +
+                    0.55 * Math.Sin(2 * Math.PI * f * t + k * 2.1) +
+                    0.35 * Math.Sin(2 * Math.PI * f * 1.0016 * t + k * 3.3));
+            }
+            float white = rng.Next() * 2f - 1f;
+            lp += (white - lp) * 0.25f;
+            v += noiseAmt * (white - lp) * 1.4;
+            data[i] = (float)v;
+        }
+        return FinishLoop(data, 0.10f);
+    }
+
+    // inverter carrier sideband cluster at reference fc = 1000 Hz
+    public static float[] MotorCarrierSamples(int group)
+    {
+        int count = 2 * SampleRate;
+        var data = new float[count];
+        var rng = new TokaidoRoute.Rng(8100 + group);
+        float lp = 0f, lp2 = 0f;
+        float[] freqs = { 840, 920, 1000, 1080, 1160 };
+        float[] amps = { 0.35f, 0.6f, 1f, 0.6f, 0.35f };
+        for (int i = 0; i < count; i++)
+        {
+            float t = i / (float)SampleRate;
+            double vib = 0.4 * Math.Sin(2 * Math.PI * 5.3 * t);
+            double am = 1.0 + 0.15 * Math.Sin(2 * Math.PI * 1.3 * t);
+            double v = 0;
+            for (int k = 0; k < freqs.Length; k++)
+                v += amps[k] * Math.Sin(2 * Math.PI * freqs[k] * t +
+                    vib + k * 1.3);
+            float white = rng.Next() * 2f - 1f;
+            lp += (white - lp) * 0.35f;
+            lp2 += (lp - lp2) * 0.35f;
+            v = v * am + 0.55 * (lp - lp2) * 2.2; // noise skirt
+            data[i] = (float)v;
+        }
+        return FinishLoop(data, 0.10f);
+    }
+
+    // diesel engine loop at reference 1500 rpm (firing 75 Hz)
+    public static float[] EngineSamples()
+    {
+        int count = 2 * SampleRate;
+        var data = new float[count];
+        var rng = new TokaidoRoute.Rng(9100);
+        float lp = 0f;
+        for (int i = 0; i < count; i++)
+        {
+            float t = i / (float)SampleRate;
+            double v = 0;
+            for (int k = 1; k <= 8; k++)
+                v += 0.34 / Math.Pow(k, 0.55) *
+                    Math.Sin(2 * Math.PI * 75 * k * t + k * 0.9);
+            v *= 1.0 + 0.25 * Math.Sin(2 * Math.PI * 75 * t);
+            float white = rng.Next() * 2f - 1f;
+            lp += (white - lp) * 0.18f;
+            v += 0.35 * lp;
+            data[i] = (float)v;
+        }
+        return FinishLoop(data, 0.10f);
+    }
+
+    public static float[] MotorSamples()
+    {
+        return MotorFundSamples(0);
+    }
+
+    // Rolling / wind noise loop, band-limited, RMS-normalised.
     public static float[] RollingSamples()
     {
-        float state = 0f;
+        int count = 4 * SampleRate;
+        var data = new float[count];
         var rng = new TokaidoRoute.Rng(99);
-        return Generate(2f, delegate(float t)
+        float lp = 0f, lp2 = 0f;
+        for (int i = 0; i < count; i++)
         {
+            float t = i / (float)SampleRate;
             float white = rng.Next() * 2f - 1f;
-            state += (white - state) * 0.14f;
-            return state;
-        }, 0.85f);
+            lp += (white - lp) * 0.16f;
+            lp2 += (lp - lp2) * 0.05f;
+            float am = 1f + 0.12f *
+                (float)Math.Sin(2 * Math.PI * 0.9 * t);
+            data[i] = (lp - lp2) * 2.4f * am;
+        }
+        return FinishLoop(data, 0.10f);
     }
 
     // Brake release (緩解): valve click + strong broadband exhaust hiss

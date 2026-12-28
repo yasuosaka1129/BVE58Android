@@ -145,8 +145,13 @@ public sealed class TokaidoGame : MonoBehaviour
     private float stoppedTimer;
 
     // Audio
-    private AudioSource motorSource;
+    private AudioSource motorSource;      // fundamental + gear mesh
+    private AudioSource carrierSource;    // inverter carrier
+    private AudioSource engineSource;     // diesel (DMU/hybrid)
     private AudioSource rollingSource;
+    private int motorClipGroup = -1;
+    private float engineRpm = 700f;
+    private float curCarrierHz;
     private AudioSource oneShotSource;
     private AudioClip hornClip, chimeClip, bellClip, jointClip;
     private AudioClip brakeReleaseClip, brakeApplyClip, atsClip;
@@ -493,9 +498,13 @@ public sealed class TokaidoGame : MonoBehaviour
     private void BuildAudio()
     {
         motorSource = MakeSource(true);
+        carrierSource = MakeSource(true);
+        engineSource = MakeSource(true);
         rollingSource = MakeSource(true);
         oneShotSource = MakeSource(false);
-        motorSource.clip = MakeClip("Motor", TokaidoAudioSynth.MotorSamples());
+        EnsureMotorClips();
+        engineSource.clip = MakeClip("Engine",
+            TokaidoAudioSynth.EngineSamples());
         rollingSource.clip = MakeClip("Rolling",
             TokaidoAudioSynth.RollingSamples());
         hornClip = MakeClip("Horn", TokaidoAudioSynth.HornSamples());
@@ -508,6 +517,8 @@ public sealed class TokaidoGame : MonoBehaviour
             TokaidoAudioSynth.BrakeApplySamples());
         atsClip = MakeClip("AtsBell", TokaidoAudioSynth.AtsSamples());
         motorSource.Play();
+        carrierSource.Play();
+        engineSource.Play();
         rollingSource.Play();
     }
 
@@ -521,52 +532,125 @@ public sealed class TokaidoGame : MonoBehaviour
     {
         soundTestTimer = 0f;
         soundTestReleased = false;
-        SetMessage("音テスト中: モーター音→ブレーキ緩解音");
+        SetMessage("音テスト中: 選択中の形式のモーター音（0→100km/h相当）→ブレーキ緩解音");
     }
 
-    private float MotorPitchFactor()
+    // Lazily (re)build the fundamental/carrier clips for the
+    // selected stock's control-gear group (v1.10 real-sound design).
+    private void EnsureMotorClips()
     {
-        switch (playerKind)
+        int group = TokaidoAudioSynth.MotorGroupOfKind(playerKind);
+        if (group == motorClipGroup && motorSource.clip != null) return;
+        motorClipGroup = group;
+        motorSource.clip = MakeClip("MotorFund" + group,
+            TokaidoAudioSynth.MotorFundSamples(group));
+        carrierSource.clip = MakeClip("MotorCarrier" + group,
+            TokaidoAudioSynth.MotorCarrierSamples(group));
+        if (!motorSource.isPlaying) motorSource.Play();
+        if (!carrierSource.isPlaying) carrierSource.Play();
+    }
+
+    private static float Smooth(float cur, float target, float dt)
+    {
+        float k = 1f - (float)Math.Exp(-dt / 0.08f);
+        return cur + (target - cur) * k;
+    }
+
+    // Drive the four layers from speed / notch / coast / regen.
+    // Notch changes volume and carrier mix, never pitch (real f1 is
+    // set by speed alone). Volumes are calibrated so the summed RMS
+    // stays well below the old single-clip level.
+    private void DriveMotorLayers(float v, float load, bool regen,
+        float dt)
+    {
+        EnsureMotorClips();
+        int group = motorClipGroup;
+        float f1 = TokaidoAudioSynth.MotorF1Coef(group, playerKind) * v;
+        float fundPitch = TokaidoRoute.Clamp(f1 / 100f, 0.35f, 1.9f);
+        float fundVol = 0.55f * TokaidoRoute.Clamp(v / 25f, 0f, 1f) *
+            (load > 0f ? 0.75f + 0.25f * load : 0.45f);
+        if (group == 7) fundVol = 0f; // DMU: engine + rolling only
+        motorSource.pitch = Smooth(motorSource.pitch, fundPitch, dt);
+        motorSource.volume = Smooth(motorSource.volume,
+            fundVol * MasterVolume, dt);
+
+        float fc = TokaidoAudioSynth.MotorCarrierFreq(group,
+            playerKind, v);
+        curCarrierHz = fc;
+        float carrierVol = MasterVolume *
+            TokaidoAudioSynth.MotorCarrierGain(group) * load *
+            (regen ? 0.7f : 1f);
+        if (fc > 0f)
+            carrierSource.pitch = Smooth(carrierSource.pitch,
+                TokaidoRoute.Clamp(fc / 1000f, 0.35f, 2.4f), dt);
+        carrierSource.volume = Smooth(carrierSource.volume,
+            carrierVol, dt);
+
+        float rollVol = TokaidoRoute.Clamp(0.50f * (float)Math.Pow(10,
+            30 * Math.Log10(Math.Max(v, 1f) / 100f) / 20), 0f, 0.65f);
+        if ((group == 5 || group == 6) && load > 0f)
+            rollVol = Math.Max(rollVol, 0.25f); // loco blower
+        rollingSource.pitch = Smooth(rollingSource.pitch,
+            0.8f + v / 300f, dt);
+        rollingSource.volume = Smooth(rollingSource.volume,
+            rollVol * MasterVolume, dt);
+
+        // diesel engine layer (H hydraulic / I hybrid)
+        float engineVol = 0f;
+        if (group == 7 || group == 8)
         {
-            case 1: case 3: return 1.15f;        // 321 / 207
-            case 12: case 13: case 14: return 0.7f;  // freight locos
-            case 15: case 16: return 0.6f;       // shunters
-            case 17: case 18: case 21: return 0.55f; // DMU
-            case 6: case 7: case 8: case 9: case 10: case 11:
-            case 19: return 0.9f;                // limited express
-            case 25: case 26: case 27: case 28: return 0.62f; // 103 resistor
-            case 29: case 30: case 34: case 35: return 0.7f; // EF210+14系
-            case 32: case 33: return 1f;         // 223-2500/6000
-            case 31: return 1.12f;               // 323
-            default: return 1f;                  // 225 / 223 / 221
+            float targetRpm;
+            if (group == 7)
+            {
+                targetRpm = load > 0f ? 900f + 1200f * load : 700f;
+                if (v > 105f) targetRpm *= 0.75f;
+                else if (v > 75f) targetRpm *= 0.82f;
+                else if (v > 45f) targetRpm *= 0.9f;
+            }
+            else
+            {
+                targetRpm = load > 0f ? 900f + 900f * load : 0f;
+            }
+            engineRpm += (targetRpm - engineRpm) *
+                (1f - (float)Math.Exp(-dt / 0.8f));
+            engineVol = engineRpm < 50f ? 0f
+                : 0.18f + 0.5f * load;
+            engineSource.pitch = Math.Max(0.3f, engineRpm / 1500f);
         }
+        engineSource.volume = Smooth(engineSource.volume,
+            engineVol * MasterVolume, dt);
+    }
+
+    private void SilenceMotorLayers()
+    {
+        if (motorSource != null) motorSource.volume = 0f;
+        if (carrierSource != null) carrierSource.volume = 0f;
+        if (engineSource != null) engineSource.volume = 0f;
+        if (rollingSource != null) rollingSource.volume = 0f;
     }
 
     private void UpdateAudio(float dt)
     {
         if (motorSource == null) return;
-        // sound test runs in any phase, real time
+        // sound test: sweep 0 -> 100 km/h equivalent for the
+        // selected stock, then brake release (any phase, real time)
         if (soundTestTimer >= 0f)
         {
             soundTestTimer += dt;
             float t = soundTestTimer;
-            if (t < 1.7f)
+            if (t < 6f)
             {
-                motorSource.volume = 0.85f * MasterVolume;
-                motorSource.pitch = (0.7f + t * 0.85f) * MotorPitchFactor();
-                rollingSource.volume = 0.25f * MasterVolume;
-                rollingSource.pitch = 0.7f + t * 0.4f;
+                DriveMotorLayers(t / 6f * 100f, 0.85f, false, dt);
             }
             else
             {
                 if (!soundTestReleased)
                 {
                     soundTestReleased = true;
-                    PlayOne(brakeReleaseClip, 1f);
+                    PlayOne(brakeReleaseClip, 0.8f);
                 }
-                motorSource.volume = 0f;
-                rollingSource.volume = 0f;
-                if (t > 3.2f)
+                SilenceMotorLayers();
+                if (t > 7.2f)
                 {
                     soundTestTimer = -1f;
                     SetMessage("音テスト終了（聞こえない場合は音量を確認）");
@@ -575,43 +659,33 @@ public sealed class TokaidoGame : MonoBehaviour
             return;
         }
         float absSpeed = Math.Abs(speedKmh);
-        bool driving = phase == Phase.Driving;
-        if (!driving)
+        if (phase != Phase.Driving)
         {
-            motorSource.volume = 0f;
-            rollingSource.volume = 0f;
+            SilenceMotorLayers();
             return;
         }
-        float motorVol;
+        float load;
+        bool regen = false;
         if (powerNotch > 0)
-            motorVol = 0.34f + powerNotch * 0.1f +
-                Math.Min(0.2f, absSpeed / 500f);
+            load = 0.35f + 0.65f * powerNotch / 5f;
         else if (brakeNotch > 0 && absSpeed > 3f)
-            motorVol = 0.3f; // regenerative braking whine
-        else
-            motorVol = Math.Min(0.34f, absSpeed / 320f); // coasting
-        motorSource.volume = Math.Min(0.95f, motorVol) * MasterVolume;
-        motorSource.pitch = (0.62f + absSpeed / 78f +
-            powerNotch * 0.05f) * MotorPitchFactor();
-        rollingSource.volume = Math.Min(0.8f, absSpeed / 150f) *
-            MasterVolume;
-        rollingSource.pitch = 0.6f + absSpeed / 130f;
+        {
+            load = 0.55f; regen = true;
+        }
+        else load = 0f; // coasting: carrier off
+        DriveMotorLayers(absSpeed, load, regen, dt);
     }
 
     private string AudioDiag()
     {
-        int playing = 0;
-        if (motorSource != null && motorSource.isPlaying &&
-            motorSource.volume > 0.01f) playing++;
-        if (rollingSource != null && rollingSource.isPlaying &&
-            rollingSource.volume > 0.01f) playing++;
-        if (oneShotSource != null && oneShotSource.isPlaying) playing++;
-        return "音: モーター vol" +
-            (motorSource != null ? motorSource.volume : 0f).ToString("0.00") +
-            " pitch" +
-            (motorSource != null ? motorSource.pitch : 0f).ToString("0.00") +
-            " 再生中" + playing + "ch 音量" +
-            (MasterVolume * 100f).ToString("0") + "%";
+        int group = TokaidoAudioSynth.MotorGroupOfKind(playerKind);
+        return "音:" + TokaidoAudioSynth.MotorGroupName(group) +
+            (curCarrierHz > 0f
+                ? " fc" + curCarrierHz.ToString("0") + "Hz" : "") +
+            " vol" + (motorSource != null
+                ? motorSource.volume : 0f).ToString("0.00") +
+            "/" + (carrierSource != null
+                ? carrierSource.volume : 0f).ToString("0.00");
     }
 
     // ------------------------------------------------------------------
@@ -771,13 +845,14 @@ public sealed class TokaidoGame : MonoBehaviour
         right.Add(menuSummary);
 
         Label credit = BveRuntimeUiToolkit.CreateLabel(
-            "建物・線形・土地利用・道路・交差・駅構内: © OpenStreetMap contributors (ODbL)、" +
+            "建物・線形・他路線線路・土地利用・道路・交差・駅構内: © OpenStreetMap contributors (ODbL)、" +
             "駅構造・番線: Wikipedia各駅記事 (CC BY-SA)・公開配線情報。" +
             "標高・構造形式: 出典：国土地理院（地理院タイル）。" +
             "標高: 国土地理院DEM5A。車両・橋梁: サハ209氏" +
             "ストラクチャパック（自由使用可）。駅座標・営業キロ: " +
             "公開情報（Wikipedia CC BY-SA等）。Google Mapsは" +
-            "配置の確認のみで、地図タイル・航空写真は複製していません。",
+            "配置の確認のみで、地図タイル・航空写真は複製していません。" +
+            "モーター音は実車の制御方式・歯車比等の公開仕様からの再合成で、録音素材は使っていません。",
             14);
         credit.style.whiteSpace = WhiteSpace.Normal;
         right.Add(credit);
@@ -1206,7 +1281,7 @@ public sealed class TokaidoGame : MonoBehaviour
         string summary;
         if (loop)
         {
-            direction = loopDirectionIndex == 0 ? 1 : -1;
+            direction = loopDirectionIndex == 0 ? -1 : 1;
             originButton.text = TokaidoRoute.Stations[originIndex].Name + "  ▸";
             destinationButton.text =
                 TokaidoRoute.Stations[destinationIndex].Name +
@@ -1224,7 +1299,7 @@ public sealed class TokaidoGame : MonoBehaviour
             }
             summary = TokaidoRoute.Stations[originIndex].Name + " → " +
                 TokaidoRoute.Stations[destinationIndex].Name + "（" +
-                (direction > 0 ? "内回り" : "外回り") + "、" +
+                (direction > 0 ? "外回り" : "内回り") + "、" +
                 distKm.ToString("0.0") + "km） 停車 " + stops + "駅";
         }
         else if (svc == Service.DepotIn)
@@ -1419,7 +1494,7 @@ public sealed class TokaidoGame : MonoBehaviour
         }
         else if (TokaidoRoute.IsLoop)
         {
-            direction = loopDirectionIndex == 0 ? 1 : -1;
+            direction = loopDirectionIndex == 0 ? -1 : 1;
             float originS = TokaidoRoute.Stations[originIndex].S;
             frontS = originS + direction * frontOffset;
             int n = TokaidoRoute.Stations.Length;
@@ -1505,7 +1580,7 @@ public sealed class TokaidoGame : MonoBehaviour
     // Track index (into AllTrackOffsets) of the player's line.
     private int PlayerTrackIndex()
     {
-        if (TokaidoRoute.IsLoop) return direction > 0 ? 0 : 1;
+        if (TokaidoRoute.IsLoop) return direction > 0 ? 1 : 0;
         if (track == TrackChoice.Inner) return direction > 0 ? 1 : 2;
         if (track == TrackChoice.Outer) return direction > 0 ? 0 : 3;
         return direction > 0 ? 4 : 5;
@@ -1530,8 +1605,10 @@ public sealed class TokaidoGame : MonoBehaviour
                 stopsHere = true;
         if (!stopsHere) return float.NaN;
         float sign = direction > 0 ? 1f : -1f;
-        if (layout.Code == "TAKATSUKI") return sign * 20f;
-        if (layout.Code == "ASHIYA") return sign * 8.8f;
+        if (layout.Code == "TAKATSUKI")
+            return sign * 20f + TokaidoRoute.ShiftAt(stationS);
+        if (layout.Code == "ASHIYA")
+            return sign * 8.8f + TokaidoRoute.ShiftAt(stationS);
         return float.NaN;
     }
 
@@ -1573,7 +1650,8 @@ public sealed class TokaidoGame : MonoBehaviour
             return TokaidoWorld.DepotLeadY(s, true);
         if (service == Service.DepotOut && s < 38980f)
             return TokaidoWorld.DepotLeadY(s, false);
-        return TokaidoRoute.Elevation(s);
+        return TokaidoRoute.Elevation(s) +
+            TokaidoRoute.TrackHeightAt(PlayerTrackIndex(), s);
     }
 
     // Player position in design metres (main line or Torikai branch).
@@ -2329,8 +2407,10 @@ public sealed class TokaidoGame : MonoBehaviour
             if (nearLayout != null)
             {
                 if (TokaidoRoute.IsLoop)
-                    trackNo = direction > 0 ? nearLayout.DownNo
-                        : nearLayout.UpNo;
+                    // DownNo = inner circle, UpNo = outer circle;
+                    // km-increasing travel is the outer circle
+                    trackNo = direction > 0 ? nearLayout.UpNo
+                        : nearLayout.DownNo;
                 else if (track == TrackChoice.Outer)
                     trackNo = direction > 0 ? nearLayout.DownOuterNo
                         : nearLayout.UpOuterNo;
@@ -2345,7 +2425,9 @@ public sealed class TokaidoGame : MonoBehaviour
             float grade = TokaidoRoute.GradePermille(frontS) * direction;
             float radius = TokaidoRoute.CurveRadius(frontS);
             gradeText = "  標高 " +
-                TokaidoRoute.Altitude(frontS).ToString("0") + "m" +
+                TokaidoRoute.Altitude(frontS).ToString("0") + "m " +
+                TokaidoMapData.StructureFormName(frontS) +
+                " 他路線" + TokaidoMapData.OtherRailCount + "線区" +
                 "  勾配 " + (grade >= 0f ? "+" : "") +
                 grade.ToString("0.0") + "‰ カント " +
                 TokaidoRoute.CantMm(frontS).ToString("0") + "mm" +
@@ -2355,11 +2437,12 @@ public sealed class TokaidoGame : MonoBehaviour
             TokaidoWorld.VehicleNames[playerKind] + " / " +
             (IsTorikai ? "貨物支線"
                 : TokaidoRoute.IsLoop
-                    ? (direction > 0 ? "内回り" : "外回り")
+                    ? (direction > 0 ? "外回り" : "内回り")
                     : TrackNames[(int)track]) + " / " +
             ViewNames[viewIndex] + "視点  " + placeText + gradeText +
             "  スコア " + score + "  FPS " + fpsEma.ToString("0") +
             "  " + (world != null ? world.PackDiagnostic : "") +
+            "  " + AudioDiag() +
             "  " + TokaidoRoute.BuildId;
         powerLabel.text = "マスコン P" + powerNotch +
             (reverseMode ? "（後退）" : "");

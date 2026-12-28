@@ -13831,7 +13831,7 @@ internal static class Program
             new UnityEngine.Vector3(0f, 0f, 20f), 3.9f, -0.2f,
             new UnityEngine.Color(1f, 1f, 1f), 0f, 0f, 30f);
         Assert(flat.VertexCount >= 20, "v1.6 primitives build");
-        Assert(TokaidoRoute.BuildId.Contains("v1.9"), "v1.9 build id");
+        Assert(TokaidoRoute.BuildId.Contains("v1.10"), "v1.10 build id");
         Assert(TokaidoWorld.VehicleCount == 36, "36 vehicle kinds");
         Assert(TokaidoWorld.VehicleNames.Length == 36, "36 vehicle names");
         Assert(TokaidoTrainModel.AssetIdForKind(32) == "223-2500",
@@ -14064,9 +14064,57 @@ internal static class Program
             "Miyara yard tracks clear of freight line");
         Assert(-265f > freightAtYard + half,
             "Miyara sheds clear of freight line");
-        // synthesised audio peaks (v1.1 motor/hiss were ~0.13/0.08)
-        Assert(TokaidoAudioSynth.Peak(TokaidoAudioSynth.MotorSamples()) >= 0.8f,
-            "motor clip peak");
+        // v1.10 motor sound: RMS-normalised (-20 dBFS) layered
+        // synthesis, not peak-normalised pure tones. Every group
+        // fund/carrier/engine/rolling clip sits at RMS ~0.10 with a
+        // sane crest factor, and carrier curves follow the real
+        // async -> sync (fc=N*f1 sawtooth) behaviour.
+        for (int g = 0; g < 9; g++)
+        {
+            float[] fund = TokaidoAudioSynth.MotorFundSamples(g);
+            float fr = TokaidoAudioSynth.Rms(fund);
+            float fp = TokaidoAudioSynth.Peak(fund);
+            Assert(fr > 0.085f && fr < 0.115f,
+                "fund RMS group " + g + " " + fr);
+            Assert(fp > 0.18f && fp < 0.65f,
+                "fund crest group " + g + " peak " + fp);
+            if (TokaidoAudioSynth.MotorCarrierGain(g) > 0f)
+            {
+                float[] carClip = TokaidoAudioSynth.MotorCarrierSamples(g);
+                float cr = TokaidoAudioSynth.Rms(carClip);
+                Assert(cr > 0.085f && cr < 0.115f,
+                    "carrier RMS group " + g + " " + cr);
+            }
+        }
+        Assert(TokaidoAudioSynth.Rms(
+            TokaidoAudioSynth.EngineSamples()) > 0.085f, "engine RMS");
+        Assert(TokaidoAudioSynth.Rms(
+            TokaidoAudioSynth.RollingSamples()) > 0.085f, "rolling RMS");
+        Assert(TokaidoAudioSynth.MotorGroupOfKind(4) == 0 &&
+            TokaidoAudioSynth.MotorGroupOfKind(0) == 1 &&
+            TokaidoAudioSynth.MotorGroupOfKind(31) == 2 &&
+            TokaidoAudioSynth.MotorGroupOfKind(6) == 3 &&
+            TokaidoAudioSynth.MotorGroupOfKind(5) == 4 &&
+            TokaidoAudioSynth.MotorGroupOfKind(25) == 5 &&
+            TokaidoAudioSynth.MotorGroupOfKind(2) == 6 &&
+            TokaidoAudioSynth.MotorGroupOfKind(12) == 7 &&
+            TokaidoAudioSynth.MotorGroupOfKind(21) == 8,
+            "motor groups by control gear");
+        float fcLow = TokaidoAudioSynth.MotorCarrierFreq(0, 4, 5f);
+        float fcMid = TokaidoAudioSynth.MotorCarrierFreq(0, 4, 50f);
+        float fcSync = TokaidoAudioSynth.MotorCarrierFreq(0, 4, 100f);
+        Assert(fcLow > 700f && fcLow < 850f, "223 async fc " + fcLow);
+        Assert(fcMid > fcLow, "carrier rises in async mode");
+        Assert(fcSync > 900f && fcSync < 1450f,
+            "223 sync fc sawtooth band " + fcSync);
+        float fcGto = TokaidoAudioSynth.MotorCarrierFreq(3, 6, 10f);
+        Assert(fcGto > 350f && fcGto < 600f,
+            "GTO carrier few-hundred Hz " + fcGto);
+        float fcSic = TokaidoAudioSynth.MotorCarrierFreq(2, 31, 10f);
+        Assert(fcSic > 1400f, "SiC carrier high " + fcSic);
+        Assert(TokaidoAudioSynth.MotorCarrierFreq(4, 5, 60f) == 0f &&
+            TokaidoAudioSynth.MotorCarrierFreq(5, 25, 60f) == 0f,
+            "DC stock has no inverter carrier");
         Assert(TokaidoAudioSynth.Peak(
             TokaidoAudioSynth.BrakeReleaseSamples()) >= 0.85f,
             "brake release clip peak");
@@ -14082,8 +14130,8 @@ internal static class Program
         Assert(TokaidoAudioSynth.Peak(TokaidoAudioSynth.JointSamples()) >= 0.8f,
             "joint clip peak");
         Assert(TokaidoAudioSynth.Peak(
-            TokaidoAudioSynth.RollingSamples()) >= 0.8f,
-            "rolling clip peak");
+            TokaidoAudioSynth.RollingSamples()) < 0.7f,
+            "rolling clip not peak-blasted");
         // v1.5 structure pack objects
         string structuresText = File.ReadAllText(
             Path.Combine(assetDir, "structures.txt"));
@@ -14400,7 +14448,10 @@ internal static class Program
                     layout.TotalTracks >= layout.PlatformTracks,
                     "layout counts " + TokaidoRoute.Stations[i].Name);
                 var specs = TokaidoRoute.PlatformSpecsFor(i);
-                Assert(specs.Length == layout.Platforms,
+                // Kyobashi ground platforms come from other-rails
+                // data, so only the 2 loop faces are schematic
+                Assert(specs.Length == layout.Platforms ||
+                    (layout.Code == "KYOBASHI" && specs.Length == 2),
                     "platform bodies = 面 " +
                     TokaidoRoute.Stations[i].Name + " " + specs.Length +
                     " vs " + layout.Platforms);
@@ -14410,7 +14461,9 @@ internal static class Program
                     trackLats.Add(TokaidoRoute.TrackLateralAt(ti, ss) +
                         (ti >= 4 ? TokaidoRoute.FreightBypass(ss) : 0f));
                 if (layout.ExtraTracks != null)
-                    foreach (float e in layout.ExtraTracks) trackLats.Add(e);
+                    foreach (float e in layout.ExtraTracks)
+                        trackLats.Add(e +
+                            TokaidoRoute.StationShift(i));
                 foreach (var spec in specs)
                 {
                     for (int e = 0; e < 2; e++)
@@ -14441,8 +14494,8 @@ internal static class Program
         Assert(TokaidoRoute.LayoutSummary(3).Contains("2面3線"),
             "Nishikujo HUD summary");
         Assert(Math.Abs(TokaidoRoute.TrackLateralAt(0,
-            TokaidoRoute.Stations[3].S) - 7.5f) < 0.01f,
-            "Nishikujo inner track spread");
+            TokaidoRoute.Stations[3].S) - 21f) < 0.01f,
+            "Nishikujo inner track at OSM lateral (2面3線)");
         TokaidoRoute.SetLine(TokaidoRoute.Line.Tokaido);
         Assert(TokaidoRoute.LayoutFor(7).Platforms == 4 &&
             TokaidoRoute.LayoutFor(7).PlatformTracks == 6,
@@ -14454,7 +14507,91 @@ internal static class Program
         Assert(TokaidoRoute.LayoutFor(18).Platforms == 4 &&
             TokaidoRoute.LayoutFor(18).PlatformTracks == 8,
             "Amagasaki 4面8線");
-        Console.WriteLine("Tokaido v1.9 route/clearance/audio/pack/altitude/station-layout checks passed.");
+                // v1.10: other lines, structure forms, key station layouts
+        foreach (var otherLine in new[]
+            { TokaidoRoute.Line.Tokaido, TokaidoRoute.Line.OsakaLoop })
+        {
+            TokaidoRoute.SetLine(otherLine);
+            string mapDir = Path.Combine(
+                Directory.GetParent(assetDir).FullName, "Map");
+            string mapFile = TokaidoRoute.IsLoop
+                ? "map_loop.txt" : "map_tokaido.txt";
+            string otherFile = TokaidoRoute.IsLoop
+                ? "other_loop.txt" : "other_tokaido.txt";
+            UnityEngine.Resources.SetForValidation(
+                TokaidoRoute.IsLoop ? "Map/map_loop" : "Map/map_tokaido",
+                new UnityEngine.TextAsset(File.ReadAllText(
+                    Path.Combine(mapDir, mapFile))));
+            UnityEngine.Resources.SetForValidation(
+                TokaidoRoute.IsLoop
+                    ? "Map/other_loop" : "Map/other_tokaido",
+                new UnityEngine.TextAsset(File.ReadAllText(
+                    Path.Combine(mapDir, otherFile))));
+            Assert(TokaidoMapData.HasData, "map data " + otherLine);
+            Console.WriteLine(otherLine + " other lines: " +
+                TokaidoMapData.OtherRailCount + " lines, " +
+                TokaidoMapData.OtherPieceCount + " pieces (" +
+                TokaidoMapData.OtherHiddenCount + " underground), " +
+                TokaidoMapData.OtherPlatformCount + " platforms");
+            Console.WriteLine("  " + TokaidoMapData.OtherRailNames);
+            Assert(TokaidoMapData.OtherRailCount >= 25,
+                "other line census " + otherLine);
+            Assert(TokaidoMapData.OtherPieceCount > 800,
+                "other pieces " + otherLine);
+            Assert(TokaidoMapData.OtherHiddenCount > 50,
+                "underground pieces hidden " + otherLine);
+            float[] forms = TokaidoMapData.FormLengths();
+            Console.WriteLine(otherLine + " structure forms km: ground " +
+                (forms[0] / 1000f).ToString("0.0") + " viaduct " +
+                (forms[1] / 1000f).ToString("0.0") + " embankment " +
+                (forms[2] / 1000f).ToString("0.0") + " cutting " +
+                (forms[3] / 1000f).ToString("0.0") + " tunnel " +
+                (forms[4] / 1000f).ToString("0.0"));
+            Assert(forms[1] > 8000f, "viaduct sections exist");
+            Assert(forms[2] > 3000f, "embankment sections exist");
+            // chunk mesh with other lines builds within budget
+            var matteO = new TokaidoMeshBuilder();
+            var emisO = new TokaidoMeshBuilder();
+            var waterO = new TokaidoMeshBuilder();
+            float probeS = TokaidoRoute.IsLoop ? 9600f : 42400f;
+            TokaidoMapData.BuildChunkMap(matteO, emisO, waterO,
+                probeS, probeS + 400f);
+            Console.WriteLine(otherLine + " map chunk tris " +
+                matteO.VertexCount / 3);
+            Assert(matteO.VertexCount / 3 > 1000 &&
+                matteO.VertexCount / 3 < 250000,
+                "other-line chunk triangle budget");
+        }
+        // Imamiya: 3面4線 two levels, inner track raised
+        TokaidoRoute.SetLine(TokaidoRoute.Line.OsakaLoop);
+        int imamiya = 7, shinImamiya = 8;
+        Assert(TokaidoRoute.Stations[imamiya].Name == "今宮" &&
+            TokaidoRoute.LayoutFor(imamiya).Platforms == 3 &&
+            TokaidoRoute.LayoutFor(imamiya).PlatformTracks == 4,
+            "Imamiya 3面4線");
+        Assert(TokaidoRoute.TrackHeightAt(0,
+            TokaidoRoute.Stations[imamiya].S) > 4f,
+            "Imamiya inner track on upper level");
+        Assert(TokaidoRoute.TrackHeightAt(1,
+            TokaidoRoute.Stations[imamiya].S) == 0f,
+            "Imamiya outer track on lower level");
+        var imSpecs = TokaidoRoute.PlatformSpecsFor(imamiya);
+        bool imRaised = false;
+        foreach (var sp in imSpecs) if (sp.Height > 4f) imRaised = true;
+        Assert(imRaised, "Imamiya 4番 platform raised");
+        Assert(TokaidoRoute.Stations[shinImamiya].Name == "新今宮" &&
+            TokaidoRoute.LayoutFor(shinImamiya).Platforms == 2 &&
+            TokaidoRoute.LayoutFor(shinImamiya).PlatformTracks == 4,
+            "Shin-Imamiya 2面4線");
+        var siSpecs = TokaidoRoute.PlatformSpecsFor(shinImamiya);
+        Assert(Math.Abs(siSpecs[0].ArcOffset -
+            siSpecs[1].ArcOffset) > 20f,
+            "Shin-Imamiya island platforms staggered");
+        Assert(TokaidoRoute.LayoutFor(9).Platforms == 2 &&
+            TokaidoRoute.LayoutFor(9).PlatformTracks == 3,
+            "Tennoji loop 2面3線");
+        TokaidoRoute.SetLine(TokaidoRoute.Line.Tokaido);
+        Console.WriteLine("Tokaido v1.10 route/clearance/audio/pack/altitude/station-layout/other-lines/structure checks passed.");
     }
 
     private static void Assert(bool condition, string message)

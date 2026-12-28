@@ -60,6 +60,33 @@ public static class TokaidoMapData
         new Dictionary<int, List<PlatformInfo>>();
     private static TokaidoRoute.Line loadedLine;
     private static bool loaded;
+    // ---- v1.10 other railway lines (TKOT1) ----
+    private sealed class OtherPiece
+    {
+        public string Name; public int Cls; public int Layer;
+        public int Flags; public int Service; public int Elec;
+        public int Gauge; public float H; public float Arc;
+        public float[] Xs; public float[] Zs;
+        public bool Hidden { get { return (Flags & 64) != 0; } }
+    }
+    private sealed class OtherPlatform
+    {
+        public string Ref; public int Layer; public int Flags;
+        public float H; public float Arc; public float Length;
+        public float Width; public float[] Xs; public float[] Zs;
+    }
+    private static readonly Dictionary<int, List<OtherPiece>>
+        otherBuckets = new Dictionary<int, List<OtherPiece>>();
+    private static readonly Dictionary<int, List<OtherPlatform>>
+        otherPlatBuckets = new Dictionary<int, List<OtherPlatform>>();
+    private static readonly Dictionary<long, List<Vector2>>
+        otherGrid = new Dictionary<long, List<Vector2>>();
+    public static int OtherRailCount { get; private set; }
+    public static int OtherPieceCount { get; private set; }
+    public static int OtherHiddenCount { get; private set; }
+    public static int OtherPlatformCount { get; private set; }
+    public static string OtherRailNames { get; private set; }
+
     public static int LandUseCount { get; private set; }
     public static int CentreLineCount { get; private set; }
     public static int CrossingCount { get; private set; }
@@ -77,6 +104,57 @@ public static class TokaidoMapData
             if (s >= sections[i].Start && s < sections[i].End)
                 return sections[i].Form;
         return -1;
+    }
+
+    // v1.10 structure form actually drawn at arc s:
+    // 0 ground, 1 viaduct, 2 embankment, 3 cutting/掘割, 4 tunnel.
+    // The OSM/DEM section judgement (FormAt) wins; railhead height
+    // above terrain is only the fallback where no section data
+    // exists, so an embankment section never gets viaduct piers and
+    // a viaduct section is never buried in fill.
+    public static int StructureFormAt(float s)
+    {
+        int form = FormAt(s);
+        float structure = TokaidoRoute.StructureHeight(s);
+        if (form == 4) return 4;
+        // a railhead well below terrain is a cutting/掘割 whatever
+        // the section tag says (Tennoji), and a near-zero embankment
+        // reads as ground level
+        if (structure < -1.5f) return 3;
+        if (form == 2 && structure < 0.8f) return 0;
+        if (form >= 0) return form;
+        if (structure > 4.6f) return 1;
+        if (structure < -1.5f) return 3;
+        if (structure > 1.2f) return 2;
+        return 0;
+    }
+
+    public static string StructureFormName(float s)
+    {
+        switch (StructureFormAt(s))
+        {
+            case 1: return "高架";
+            case 2: return "築堤";
+            case 3: return TokaidoRoute.StructureHeight(s) < -3f
+                ? "掘割" : "切取";
+            case 4: return "トンネル";
+            default: return "地上";
+        }
+    }
+
+    // Total section length per form (validation census, metres).
+    public static float[] FormLengths()
+    {
+        EnsureLoaded();
+        var totals = new float[5];
+        for (int i = 0; i < sections.Count; i++)
+        {
+            int form = sections[i].Form;
+            if (form >= 0 && form < totals.Length)
+                totals[form] += Math.Max(0f,
+                    sections[i].End - sections[i].Start);
+        }
+        return totals;
     }
 
     public static List<PlatformInfo> PlatformsFor(int stationIdx)
@@ -98,7 +176,11 @@ public static class TokaidoMapData
         loadedLine = TokaidoRoute.ActiveLine;
         landBuckets.Clear(); lineBuckets.Clear(); crossBuckets.Clear();
         sections.Clear(); platforms.Clear();
+        otherBuckets.Clear(); otherPlatBuckets.Clear(); otherGrid.Clear();
         LandUseCount = 0; CentreLineCount = 0; CrossingCount = 0;
+        OtherRailCount = 0; OtherPieceCount = 0;
+        OtherHiddenCount = 0; OtherPlatformCount = 0;
+        OtherRailNames = "";
         string resource = TokaidoRoute.IsLoop
             ? "Map/map_loop" : "Map/map_tokaido";
         TextAsset asset = Resources.Load<TextAsset>(resource);
@@ -125,6 +207,172 @@ public static class TokaidoMapData
             sections.Clear(); platforms.Clear();
             LandUseCount = 0; CentreLineCount = 0; CrossingCount = 0;
         }
+        LoadOtherLines();
+    }
+
+    // Other lines within ~320 m of our centreline, with railhead
+    // height above local ground estimated from OSM bridge / tunnel /
+    // embankment / cutting / layer tags and anchored against our
+    // line at crossings (offline). Fully underground pieces are
+    // flagged hidden and not drawn.
+    private static void LoadOtherLines()
+    {
+        string resource = TokaidoRoute.IsLoop
+            ? "Map/other_loop" : "Map/other_tokaido";
+        TextAsset asset = Resources.Load<TextAsset>(resource);
+        if (asset == null) return;
+        try
+        {
+            string text = asset.text;
+            int nl = text.IndexOf('\n');
+            if (nl > 0 && text.Substring(0, nl).Contains("B64"))
+                text = text.Substring(nl + 1);
+            byte[] raw = Convert.FromBase64String(
+                text.Replace("\n", "").Replace("\r", "").Replace(" ", ""));
+            byte[] d;
+            using (var ms = new MemoryStream(raw))
+            using (var gz = new GZipStream(ms, CompressionMode.Decompress))
+            using (var outMs = new MemoryStream())
+            {
+                gz.CopyTo(outMs);
+                d = outMs.ToArray();
+            }
+            if (d.Length < 9 ||
+                Encoding.ASCII.GetString(d, 0, 5) != "TKOT1") return;
+            int pos = 9;
+            var names = new List<string>();
+            var visibleNames = new HashSet<string>();
+            while (pos + 5 <= d.Length)
+            {
+                int sectionId = d[pos++];
+                int count = BitConverter.ToInt32(d, pos); pos += 4;
+                int prevX = 0, prevZ = 0;
+                for (int i = 0; i < count && pos < d.Length; i++)
+                {
+                    if (sectionId == 1)
+                    {
+                        names.Add(ReadName(d, ref pos));
+                    }
+                    else if (sectionId == 2)
+                    {
+                        int nameIdx = BitConverter.ToUInt16(d, pos);
+                        pos += 2;
+                        int cls = d[pos++];
+                        int layer = (sbyte)d[pos++];
+                        int flags = d[pos++];
+                        int service = d[pos++];
+                        pos++; // usage
+                        int elec = d[pos++];
+                        int gauge = BitConverter.ToUInt16(d, pos);
+                        pos += 2;
+                        float h = BitConverter.ToInt16(d, pos) / 10f;
+                        pos += 2;
+                        pos++; // confidence
+                        float arc = BitConverter.ToUInt32(d, pos);
+                        pos += 4;
+                        int vc = BitConverter.ToUInt16(d, pos); pos += 2;
+                        float[] xs, zs;
+                        ReadVertices(d, ref pos, vc, ref prevX,
+                            ref prevZ, out xs, out zs);
+                        string name = nameIdx < names.Count
+                            ? names[nameIdx] : "";
+                        var piece = new OtherPiece
+                        {
+                            Name = name, Cls = cls, Layer = layer,
+                            Flags = flags, Service = service,
+                            Elec = elec, Gauge = gauge, H = h,
+                            Arc = arc, Xs = xs, Zs = zs
+                        };
+                        Add(otherBuckets, arc, piece);
+                        OtherPieceCount++;
+                        if (piece.Hidden) OtherHiddenCount++;
+                        else if (name.Length > 0)
+                            visibleNames.Add(name);
+                        if (!piece.Hidden)
+                            for (int v = 0; v < xs.Length; v++)
+                            {
+                                long key = GridKey(xs[v], zs[v]);
+                                List<Vector2> cell;
+                                if (!otherGrid.TryGetValue(key, out cell))
+                                {
+                                    cell = new List<Vector2>();
+                                    otherGrid[key] = cell;
+                                }
+                                cell.Add(new Vector2(xs[v], zs[v]));
+                            }
+                    }
+                    else if (sectionId == 3)
+                    {
+                        int nameIdx = BitConverter.ToUInt16(d, pos);
+                        pos += 2;
+                        int layer = (sbyte)d[pos++];
+                        int flags = d[pos++];
+                        float h = BitConverter.ToInt16(d, pos) / 10f;
+                        pos += 2;
+                        pos++; // confidence
+                        float arc = BitConverter.ToUInt32(d, pos);
+                        pos += 4;
+                        pos += 2; // lateral
+                        float length = BitConverter.ToUInt16(d, pos);
+                        pos += 2;
+                        float width = BitConverter.ToUInt16(d, pos) / 10f;
+                        pos += 2;
+                        int vc = BitConverter.ToUInt16(d, pos); pos += 2;
+                        float[] xs, zs;
+                        ReadVertices(d, ref pos, vc, ref prevX,
+                            ref prevZ, out xs, out zs);
+                        Add(otherPlatBuckets, arc, new OtherPlatform
+                        {
+                            Ref = nameIdx < names.Count
+                                ? names[nameIdx] : "",
+                            Layer = layer, Flags = flags, H = h,
+                            Arc = arc, Length = length, Width = width,
+                            Xs = xs, Zs = zs
+                        });
+                        OtherPlatformCount++;
+                    }
+                    else return;
+                }
+            }
+            OtherRailCount = visibleNames.Count;
+            var sorted = new List<string>(visibleNames);
+            sorted.Sort();
+            OtherRailNames = string.Join("、", sorted.ToArray());
+        }
+        catch (Exception)
+        {
+            otherBuckets.Clear(); otherPlatBuckets.Clear();
+            otherGrid.Clear();
+            OtherRailCount = 0; OtherPieceCount = 0;
+        }
+    }
+
+    private static long GridKey(float x, float z)
+    {
+        long gx = (long)Math.Floor(x / 25f) + 100000;
+        long gz = (long)Math.Floor(z / 25f) + 100000;
+        return gx * 1000000 + gz;
+    }
+
+    // True when a building footprint centre sits on another line's
+    // track (used to thin buildings off other railways too).
+    public static bool NearOtherRail(float x, float z, float dist)
+    {
+        EnsureLoaded();
+        for (int gx = -1; gx <= 1; gx++)
+            for (int gz = -1; gz <= 1; gz++)
+            {
+                List<Vector2> cell;
+                if (!otherGrid.TryGetValue(
+                    GridKey(x + gx * 25f, z + gz * 25f), out cell))
+                    continue;
+                for (int i = 0; i < cell.Count; i++)
+                {
+                    float dx = cell[i].x - x, dz = cell[i].y - z;
+                    if (dx * dx + dz * dz < dist * dist) return true;
+                }
+            }
+        return false;
     }
 
     private static int ReadUVarint(byte[] d, ref int pos)
@@ -347,6 +595,7 @@ public static class TokaidoMapData
         int chunk = (int)(s0 / TokaidoRoute.ChunkLength);
         BuildLandUse(matte, water, chunk);
         BuildCentreLines(matte, water, chunk);
+        BuildOtherLines(matte, emissive, chunk);
         BuildCrossings(matte, emissive, chunk);
     }
 
@@ -430,6 +679,9 @@ public static class TokaidoMapData
             bool tunnel = (cl.Flags & 2) != 0 || cl.Layer <= -1;
             if (tunnel) continue;
             if (cl.Kind == 2 && (cl.Flags & 16) != 0) continue; // own line
+            // v1.10: other railways come from the TKOT1 data with
+            // real heights; the flat centreline version is retired
+            if (cl.Kind == 2 && OtherPieceCount > 0) continue;
             bool bridge = (cl.Flags & 1) != 0 || cl.Layer >= 1;
             float width = TokaidoRoute.Clamp(cl.Width, 2.5f, 26f);
             for (int v = 0; v + 1 < cl.Xs.Length; v++)
@@ -501,6 +753,328 @@ public static class TokaidoMapData
         }
     }
 
+    // Other railway lines with height differences (v1.10).
+    // Structure form per piece from OSM flags + height:
+    // viaduct = deck + parapets + piers, open underneath;
+    // embankment = grassed trapezoid slopes, no piers;
+    // cutting/掘割 = retaining walls; ground = formation only.
+    // Ballast, rails (real gauge), catenary on electrified lines,
+    // signals on main tracks, other-line platforms with canopies.
+    private static void BuildOtherLines(TokaidoMeshBuilder matte,
+        TokaidoMeshBuilder emissive, int chunk)
+    {
+        List<OtherPiece> list;
+        if (otherBuckets.TryGetValue(chunk, out list))
+        {
+            for (int i = 0; i < list.Count; i++)
+                BuildOtherPiece(matte, emissive, list[i]);
+        }
+        List<OtherPlatform> plats;
+        if (otherPlatBuckets.TryGetValue(chunk, out plats))
+        {
+            for (int i = 0; i < plats.Count; i++)
+                BuildOtherPlatform(matte, plats[i]);
+        }
+    }
+
+    private static void BuildOtherPiece(TokaidoMeshBuilder matte,
+        TokaidoMeshBuilder emissive, OtherPiece pc)
+    {
+        if (pc.Hidden || pc.Xs.Length < 2) return;
+        bool bridge = (pc.Flags & 1) != 0;
+        bool tunnel = (pc.Flags & 2) != 0;
+        bool emb = (pc.Flags & 4) != 0;
+        bool cut = (pc.Flags & 8) != 0;
+        int form; // 0 ground 1 viaduct 2 embankment 3 cutting
+        if (bridge || pc.H >= 4.6f) form = 1;
+        else if (cut || tunnel || pc.H <= -1.2f) form = 3;
+        else if (emb || pc.H >= 1.6f) form = 2;
+        else form = 0;
+        float gauge = pc.Gauge > 300 ? pc.Gauge / 1000f
+            : (pc.Cls == 1 ? 1.435f : pc.Cls == 3 ? 1.435f : 1.067f);
+        float bedW = pc.Cls == 4 ? 1.8f : pc.Cls == 3 ? 3.4f
+            : pc.Cls == 1 ? 5.2f : 4.6f;
+        bool wire = pc.Elec != 3 && pc.Cls != 4 && pc.Cls != 2;
+        float distAcc = 0f;
+        for (int v = 0; v + 1 < pc.Xs.Length; v++)
+        {
+            float ax = pc.Xs[v], az = pc.Zs[v];
+            float bx = pc.Xs[v + 1], bz = pc.Zs[v + 1];
+            float segLen = (float)Math.Sqrt(
+                (bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+            if (segLen < 0.5f) continue;
+            int sub = Math.Max(1, (int)Math.Ceiling(segLen / 14f));
+            for (int k = 0; k < sub; k++)
+            {
+                float t0 = k / (float)sub, t1 = (k + 1) / (float)sub;
+                float x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0;
+                float x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1;
+                float g0 = GroundY(pc.Arc, x0, z0);
+                float g1 = GroundY(pc.Arc, x1, z1);
+                float y0 = g0 + pc.H, y1 = g1 + pc.H;
+                float dx = x1 - x0, dz = z1 - z0;
+                float len = (float)Math.Sqrt(dx * dx + dz * dz);
+                if (len < 0.3f) continue;
+                float ux = dx / len, uz = dz / len;
+                float px = -uz, pz = ux; // left perpendicular
+                float yaw = (float)(Math.Atan2(dx, dz) * 180 / Math.PI);
+                Vector3 a = new Vector3(x0, y0, z0);
+                Vector3 b = new Vector3(x1, y1, z1);
+                Vector3 mid = (a + b) * 0.5f;
+
+                if (form == 1)
+                {
+                    // viaduct deck + parapets, piers to the ground
+                    matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
+                    matte.Box(new Vector3(mid.x, mid.y - 1.0f, mid.z),
+                        new Vector3(bedW, 1.3f, len + 0.3f), yaw,
+                        C(0.6f, 0.6f, 0.59f));
+                    for (int side = 0; side < 2; side++)
+                    {
+                        float off = (bedW * 0.5f - 0.2f) *
+                            (side == 0 ? 1f : -1f);
+                        matte.Box(new Vector3(mid.x + px * off,
+                            mid.y + 0.55f, mid.z + pz * off),
+                            new Vector3(0.4f, 1.7f, len + 0.3f), yaw,
+                            C(0.66f, 0.67f, 0.65f));
+                    }
+                    if (pc.H > 2.5f &&
+                        (int)(distAcc / 28f) !=
+                        (int)((distAcc + len) / 28f))
+                    {
+                        float pierH = Math.Max(1f, y0 - 1.5f - g0);
+                        matte.Box(new Vector3(x0, g0 + pierH * 0.5f, z0),
+                            new Vector3(2f, pierH, 2f), yaw,
+                            C(0.58f, 0.58f, 0.57f));
+                    }
+                }
+                else if (form == 2)
+                {
+                    // embankment: grassed slopes both sides + ditch
+                    float run = 2.2f + Math.Max(0f, pc.H) * 1.3f;
+                    matte.SetTexture(TokaidoMeshBuilder.TexGround);
+                    for (int side = 0; side < 2; side++)
+                    {
+                        float sgn = side == 0 ? 1f : -1f;
+                        Vector3 i0 = new Vector3(
+                            x0 + px * sgn * bedW * 0.5f, y0 - 0.42f,
+                            z0 + pz * sgn * bedW * 0.5f);
+                        Vector3 i1 = new Vector3(
+                            x1 + px * sgn * bedW * 0.5f, y1 - 0.42f,
+                            z1 + pz * sgn * bedW * 0.5f);
+                        Vector3 o0 = new Vector3(
+                            x0 + px * sgn * (bedW * 0.5f + run),
+                            g0 - 0.6f,
+                            z0 + pz * sgn * (bedW * 0.5f + run));
+                        Vector3 o1 = new Vector3(
+                            x1 + px * sgn * (bedW * 0.5f + run),
+                            g1 - 0.6f,
+                            z1 + pz * sgn * (bedW * 0.5f + run));
+                        if (side == 0)
+                            matte.QuadPublic(i0, o0, o1, i1,
+                                C(0.4f, 0.53f, 0.33f));
+                        else
+                            matte.QuadPublic(o0, i0, i1, o1,
+                                C(0.4f, 0.53f, 0.33f));
+                    }
+                    matte.Ribbon(a, b, bedW + 0.6f, -0.42f,
+                        C(0.48f, 0.52f, 0.38f));
+                }
+                else if (form == 3)
+                {
+                    // cutting / 掘割: retaining walls to ground level
+                    matte.SetTexture(TokaidoMeshBuilder.TexGround);
+                    matte.Ribbon(a, b, bedW + 1f, -0.42f,
+                        C(0.46f, 0.47f, 0.42f));
+                    matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
+                    for (int side = 0; side < 2; side++)
+                    {
+                        float off = (bedW * 0.5f + 0.5f) *
+                            (side == 0 ? 1f : -1f);
+                        float wallTop = Math.Max(g0, g1) + 0.4f;
+                        float wallBot = Math.Min(y0, y1) - 0.5f;
+                        float wallH = Math.Max(0.8f, wallTop - wallBot);
+                        matte.Box(new Vector3(mid.x + px * off,
+                            wallBot + wallH * 0.5f, mid.z + pz * off),
+                            new Vector3(0.7f, wallH, len + 0.3f), yaw,
+                            C(0.56f, 0.55f, 0.52f));
+                    }
+                }
+                else
+                {
+                    matte.SetTexture(TokaidoMeshBuilder.TexGround);
+                    matte.Ribbon(a, b, bedW + 1.6f, -0.42f,
+                        C(0.5f, 0.5f, 0.44f));
+                }
+
+                // ballast + rails (monorail: guideway beam only)
+                if (pc.Cls != 4)
+                {
+                    matte.SetTexture(TokaidoMeshBuilder.TexBallast);
+                    matte.RibbonUv(a, b, bedW - 0.8f, -0.18f,
+                        C(0.52f, 0.5f, 0.47f), 0f,
+                        distAcc / 0.65f, (distAcc + len) / 0.65f);
+                    for (int r = 0; r < 2; r++)
+                    {
+                        float off = (r == 0 ? -0.5f : 0.5f) * gauge;
+                        matte.SetTexture(
+                            TokaidoMeshBuilder.TexMetalPanel);
+                        matte.Ribbon(
+                            new Vector3(x0 + px * off, y0, z0 + pz * off),
+                            new Vector3(x1 + px * off, y1, z1 + pz * off),
+                            0.09f, 0f, C(0.78f, 0.8f, 0.82f));
+                    }
+                }
+
+                // catenary: contact + messenger wires, posts
+                if (wire && pc.Cls != 3)
+                {
+                    matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
+                    matte.Ribbon(new Vector3(x0, y0 + 5.2f, z0),
+                        new Vector3(x1, y1 + 5.2f, z1), 0.05f, 0f,
+                        C(0.25f, 0.26f, 0.28f));
+                    matte.Ribbon(new Vector3(x0, y0 + 6.0f, z0),
+                        new Vector3(x1, y1 + 6.0f, z1), 0.04f, 0f,
+                        C(0.3f, 0.31f, 0.33f));
+                    if ((int)(distAcc / 45f) !=
+                        (int)((distAcc + len) / 45f))
+                    {
+                        float sgn = ((int)(distAcc / 45f) % 2 == 0)
+                            ? 1f : -1f;
+                        float off = sgn * (bedW * 0.5f + 0.7f);
+                        float bx0 = x0 + px * off, bz0 = z0 + pz * off;
+                        matte.Box(new Vector3(bx0, y0 + 3.1f, bz0),
+                            new Vector3(0.28f, 6.6f, 0.28f), yaw,
+                            C(0.45f, 0.47f, 0.49f));
+                        matte.Beam(new Vector3(bx0, y0 + 6.2f, bz0),
+                            new Vector3(x0, y0 + 5.9f, z0), 0.12f,
+                            C(0.45f, 0.47f, 0.49f));
+                    }
+                }
+                else if (wire && pc.Cls == 3)
+                {
+                    matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
+                    matte.Ribbon(new Vector3(x0, y0 + 5.5f, z0),
+                        new Vector3(x1, y1 + 5.5f, z1), 0.05f, 0f,
+                        C(0.25f, 0.26f, 0.28f));
+                }
+
+                // signals on main tracks, roughly every 400 m
+                if (pc.Service == 0 && pc.Cls != 3 && pc.Cls != 4 &&
+                    (int)(distAcc / 400f) !=
+                    (int)((distAcc + len) / 400f) && distAcc > 10f)
+                {
+                    float off = bedW * 0.5f + 1.1f;
+                    float sx = x0 + px * off, sz = z0 + pz * off;
+                    matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
+                    matte.Box(new Vector3(sx, y0 + 1.9f, sz),
+                        new Vector3(0.18f, 3.8f, 0.18f), yaw,
+                        C(0.4f, 0.42f, 0.44f));
+                    matte.Box(new Vector3(sx, y0 + 3.9f, sz),
+                        new Vector3(0.42f, 1.1f, 0.24f), yaw,
+                        C(0.16f, 0.17f, 0.18f));
+                    emissive.SetTexture(TokaidoMeshBuilder.TexPlain);
+                    emissive.Box(new Vector3(sx, y0 + 4.15f, sz),
+                        new Vector3(0.2f, 0.2f, 0.28f), yaw,
+                        C(0.2f, 1f, 0.35f));
+                }
+                distAcc += len;
+            }
+        }
+        // tunnel portal faces where a shallow tunnel piece ends
+        if (tunnel)
+        {
+            for (int e = 0; e < 2; e++)
+            {
+                int idx = e == 0 ? 0 : pc.Xs.Length - 1;
+                float x = pc.Xs[idx], z = pc.Zs[idx];
+                float g = GroundY(pc.Arc, x, z);
+                float y = g + pc.H;
+                int j = e == 0 ? 1 : pc.Xs.Length - 2;
+                float yaw = (float)(Math.Atan2(pc.Xs[j] - x,
+                    pc.Zs[j] - z) * 180 / Math.PI);
+                matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
+                matte.Box(new Vector3(x, y + 3.4f, z),
+                    new Vector3(bedW + 3.4f, 2.2f, 0.8f), yaw,
+                    C(0.55f, 0.54f, 0.52f));
+                for (int side = 0; side < 2; side++)
+                {
+                    float sgn = side == 0 ? 1f : -1f;
+                    double yr = yaw * Math.PI / 180.0;
+                    float ox = (float)Math.Cos(yr) * sgn *
+                        (bedW * 0.5f + 1.2f);
+                    float oz = -(float)Math.Sin(yr) * sgn *
+                        (bedW * 0.5f + 1.2f);
+                    matte.Box(new Vector3(x + ox, y + 1.4f, z + oz),
+                        new Vector3(1.2f, 4.6f, 0.8f), yaw,
+                        C(0.55f, 0.54f, 0.52f));
+                }
+            }
+        }
+    }
+
+    private static void BuildOtherPlatform(TokaidoMeshBuilder matte,
+        OtherPlatform pf)
+    {
+        if ((pf.Flags & 4) != 0) return; // underground
+        if ((pf.Flags & 2) != 0) return; // shared: own station draws it
+        int n = pf.Xs.Length;
+        if (n < 3) return;
+        var ys = new float[n];
+        float cx = 0f, cz = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            ys[i] = GroundY(pf.Arc, pf.Xs[i], pf.Zs[i]) + pf.H + 1.1f;
+            cx += pf.Xs[i]; cz += pf.Zs[i];
+        }
+        cx /= n; cz /= n;
+        matte.SetTexture(TokaidoMeshBuilder.TexPlatform);
+        matte.PolygonTerrain(pf.Xs, pf.Zs, ys, C(0.72f, 0.71f, 0.68f));
+        // skirt down to the track formation
+        matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
+        bool closed = (pf.Flags & 1) != 0;
+        int edges = closed ? n : n - 1;
+        for (int i = 0; i < edges; i++)
+        {
+            int j = (i + 1) % n;
+            float baseY = Math.Min(ys[i], ys[j]) - 1.3f;
+            matte.QuadPublic(
+                new Vector3(pf.Xs[i], ys[i], pf.Zs[i]),
+                new Vector3(pf.Xs[j], ys[j], pf.Zs[j]),
+                new Vector3(pf.Xs[j], baseY, pf.Zs[j]),
+                new Vector3(pf.Xs[i], baseY, pf.Zs[i]),
+                C(0.6f, 0.59f, 0.57f));
+        }
+        // canopy along the platform's long axis
+        if (pf.Length > 60f && pf.Width > 2f)
+        {
+            float ax = pf.Xs[0], az = pf.Zs[0];
+            float bx = pf.Xs[n - 1], bz = pf.Zs[n - 1];
+            float dx = bx - ax, dz = bz - az;
+            float len = (float)Math.Sqrt(dx * dx + dz * dz);
+            if (len > 30f)
+            {
+                float ux = dx / len, uz = dz / len;
+                float yaw = (float)(Math.Atan2(dx, dz) * 180 / Math.PI);
+                float topY = GroundY(pf.Arc, cx, cz) + pf.H + 1.1f;
+                float canW = Math.Min(pf.Width, 6.5f);
+                float canLen = Math.Min(len, pf.Length) * 0.55f;
+                matte.SetTexture(TokaidoMeshBuilder.TexMetalPanel);
+                matte.Box(new Vector3(cx, topY + 3.1f, cz),
+                    new Vector3(canW, 0.18f, canLen), yaw,
+                    C(0.62f, 0.66f, 0.68f));
+                matte.SetTexture(TokaidoMeshBuilder.TexConcrete);
+                for (float d = -canLen * 0.45f; d <= canLen * 0.45f;
+                     d += 18f)
+                {
+                    matte.Box(new Vector3(cx + ux * d, topY + 1.55f,
+                        cz + uz * d), new Vector3(0.35f, 3.1f, 0.35f),
+                        yaw, C(0.58f, 0.58f, 0.57f));
+                }
+            }
+        }
+    }
+
     private static void BuildCrossings(TokaidoMeshBuilder matte,
         TokaidoMeshBuilder emissive, int chunk)
     {
@@ -563,7 +1137,8 @@ public static class TokaidoMapData
                         C(1f, 0.2f, 0.14f));
                 }
             }
-            else if ((cr.Type == 0 || cr.Type == 2) && rel >= 1)
+            else if ((cr.Type == 0 || cr.Type == 2) && rel >= 1 &&
+                !(cr.Type == 2 && OtherPieceCount > 0))
             {
                 // road / other line passes over: deck, parapets, piers
                 // outside the vehicle gauge

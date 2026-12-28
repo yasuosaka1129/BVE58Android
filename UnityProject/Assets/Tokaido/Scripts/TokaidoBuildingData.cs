@@ -746,6 +746,29 @@ public static class TokaidoBuildingData
             }
             float clearance = loop ? 8.5f : (lat > 0f ? 17f : 27f);
             if (minAbs < clearance) continue;
+            // v1.10: tracks now sit at their real lateral offsets
+            // (station shifts / loop inner-outer positions) and
+            // other lines are drawn too: keep footprints off both.
+            bool foulsTrack = false;
+            for (int v = 0; v < b.Xs.Length && !foulsTrack; v++)
+            {
+                float vl = LateralAt(b.Arc, b.Xs[v], b.Zs[v]);
+                for (int t = 0; t < TokaidoRoute.AllTrackOffsets.Length; t++)
+                {
+                    float tl = TokaidoRoute.TrackLateralAt(t, b.Arc);
+                    if (Math.Abs(vl - tl) < 3.2f)
+                    {
+                        foulsTrack = true;
+                        break;
+                    }
+                }
+            }
+            if (foulsTrack) continue;
+            if (TokaidoMapData.NearOtherRail(b.Cx, b.Cz, 7f))
+            {
+                if (stats != null) stats.SkippedOverlap++;
+                continue;
+            }
 
             // Grounding (altitude): base at the lowest terrain
             // under the footprint, sunk 0.35 m; the top keeps the
