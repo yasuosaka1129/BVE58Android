@@ -57,19 +57,14 @@ public sealed class BveRouteSignalRuntime
     {
         readOnlyStates = states.AsReadOnly();
         readOnlyDiagnostics = diagnostics.AsReadOnly();
-        if (signalAspects == null || signalAspects.Lists == null ||
-            signalAspects.Lists.Count != 1 || signalAspects.Lists[0] == null)
-        {
-            diagnostics.Add("閉そく区間の現示計算には Signal.Load が1つ必要です。");
-            return;
-        }
-
-        aspectList = signalAspects.Lists[0];
-        if (aspectList.Aspects == null || aspectList.Aspects.Count == 0)
-        {
-            diagnostics.Add("信号現示リストに現示がありません。");
-            return;
-        }
+        // Section.Begin arguments are signal *indexes* (columns of the
+        // aspects list), not aspect rows: Hankyu packs use indexes up to
+        // 255 and monorail ATC codes 101-107 with no Signal.Load at all.
+        // The aspects list is therefore optional and only supplies keys
+        // for indexes that happen to name a row.
+        if (signalAspects != null && signalAspects.Lists != null &&
+            signalAspects.Lists.Count == 1)
+            aspectList = signalAspects.Lists[0];
         if (events == null || events.Events == null)
         {
             diagnostics.Add("Section.Begin を含む路線イベントがありません。");
@@ -109,19 +104,9 @@ public sealed class BveRouteSignalRuntime
                     StartPosition = routeEvent.TrackPosition,
                     AspectIndexes = new List<int>(routeEvent.SignalAspectIndexes)
                 };
-                for (int speedIndex = 0;
-                    speedIndex < aspectList.Aspects.Count; speedIndex++)
-                    current.SpeedLimits.Add(null);
+
                 sections.Add(current);
 
-                for (int aspectIndex = 0;
-                    aspectIndex < current.AspectIndexes.Count; aspectIndex++)
-                {
-                    int value = current.AspectIndexes[aspectIndex];
-                    if (value < 0 || value >= aspectList.Aspects.Count)
-                        diagnostics.Add(Source(routeEvent) +
-                            " Section.Begin の現示インデックスが範囲外です: " + value);
-                }
             }
             else if (routeEvent.CommandName == "Section.SetSpeedLimit" ||
                 routeEvent.CommandName == "Signal.SpeedLimit")
@@ -133,12 +118,8 @@ public sealed class BveRouteSignalRuntime
                     continue;
                 }
                 if (routeEvent.SignalSpeedLimitsKph == null ||
-                    routeEvent.SignalSpeedLimitsKph.Count != aspectList.Aspects.Count)
-                {
-                    diagnostics.Add(Source(routeEvent) +
-                        " Section.SetSpeedLimit の値の数が現示リストと一致しません。");
+                    routeEvent.SignalSpeedLimitsKph.Count == 0)
                     continue;
-                }
                 current.SpeedLimits = new List<double?>(
                     routeEvent.SignalSpeedLimitsKph);
             }
@@ -261,18 +242,21 @@ public sealed class BveRouteSignalRuntime
                 ? section.AspectIndexes.Count - 1
                 : Math.Min(blockOffset, section.AspectIndexes.Count - 1);
             int aspectIndex = section.AspectIndexes[slot];
-            if (aspectIndex < 0 || aspectIndex >= aspectList.Aspects.Count)
-                continue;
-
+            if (aspectIndex < 0) continue;
             double? speedLimit = aspectIndex < section.SpeedLimits.Count
                 ? section.SpeedLimits[aspectIndex] : (double?)null;
+            string aspectKey = aspectList != null &&
+                aspectList.Aspects != null &&
+                aspectIndex < aspectList.Aspects.Count &&
+                aspectList.Aspects[aspectIndex] != null
+                ? aspectList.Aspects[aspectIndex].Key : null;
             states.Add(new BveRouteSignalState
             {
                 SectionIndex = section.Index,
                 StartTrackPosition = section.StartPosition,
                 OccupiedBlocksAhead = occupiedAhead,
                 AspectIndex = aspectIndex,
-                AspectKey = aspectList.Aspects[aspectIndex].Key,
+                AspectKey = aspectKey,
                 SpeedLimitKph = speedLimit
             });
         }

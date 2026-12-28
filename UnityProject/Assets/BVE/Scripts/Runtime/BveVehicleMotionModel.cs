@@ -183,7 +183,7 @@ public static class BveVehicleMotionModel
         double ratio = Math.Min(1.0, powerRatio);
         if (!(config.NominalAccelerationKmhPerSecond > 0.0))
             return config.MaximumTractiveEffortN * ratio;
-        double notchFactor = 0.55 + 0.45 * ratio;
+        double notchFactor = 0.45 + 0.55 * ratio;
         double speedFactor = 1.0;
         if (speedKph > 35.0)
         {

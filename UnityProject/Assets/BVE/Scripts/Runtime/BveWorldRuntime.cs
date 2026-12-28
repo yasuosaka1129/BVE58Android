@@ -3325,7 +3325,7 @@ public sealed class BveWorldRuntime : MonoBehaviour
             Camera camera = cameraObject.AddComponent<Camera>();
             // Without a listener nothing is audible on device.
             cameraObject.AddComponent<AudioListener>();
-            camera.fieldOfView = 60f;
+            camera.fieldOfView = 50f;
             camera.transform.position = new Vector3(0f, 18f, -24f);
             camera.transform.LookAt(new Vector3(0f, 0f, 48f));
             ConfigureCameraClear(camera);

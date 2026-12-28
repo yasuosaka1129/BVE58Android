@@ -31,7 +31,7 @@ public sealed class BveAtsRuntime
     public bool IsPatternBrakeActive { get; private set; }
     public bool IsBrakeInterventionActive
     {
-        get { return IsEmergencyBrakeLatched || IsPatternBrakeActive; }
+        get { return IsEmergencyBrakeLatched || IsPatternBrakeActive || IsConfirmRequired; }
     }
     public bool IsPowerCutActive { get { return IsBrakeInterventionActive; } }
     public bool HasSpeedPattern { get; private set; }
@@ -39,6 +39,13 @@ public sealed class BveAtsRuntime
     public double DistanceToTargetM { get; private set; }
     public double PermittedSpeedKph { get; private set; }
     public int RouteBeaconCount { get; private set; }
+    public bool HasRouteSpeedLimit { get; private set; }
+    public double RouteSpeedLimitKph { get; private set; }
+    public bool IsOverspeedWarning { get; private set; }
+    public bool IsConfirmRequired { get; private set; }
+    public double CheckSpeedKph { get; private set; }
+    public int CurrentSignalIndex { get; set; }
+    private double lastSpeedKph;
     public int LastRouteBeaconType { get; private set; }
     public int LastRouteBeaconSection { get; private set; }
     public int LastRouteBeaconSendData { get; private set; }
@@ -47,20 +54,26 @@ public sealed class BveAtsRuntime
     {
         get
         {
-            if (IsEmergencyBrakeLatched) return "ATS-Sx: 非常制動";
             if (Mode == BveAtsMode.Disabled) return "ATS: 切";
-            if (IsPatternBrakeActive) return "ATS-P: パターン超過・制動";
-            if (Mode == BveAtsMode.AtsP && HasSpeedPattern)
-                return "ATS-P: 許容 " + PermittedSpeedKph.ToString("0.0") + " km/h";
-            if (Mode == BveAtsMode.AtsSx && SignalAspect == BveAtsSignalAspect.Stop)
-                return "ATS-Sx: 停止信号";
-            return Mode == BveAtsMode.AtsSx ? "ATS-Sx: 待機" : "ATS-P: 待機";
+            string limit = HasRouteSpeedLimit
+                ? RouteSpeedLimitKph.ToString("0") + "km/h" : "--";
+            string check = CheckSpeedKph > 0.0
+                ? CheckSpeedKph.ToString("0") + "km/h" : "--";
+            string state = IsEmergencyBrakeLatched ? "非常制動(停止後復帰)"
+                : IsConfirmRequired ? "確認要求"
+                : IsOverspeedWarning ? "制限超過警告"
+                : IsPatternBrakeActive ? "パターン制動" : "正常";
+            return "ATS: 制限" + limit + " 照査" + check +
+                " 信号idx" + CurrentSignalIndex + " " + state +
+                " 地上子" + LastRouteBeaconType + "/" +
+                LastRouteBeaconSendData;
         }
     }
 
     public BveAtsRuntime()
     {
-        Mode = BveAtsMode.Disabled;
+        Mode = BveAtsMode.AtsSx;
+        CurrentSignalIndex = -1;
         SignalAspect = BveAtsSignalAspect.Unknown;
         TargetSpeedKph = 0.0;
         DistanceToTargetM = 0.0;
@@ -111,10 +124,70 @@ public sealed class BveAtsRuntime
         LastRouteBeaconSection = section;
         LastRouteBeaconSendData = sendData;
         RouteBeaconCount++;
+        if (Mode != BveAtsMode.Disabled)
+        {
+            // Hankyu ATS ground beacons (authored comments in _ats.txt):
+            // 10=A marker, 11=S marker (stop-signal check), 17=speed
+            // check with sendData 1=80, 2=70, 3=50, 5/6=20 km/h,
+            // 0=release. Pattern beacons 15/16 have no authored target
+            // speed, so they are recorded only, never guessed.
+            if ((type == 10 || type == 11) &&
+                SignalAspect == BveAtsSignalAspect.Stop)
+                IsEmergencyBrakeLatched = true;
+            else if (type == 17)
+            {
+                double check = sendData == 1 ? 80.0
+                    : sendData == 2 ? 70.0
+                    : sendData == 3 ? 50.0
+                    : (sendData == 5 || sendData == 6) ? 20.0 : 0.0;
+                CheckSpeedKph = check;
+                if (check > 0.0 && lastSpeedKph > check + OverspeedToleranceKph)
+                    IsConfirmRequired = true;
+            }
+        }
         Action<int, int, int> handler = RouteBeaconReceived;
         if (handler != null)
             handler(type, section, sendData);
         return true;
+    }
+
+    public bool SetRouteSpeedLimit(double speedKph)
+    {
+        if (!IsFinite(speedKph) || speedKph < 0.0) return false;
+        HasRouteSpeedLimit = speedKph > 0.01;
+        RouteSpeedLimitKph = speedKph;
+        return true;
+    }
+
+    public bool ClearRouteSpeedLimit()
+    {
+        HasRouteSpeedLimit = false;
+        RouteSpeedLimitKph = 0.0;
+        IsOverspeedWarning = false;
+        return true;
+    }
+
+    /// <summary>Driver confirmation (確認 button / key).</summary>
+    public bool Confirm()
+    {
+        if (!IsConfirmRequired) return false;
+        IsConfirmRequired = false;
+        return true;
+    }
+
+    /// <summary>
+    /// Panel2 ats values whose meaning is determined from authored data:
+    /// ats35=confirmation lamp, ats36=shunting lamp (never lit here),
+    /// ats55=speed gauge (km/h). Other numbers differ per vehicle/DLL
+    /// and are deliberately not guessed.
+    /// </summary>
+    public bool TryGetPanelValue(int index, out double value)
+    {
+        value = 0.0;
+        if (index == 35) { value = IsConfirmRequired ? 1.0 : 0.0; return true; }
+        if (index == 36) { value = 0.0; return true; }
+        if (index == 55) { value = lastSpeedKph; return true; }
+        return false;
     }
 
     /// <summary>
@@ -152,6 +225,13 @@ public sealed class BveAtsRuntime
             return;
         }
 
+        lastSpeedKph = speedMps * 3.6;
+        IsOverspeedWarning = Mode != BveAtsMode.Disabled &&
+            HasRouteSpeedLimit &&
+            lastSpeedKph > RouteSpeedLimitKph + OverspeedToleranceKph;
+        if (CheckSpeedKph > 0.0 &&
+            lastSpeedKph > CheckSpeedKph + 10.0 && !IsConfirmRequired)
+            IsConfirmRequired = true;
         if (Mode != BveAtsMode.AtsP || !HasSpeedPattern)
         {
             IsPatternBrakeActive = false;
@@ -174,8 +254,7 @@ public sealed class BveAtsRuntime
     /// </summary>
     public bool TryReset(double speedMps)
     {
-        if (!IsFinite(speedMps) || speedMps > MinimumResetSpeedMps ||
-            SignalAspect != BveAtsSignalAspect.Clear)
+        if (!IsFinite(speedMps) || speedMps > MinimumResetSpeedMps)
             return false;
         IsEmergencyBrakeLatched = false;
         IsPatternBrakeActive = false;

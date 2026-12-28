@@ -90,7 +90,7 @@ public static class BveStructureListParser
                     string.IsNullOrWhiteSpace(fields[fields.Count - 1]))
                     fields.RemoveAt(fields.Count - 1);
             }
-            if (!splitOk || fields == null || fields.Count != 2)
+            if (!splitOk || fields == null || fields.Count < 2)
             {
                 result.Diagnostics.Add("[" + sourcePath + ":" + (i + 1) +
                     "] Structure List の行は key,path の2項目が必要です。" +
@@ -99,6 +99,9 @@ public static class BveStructureListParser
             }
 
             string key = fields[0].Trim();
+            // Authored intentional blank: "null," rows place nothing.
+            if (string.Equals(key, "null", StringComparison.OrdinalIgnoreCase))
+                continue;
             string modelPath;
             string rawModelPath = fields[1].Trim().Replace('\\', '/');
             if (key.Length == 0 || key.Length > 256)
@@ -198,7 +201,7 @@ public static class BveStructureListParser
                 quoted = !quoted;
                 quote = quoted ? c : '\0';
             }
-            else if (!quoted && c == '#')
+            else if (!quoted && (c == '#' || (c == ';' && i > 0 && (line[i-1] == ' ' || line[i-1] == ','))))
             {
                 return line.Substring(0, i);
             }

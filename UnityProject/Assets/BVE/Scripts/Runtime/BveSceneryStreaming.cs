@@ -122,6 +122,8 @@ public sealed class BveSceneryStreamingController : MonoBehaviour
         public bool Loaded;
         public bool Queued;
         public bool Reserved;
+        public int MissingTemplateCount;
+        public int RebuildAttempts;
     }
 
     private string streamName = "Structure";
@@ -141,6 +143,9 @@ public sealed class BveSceneryStreamingController : MonoBehaviour
     private readonly Dictionary<int, int> templateReservations =
         new Dictionary<int, int>();
     private readonly HashSet<int> failedTemplates = new HashSet<int>();
+    private readonly Dictionary<int, int> failedTemplateAttempts =
+        new Dictionary<int, int>();
+    private const int MaxTemplateImportAttempts = 3;
     private readonly HashSet<int> pinnedIndices = new HashSet<int>();
     private readonly List<int> workQueue = new List<int>();
     private readonly Dictionary<GameObject, MeshFilter[]> templateFilters =
@@ -428,7 +433,20 @@ public sealed class BveSceneryStreamingController : MonoBehaviour
             "/" + TotalPlacementCount + ", 先読み +" +
             LoadedAheadMeters.ToString("0") + "m" +
             (QueuedChunkCount > 0
-                ? " (読込中 " + QueuedChunkCount + " チャンク)" : string.Empty);
+                ? " (読込中 " + QueuedChunkCount + " チャンク)" : string.Empty) +
+            "\n読込: テンプレ成功 " + LoadedTemplateCount +
+            " 失敗 " + FailedTemplateCount +
+            (FailedTemplateCount > 0
+                ? " (例 " + FirstFailedTemplateKey() + " 再試行中)" : "");
+    }
+
+    private string FirstFailedTemplateKey()
+    {
+        if (catalog != null)
+            foreach (KeyValuePair<string, int> pair in catalog.KeyToIndex)
+                if (failedTemplates.Contains(pair.Value))
+                    return pair.Key;
+        return "?";
     }
 
     public void Shutdown()
@@ -496,8 +514,18 @@ public sealed class BveSceneryStreamingController : MonoBehaviour
         {
             Chunk chunk;
             if (!chunks.TryGetValue(index, out chunk)) continue;
-            if (chunk.Loaded || chunk.Queued || chunk == currentChunk)
+            if (chunk.Queued || chunk == currentChunk)
                 continue;
+            if (chunk.Loaded)
+            {
+                // A chunk built while a template import had failed is
+                // rebuilt (bounded) so a transient SAF/parse failure does
+                // not leave walls/ceilings missing for the whole session.
+                if (chunk.MissingTemplateCount <= 0 ||
+                    chunk.RebuildAttempts >= MaxTemplateImportAttempts)
+                    continue;
+                EvictChunk(chunk);
+            }
             candidates.Add(chunk);
         }
         double aheadBias = direction < 0 ? -250.0 : 250.0;
@@ -721,8 +749,10 @@ public sealed class BveSceneryStreamingController : MonoBehaviour
         for (int i = 0; i < chunk.TemplateIndices.Count; i++)
         {
             int index = chunk.TemplateIndices[i];
+            int attempts;
+            failedTemplateAttempts.TryGetValue(index, out attempts);
             if (!templateCache.ContainsKey(index) &&
-                !failedTemplates.Contains(index) &&
+                attempts < MaxTemplateImportAttempts &&
                 catalog != null && catalog.Declarations.ContainsKey(index))
                 missing.Add(index);
         }
@@ -774,6 +804,14 @@ public sealed class BveSceneryStreamingController : MonoBehaviour
             chunk.GeneratedMeshes = built.Meshes;
             chunk.InstanceCount = built.CreatedMeshInstanceCount;
         }
+        chunk.MissingTemplateCount = 0;
+        for (int i = 0; i < chunk.TemplateIndices.Count; i++)
+            if (!templateCache.ContainsKey(chunk.TemplateIndices[i]) &&
+                catalog != null &&
+                catalog.Declarations.ContainsKey(chunk.TemplateIndices[i]))
+                chunk.MissingTemplateCount++;
+        if (chunk.MissingTemplateCount > 0)
+            chunk.RebuildAttempts++;
         chunk.Loaded = true;
         LoadedChunkCount++;
         LoadedInstanceCount += chunk.InstanceCount;
@@ -803,7 +841,12 @@ public sealed class BveSceneryStreamingController : MonoBehaviour
         if (loaded == null)
         {
             for (int i = 0; i < indices.Count; i++)
+            {
                 failedTemplates.Add(indices[i]);
+                int attempts;
+                failedTemplateAttempts.TryGetValue(indices[i], out attempts);
+                failedTemplateAttempts[indices[i]] = attempts + 1;
+            }
             yield break;
         }
         AddDiagnostics(loaded.Diagnostics);
@@ -849,7 +892,17 @@ public sealed class BveSceneryStreamingController : MonoBehaviour
         for (int i = 0; i < indices.Count; i++)
         {
             if (!templateCache.ContainsKey(indices[i]))
+            {
                 failedTemplates.Add(indices[i]);
+                int attempts;
+                failedTemplateAttempts.TryGetValue(indices[i], out attempts);
+                failedTemplateAttempts[indices[i]] = attempts + 1;
+            }
+            else
+            {
+                failedTemplates.Remove(indices[i]);
+                failedTemplateAttempts.Remove(indices[i]);
+            }
         }
     }
 

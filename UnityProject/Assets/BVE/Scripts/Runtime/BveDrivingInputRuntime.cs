@@ -79,6 +79,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private Label toolkitStatusLabel;
     private Button toolkitPauseButton;
     private Button toolkitDoorButton;
+    private Button toolkitAtsButton;
     private Button toolkitSettingsButton;
     private VisualElement toolkitSettingsPanel;
     private VisualElement toolkitLeftStrip;
@@ -477,7 +478,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             cabView = !cabView;
             UpdatePlaceholderTrainVisibility();
         }
-        if (Input.GetKeyDown(KeyCode.A))
+        if (Input.GetKeyDown(KeyCode.A) && !controller.ConfirmAts())
             controller.ResetAts();
         if (Input.GetKeyDown(KeyCode.D))
             controller.ToggleDoors();
@@ -1609,6 +1610,17 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 return false;
             baseValue = key == "amabs" ? Math.Abs(current) : current;
         }
+        else if (IsIndexedPanelSubject(key, "ats", 0, 255))
+        {
+            int atsIndex;
+            if (controller == null || controller.AtsRuntime == null ||
+                !int.TryParse(key.Substring(3), out atsIndex) ||
+                !controller.AtsRuntime.TryGetPanelValue(atsIndex, out baseValue))
+            {
+                RecordUnavailablePanelSubject(key);
+                return false;
+            }
+        }
         else if (key == "power") baseValue = controller.PowerNotch;
         else if (key == "brake") baseValue = controller.BrakeNotch;
         else if (key == "rev") baseValue = MapPanelReverserValue(controller.Direction);
@@ -1696,7 +1708,11 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 .ToString("0.00") + "km/h/s";
         string door = controller.DoorRuntime == null
             ? "ドア: --" : controller.DoorRuntime.StatusText;
-        return brake + "\n" + door;
+        string time = "時間: x1.0 実時間比1.00 FOV50 加速" +
+            (controller.HasMotionTelemetry
+                ? (controller.LongitudinalAccelerationMps2 * 3.6)
+                    .ToString("0.00") : "--") + "km/h/s";
+        return brake + "\n" + door + "\n" + time;
     }
 
     // Unavailable Panel2 subjects (ATS plugin values) are compressed
@@ -2280,6 +2296,21 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             toolkitDoorButton.style.fontSize = 20;
             top.Add(toolkitDoorButton);
 
+            toolkitAtsButton = BveRuntimeUiToolkit.CreateButton(
+                "ATS確認", () =>
+                {
+                    if (controller != null &&
+                        !controller.ConfirmAts() &&
+                        !controller.ResetAts())
+                        lastDiagnostic =
+                            "ATS: 確認要求はありません。非常制動の復帰は停止後に押してください。";
+                    UpdateToolkitHud();
+                });
+            toolkitAtsButton.style.height = 56;
+            toolkitAtsButton.style.minWidth = 132;
+            toolkitAtsButton.style.fontSize = 20;
+            top.Add(toolkitAtsButton);
+
             toolkitHudRoot.Add(top);
 
             toolkitSettingsButton = BveRuntimeUiToolkit.CreateButton(
@@ -2322,9 +2353,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             settingsScroll.Add(BveRuntimeUiToolkit.CreateSettingsButton(
                 "ATS OFF", () => SetAtsMode(BveAtsMode.Disabled)));
             settingsScroll.Add(BveRuntimeUiToolkit.CreateSettingsButton(
-                "ATS-Sx", () => SetAtsMode(BveAtsMode.AtsSx)));
+                "ATS入 (照査・確認)", () => SetAtsMode(BveAtsMode.AtsSx)));
             settingsScroll.Add(BveRuntimeUiToolkit.CreateSettingsButton(
-                "ATS-P", () => SetAtsMode(BveAtsMode.AtsP)));
+                "ATS-P (パターン)", () => SetAtsMode(BveAtsMode.AtsP)));
             settingsScroll.Add(BveRuntimeUiToolkit.CreateSettingsButton(
                 "ATSリセット (停止・信号確認後)", () =>
                 {
@@ -2333,7 +2364,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                     UpdateToolkitHud();
                 }));
             settingsScroll.Add(BveRuntimeUiToolkit.CreateLabel(
-                "ATS-Sxは停止信号ビーコン通知、ATS-Pは速度パターン情報が必要です。", 13));
+                "地上子・速度制限・信号idx0で照査します。パターンの目標速度はデータに無いため推測しません。", 13));
             settingsScroll.Add(BveRuntimeUiToolkit.CreateSettingsButton(
                 "閉じる", ToggleDrivingSettings));
             toolkitSettingsPanel.Add(settingsScroll);
@@ -2520,6 +2551,11 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 controller.DoorRuntime.IsNotFullyClosed;
             toolkitDoorButton.text = doorsOpen ? "ドア閉" : "ドア開";
         }
+        if (toolkitAtsButton != null && controller.AtsRuntime != null)
+            toolkitAtsButton.text = controller.AtsRuntime
+                .IsEmergencyBrakeLatched ? "ATS復帰"
+                : controller.AtsRuntime.IsConfirmRequired
+                    ? "ATS確認!" : "ATS確認";
         if (toolkitPauseLabel != null)
             toolkitPauseLabel.style.display = simulationPaused
                 ? DisplayStyle.Flex : DisplayStyle.None;

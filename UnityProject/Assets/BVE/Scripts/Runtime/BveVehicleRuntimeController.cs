@@ -33,6 +33,8 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     public double PneumaticBrakeForceN { get; private set; }
     public int AirBrakeCarCount { get; private set; }
     public BveAtsRuntime AtsRuntime { get; private set; }
+    private double fallbackPowerRatio;
+    public double LastTractiveAccelerationKmhPerSecond { get; private set; }
     public BveRouteSafetyEventDispatcher RouteSafetyEventDispatcher { get; private set; }
     public BveRouteSignalRuntime RouteSignalRuntime { get; private set; }
     public BveSignalSceneController SignalSceneController { get; private set; }
@@ -703,7 +705,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         BveRouteSafetyEventCatalog catalog,
         BveSignalAspectLoadResult signalAspects)
     {
-        RouteSignalRuntime = catalog == null || signalAspects == null
+        RouteSignalRuntime = catalog == null
             ? null : new BveRouteSignalRuntime(catalog, signalAspects);
         lastAppliedSignalStateRevision = int.MinValue;
         if (SignalSceneController != null && RouteSignalRuntime != null)
@@ -761,6 +763,11 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             AtsRuntime.TryReset(MotionState.SpeedMps);
     }
 
+    public bool ConfirmAts()
+    {
+        return AtsRuntime != null && AtsRuntime.Confirm();
+    }
+
     /// <summary>Advances motion and updates the visible vehicle transform atomically.</summary>
     public bool Step(double deltaTimeSeconds, out string diagnostic)
     {
@@ -798,6 +805,26 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             {
                 SignalSceneController.ApplyStates(RouteSignalRuntime.States);
                 lastAppliedSignalStateRevision = RouteSignalRuntime.StateRevision;
+            }
+        }
+        // Feed the occupied section's signal index into ATS: index 0 is
+        // the stop aspect (Section.SetSpeedLimit authors limit 0 for it
+        // in Hankyu packs), anything else is treated as proceed.
+        if (RouteSignalRuntime != null)
+        {
+            int occupiedAspect = -1;
+            for (int i = 0; i < RouteSignalRuntime.States.Count; i++)
+            {
+                BveRouteSignalState state = RouteSignalRuntime.States[i];
+                if (state != null && state.OccupiedBlocksAhead == 0 &&
+                    state.StartTrackPosition <= currentTrackPosition + 1e-7)
+                    occupiedAspect = state.AspectIndex;
+            }
+            if (occupiedAspect >= 0)
+            {
+                AtsRuntime.CurrentSignalIndex = occupiedAspect;
+                AtsRuntime.SetSignalAspect(occupiedAspect == 0
+                    ? BveAtsSignalAspect.Stop : BveAtsSignalAspect.Clear);
             }
         }
         AtsRuntime.Update(MotionState.SpeedMps,
@@ -872,15 +899,28 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             // synthesized nominal-acceleration curve drives traction even
             // when the air brake is connected; this branch previously
             // applied a constant tractive effort with no speed taper.
+            // Dummy-table vehicles bypass the step controller, so they
+            // previously jumped to full acceleration instantly with no
+            // jerk regulation. Ramp the applied ratio with a ~0.9 s
+            // time constant like the regulated path.
+            double fallbackTargetRatio = MotionConfig.PowerNotchCount > 0
+                ? (double)effectivePowerNotch / MotionConfig.PowerNotchCount
+                : 0.0;
+            double fallbackRate = deltaTimeSeconds / 0.9;
+            if (fallbackPowerRatio < fallbackTargetRatio)
+                fallbackPowerRatio = Math.Min(fallbackTargetRatio,
+                    fallbackPowerRatio + fallbackRate);
+            else
+                fallbackPowerRatio = Math.Max(fallbackTargetRatio,
+                    fallbackPowerRatio - fallbackRate * 2.0);
             double tractiveForceN = VehiclePerformance != null
                 ? regulatedPowerForcePerMotorcarN *
                     Math.Max(1, MotionConfig.MotorcarCount)
                 : BveVehicleMotionModel.FallbackTractiveForceN(
-                    MotionConfig,
-                    MotionConfig.PowerNotchCount > 0
-                        ? (double)effectivePowerNotch / MotionConfig.PowerNotchCount
-                        : 0.0,
+                    MotionConfig, fallbackPowerRatio,
                     MotionState.SpeedMps * 3.6);
+            LastTractiveAccelerationKmhPerSecond = MotionConfig.MassKg > 0.0
+                ? tractiveForceN / MotionConfig.MassKg * 3.6 : 0.0;
             double electricBrakeForceN =
                 regulatedBrakeForcePerMotorcarN *
                     Math.Max(1, MotionConfig.MotorcarCount);
@@ -895,12 +935,12 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             // Service/emergency deceleration cap. Authored tables and
             // shoe-friction curves can sum well past the nominal rate
             // (low-speed shoe friction alone exceeds 5 km/h/s on some
-            // packs); real brake equipment is rated about 3.5-4.0
-            // km/h/s service and about 4.5 km/h/s emergency, so the
+            // packs); real brake equipment is rated about 3.7
+            // km/h/s service and about 4.2 km/h/s emergency (Hankyu nominal), so the
             // applied force is capped there while notch staging below
             // the cap follows the authored data.
             double brakeDecelerationCapKmhPerSecond =
-                atsBrakeOverride ? 4.7 : 4.0;
+                atsBrakeOverride ? 4.2 : 3.7;
             double maximumBrakingForceN = MotionConfig.MassKg *
                 brakeDecelerationCapKmhPerSecond / 3.6;
             if (brakingForceN > maximumBrakingForceN)
@@ -1093,6 +1133,14 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
                 nextState.CurveIndex, handleNotchCount, loadRatio, isPower,
                 MotionConfig.MassKg,
                 Math.Max(1, MotionConfig.MotorcarCount));
+            // Many-step (chopper/resistance) packs: the estimated current
+            // limit previously let even P1 draw full limiting current at
+            // low speed (98% of full acceleration). The absent plugin
+            // caps the step by notch, so scale the limit by notch.
+            if (isPower && manyStep && effectiveNotch > 0 &&
+                effectiveNotch < handleNotchCount && currentLimitA > 0.0)
+                currentLimitA *= 0.55 + 0.45 *
+                    (double)effectiveNotch / Math.Max(1, handleNotchCount);
 
         // Brake table shapes (2026-12-27 device report: brake far too
         // strong). Chopper packs (5300/3300) author one curve per

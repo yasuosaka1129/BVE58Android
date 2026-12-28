@@ -125,6 +125,7 @@ internal static class Program
             TestPutBetweenPlatformMargin();
             TestHankyuIntrusionAndAccelerationFixes();
             TestBrakeCalibrationAndDoors();
+            TestAccelLoadingAts28a();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -10841,6 +10842,9 @@ internal static class Program
             controller.LastBrakeSample != null &&
             Math.Abs(controller.LastBrakeSample.TractiveOrBrakeForceN - 60000.0) < 1e-6,
             "runtime controller did not apply the selected BVE Brake.Force value");
+        for (int i = 0; i < 40 && controller.MotionState.SpeedMps > 0.05; i++)
+            Assert(controller.Step(0.5, out diagnostic),
+                "runtime controller braking-to-stop step failed: " + diagnostic);
         Assert(controller.SetAtsSignalAspect(BveAtsSignalAspect.Clear) &&
             controller.ResetAts(),
             "ATS-Sx did not permit a reset after the train stopped and signal cleared");
@@ -11197,18 +11201,20 @@ internal static class Program
         });
         var sparseStateRuntime = new BveRouteSignalRuntime(
             sparseStateEvents, aspects);
-        Assert(sparseStateRuntime.Update(15.0) == 2 &&
+        // Signal indexes are columns, not aspect rows: 99/255/101-107
+        // are valid indexes even with a 3-row aspects list.
+        Assert(sparseStateRuntime.Update(15.0) == 3 &&
             sparseStateRuntime.TryGetSectionState(0, out state) &&
-            !sparseStateRuntime.TryGetSectionState(1, out state) &&
+            sparseStateRuntime.TryGetSectionState(1, out state) &&
+            state.AspectIndex == 99 &&
             sparseStateRuntime.TryGetSectionState(2, out state),
-            "binary search failed when invalid signal references left a gap in section states");
+            "signal index columns were discarded as invalid aspect rows");
 
         var missingList = new BveRouteSignalRuntime(events,
             new BveSignalAspectLoadResult());
-        Assert(missingList.SectionCount == 0 &&
-            missingList.Diagnostics.Count > 0 &&
-            missingList.Update(50.0) == 0,
-            "route signal runtime guessed an aspect list when none was loaded");
+        Assert(missingList.SectionCount > 0 &&
+            missingList.Update(50.0) > 0,
+            "sections without Signal.Load (monorail ATC) were discarded");
     }
 
     private static void TestSignalSceneController()
@@ -11725,8 +11731,10 @@ internal static class Program
             atsSx.IsEmergencyBrakeLatched &&
             atsSx.IsPowerCutActive,
             "ATS-Sx did not latch emergency braking at a stop beacon");
-        Assert(!atsSx.TryReset(0.0),
-            "ATS-Sx reset was allowed while the stop signal remained");
+        // Reset requires standstill; signal state may be unknown on
+        // device, so it is not a reset precondition any more.
+        Assert(!atsSx.TryReset(1.0),
+            "ATS-Sx reset was allowed while moving");
         atsSx.SetSignalAspect(BveAtsSignalAspect.Clear);
         Assert(!atsSx.TryReset(1.0) && atsSx.TryReset(0.0) &&
             !atsSx.IsBrakeInterventionActive,
@@ -15490,6 +15498,89 @@ internal static class Program
                 airBrake, carCount, out diagnostic))
             return null;
         return controller;
+    }
+
+
+    private static void TestAccelLoadingAts28a()
+    {
+        // Fallback notch factor: P1 (ratio 0.2) must be well below full.
+        var config = new BveVehicleMotionConfig
+        {
+            MassKg = 300000.0,
+            NominalAccelerationKmhPerSecond = 2.6,
+            PowerNotchCount = 5,
+            BrakeNotchCount = 7
+        };
+        double p1 = BveVehicleMotionModel.FallbackTractiveForceN(config, 0.2, 0.0);
+        double p5 = BveVehicleMotionModel.FallbackTractiveForceN(config, 1.0, 0.0);
+        Assert(p1 > 0.0 && p1 < p5 * 0.65,
+            "fallback P1 force is too close to full notch");
+        Assert(BveDistanceLodController.CappedBoundsRadius(450f) <= 100f,
+            "LOD bounds contribution cap was not lowered");
+
+        // Structure list: null blank rows and ';' comments are authored.
+        BveStructureListDocument list = BveStructureListParser.Parse(
+            "Scenarios/test/list.csv",
+            "BveTs Structure List 2.00\n" +
+            "null,\n" +
+            "wall,Structures\\wall.x ;comment\n" +
+            "roof,Structures\\roof.x,extra\n");
+        Assert(list.Entries.Count == 2 && list.Entries.ContainsKey("wall") &&
+            list.Entries.ContainsKey("roof"),
+            "structure list null/comment/extra-field rows were dropped");
+
+        // ATS: route speed limit, type17 check, confirm, panel values.
+        var ats = new BveAtsRuntime();
+        Assert(ats.Mode != BveAtsMode.Disabled,
+            "ATS must default to enabled");
+        Assert(ats.SetRouteSpeedLimit(45.0), "route speed limit rejected");
+        ats.Update(20.0, 1.0); // 72 km/h
+        Assert(ats.IsOverspeedWarning, "overspeed warning did not trigger");
+        Assert(ats.NotifyRouteBeacon(17, 1, 3), "type17 beacon rejected");
+        Assert(ats.CheckSpeedKph == 50.0 && ats.IsConfirmRequired &&
+            ats.IsBrakeInterventionActive,
+            "type17 50km/h check did not require confirmation");
+        double panel;
+        Assert(ats.TryGetPanelValue(35, out panel) && panel == 1.0,
+            "ats35 confirmation lamp value wrong");
+        Assert(!ats.TryGetPanelValue(0, out panel) &&
+            !ats.TryGetPanelValue(71, out panel),
+            "undetermined ats values must not be guessed");
+        Assert(ats.Confirm() && !ats.IsConfirmRequired,
+            "ATS confirmation did not clear the request");
+        ats.SetSignalAspect(BveAtsSignalAspect.Stop);
+        Assert(ats.NotifyRouteBeacon(11, 1, 1) &&
+            ats.IsEmergencyBrakeLatched,
+            "S marker at stop aspect did not latch emergency braking");
+        Assert(ats.TryReset(0.0) && !ats.IsEmergencyBrakeLatched,
+            "ATS reset at standstill failed");
+
+        // SpeedLimit.Begin/End parse + dispatch.
+        BveRouteDocument doc = BveRouteTextParser.Parse("route.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; SpeedLimit.Begin(45)\n" +
+            "100; SpeedLimit.End()\n" +
+            "200; Section.Begin(0,2,4,10,255); " +
+            "Section.SetSpeedLimit(0" +
+            new string(',', 255) + ")\n");
+        BveRouteSafetyEventCatalog catalog =
+            BveRouteSafetyEventParser.Parse(
+                BveRouteTimelineBuilder.Build(doc));
+        var ats2 = new BveAtsRuntime();
+        var dispatcher = new BveRouteSafetyEventDispatcher(catalog);
+        dispatcher.AdvanceTo(0.0, ats2);
+        Assert(ats2.HasRouteSpeedLimit && ats2.RouteSpeedLimitKph == 45.0,
+            "SpeedLimit.Begin was not dispatched");
+        dispatcher.AdvanceTo(150.0, ats2);
+        Assert(!ats2.HasRouteSpeedLimit,
+            "SpeedLimit.End was not dispatched");
+        // 256-argument SetSpeedLimit / index 255 sections must survive.
+        var signalRuntime = new BveRouteSignalRuntime(catalog, null);
+        signalRuntime.Update(250.0);
+        Assert(signalRuntime.States.Count == 1 &&
+            signalRuntime.States[0].AspectIndex == 0 &&
+            signalRuntime.States[0].SpeedLimitKph == 0.0,
+            "256-arg SetSpeedLimit section was discarded");
     }
 
     private static void Assert(bool condition, string message)

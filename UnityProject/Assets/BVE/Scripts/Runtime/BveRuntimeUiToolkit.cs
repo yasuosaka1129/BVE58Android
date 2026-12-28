@@ -12,7 +12,7 @@ public static class BveRuntimeUiToolkit
     // Shown on the scenario menu and as the first line of the driving
     // diagnostic so a screenshot immediately tells whether it came from
     // the current build. Bump the suffix on every shipped fix.
-    public const string BuildId = "build 2026-12-27c";
+    public const string BuildId = "build 2026-12-28a";
 
     // The single source of truth for overlay layering. Every UIDocument
     // is created through CreateDocument with one of these values (set on

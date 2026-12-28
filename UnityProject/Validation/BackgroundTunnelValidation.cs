@@ -128,7 +128,7 @@ internal static class BackgroundTunnelValidation
             "tunnel wall segment culled by centre distance");
         // Radius contribution is capped; degenerate radii are ignored.
         Assert(BveDistanceLodController.EffectiveDistance(2000f, 900f) ==
-            1500f, "bounds radius cap not applied");
+            1900f, "bounds radius cap not applied");
         Assert(BveDistanceLodController.EffectiveDistance(100f, float.NaN) ==
             100f, "NaN bounds radius changed the distance");
         Assert(BveDistanceLodController.EffectiveDistance(10f, 50f) == 0f,

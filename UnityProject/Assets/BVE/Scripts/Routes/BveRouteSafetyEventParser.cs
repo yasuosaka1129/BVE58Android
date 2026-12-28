@@ -17,6 +17,7 @@ public sealed class BveRouteSafetyEvent
     public int SendData;
     public List<int> SignalAspectIndexes = new List<int>();
     public List<double?> SignalSpeedLimitsKph = new List<double?>();
+    public double SpeedLimitKph;
 }
 
 /// <summary>
@@ -76,6 +77,13 @@ public static class BveRouteSafetyEventParser
                     BveRouteSafetyEvent limits = ParseSpeedLimits(command, result.Diagnostics);
                     if (limits != null) result.Events.Add(limits);
                 }
+                else if (EqualsName(name, "SpeedLimit.Begin") ||
+                    EqualsName(name, "SpeedLimit.End"))
+                {
+                    BveRouteSafetyEvent limit = ParseSpeedLimitBeginEnd(
+                        command, name, result.Diagnostics);
+                    if (limit != null) result.Events.Add(limit);
+                }
             }
         }
         return result;
@@ -108,7 +116,7 @@ public static class BveRouteSafetyEventParser
             return null;
         }
 
-        var result = NewEvent(command, "Section.Begin", 0, 0, 0);
+        var result = NewEvent(command, command.CommandName, 0, 0, 0);
         for (int i = 0; i < command.Arguments.Count; i++)
         {
             int aspect;
@@ -155,6 +163,26 @@ public static class BveRouteSafetyEventParser
             }
             result.SignalSpeedLimitsKph.Add(speed);
         }
+        return result;
+    }
+
+    private static BveRouteSafetyEvent ParseSpeedLimitBeginEnd(
+        BveRouteCommand command, string name, List<string> diagnostics)
+    {
+        bool isBegin = EqualsName(name, "SpeedLimit.Begin");
+        double speed = 0.0;
+        if (isBegin && (!HasArguments(command, 1) ||
+            !double.TryParse((command.Arguments[0] ?? string.Empty).Trim(),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out speed) ||
+            double.IsNaN(speed) || double.IsInfinity(speed) || speed < 0.0))
+        {
+            AddDiagnostic(command, diagnostics,
+                "SpeedLimit.Begin は0以上の速度が必要です。");
+            return null;
+        }
+        BveRouteSafetyEvent result = NewEvent(command,
+            isBegin ? "SpeedLimit.Begin" : "SpeedLimit.End", 0, 0, 0);
+        result.SpeedLimitKph = speed;
         return result;
     }
 
@@ -294,8 +322,13 @@ public sealed class BveRouteSafetyEventDispatcher
 
     private int Dispatch(BveRouteSafetyEvent routeEvent, BveAtsRuntime atsRuntime)
     {
-        if (routeEvent == null || routeEvent.CommandName != "Beacon.Put" ||
-            atsRuntime == null)
+        if (routeEvent == null || atsRuntime == null)
+            return 0;
+        if (routeEvent.CommandName == "SpeedLimit.Begin")
+            return atsRuntime.SetRouteSpeedLimit(routeEvent.SpeedLimitKph) ? 1 : 0;
+        if (routeEvent.CommandName == "SpeedLimit.End")
+            return atsRuntime.ClearRouteSpeedLimit() ? 1 : 0;
+        if (routeEvent.CommandName != "Beacon.Put")
             return 0;
         return atsRuntime.NotifyRouteBeacon(
             routeEvent.Type, routeEvent.Section, routeEvent.SendData) ? 1 : 0;

@@ -93,7 +93,7 @@ public sealed class BveDistanceLodController : MonoBehaviour
 
     // Bounds-radius contribution to the LOD distance test, capped so a
     // single huge ground plane cannot keep every cell active forever.
-    internal const float MaxBoundsRadiusContributionMeters = 500f;
+    internal const float MaxBoundsRadiusContributionMeters = 100f;
 
     internal static float CappedBoundsRadius(float boundsRadius)
     {
