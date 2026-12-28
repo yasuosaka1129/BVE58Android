@@ -12,14 +12,20 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
 {
     public static BveGraphicsSettingsRuntime Active { get; private set; }
 
-    public int DrawDistanceLevel { get; private set; } = 10;
+    // Default 8/10 is ~1500 m under the mapping below (the old
+    // quadratic mapping gave only 955 m at 8/10, which is exactly
+    // where the track visibly ended in the 2026-12-28c report, and
+    // reached 1500 m only at the 10/10 maximum).
+    public const int DefaultDrawDistanceLevel = 8;
+    public int DrawDistanceLevel { get; private set; } =
+        DefaultDrawDistanceLevel;
     public int ShadowQualityLevel { get; private set; } = 10;
     public int ModelQualityLevel { get; private set; } = 10;
     public int TextureQualityLevel { get; private set; } = 10;
     public int EffectsQualityLevel { get; private set; } = 10;
 
-    public const float MinimumDrawDistance = 120f;
-    public const float MaximumDrawDistance = 1500f;
+    public const float MinimumDrawDistance = 250f;
+    public const float MaximumDrawDistance = 2500f;
     private bool settingsVisible;
     private float fpsRefreshElapsed;
     private float fpsFrameTimeTotal;
@@ -48,10 +54,15 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
     public void AddSettingsControls(VisualElement parent)
     {
         if (parent == null) return;
-        parent.Add(BveRuntimeUiToolkit.CreateLabel(
-            "描画距離: " + DrawDistanceLevel + " / 10", 16));
+        var drawLabel = BveRuntimeUiToolkit.CreateLabel(
+            DrawDistanceLabelText(DrawDistanceLevel), 16);
+        parent.Add(drawLabel);
         AddToolkitQualitySlider(parent, "描画距離", DrawDistanceLevel,
-            SetDrawDistanceLevel);
+            level =>
+            {
+                SetDrawDistanceLevel(level);
+                drawLabel.text = DrawDistanceLabelText(level);
+            });
         AddShadowModeControls(parent);
         AddToolkitQualitySlider(parent, "モデル品質", ModelQualityLevel,
             SetModelQualityLevel);
@@ -168,8 +179,15 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
             toolkitSettingsPanel.Add(BveRuntimeUiToolkit.CreateLabel(
                 "グラフィック設定（各1～10）", 18, true));
 
+            var drawLabel = BveRuntimeUiToolkit.CreateLabel(
+                DrawDistanceLabelText(DrawDistanceLevel), 16);
+            toolkitSettingsPanel.Add(drawLabel);
             AddToolkitQualitySlider(toolkitSettingsPanel, "描画距離",
-                DrawDistanceLevel, SetDrawDistanceLevel);
+                DrawDistanceLevel, level =>
+                {
+                    SetDrawDistanceLevel(level);
+                    drawLabel.text = DrawDistanceLabelText(level);
+                });
             AddShadowModeControls(toolkitSettingsPanel);
             AddToolkitQualitySlider(toolkitSettingsPanel, "モデル品質",
                 ModelQualityLevel, SetModelQualityLevel);
@@ -302,7 +320,8 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
 
     private void LoadSettings()
     {
-        DrawDistanceLevel = ClampLevel(PlayerPrefs.GetInt("BveGraphics.DrawDistance", 10));
+        DrawDistanceLevel = ClampLevel(PlayerPrefs.GetInt(
+            "BveGraphics.DrawDistance", DefaultDrawDistanceLevel));
         ShadowQualityLevel = ClampLevel(PlayerPrefs.GetInt("BveGraphics.ShadowQuality", 10));
         ModelQualityLevel = ClampLevel(PlayerPrefs.GetInt("BveGraphics.ModelQuality", 10));
         TextureQualityLevel = ClampLevel(PlayerPrefs.GetInt("BveGraphics.TextureQuality", 10));
@@ -324,7 +343,7 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
         float drawDistance = DrawDistanceMeters(DrawDistanceLevel);
         Camera camera = Camera.main;
         if (camera != null)
-            camera.farClipPlane = drawDistance;
+            camera.farClipPlane = CameraFarClipMeters(drawDistance);
 
         // Scenery LOD must use the same distance; otherwise everything past
         // the old fixed 190 m cull disappeared regardless of this setting.
@@ -359,12 +378,43 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
             ? AnisotropicFiltering.Disable : AnisotropicFiltering.ForceEnable;
     }
 
+    // Exponential mapping, 250 m (1/10) to 2500 m (10/10) in equal
+    // ratio steps (~1.29x per level): 1:250 2:323 3:417 4:539
+    // 5:696 6:898 7:1160 8:1499 9:1936 10:2500. The old quadratic
+    // 120-1500 m curve left even 8/10 at 955 m, so the rails ended
+    // inside 1 km on straight track; now the default 8/10 is the
+    // old maximum (~1500 m) and 9-10 extend beyond it. Existing
+    // saved levels keep their number and simply reach farther.
     public static float DrawDistanceMeters(int level)
     {
         level = ClampLevel(level);
-        float t = (level - 1) / 9f;
-        return MinimumDrawDistance +
-            (MaximumDrawDistance - MinimumDrawDistance) * t * t;
+        double t = (level - 1) / 9.0;
+        return (float)(MinimumDrawDistance * Math.Pow(
+            MaximumDrawDistance / MinimumDrawDistance, t));
+    }
+
+    public static string DrawDistanceLabelText(int level)
+    {
+        return "描画距離: " + ClampLevel(level) + " / 10 (約" +
+            DrawDistanceMeters(level).ToString("0") + "m)";
+    }
+
+    /// <summary>
+    /// Camera far plane for a draw distance. It must sit beyond the
+    /// LOD far-cull hysteresis (draw + 10 m) so enabled scenery is
+    /// never hard-clipped by the far plane itself, and beyond the
+    /// background panorama skirt (~1425 m) so the sky rim is not
+    /// clipped at short draw distances either.
+    /// </summary>
+    public static float CameraFarClipMeters(float drawDistanceMeters)
+    {
+        if (float.IsNaN(drawDistanceMeters) ||
+            float.IsInfinity(drawDistanceMeters) ||
+            drawDistanceMeters <= 0f)
+            drawDistanceMeters =
+                DrawDistanceMeters(DefaultDrawDistanceLevel);
+        float far = drawDistanceMeters + 150f;
+        return far < 1500f ? 1500f : far;
     }
 
     private static int ClampLevel(int value)

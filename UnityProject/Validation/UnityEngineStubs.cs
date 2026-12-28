@@ -445,6 +445,8 @@ namespace UnityEngine
     public enum LightShadows { None, Hard, Soft }
     public enum ShadowQuality { Disable, HardOnly, All }
     public enum ShadowResolution { Low, Medium, High, VeryHigh }
+    // Real Unity API: UnityEngine.ShadowProjection.
+    public enum ShadowProjection { CloseFit, StableFit }
     public enum AnisotropicFiltering { Disable, Enable, ForceEnable }
     // Real Unity API: UnityEngine.ColorSpace.
     public enum ColorSpace { Gamma, Linear }
@@ -454,6 +456,12 @@ namespace UnityEngine
         public static ShadowResolution shadowResolution;
         public static int shadowCascades;
         public static float shadowDistance;
+        // Real Unity API: QualitySettings.shadowCascade2Split (float),
+        // shadowCascade4Split (Vector3) and shadowProjection
+        // (ShadowProjection).
+        public static float shadowCascade2Split;
+        public static Vector3 shadowCascade4Split;
+        public static ShadowProjection shadowProjection;
         public static float lodBias;
         public static int masterTextureLimit;
         public static int antiAliasing;
@@ -480,6 +488,8 @@ namespace UnityEngine
         public float shadowBias;
         public float shadowNormalBias;
         public float shadowNearPlane;
+        // Real Unity API: Light.shadowCustomResolution (int).
+        public int shadowCustomResolution;
         public Color color;
         public float intensity;
         public bool enabled = true;

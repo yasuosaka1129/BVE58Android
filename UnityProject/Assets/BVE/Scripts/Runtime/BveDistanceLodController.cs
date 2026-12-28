@@ -22,12 +22,16 @@ public sealed class BveDistanceLodController : MonoBehaviour
     }
 
     public const float DefaultNearDistance = 65f;
-    public const float DefaultFarDistance = 180f;
+    // Fallback before the graphics settings are applied (and for
+    // invalid values): the practical default draw distance, ~1500 m
+    // (graphics level 8/10). The historical 180 m fallback hid the
+    // track beyond 190 m whenever it was in effect.
+    public const float DefaultFarDistance = 1500f;
     private const float NearEnterDistance = 58f;
     private const float NearExitDistance = 72f;
     private const float FarHysteresisMeters = 10f;
     private const float MinimumDrawDistance = 90f;
-    private const float MaximumDrawDistance = 4000f;
+    private const float MaximumDrawDistance = 4000f; // headroom above the 2500 m setting maximum
     private const float UpdateInterval = 0.2f;
     private const float SpatialCellSize = 128f;
     internal const int SpatialCellSearchRadiusInCells = 3;
@@ -60,7 +64,7 @@ public sealed class BveDistanceLodController : MonoBehaviour
     /// <summary>
     /// Far cull distance in metres. Driven by the graphics draw-distance
     /// setting so scenery remains visible out to the camera far plane.
-    /// Defaults to the historical 180 m until settings are applied.
+    /// Defaults to 1500 m until settings are applied.
     /// </summary>
     public static float DrawDistanceMeters
     {

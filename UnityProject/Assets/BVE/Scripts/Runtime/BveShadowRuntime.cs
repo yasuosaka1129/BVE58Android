@@ -116,8 +116,14 @@ public static class BveShadowRuntime
 
         activeLight = light;
         light.type = LightType.Directional;
-        light.shadowBias = 0.05f;
-        light.shadowNormalBias = 0.4f;
+        // Per-mode bias values are applied in ApplyMode; these are the
+        // medium defaults. The old Unity defaults (bias 0.05, normal
+        // bias 0.4) shrink thin casters (poles, railings, wires) so
+        // far along their normals that their shadows broke up into
+        // jagged fragments; the denser cascade texels below need far
+        // less bias to stay acne-free.
+        light.shadowBias = 0.02f;
+        light.shadowNormalBias = 0.15f;
         light.shadowNearPlane = 0.2f;
         // Direction, colour, intensity and shadowStrength are owned by
         // BveDayNightLightingRuntime (time-of-day setting); only the
@@ -142,6 +148,21 @@ public static class BveShadowRuntime
 
     public static void ApplyMode()
     {
+        // StableFit keeps the cascade boxes snapped to texel steps so
+        // shadow edges do not wobble/shimmer while the train moves;
+        // CloseFit is denser on paper but crawls in motion, which
+        // reads as jagged edges from the cab. The texel density lost
+        // to StableFit is bought back with an explicit
+        // shadowCustomResolution (deterministic on every device,
+        // instead of Unity's screen-size formula whose result the old
+        // diagnostic could only guess at) and with cascade splits
+        // pulled much closer than Unity's defaults (2-split 0.333,
+        // 4-split 0.067/0.2/0.467): at medium the first cascade now
+        // covers only the nearest ~6 m and the second ~17 m, so the
+        // shadows the driver actually looks at get roughly an order
+        // of magnitude smaller texels than the old 1024-class map
+        // whose first cascade stretched to ~40 m.
+        QualitySettings.shadowProjection = ShadowProjection.StableFit;
         switch (CurrentMode)
         {
             case ShadowMode.Off:
@@ -149,31 +170,40 @@ public static class BveShadowRuntime
                 // frame cost returns to the pre-shadow build.
                 QualitySettings.shadows = ShadowQuality.Disable;
                 if (activeLight != null)
+                {
                     activeLight.shadows = LightShadows.None;
+                    activeLight.shadowCustomResolution = 0;
+                }
                 break;
             case ShadowMode.Low:
-                QualitySettings.shadows = ShadowQuality.HardOnly;
+                // Soft (PCF) even at low: hard shadows were the most
+                // jagged of all, and the cost driver is the 1024 map
+                // over 60 m, not the filter taps.
+                QualitySettings.shadows = ShadowQuality.All;
                 QualitySettings.shadowResolution = ShadowResolution.Low;
-                QualitySettings.shadowCascades = 0;
+                QualitySettings.shadowCascades = 2;
+                QualitySettings.shadowCascade2Split = 0.2f;
                 QualitySettings.shadowDistance = 60f;
-                if (activeLight != null)
-                    activeLight.shadows = LightShadows.Hard;
+                ApplyLightShadowSettings(1024, 0.03f, 0.25f);
                 break;
             case ShadowMode.High:
                 QualitySettings.shadows = ShadowQuality.All;
-                QualitySettings.shadowResolution = ShadowResolution.High;
+                QualitySettings.shadowResolution =
+                    ShadowResolution.VeryHigh;
                 QualitySettings.shadowCascades = 4;
+                QualitySettings.shadowCascade4Split =
+                    new Vector3(0.04f, 0.11f, 0.28f);
                 QualitySettings.shadowDistance = 200f;
-                if (activeLight != null)
-                    activeLight.shadows = LightShadows.Soft;
+                ApplyLightShadowSettings(4096, 0.02f, 0.1f);
                 break;
             default:
                 QualitySettings.shadows = ShadowQuality.All;
-                QualitySettings.shadowResolution = ShadowResolution.Medium;
-                QualitySettings.shadowCascades = 2;
+                QualitySettings.shadowResolution = ShadowResolution.High;
+                QualitySettings.shadowCascades = 4;
+                QualitySettings.shadowCascade4Split =
+                    new Vector3(0.05f, 0.14f, 0.35f);
                 QualitySettings.shadowDistance = DefaultShadowDistance;
-                if (activeLight != null)
-                    activeLight.shadows = LightShadows.Soft;
+                ApplyLightShadowSettings(2048, 0.02f, 0.15f);
                 break;
         }
         BveDistanceLodController.SetShadowNearDistance(
@@ -181,6 +211,40 @@ public static class BveShadowRuntime
                 ? BveDistanceLodController.DefaultNearDistance
                 : QualitySettings.shadowDistance);
         ApplyGlobalGate();
+    }
+
+    private static void ApplyLightShadowSettings(
+        int customResolution, float bias, float normalBias)
+    {
+        if (activeLight == null)
+            return;
+        activeLight.shadows = LightShadows.Soft;
+        // Built-in pipeline only; >0 overrides the screen-size
+        // formula (rounded to a power of two, capped by hardware).
+        activeLight.shadowCustomResolution = customResolution;
+        activeLight.shadowBias = bias;
+        activeLight.shadowNormalBias = normalBias;
+        activeLight.shadowNearPlane = 0.2f;
+    }
+
+    /// <summary>Requested shadow-map resolution for the current mode
+    /// (0 = off). This is the value handed to Unity; the hardware may
+    /// still cap it, which the diagnostic wording reflects.</summary>
+    public static int RequestedShadowResolution
+    {
+        get
+        {
+            if (activeLight != null &&
+                activeLight.shadowCustomResolution > 0)
+                return activeLight.shadowCustomResolution;
+            switch (CurrentMode)
+            {
+                case ShadowMode.Off: return 0;
+                case ShadowMode.Low: return 1024;
+                case ShadowMode.High: return 4096;
+                default: return 2048;
+            }
+        }
     }
 
     private static void ApplyGlobalGate()
@@ -201,23 +265,49 @@ public static class BveShadowRuntime
         }
     }
 
-    // One diagnostic line for the driving HUD: mode, distance,
-    // resolution, cascade count and the sun's provenance, so a single
-    // screenshot shows the setting and whether it is being gated.
+    // One diagnostic line for the driving HUD: mode, distance, the
+    // requested (explicit) map resolution, cascade count and split
+    // distances in metres, projection and bias, so a single
+    // screenshot shows the actual configuration and whether it is
+    // being gated. The old line guessed the resolution from the
+    // quality enum; with shadowCustomResolution the requested value
+    // is known exactly (hardware may still cap it).
     public static string DiagnosticText
     {
         get
         {
             if (CurrentMode == ShadowMode.Off)
                 return "影: オフ 太陽=時刻設定(元ファイルに照明設定なし)";
-            string resolution = CurrentMode == ShadowMode.Low ? "低(512)" :
-                (CurrentMode == ShadowMode.High ? "高(2048)" : "中(1024)");
-            string cascades = CurrentMode == ShadowMode.Low ? "0" :
-                (CurrentMode == ShadowMode.High ? "4" : "2");
+            float distance = QualitySettings.shadowDistance;
+            string splits;
+            if (QualitySettings.shadowCascades >= 4)
+            {
+                Vector3 split = QualitySettings.shadowCascade4Split;
+                splits = " 分割" +
+                    (split.x * distance).ToString("0") + "/" +
+                    (split.y * distance).ToString("0") + "/" +
+                    (split.z * distance).ToString("0") + "m";
+            }
+            else if (QualitySettings.shadowCascades == 2)
+            {
+                splits = " 分割" +
+                    (QualitySettings.shadowCascade2Split * distance)
+                        .ToString("0") + "m";
+            }
+            else
+            {
+                splits = string.Empty;
+            }
+            string bias = activeLight == null ? string.Empty :
+                " bias" + activeLight.shadowBias.ToString("0.00") +
+                "/" + activeLight.shadowNormalBias.ToString("0.00");
             return "影: " + ModeLabel(CurrentMode) +
-                " 距離" + QualitySettings.shadowDistance.ToString("0") +
-                "m 解像度" + resolution +
-                " カスケード" + cascades +
+                " ソフト 距離" + distance.ToString("0") +
+                "m 解像度" + RequestedShadowResolution + "(要求)" +
+                " カスケード" + QualitySettings.shadowCascades +
+                splits +
+                " 投影" + QualitySettings.shadowProjection +
+                bias +
                 (Underground ? " 地下のため停止中" : "") +
                 " 太陽=時刻設定(元ファイルに照明設定なし)";
         }

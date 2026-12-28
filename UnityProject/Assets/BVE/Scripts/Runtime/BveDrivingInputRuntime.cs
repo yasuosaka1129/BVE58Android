@@ -1729,9 +1729,18 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     {
         if (controller == null)
             return "ブレーキ: --\nドア: --";
+        double bcPressureKPa;
+        string bcText = controller.TryGetAirBrakePressureKPa(
+                "bc", out bcPressureKPa)
+            ? bcPressureKPa.ToString("0") : "--";
         string brake = "ブレーキ: 段B" + brakeNotch + " 減速度" +
             controller.LastBrakeDecelerationKmhPerSecond
-                .ToString("0.00") + "km/h/s スワイプ1段=画面高さ" +
+                .ToString("0.00") + "km/h/s 電気" +
+            (controller.LastElectricBrakeForceN / 1000.0)
+                .ToString("0") + "kN 空気" +
+            (controller.PneumaticBrakeForceN / 1000.0)
+                .ToString("0") + "kN BC" + bcText +
+            "kPa スワイプ1段=画面高さ" +
             CurrentSwipeNotchDistancePercent() + "%";
         string door = controller.DoorRuntime == null
             ? "ドア: --" : controller.DoorRuntime.StatusText;

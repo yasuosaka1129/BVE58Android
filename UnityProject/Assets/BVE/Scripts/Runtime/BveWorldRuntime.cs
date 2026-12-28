@@ -896,11 +896,15 @@ public sealed class BveWorldRuntime : MonoBehaviour
         // shader, light tint, graphics API) gets its own short line.
         int texturedCount = materialCount - nullTextureMaterialCount;
         Color lightTint = Shader.GetGlobalColor("_BveLightColor");
+        string drawLevelText = BveGraphicsSettingsRuntime.Active == null
+            ? string.Empty
+            : " 設定" + BveGraphicsSettingsRuntime.Active
+                .DrawDistanceLevel + "/10";
         return "描画診断: 配置 " + structureInstances + "/" +
             structureCommands + " テンプレ " + structureTemplates +
-            " LOD " + lodVisible + "/" + lodRegistered +
-            " (" + BveDistanceLodController.DrawDistanceMeters
-                .ToString("0") + "m) " + cameraText +
+            " LOD表示 " + lodVisible + "/" + lodRegistered +
+            " 描画距離" + BveDistanceLodController.DrawDistanceMeters
+                .ToString("0") + "m" + drawLevelText + " " + cameraText +
             "\n材質: tex付着 " + texturedCount + "/" + materialCount +
             " mainTextureなし材質 " + nullTextureMaterialCount + "/" +
             materialCount +

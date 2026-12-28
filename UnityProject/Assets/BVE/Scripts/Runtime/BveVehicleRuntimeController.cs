@@ -887,36 +887,16 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         {
             if (!AdvancePerformanceStep("Power", PowerStepState,
                     effectivePowerNotch, MotionConfig.PowerNotchCount,
-                    true, deltaTimeSeconds,
+                    true, false, deltaTimeSeconds,
                     out nextPowerStep, out nextPowerSample,
                     out regulatedPowerForcePerMotorcarN, out diagnostic))
                 return false;
             if (!AdvancePerformanceStep("Brake", BrakeStepState,
                     effectiveBrakeNotch, MotionConfig.BrakeNotchCount,
-                    false, deltaTimeSeconds,
+                    false, atsBrakeOverride, deltaTimeSeconds,
                     out nextBrakeStep, out nextBrakeSample,
                     out regulatedBrakeForcePerMotorcarN, out diagnostic))
                 return false;
-        }
-
-        // Cap electric-brake force at the authored pressure-command
-        // equivalent (MaximumPressure x PressureRates[notch] x
-        // PistonArea x blend shoe friction x cars) so single-curve
-        // tables stage by notch from authored data. This replaces the
-        // estimated proportional scaling and the 3.7/4.2 km/h/s caps;
-        // see BveAirBrakeModel.CommandEquivalentForceN.
-        if (AirBrakeConfiguration != null &&
-            regulatedBrakeForcePerMotorcarN > 0.0)
-        {
-            double electricTotalN = regulatedBrakeForcePerMotorcarN *
-                Math.Max(1, MotionConfig.MotorcarCount);
-            double commandCapN = BveAirBrakeModel.CommandEquivalentForceN(
-                AirBrakeConfiguration, effectiveBrakeNotch,
-                atsBrakeOverride, MotionState.SpeedMps * 3.6,
-                Math.Max(1, AirBrakeCarCount));
-            if (commandCapN >= 0.0 && electricTotalN > commandCapN)
-                regulatedBrakeForcePerMotorcarN *=
-                    commandCapN / electricTotalN;
         }
 
         BveAirBrakeConsistPressureState nextAirBrakeConsistState =
@@ -1101,6 +1081,7 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
         int effectiveNotch,
         int handleNotchCount,
         bool isPower,
+        bool emergencyBrake,
         double deltaTimeSeconds,
         out BveVehicleStepControlState nextState,
         out BveVehiclePerformanceSample sample,
@@ -1168,6 +1149,73 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
             plugin.HasAdjustCurrentLimiting && currentLimitA > 0.0 &&
             effectiveNotch > 0)
             currentLimitA *= plugin.AdjustCurrentLimitFactor(effectiveNotch);
+
+        if (!isPower && effectiveNotch > 0 &&
+            AirBrakeConfiguration != null)
+        {
+            // Electro-pneumatic blending current limit. The official
+            // Vehicle Parameters specification defines the
+            // AirSupplement / LockoutValve MaximumPressure as the
+            // brake-cylinder pressure command at which the electric
+            // brake (current-limit value) becomes maximum, so the
+            // available current limit scales with the authored
+            // pressure command below that pressure. Without this, a
+            // brake table whose curves stage ahead of the pressure
+            // command (8300 series force 25/50/75/100% against command
+            // 30.6/44.4/58.3/72.2%) over-covered the command at mid
+            // notches and the initial-fill pneumatic force was added
+            // on top, reaching full-service deceleration at B4
+            // (2026-12-28c real-device report). No coefficient is
+            // invented: the scale is command / BlendMaximumPressure
+            // from the Parameters file, and the maximum limit is the
+            // authored CurrentLimitingValue, or, when the pack authors
+            // none (0), the largest current in its own brake Current
+            // table at this speed. An authored limit scales above the
+            // authored no-load current, which is the current at zero
+            // force in the table's own force-current relation.
+            double blendScale = BveAirBrakeModel.BlendCurrentLimitScale(
+                AirBrakeConfiguration, effectiveNotch, emergencyBrake);
+            if (blendScale < 1.0)
+            {
+                if (currentLimitA > 0.0)
+                {
+                    double noLoadCurrentA = 0.0;
+                    if (noLoadTable != null &&
+                        noLoadTable.CurveCount > 0)
+                    {
+                        double sampled;
+                        string sampleDiagnostic;
+                        if (noLoadTable.TrySample(speedKph,
+                                Math.Min(nextState.CurveIndex,
+                                    noLoadTable.CurveCount - 1),
+                                out sampled, out sampleDiagnostic) &&
+                            sampled > 0.0)
+                            noLoadCurrentA = sampled;
+                    }
+                    currentLimitA = currentLimitA > noLoadCurrentA
+                        ? noLoadCurrentA +
+                            (currentLimitA - noLoadCurrentA) * blendScale
+                        : currentLimitA * blendScale;
+                }
+                else
+                {
+                    double maximumTableCurrentA = 0.0;
+                    for (int curve = 0;
+                         curve < currentTable.CurveCount; curve++)
+                    {
+                        double sampled;
+                        string sampleDiagnostic;
+                        if (currentTable.TrySample(speedKph, curve,
+                                out sampled, out sampleDiagnostic) &&
+                            sampled > maximumTableCurrentA)
+                            maximumTableCurrentA = sampled;
+                    }
+                    if (maximumTableCurrentA > 0.0)
+                        currentLimitA =
+                            maximumTableCurrentA * blendScale;
+                }
+            }
+        }
 
         int previousRequestedNotch = nextState.HasRequestedNotch
             ? nextState.LastRequestedNotch : 0;

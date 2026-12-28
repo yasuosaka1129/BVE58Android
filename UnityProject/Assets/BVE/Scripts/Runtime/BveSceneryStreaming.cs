@@ -159,6 +159,7 @@ public sealed class BveSceneryStreamingController : MonoBehaviour
     private Func<double> speedProvider;
     private Func<int> directionProvider;
     private double lastPosition;
+    private double lastSpeedMps;
     private int lastDirection = 1;
     private float scheduleElapsed;
     private bool initialized;
@@ -327,6 +328,8 @@ public sealed class BveSceneryStreamingController : MonoBehaviour
         if (progress == null) progress = delegate { };
         if (completed == null) completed = delegate { };
         lastPosition = centerPosition;
+        lastSpeedMps = 0.0;
+        lastDirection = 1;
         ScheduleWindow(centerPosition, 0.0, 1);
         int total = QueuedChunkCount;
         int done = 0;
@@ -376,6 +379,7 @@ public sealed class BveSceneryStreamingController : MonoBehaviour
         if (!initialized || shutDown) return;
         if (double.IsNaN(position) || double.IsInfinity(position)) return;
         lastPosition = position;
+        lastSpeedMps = speedMps;
         lastDirection = direction < 0 ? -1 : 1;
 
         scheduleElapsed += Time.unscaledDeltaTime;
@@ -426,12 +430,34 @@ public sealed class BveSceneryStreamingController : MonoBehaviour
         return roots;
     }
 
+    /// <summary>Load-window reach ahead of the train that the planner
+    /// is currently aiming for (draw distance + margin + speed
+    /// lookahead), so the diagnostic can show reached vs target.</summary>
+    public double LoadWindowAheadTargetMeters
+    {
+        get
+        {
+            double min, max;
+            BveSceneryChunkPlanner.ComputeLoadWindow(
+                lastPosition,
+                BveDistanceLodController.DrawDistanceMeters,
+                lastSpeedMps, lastDirection, out min, out max);
+            double ahead = lastDirection < 0
+                ? lastPosition - min : max - lastPosition;
+            return ahead > 0.0 ? ahead : 0.0;
+        }
+    }
+
     public string BuildStatusSummary()
     {
         return streamName + " ストリーミング: チャンク " + LoadedChunkCount +
             "/" + TotalChunkCount + " 読込済, 配置 " + LoadedInstanceCount +
-            "/" + TotalPlacementCount + ", 先読み +" +
-            LoadedAheadMeters.ToString("0") + "m" +
+            "/" + TotalPlacementCount +
+            ", 描画距離 " +
+            BveDistanceLodController.DrawDistanceMeters.ToString("0") +
+            "m, 先読み到達 +" +
+            LoadedAheadMeters.ToString("0") + "m/目標+" +
+            LoadWindowAheadTargetMeters.ToString("0") + "m" +
             (QueuedChunkCount > 0
                 ? " (読込中 " + QueuedChunkCount + " チャンク)" : string.Empty) +
             "\n読込: テンプレ成功 " + LoadedTemplateCount +

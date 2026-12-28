@@ -7073,10 +7073,10 @@ internal static class Program
             "distance LOD did not keep close scenery at full quality");
         Assert(BveDistanceLodController.EvaluateLevel(65f) ==
             BveDistanceLodController.LodLevel.Middle &&
-            BveDistanceLodController.EvaluateLevel(179.9f) ==
+            BveDistanceLodController.EvaluateLevel(1499.9f) ==
             BveDistanceLodController.LodLevel.Middle,
             "distance LOD did not select the middle-distance level");
-        Assert(BveDistanceLodController.EvaluateLevel(180f) ==
+        Assert(BveDistanceLodController.EvaluateLevel(1500f) ==
             BveDistanceLodController.LodLevel.Far &&
             BveDistanceLodController.EvaluateLevel(float.NaN) ==
             BveDistanceLodController.LodLevel.Near &&
@@ -7130,21 +7130,23 @@ internal static class Program
                 1000f, true, false),
             "active spatial LOD cell was not processed for its final far-cull transition");
         Assert(BveDistanceLodController.ShouldProcessSpatialCell(
-                cellRadius + 169f, false, false) &&
+                cellRadius + 169f, false, false, 180f) &&
             !BveDistanceLodController.ShouldProcessSpatialCell(
-                cellRadius + 171f, false, false),
+                cellRadius + 171f, false, false, 180f),
             "inactive spatial LOD cell did not use the conservative re-entry radius");
         Assert(BveDistanceLodController.IsSpatialCellActiveAtDistance(
-                cellRadius + 189f) &&
+                cellRadius + 189f, 180f) &&
             !BveDistanceLodController.IsSpatialCellActiveAtDistance(
-                cellRadius + 191f),
+                cellRadius + 191f, 180f),
             "spatial LOD cell active shell did not include its full cube radius");
+        Assert(BveDistanceLodController.DefaultFarDistance == 1500f,
+            "distance LOD fallback draw distance is not the practical 1500 m default");
 
         Assert(BveDistanceLodController.SpatialCellSearchRadiusInCells == 3,
             "spatial LOD neighbourhood search radius changed without a matching coverage test");
 
-        // The far cull follows the graphics draw distance (default level 10
-        // is 1500 m; the Osaka Monorail map requests 1230 m). Scenery at
+        // The far cull follows the graphics draw distance (default level 8
+        // is ~1500 m; the Osaka Monorail map requests 1230 m). Scenery at
         // 500 m must not be culled by the historical fixed 180 m threshold.
         Assert(BveDistanceLodController.EvaluateLevel(500f, 1230f) ==
             BveDistanceLodController.LodLevel.Middle &&
@@ -7153,6 +7155,8 @@ internal static class Program
             BveDistanceLodController.EvaluateLevel(1230f, 1230f) ==
             BveDistanceLodController.LodLevel.Far &&
             BveDistanceLodController.EvaluateLevel(500f, float.NaN) ==
+            BveDistanceLodController.LodLevel.Middle &&
+            BveDistanceLodController.EvaluateLevel(1600f, float.NaN) ==
             BveDistanceLodController.LodLevel.Far,
             "distance LOD ignored the configured draw distance");
         Assert(BveDistanceLodController.ShouldProcessSpatialCell(
@@ -7176,8 +7180,22 @@ internal static class Program
         Assert(BveDistanceLodController.DrawDistanceMeters ==
             BveDistanceLodController.DefaultFarDistance,
             "invalid distance LOD draw distance did not fall back to default");
-        Assert(BveGraphicsSettingsRuntime.DrawDistanceMeters(10) == 1500f &&
-            BveGraphicsSettingsRuntime.DrawDistanceMeters(1) == 120f,
+        // Exponential 250-2500 m mapping: the default level 8 is
+        // ~1500 m (the old quadratic mapping gave 955 m at 8/10,
+        // where the track visibly ended on device).
+        Assert(BveGraphicsSettingsRuntime.DrawDistanceMeters(10) == 2500f &&
+            BveGraphicsSettingsRuntime.DrawDistanceMeters(1) == 250f &&
+            Math.Abs(BveGraphicsSettingsRuntime.DrawDistanceMeters(
+                BveGraphicsSettingsRuntime.DefaultDrawDistanceLevel) -
+                1499f) < 2f &&
+            BveGraphicsSettingsRuntime.DrawDistanceMeters(8) >
+                BveGraphicsSettingsRuntime.DrawDistanceMeters(7) &&
+            BveGraphicsSettingsRuntime.CameraFarClipMeters(250f) ==
+                1500f &&
+            BveGraphicsSettingsRuntime.CameraFarClipMeters(2500f) ==
+                2650f &&
+            BveGraphicsSettingsRuntime.DrawDistanceLabelText(8)
+                .Contains("1499m"),
             "graphics draw-distance levels changed unexpectedly");
 
         var manager = new BveDistanceLodController();
@@ -7216,7 +7234,16 @@ internal static class Program
             UnityEngine.QualitySettings.shadowDistance ==
                 BveShadowRuntime.DefaultShadowDistance &&
             BveShadowRuntime.CurrentMode ==
-                BveShadowRuntime.ShadowMode.Medium,
+                BveShadowRuntime.ShadowMode.Medium &&
+            light.shadowCustomResolution == 2048 &&
+            UnityEngine.QualitySettings.shadowCascades == 4 &&
+            UnityEngine.QualitySettings.shadowProjection ==
+                UnityEngine.ShadowProjection.StableFit &&
+            Math.Abs(UnityEngine.QualitySettings
+                .shadowCascade4Split.x - 0.05f) < 1e-6f &&
+            light.shadowNormalBias < 0.4f &&
+            BveShadowRuntime.DiagnosticText.Contains("解像度2048") &&
+            BveShadowRuntime.DiagnosticText.Contains("カスケード4"),
             "directional real-time shadow settings were not configured");
 
         var renderer = new UnityEngine.MeshRenderer();
@@ -7236,13 +7263,16 @@ internal static class Program
             "shadow off mode did not disable shadows");
         BveShadowRuntime.SetMode(BveShadowRuntime.ShadowMode.Low);
         Assert(UnityEngine.QualitySettings.shadowDistance == 60f &&
-            UnityEngine.QualitySettings.shadowCascades == 0 &&
-            light.shadows == UnityEngine.LightShadows.Hard,
+            UnityEngine.QualitySettings.shadowCascades == 2 &&
+            light.shadows == UnityEngine.LightShadows.Soft &&
+            light.shadowCustomResolution == 1024,
             "shadow low mode was not bounded");
         BveShadowRuntime.SetMode(BveShadowRuntime.ShadowMode.High);
         Assert(UnityEngine.QualitySettings.shadowDistance == 200f &&
             UnityEngine.QualitySettings.shadowCascades == 4 &&
-            BveShadowRuntime.DiagnosticText.Contains("影: 高"),
+            light.shadowCustomResolution == 4096 &&
+            BveShadowRuntime.DiagnosticText.Contains("影: 高") &&
+            BveShadowRuntime.DiagnosticText.Contains("解像度4096"),
             "shadow high mode was not configured");
         BveShadowRuntime.SetUnderground(true);
         Assert(BveShadowRuntime.DiagnosticText.Contains("地下"),
@@ -8732,7 +8762,10 @@ internal static class Program
                 streaming.GetLoadedChunkRoots()[0].name.Contains("(0m)"),
                 "revisited chunk did not rebuild: " +
                 streaming.BuildStatusSummary());
-            Assert(streaming.BuildStatusSummary().Contains("チャンク"),
+            Assert(streaming.BuildStatusSummary().Contains("チャンク") &&
+                streaming.BuildStatusSummary().Contains("描画距離 1500m") &&
+                streaming.BuildStatusSummary().Contains("先読み到達") &&
+                streaming.LoadWindowAheadTargetMeters > 1500.0,
                 "streaming status summary is missing chunk counts");
         }
         finally

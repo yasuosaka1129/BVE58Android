@@ -696,8 +696,18 @@ public static class BveAirBrakeModel
                 config.BlendInitialPressurePa + delayedFill);
         }
 
+        // MaximumPressure is the full-service command (empty car), not a
+        // ceiling: an authored emergency PressureRate above 1 commands
+        // more than MaximumPressure, and Smee cylinder pressure follows
+        // (SAP - SapBcOffset) x SapBcRatio, which may also exceed it.
+        // Capping the target at MaximumPressure made emergency braking
+        // pneumatic-only equal to full service. The supply-pressure
+        // limit in MovePressure below remains the physical ceiling.
+        double targetBcCeilingPa = config.Type == BveAirBrakeType.Ecb
+            ? Math.Max(config.MaximumPressurePa, maximumCommandPressure)
+            : double.MaxValue;
         targetBcPressure = Math.Max(0.0, Math.Min(
-            config.MaximumPressurePa, targetBcPressure));
+            targetBcCeilingPa, targetBcPressure));
         double bcDifference = targetBcPressure -
             next.BrakeCylinderPressurePa;
         if (bcDifference > config.BcApplyStartPa)
@@ -899,37 +909,51 @@ public static class BveAirBrakeModel
     }
 
     /// <summary>
-    /// Whole-consist force [N] equivalent to the notch's authored
-    /// brake-cylinder pressure command: MaximumPressure x
-    /// PressureRates[notch] (emergency rate when emergency) x
-    /// PistonArea x blend shoe friction x car count. This is the
-    /// inverse of the electro-pneumatic blending conversion above and
-    /// introduces no new coefficient; the runtime caps electric-brake
-    /// force at this command equivalent so a single-curve brake table
-    /// stages by notch through the authored pressure command instead
-    /// of an estimated proportional scaling. Whether the BVE core caps
-    /// electric force exactly this way is not documented in the source
-    /// files, so it is reported as a retained interpretation.
-    /// Returns -1 when no blending is authored (no cap).
+    /// Authored pressure command [Pa] for a brake notch:
+    /// MaximumPressure x PressureRates[notch] (emergency rate when
+    /// emergency). For Smee this is the straight-air-pipe command.
     /// </summary>
-    public static double CommandEquivalentForceN(
-        BveAirBrakeConfiguration config, int notch, bool emergency,
-        double speedKph, int carCount)
+    public static double CommandPressurePa(
+        BveAirBrakeConfiguration config, int notch, bool emergency)
     {
-        if (config == null || carCount < 1 ||
-            config.BlendMode == BveAirBrakeBlendMode.None)
-            return -1.0;
+        if (config == null)
+            return 0.0;
         double rate = emergency
             ? GetEmergencyRate(config) : GetNotchRate(config, notch);
-        double friction = config.BlendMode ==
-                BveAirBrakeBlendMode.AirSupplement
-            ? config.AirSupplementShoeFriction
-            : CalculateShoeFriction(speedKph, config.BrakeShoeFrictionA,
-                config.BrakeShoeFrictionB, config.BrakeShoeFrictionC);
-        double force = config.MaximumPressurePa * rate *
-            config.BrakePistonAreaM2 * friction * carCount;
-        return BveAirBrakeConfiguration.IsFinite(force) && force >= 0.0
-            ? force : -1.0;
+        double pressure = config.MaximumPressurePa * rate;
+        return BveAirBrakeConfiguration.IsFinite(pressure) &&
+            pressure > 0.0 ? pressure : 0.0;
+    }
+
+    /// <summary>
+    /// Fraction of the maximum electric-brake current limit available
+    /// at a brake notch. The official Vehicle Parameters specification
+    /// defines the AirSupplement / LockoutValve MaximumPressure as the
+    /// brake-cylinder pressure command at which the electric brake
+    /// (current-limit value) becomes maximum, so below that command
+    /// the current limit scales with command / MaximumPressure and
+    /// saturates at 1 above it. Returns 1 when no blending is
+    /// authored (no scaling). This replaces the previous invented
+    /// cap of electric force at the pressure-command-equivalent force,
+    /// which no source file documents: with the cap, a multi-curve
+    /// table whose curves stage ahead of the pressure command (8300
+    /// series: 25/50/75/100% force against 30.6/44.4/58.3/72.2%
+    /// command) still reached full-service deceleration at B4, and
+    /// the initial-fill pressure was added on top of an electric
+    /// force that already covered the command.
+    /// </summary>
+    public static double BlendCurrentLimitScale(
+        BveAirBrakeConfiguration config, int notch, bool emergency)
+    {
+        if (config == null ||
+            config.BlendMode == BveAirBrakeBlendMode.None ||
+            !(config.BlendMaximumPressurePa > 0.0))
+            return 1.0;
+        double scale = CommandPressurePa(config, notch, emergency) /
+            config.BlendMaximumPressurePa;
+        if (!(scale > 0.0))
+            return 0.0;
+        return scale > 1.0 ? 1.0 : scale;
     }
 
     private static double GetNotchRate(
