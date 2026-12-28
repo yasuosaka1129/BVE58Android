@@ -219,13 +219,19 @@ public static class TokaidoTrainModel
         formation.Atlas = new Texture2D(2, 2, TextureFormat.RGBA32, true);
         ImageConversion.LoadImage(formation.Atlas, atlasBytes, false);
         formation.Atlas.wrapMode = TextureWrapMode.Clamp;
-        formation.Atlas.anisoLevel = 4;
+        // v1.9: pack facades looked coarse at grazing angles;
+        // trilinear mips + full anisotropy keep windows readable
+        // along the line without extra texture memory.
+        formation.Atlas.filterMode = FilterMode.Trilinear;
+        formation.Atlas.anisoLevel = 16;
+        // v1.9 vehicle realism: glossier paint, flatter underframe /
+        // roof matte, near-mirror cab and saloon glass
         formation.Paint = MakeMaterial("Tokaido/TrainModel", formation.Atlas,
-            0.55f, new Color(0.5f, 0.54f, 0.6f));
+            0.68f, new Color(0.56f, 0.6f, 0.66f));
         formation.Matte = MakeMaterial("Tokaido/TrainModel", formation.Atlas,
-            0.28f, new Color(0.3f, 0.32f, 0.36f));
+            0.2f, new Color(0.26f, 0.28f, 0.32f));
         formation.Glass = MakeMaterial("Tokaido/TrainGlass", formation.Atlas,
-            0.9f, new Color(0.7f, 0.78f, 0.85f));
+            0.95f, new Color(0.76f, 0.84f, 0.9f));
         int carCount = (int)r.U32();
         for (int ci = 0; ci < carCount; ci++)
         {
@@ -643,6 +649,7 @@ public static class TokaidoTrainModel
             public float U0, V0, U1, V1;      // facade image rect
             public float WidthM, HeightM;     // metres the image spans
             public float RU0, RV0, RU1, RV1;  // roof image rect
+            public int Floors;   // floors the facade image spans
             public bool Valid;
         }
 
@@ -725,6 +732,9 @@ public static class TokaidoTrainModel
                     region.RV0 = region.V0; region.RV1 = region.V1;
                 }
             }
+            if (region.Valid)
+                region.Floors = Math.Max(1, Math.Min(20,
+                    (int)Math.Round(region.HeightM / 3.1f)));
             FacadeCache[name] = region;
             return region;
         }
@@ -778,17 +788,34 @@ public static class TokaidoTrainModel
         }
 
         // Footprint prism wearing the named pack building's facade
-        // image on every wall and its roof image on top. Returns
-        // triangles added (0 = no usable facade image).
+        // image on every wall and its roof image on top (v1.9 shape
+        // options: roofStyle 1 = gabled roof for houses, setback =
+        // inset top floor, groundBand = distinct ground floor).
+        // Facade tiling keeps windows at real size: narrow walls
+        // crop the image instead of squashing a whole facade into
+        // them, and low walls show the ground floors only.
+        // Returns triangles added (0 = no usable facade image).
         public int AddPrismBuilding(string name, float[] xs, float[] zs,
-            float baseY, float topY, Color tint)
+            float baseY, float topY, Color tint,
+            int roofStyle = 0, bool setback = false,
+            bool groundBand = false)
         {
             FacadeRegion r = FacadeFor(name);
             if (!r.Valid || xs == null || xs.Length < 3) return 0;
             Batch batch = BatchFor(r.AssetId);
             if (batch.Material == null) return 0;
+            int added = PrismBody(batch, r, xs, zs, baseY, topY, tint,
+                roofStyle, setback, groundBand, 0);
+            if (added > 0) Count++;
+            return added;
+        }
+
+        private int PrismBody(Batch batch, FacadeRegion r,
+            float[] xs, float[] zs, float baseY, float topY,
+            Color tint, int roofStyle, bool setback, bool groundBand,
+            int depth)
+        {
             int n = xs.Length;
-            // Signed area decides outward normals.
             float signed = 0f;
             float cx = 0f, cz = 0f;
             float minX = float.MaxValue, maxX = float.MinValue;
@@ -806,69 +833,260 @@ public static class TokaidoTrainModel
             cx /= n; cz /= n;
             float orient = signed >= 0f ? 1f : -1f;
             float height = Math.Max(1f, topY - baseY);
-            int repY = Math.Max(1, Math.Min(8,
-                (int)Math.Round(height / r.HeightM)));
-            int added = 0;
+            float spanX = Math.Max(1f, maxX - minX);
+            float spanZ = Math.Max(1f, maxZ - minZ);
             Color wallTint = new Color(tint.r, tint.g, tint.b, 0f);
+
+            // Set-back top floor: main walls stop one floor below
+            // the top, an inset prism finishes the building, and a
+            // terrace ring (roof image) joins the two.
+            if (setback && depth == 0 && height >= 15f)
+            {
+                float mainTop = topY - 3.1f;
+                int setbackAdded = PrismBody(batch, r, xs, zs, baseY,
+                    mainTop,
+                    tint, 0, false, groundBand, 1);
+                float inset = Math.Max(0.68f,
+                    1f - 3.6f / Math.Min(spanX, spanZ));
+                var ixs = new float[n];
+                var izs = new float[n];
+                for (int i = 0; i < n; i++)
+                {
+                    ixs[i] = cx + (xs[i] - cx) * inset;
+                    izs[i] = cz + (zs[i] - cz) * inset;
+                }
+                // terrace ring at mainTop
+                Color roofTint = new Color(tint.r * 0.82f,
+                    tint.g * 0.82f, tint.b * 0.85f, 0f);
+                for (int i = 0; i < n; i++)
+                {
+                    int j = (i + 1) % n;
+                    Vector3 a = new Vector3(xs[i], mainTop, zs[i]);
+                    Vector3 b = new Vector3(xs[j], mainTop, zs[j]);
+                    Vector3 c = new Vector3(ixs[j], mainTop, izs[j]);
+                    Vector3 d = new Vector3(ixs[i], mainTop, izs[i]);
+                    var ua = RoofUv(r, xs[i], zs[i], minX, minZ,
+                        spanX, spanZ);
+                    var ub = RoofUv(r, xs[j], zs[j], minX, minZ,
+                        spanX, spanZ);
+                    var uc = RoofUv(r, ixs[j], izs[j], minX, minZ,
+                        spanX, spanZ);
+                    var ud = RoofUv(r, ixs[i], izs[i], minX, minZ,
+                        spanX, spanZ);
+                    if (orient > 0f)
+                        AddQuad(batch, a, b, c, d, ua, ub, uc, ud,
+                            Vector3.up, roofTint);
+                    else
+                        AddQuad(batch, b, a, d, c, ub, ua, ud, uc,
+                            Vector3.up, roofTint);
+                    setbackAdded += 2;
+                }
+                setbackAdded += PrismBody(batch, r, ixs, izs, mainTop,
+                    topY, tint, 0, false, false, 1);
+                return setbackAdded;
+            }
+
+            // Gabled roof: walls stop below the ridge; each edge
+            // rises to the ridge line along the longest edge.
+            float wallTop = topY;
+            float ridgeY = topY;
+            float ux = 1f, uz = 0f;
+            float uMin = 0f, uMax = 0f, vCentre = 0f;
+            if (roofStyle == 1 && height > 4f)
+            {
+                float bestLen = 0f;
+                for (int i = 0; i < n; i++)
+                {
+                    int j = (i + 1) % n;
+                    float dx = xs[j] - xs[i], dz = zs[j] - zs[i];
+                    float len = (float)Math.Sqrt(dx * dx + dz * dz);
+                    if (len > bestLen)
+                    {
+                        bestLen = len;
+                        ux = dx / len; uz = dz / len;
+                    }
+                }
+                float vx = -uz, vz = ux;
+                uMin = float.MaxValue; uMax = float.MinValue;
+                float vMin = float.MaxValue, vMax = float.MinValue;
+                for (int i = 0; i < n; i++)
+                {
+                    float pu = (xs[i] - cx) * ux + (zs[i] - cz) * uz;
+                    float pv = (xs[i] - cx) * vx + (zs[i] - cz) * vz;
+                    uMin = Math.Min(uMin, pu);
+                    uMax = Math.Max(uMax, pu);
+                    vMin = Math.Min(vMin, pv);
+                    vMax = Math.Max(vMax, pv);
+                }
+                vCentre = (vMin + vMax) * 0.5f;
+                float roofH = Math.Max(1.1f, Math.Min(3.0f,
+                    (vMax - vMin) * 0.30f));
+                roofH = Math.Min(roofH, height * 0.38f);
+                wallTop = topY - roofH;
+                ridgeY = topY;
+            }
+
+            // Vertical bands: [y0, y1, v0, v1] facade-image slices.
+            var bands = new List<float[]>();
+            float wallH = Math.Max(0.5f, wallTop - baseY);
+            float fullV = r.V1 - r.V0;
+            if (groundBand && wallH > 7.5f && r.Floors >= 2)
+            {
+                float groundH = 3.6f;
+                float slice = fullV / r.Floors;
+                bands.Add(new[] { baseY, baseY + groundH,
+                    r.V0, r.V0 + slice });
+                float upperH = wallH - groundH;
+                float upperImageH = r.HeightM *
+                    (r.Floors - 1f) / r.Floors;
+                int rep = Math.Max(1, Math.Min(14,
+                    (int)Math.Round(upperH / upperImageH)));
+                for (int k = 0; k < rep; k++)
+                    bands.Add(new[] {
+                        baseY + groundH + upperH * k / rep,
+                        baseY + groundH + upperH * (k + 1) / rep,
+                        r.V0 + slice, r.V1 });
+            }
+            else
+            {
+                int rep = Math.Max(1, Math.Min(14,
+                    (int)Math.Round(wallH / r.HeightM)));
+                for (int k = 0; k < rep; k++)
+                {
+                    // Low building: crop to the ground floors of
+                    // the image instead of squashing every floor.
+                    float vTop = r.V1;
+                    float bandH = wallH / rep;
+                    if (rep == 1 && bandH < r.HeightM * 0.85f)
+                        vTop = r.V0 + fullV *
+                            Math.Max(0.25f, bandH / r.HeightM);
+                    bands.Add(new[] {
+                        baseY + wallH * k / rep,
+                        baseY + wallH * (k + 1) / rep,
+                        r.V0, vTop });
+                }
+            }
+            // Parapet fascia band (roof image) on flat roofs.
+            bool parapet = roofStyle == 0 && height >= 6f && depth <= 1;
+            float parapetH = parapet ? 0.45f : 0f;
+
+            int added = 0;
+            float fullU = r.U1 - r.U0;
             for (int i = 0; i < n; i++)
             {
                 int j = (i + 1) % n;
                 float dx = xs[j] - xs[i], dz = zs[j] - zs[i];
                 float len = (float)Math.Sqrt(dx * dx + dz * dz);
                 if (len < 0.4f) continue;
-                // Outward normal for the polygon orientation.
                 var normal = new Vector3(
                     orient * dz / len, 0f, -orient * dx / len);
-                int repX = Math.Max(1, Math.Min(10,
-                    (int)Math.Round(len / r.WidthM)));
+                int repX = Math.Max(1, Math.Min(16,
+                    (int)Math.Ceiling(len / r.WidthM)));
+                float segSpan = fullU * len / r.WidthM / repX;
+                if (segSpan > fullU) segSpan = fullU;
+                float uStart = r.U0 + (fullU - segSpan) * 0.5f;
+                float iu = fullU * 0.004f;
                 for (int rx = 0; rx < repX; rx++)
                 {
                     float t0 = (float)rx / repX;
                     float t1 = (float)(rx + 1) / repX;
                     float ax = xs[i] + dx * t0, az = zs[i] + dz * t0;
                     float bx = xs[i] + dx * t1, bz = zs[i] + dz * t1;
-                    for (int ry = 0; ry < repY; ry++)
+                    for (int bi = 0; bi < bands.Count; bi++)
                     {
-                        float y0 = baseY + height * ry / repY;
-                        float y1 = baseY + height * (ry + 1) / repY;
-                        // Inset the image a hair so neighbouring
-                        // atlas art never bleeds in at the seams.
-                        float iu = (r.U1 - r.U0) * 0.004f;
-                        float iv = (r.V1 - r.V0) * 0.004f;
+                        float[] band = bands[bi];
+                        float y0 = band[0];
+                        float y1 = band[1];
+                        if (bi == bands.Count - 1)
+                            y1 -= parapetH;
+                        if (y1 - y0 < 0.2f) continue;
+                        float iv = (band[3] - band[2]) * 0.004f;
                         AddQuad(batch,
                             new Vector3(ax, y0, az),
                             new Vector3(bx, y0, bz),
                             new Vector3(bx, y1, bz),
                             new Vector3(ax, y1, az),
-                            new Vector2(r.U0 + iu, r.V0 + iv),
-                            new Vector2(r.U1 - iu, r.V0 + iv),
-                            new Vector2(r.U1 - iu, r.V1 - iv),
-                            new Vector2(r.U0 + iu, r.V1 - iv),
+                            new Vector2(uStart + iu, band[2] + iv),
+                            new Vector2(uStart + segSpan - iu,
+                                band[2] + iv),
+                            new Vector2(uStart + segSpan - iu,
+                                band[3] - iv),
+                            new Vector2(uStart + iu, band[3] - iv),
                             normal, wallTint);
+                        added += 2;
+                    }
+                    if (parapet)
+                    {
+                        Color fascia = new Color(tint.r * 0.8f,
+                            tint.g * 0.8f, tint.b * 0.83f, 0f);
+                        AddQuad(batch,
+                            new Vector3(ax, wallTop - parapetH, az),
+                            new Vector3(bx, wallTop - parapetH, bz),
+                            new Vector3(bx, wallTop, bz),
+                            new Vector3(ax, wallTop, az),
+                            new Vector2(r.RU0, r.RV0),
+                            new Vector2(r.RU1, r.RV0),
+                            new Vector2(r.RU1, r.RV1),
+                            new Vector2(r.RU0, r.RV1),
+                            normal, fascia);
                         added += 2;
                     }
                 }
             }
-            // Roof: fan from the centroid, mapped once into the pack
-            // roof image so the top is pack art too, never plain.
-            float spanX = Math.Max(1f, maxX - minX);
-            float spanZ = Math.Max(1f, maxZ - minZ);
-            Color roofTint = new Color(
+
+            Color roofTint2 = new Color(
                 tint.r * 0.82f, tint.g * 0.82f, tint.b * 0.85f, 0f);
+            if (roofStyle == 1 && height > 4f)
+            {
+                float vx = -uz, vz = ux;
+                for (int i = 0; i < n; i++)
+                {
+                    int j = (i + 1) % n;
+                    Vector3 a = new Vector3(xs[i], wallTop, zs[i]);
+                    Vector3 b = new Vector3(xs[j], wallTop, zs[j]);
+                    Vector3 ra = RidgePoint(xs[i], zs[i], cx, cz,
+                        ux, uz, vx, vz, uMin, uMax, vCentre, ridgeY);
+                    Vector3 rb = RidgePoint(xs[j], zs[j], cx, cz,
+                        ux, uz, vx, vz, uMin, uMax, vCentre, ridgeY);
+                    var ua = RoofUv(r, xs[i], zs[i], minX, minZ,
+                        spanX, spanZ);
+                    var ub = RoofUv(r, xs[j], zs[j], minX, minZ,
+                        spanX, spanZ);
+                    var urb = RoofUv(r, rb.x, rb.z, minX, minZ,
+                        spanX, spanZ);
+                    var ura = RoofUv(r, ra.x, ra.z, minX, minZ,
+                        spanX, spanZ);
+                    Vector3 e1 = b - a, e2 = ra - a;
+                    var nrm = new Vector3(
+                        e1.y * e2.z - e1.z * e2.y,
+                        e1.z * e2.x - e1.x * e2.z,
+                        e1.x * e2.y - e1.y * e2.x);
+                    nrm = nrm.sqrMagnitude > 0.0001f
+                        ? nrm.normalized : Vector3.up;
+                    if (orient > 0f)
+                        AddQuad(batch, a, b, rb, ra, ua, ub, urb, ura,
+                            nrm, roofTint2);
+                    else
+                        AddQuad(batch, b, a, ra, rb, ub, ua, ura, urb,
+                            nrm, roofTint2);
+                    added += 2;
+                }
+                return added;
+            }
+            // Flat roof: fan from the centroid in the pack roof image.
             int roofBase = batch.Verts.Count;
             batch.Verts.Add(new Vector3(cx, topY, cz));
             batch.Normals.Add(Vector3.up);
             batch.Uvs.Add(new Vector2(
                 (r.RU0 + r.RU1) * 0.5f, (r.RV0 + r.RV1) * 0.5f));
-            batch.Colors.Add(roofTint);
+            batch.Colors.Add(roofTint2);
             for (int i = 0; i < n; i++)
             {
                 batch.Verts.Add(new Vector3(xs[i], topY, zs[i]));
                 batch.Normals.Add(Vector3.up);
-                batch.Uvs.Add(new Vector2(
-                    r.RU0 + (xs[i] - minX) / spanX * (r.RU1 - r.RU0),
-                    r.RV0 + (zs[i] - minZ) / spanZ * (r.RV1 - r.RV0)));
-                batch.Colors.Add(roofTint);
+                batch.Uvs.Add(RoofUv(r, xs[i], zs[i], minX, minZ,
+                    spanX, spanZ));
+                batch.Colors.Add(roofTint2);
             }
             for (int i = 0; i < n; i++)
             {
@@ -887,19 +1105,38 @@ public static class TokaidoTrainModel
                     batch.Tris.Add(b);
                 }
                 Triangles++;
-                Vertices += 0;
                 added++;
             }
             Vertices += n + 1;
-            if (added > 0) Count++;
             return added;
+        }
+
+        private static Vector2 RoofUv(FacadeRegion r, float x, float z,
+            float minX, float minZ, float spanX, float spanZ)
+        {
+            return new Vector2(
+                r.RU0 + (x - minX) / spanX * (r.RU1 - r.RU0),
+                r.RV0 + (z - minZ) / spanZ * (r.RV1 - r.RV0));
+        }
+
+        private static Vector3 RidgePoint(float x, float z,
+            float cx, float cz, float ux, float uz, float vx, float vz,
+            float uMin, float uMax, float vCentre, float ridgeY)
+        {
+            float pu = (x - cx) * ux + (z - cz) * uz;
+            float inset = Math.Min(1.2f, (uMax - uMin) * 0.08f);
+            pu = Math.Max(uMin + inset, Math.Min(uMax - inset, pu));
+            return new Vector3(
+                cx + ux * pu + vx * vCentre, ridgeY,
+                cz + uz * pu + vz * vCentre);
         }
 
         // Rectangular building (background skyline, station blocks,
         // depot sheds) wearing a pack facade image.
         public int AddBoxBuilding(string name, Vector3 centre,
             float width, float depth, float height, float yawDeg,
-            Color tint)
+            Color tint, int roofStyle = 0, bool setback = false,
+            bool groundBand = false)
         {
             double yr = yawDeg * Math.PI / 180.0;
             float cy = (float)Math.Cos(yr), sy = (float)Math.Sin(yr);
@@ -914,7 +1151,8 @@ public static class TokaidoTrainModel
                 zs[i] = centre.z - lx[i] * sy + lz[i] * cy;
             }
             return AddPrismBuilding(name, xs, zs, centre.y,
-                centre.y + height, tint);
+                centre.y + height, tint, roofStyle, setback,
+                groundBand);
         }
 
         public GameObject[] Build(Transform parent, string namePrefix,

@@ -13831,7 +13831,7 @@ internal static class Program
             new UnityEngine.Vector3(0f, 0f, 20f), 3.9f, -0.2f,
             new UnityEngine.Color(1f, 1f, 1f), 0f, 0f, 30f);
         Assert(flat.VertexCount >= 20, "v1.6 primitives build");
-        Assert(TokaidoRoute.BuildId.Contains("v1.8"), "v1.8 build id");
+        Assert(TokaidoRoute.BuildId.Contains("v1.9"), "v1.9 build id");
         Assert(TokaidoWorld.VehicleCount == 36, "36 vehicle kinds");
         Assert(TokaidoWorld.VehicleNames.Length == 36, "36 vehicle names");
         Assert(TokaidoTrainModel.AssetIdForKind(32) == "223-2500",
@@ -14328,8 +14328,133 @@ internal static class Program
             Assert(loopTennoji > 5f && loopTennoji < 16f,
                 "Tennoji cutting rail altitude sane");
         }
+        // v1.9 building audit: estimated heights must never invent
+        // tall blocks; measured tall buildings stay a small share.
+        foreach (var censusLine in new[]
+            { TokaidoRoute.Line.Tokaido, TokaidoRoute.Line.OsakaLoop })
+        {
+            TokaidoRoute.SetLine(censusLine);
+            string censusFile = TokaidoRoute.IsLoop
+                ? "loop.txt" : "tokaido.txt";
+            UnityEngine.Resources.SetForValidation(
+                TokaidoRoute.IsLoop ? "Buildings/loop"
+                    : "Buildings/tokaido",
+                new UnityEngine.TextAsset(File.ReadAllText(
+                    Path.Combine(buildingsDir, censusFile))));
+            int cTotal, cOver30, cOver50, cEstOver30;
+            float cMean;
+            TokaidoBuildingData.HeightCensus(out cTotal, out cOver30,
+                out cOver50, out cEstOver30, out cMean);
+            Console.WriteLine(censusLine + " building heights: total " +
+                cTotal + " mean " + cMean.ToString("0.0") + "m over30 " +
+                cOver30 + " over50 " + cOver50 +
+                " estimatedOver30 " + cEstOver30);
+            Assert(cTotal > 5000, "census total " + censusLine);
+            Assert(cEstOver30 == 0,
+                "no estimated tall buildings " + censusLine);
+            Assert(cOver30 < cTotal / 20,
+                "tall share under 5% " + censusLine + " " + cOver30);
+            Assert(cMean < 12f, "mean height sane " + censusLine);
+        }
+        // v1.9 prism shapes: gabled house, set-back tower and
+        // ground-floor band all emit pack-image geometry.
+        {
+            var shapeBatch =
+                new TokaidoTrainModel.StructureBatchBuilder();
+            float[] hx = { -6f, 6f, 6f, -6f };
+            float[] hz = { -5f, -5f, 5f, 5f };
+            int gableTris = shapeBatch.AddPrismBuilding(
+                "house-10x10-h9-c03", hx, hz, 0f, 8.5f,
+                new UnityEngine.Color(1f, 1f, 1f, 0f), 1, false,
+                false);
+            float[] twx = { 20f, 52f, 52f, 20f };
+            float[] twz = { -9f, -9f, 9f, 9f };
+            int towerTris = shapeBatch.AddPrismBuilding(
+                "mansion-36x20-h48-c01", twx, twz, 0f, 42f,
+                new UnityEngine.Color(1f, 1f, 1f, 0f), 0, true, true);
+            Console.WriteLine("Prism shapes: gable " + gableTris +
+                " tris, setback tower " + towerTris + " tris");
+            Assert(gableTris > 10 && gableTris < 200,
+                "gable prism tris " + gableTris);
+            Assert(towerTris > 20 && towerTris < 600,
+                "setback prism tris " + towerTris);
+            Assert(shapeBatch.Count == 2, "shape batch count");
+        }
+        // v1.9: every station layout (52 stations) researched and
+        // encoded; platform geometry matches the 面 count and every
+        // platform face clears the nearest track by >= 1.5 m.
+        foreach (var line in new[]
+            { TokaidoRoute.Line.Tokaido, TokaidoRoute.Line.OsakaLoop })
+        {
+            TokaidoRoute.SetLine(line);
+            int expected = TokaidoRoute.IsLoop ? 19 : 33;
+            Assert(TokaidoRoute.Stations.Length == expected,
+                "station count " + line);
+            for (int i = 0; i < expected; i++)
+            {
+                var layout = TokaidoRoute.LayoutFor(i);
+                Assert(layout != null, "layout exists " +
+                    TokaidoRoute.Stations[i].Name);
+                Assert(layout.Platforms >= 1 &&
+                    layout.PlatformTracks >= layout.Platforms &&
+                    layout.TotalTracks >= layout.PlatformTracks,
+                    "layout counts " + TokaidoRoute.Stations[i].Name);
+                var specs = TokaidoRoute.PlatformSpecsFor(i);
+                Assert(specs.Length == layout.Platforms,
+                    "platform bodies = 面 " +
+                    TokaidoRoute.Stations[i].Name + " " + specs.Length +
+                    " vs " + layout.Platforms);
+                float ss = TokaidoRoute.Stations[i].S;
+                var trackLats = new System.Collections.Generic.List<float>();
+                for (int ti = 0; ti < TokaidoRoute.AllTrackOffsets.Length; ti++)
+                    trackLats.Add(TokaidoRoute.TrackLateralAt(ti, ss) +
+                        (ti >= 4 ? TokaidoRoute.FreightBypass(ss) : 0f));
+                if (layout.ExtraTracks != null)
+                    foreach (float e in layout.ExtraTracks) trackLats.Add(e);
+                foreach (var spec in specs)
+                {
+                    for (int e = 0; e < 2; e++)
+                    {
+                        if ((spec.Faces & (e == 0 ? 2 : 1)) == 0) continue;
+                        float edge = spec.Lateral + (e == 0 ? -1f : 1f) *
+                            spec.Width * 0.5f;
+                        float nearestDist = 1e9f;
+                        foreach (float tl in trackLats)
+                            nearestDist = Math.Min(nearestDist,
+                                Math.Abs(tl - edge));
+                        Assert(nearestDist >= 1.5f,
+                            "platform clearance " +
+                            TokaidoRoute.Stations[i].Name + " edge " +
+                            edge.ToString("0.00") + " dist " +
+                            nearestDist.ToString("0.00"));
+                    }
+                }
+            }
+            Console.WriteLine(line + " station layouts: " + expected +
+                " stations, platform clearance OK");
+        }
+        TokaidoRoute.SetLine(TokaidoRoute.Line.OsakaLoop);
+        var nishikujo = TokaidoRoute.LayoutFor(3);
+        Assert(TokaidoRoute.Stations[3].Name == "西九条" &&
+            nishikujo.Platforms == 2 && nishikujo.PlatformTracks == 3,
+            "Nishikujo 2面3線");
+        Assert(TokaidoRoute.LayoutSummary(3).Contains("2面3線"),
+            "Nishikujo HUD summary");
+        Assert(Math.Abs(TokaidoRoute.TrackLateralAt(0,
+            TokaidoRoute.Stations[3].S) - 7.5f) < 0.01f,
+            "Nishikujo inner track spread");
         TokaidoRoute.SetLine(TokaidoRoute.Line.Tokaido);
-        Console.WriteLine("Tokaido v1.8 route/clearance/audio/pack/altitude checks passed.");
+        Assert(TokaidoRoute.LayoutFor(7).Platforms == 4 &&
+            TokaidoRoute.LayoutFor(7).PlatformTracks == 6,
+            "Takatsuki 4面6線");
+        Assert(TokaidoRoute.LayoutFor(15).Platforms == 5,
+            "Shin-Osaka 5面");
+        Assert(TokaidoRoute.LayoutFor(16).Platforms == 6,
+            "Osaka 6面");
+        Assert(TokaidoRoute.LayoutFor(18).Platforms == 4 &&
+            TokaidoRoute.LayoutFor(18).PlatformTracks == 8,
+            "Amagasaki 4面8線");
+        Console.WriteLine("Tokaido v1.9 route/clearance/audio/pack/altitude/station-layout checks passed.");
     }
 
     private static void Assert(bool condition, string message)

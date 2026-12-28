@@ -46,7 +46,7 @@ using UnityEngine.Rendering;
 // haisenryakuzu.net Tokaido Line diagrams. See README_TOKAIDO.md.
 public static class TokaidoRoute
 {
-    public const string BuildId = "TOKAIDO-UNITY v1.8 20261227";
+    public const string BuildId = "TOKAIDO-UNITY v1.9 20261228";
     // Design metres per operating kilometre (real metres).
     public const float MetresPerKm = 1000f;
     // Uniform render scale applied at the world root: 1/4.
@@ -189,6 +189,289 @@ public static class TokaidoRoute
             Name = name, Km = km, Lat = lat, Lon = lon,
             Elevation = elev, Urban = urban, Landmark = landmark
         };
+    }
+
+    // ------------------------------------------------------------------
+    // v1.9 station layouts, researched per station (OSM track/platform
+    // shapes, Wikipedia station articles CC BY-SA, public track
+    // diagrams, JR West station information). Platforms = 面 count,
+    // PlatformTracks = 線 with a platform face, TotalTracks includes
+    // through / passing / centre / siding tracks at the station.
+    // Code selects the schematic geometry (platform positions, extra
+    // station tracks, track spread around island platforms); the
+    // 面/線 data is the real layout even where a large terminal's
+    // geometry is simplified. DownNo/UpNo = usual stopping track
+    // numbers on the inner pair (loop: inner/outer circle),
+    // DownOuterNo/UpOuterNo = outer pair. See
+    // tokaido-v19-stations.md for the full table and sources.
+    // ------------------------------------------------------------------
+    public sealed class StationLayout
+    {
+        public int Platforms;
+        public int PlatformTracks;
+        public int TotalTracks;
+        public string Code;
+        public string Feature;
+        public int DownNo;
+        public int UpNo;
+        public int DownOuterNo;
+        public int UpOuterNo;
+        public float[] ExtraTracks;
+    }
+
+    private static StationLayout Lay(int platforms, int platTracks,
+        int total, string code, int downNo, int upNo, int downOuterNo,
+        int upOuterNo, string feature, params float[] extra)
+    {
+        return new StationLayout
+        {
+            Platforms = platforms, PlatformTracks = platTracks,
+            TotalTracks = total, Code = code, Feature = feature,
+            DownNo = downNo, UpNo = upNo, DownOuterNo = downOuterNo,
+            UpOuterNo = upOuterNo, ExtraTracks = extra
+        };
+    }
+
+    // Pattern A (most Tokaido stations): 1=down outer, 2=down inner,
+    // 3=up inner, 4=up outer; outer faces fenced, inner pair stops.
+    // Pattern B (Settsu-Motoyama..Kobe): numbering reversed.
+    public static readonly StationLayout[] TokaidoLayouts =
+    {
+        Lay(4, 7, 9, "KYOTO", 5, 2, 5, 2, "中線・留置線・奈良線/嵯峨野線側", 16.5f),
+        Lay(2, 4, 4, "A4", 2, 3, 1, 4, "内側のみ乗降・京都貨物線分岐"),
+        Lay(1, 2, 4, "I2", 1, 2, 0, 0, "内側島式・外側通過"),
+        Lay(2, 4, 5, "A4", 2, 3, 1, 4, "待避線・向日町運転区", -16.5f),
+        Lay(2, 4, 4, "A4", 2, 3, 1, 4, "内側のみ乗降"),
+        Lay(2, 4, 5, "A4", 2, 3, 1, 4, "下り待避線", 16.5f),
+        Lay(1, 2, 4, "I2", 1, 2, 0, 0, "内側島式・外側通過"),
+        Lay(4, 6, 8, "TAKATSUKI", 4, 3, 6, 1, "待避2/5番・留置2線", 20f, -20f),
+        Lay(2, 4, 4, "A4", 2, 3, 1, 4, "内側のみ乗降"),
+        Lay(1, 2, 4, "I2", 1, 2, 0, 0, "内側島式・外側通過"),
+        Lay(2, 4, 6, "A4", 2, 3, 1, 4, "上下待避線・貨物線分岐", 16.5f),
+        Lay(2, 4, 4, "A4", 2, 3, 1, 4, "内側のみ乗降"),
+        Lay(2, 4, 4, "A4", 2, 3, 1, 4, "内側のみ乗降・吹田貨物隣接"),
+        Lay(2, 4, 5, "A4", 2, 3, 1, 4, "折返引上線・渡り線", -16.5f),
+        Lay(2, 4, 4, "A4", 2, 3, 1, 4, "内側のみ乗降"),
+        Lay(5, 10, 11, "SHINOSAKA", 7, 6, 8, 5, "特急・おおさか東線・梅田貨物線", 16.5f, 22.5f),
+        Lay(6, 11, 13, "OSAKA_T", 6, 7, 5, 8, "宝塚線・うめきた地下ホーム", 16.5f, 23f),
+        Lay(2, 4, 4, "A4", 2, 3, 1, 4, "内側のみ乗降・北方貨物線分岐"),
+        Lay(4, 8, 9, "AMAGASAKI", 4, 5, 1, 8, "宝塚線・東西線直通・引上線", 16.5f),
+        Lay(2, 4, 4, "A4", 2, 3, 1, 4, "内側のみ乗降"),
+        Lay(2, 3, 5, "KOSHENGUCHI", 1, 3, 0, 4, "折返中線", 0f),
+        Lay(2, 4, 6, "A4", 2, 3, 1, 4, "外側は朝快速・貨物待避線", 16.5f),
+        Lay(1, 2, 4, "I2", 1, 2, 0, 0, "内側島式・外側通過"),
+        Lay(2, 4, 6, "ASHIYA", 3, 2, 4, 1, "新快速は待避線・外側は通過線", 8.8f, -8.8f),
+        Lay(1, 2, 4, "I2", 1, 2, 0, 0, "内側島式・外側通過"),
+        Lay(2, 4, 4, "A4B", 3, 2, 4, 1, "内側のみ乗降"),
+        Lay(2, 4, 4, "A4B", 3, 2, 4, 1, "内側快速・普通、外側朝快速"),
+        Lay(2, 4, 4, "A4", 2, 3, 1, 4, "内側快速・普通、外側朝快速"),
+        Lay(1, 2, 4, "I2", 2, 1, 0, 0, "内側島式・渡り線"),
+        Lay(2, 4, 4, "A4B", 3, 2, 4, 1, "内側のみ乗降・渡り線"),
+        Lay(2, 4, 4, "A4B", 3, 2, 4, 1, "外側特急・新快速、内側快速・普通"),
+        Lay(2, 4, 4, "A4B", 3, 2, 4, 1, "内側快速・普通、外側通過"),
+        Lay(3, 5, 6, "KOBE", 4, 3, 5, 2, "留置線・山陽本線起点"),
+    };
+
+    // Loop: DownNo = inner circle, UpNo = outer circle.
+    public static readonly StationLayout[] LoopLayouts =
+    {
+        Lay(1, 2, 4, "ISLAND2", 1, 2, 0, 0, "引上2線"),
+        Lay(1, 2, 3, "ISLAND2", 2, 1, 0, 0, "梅田貨物線並行"),
+        Lay(1, 2, 3, "ISLAND2", 2, 1, 0, 0, "貨物線並行・快速通過"),
+        Lay(2, 3, 5, "WESTKUJO", 4, 1, 0, 0, "2面3線・中央線ゆめ咲線・貨物線2本", 0f),
+        Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式"),
+        Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式・快速停車"),
+        Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式・快速通過"),
+        Lay(3, 4, 4, "IMAMIYA", 4, 3, 0, 0, "2層・大和路ホーム", 11f, -11f),
+        Lay(2, 4, 4, "SHINIMAMIYA", 1, 4, 0, 0, "外側環状・内側関西本線", 2.3f, -2.3f),
+        Lay(2, 3, 6, "TENNOJI", 11, 14, 0, 0, "2面3線・中央線折返・大和路/阪和線", 0f),
+        Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式"),
+        Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式"),
+        Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式・近鉄上層"),
+        Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式"),
+        Lay(2, 2, 3, "SIDE2", 1, 2, 0, 0, "相対式・森ノ宮支所"),
+        Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "地上駅・相対式"),
+        Lay(4, 4, 5, "KYOBASHI", 3, 4, 0, 0, "東西/学研都市線地上ホーム・引上線", -11f, -16.5f),
+        Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式"),
+        Lay(2, 2, 2, "SIDE2", 1, 2, 0, 0, "相対式"),
+    };
+
+    public static StationLayout LayoutFor(int stationIndex)
+    {
+        StationLayout[] all = IsLoop ? LoopLayouts : TokaidoLayouts;
+        if (stationIndex < 0 || stationIndex >= all.Length) return null;
+        return all[stationIndex];
+    }
+
+    public static string LayoutSummary(int stationIndex)
+    {
+        StationLayout l = LayoutFor(stationIndex);
+        if (l == null) return "";
+        return Stations[stationIndex].Name + " " + l.Platforms + "面" +
+            l.PlatformTracks + "線";
+    }
+
+    // One platform body: centre lateral, width, face mask
+    // (1 = face on +lateral edge, 2 = face on -lateral edge).
+    public struct PlatformSpec
+    {
+        public float Lateral;
+        public float Width;
+        public int Faces;
+    }
+
+    private static PlatformSpec Spec(float lat, float width, int faces)
+    {
+        return new PlatformSpec
+        { Lateral = lat, Width = width, Faces = faces };
+    }
+
+    public static PlatformSpec[] PlatformSpecsFor(int stationIndex)
+    {
+        StationLayout l = LayoutFor(stationIndex);
+        string code = l != null ? l.Code : "A4";
+        switch (code)
+        {
+            case "I2": case "ISLAND2":
+                return new[] { Spec(0f, 6.6f, 3) };
+            case "SIDE2":
+                return new[] { Spec(5.85f, 3.8f, 2), Spec(-5.85f, 3.8f, 1) };
+            case "WESTKUJO": case "TENNOJI":
+                // 2面3線: two islands sharing the centre track
+                return new[] { Spec(3.75f, 4.2f, 3), Spec(-3.75f, 4.2f, 3) };
+            case "TAKATSUKI":
+                return new[]
+                {
+                    Spec(23.65f, 3.8f, 2), Spec(6.65f, 5.4f, 3),
+                    Spec(-6.65f, 5.4f, 3), Spec(-25.65f, 3.8f, 1)
+                };
+            case "KYOTO": case "AMAGASAKI":
+                return new[]
+                {
+                    Spec(13.75f, 2.2f, 3), Spec(6.65f, 5.4f, 3),
+                    Spec(-6.65f, 5.4f, 3), Spec(-13.75f, 2.2f, 3)
+                };
+            case "SHINOSAKA":
+                return new[]
+                {
+                    Spec(19.5f, 2.6f, 3), Spec(13.75f, 2.2f, 3),
+                    Spec(6.65f, 5.4f, 3), Spec(-6.65f, 5.4f, 3),
+                    Spec(-13.75f, 2.2f, 3)
+                };
+            case "OSAKA_T":
+                return new[]
+                {
+                    Spec(19.75f, 3f, 3), Spec(13.75f, 2.2f, 3),
+                    Spec(6.65f, 5.4f, 3), Spec(-6.65f, 5.4f, 3),
+                    Spec(-13.75f, 2.2f, 3), Spec(-24.75f, 3.8f, 1)
+                };
+            case "KOBE":
+                return new[]
+                {
+                    Spec(6.65f, 5.4f, 3), Spec(-6.65f, 5.4f, 3),
+                    Spec(-13.75f, 2.2f, 3)
+                };
+            case "ASHIYA":
+                return new[] { Spec(5.55f, 3.3f, 3), Spec(-5.55f, 3.3f, 3) };
+            case "KOSHENGUCHI":
+                return new[] { Spec(2.75f, 2.4f, 3), Spec(-2.75f, 2.4f, 3) };
+            case "IMAMIYA":
+                return new[]
+                {
+                    Spec(6.65f, 5.4f, 3), Spec(-6.65f, 5.4f, 3),
+                    Spec(-14.55f, 3.8f, 1)
+                };
+            case "KYOBASHI":
+                return new[]
+                {
+                    Spec(5.85f, 3.8f, 2), Spec(-5.85f, 3.8f, 1),
+                    Spec(-13.75f, 2.2f, 3), Spec(-20.15f, 3.8f, 1)
+                };
+            default: // A4 / A4B / SHINIMAMIYA islands
+                return new[] { Spec(6.65f, 5.4f, 3), Spec(-6.65f, 5.4f, 3) };
+        }
+    }
+
+    // Track spread (half spacing) inside the station zone, so island
+    // platforms fit between the tracks they serve.
+    private static void SpreadFor(string code, out float inner,
+        out float outer)
+    {
+        inner = 2.3f; outer = 11f;
+        switch (code)
+        {
+            case "I2": inner = 4.95f; outer = 12.5f; break;
+            case "ISLAND2": inner = 4.95f; break;
+            case "WESTKUJO": case "TENNOJI": inner = 7.5f; break;
+            case "SHINIMAMIYA": inner = 11f; break;
+            case "KOSHENGUCHI": inner = 5.5f; break;
+        }
+    }
+
+    // 1 inside the station throat, tapering to 0 outside it; turnout
+    // transitions happen over the taper.
+    public static float StationZoneFactor(float s, float stationS)
+    {
+        float d = Math.Abs(DeltaS(stationS, s));
+        if (d <= 135f) return 1f;
+        if (d >= 310f) return 0f;
+        return 1f - Smooth01((d - 135f) / 175f);
+    }
+
+    // Lateral of a running track (index into AllTrackOffsets) at s,
+    // spreading around island platforms inside station zones.
+    public static float TrackLateralAt(int trackIndex, float s)
+    {
+        float[] offsets = AllTrackOffsets;
+        if (trackIndex < 0 || trackIndex >= offsets.Length) return 0f;
+        float baseLat = offsets[trackIndex];
+        int nearest = NearestStationIndex(s);
+        StationLayout l = LayoutFor(nearest);
+        if (l == null) return baseLat;
+        float f = StationZoneFactor(s, Stations[nearest].S);
+        if (f <= 0f) return baseLat;
+        float inner, outer;
+        SpreadFor(l.Code, out inner, out outer);
+        float target = baseLat;
+        if (IsLoop)
+        {
+            target = (trackIndex == 0 ? 1f : -1f) * inner;
+        }
+        else if (trackIndex == 1) target = inner;
+        else if (trackIndex == 2) target = -inner;
+        else if (trackIndex == 0) target = outer;
+        else if (trackIndex == 3) target = -outer;
+        return Lerp(baseLat, target, f);
+    }
+
+    // South/north extent of tracks+platforms near s, for portals,
+    // barriers, track bed and footbridges.
+    public static void StationExtentAt(float s, out float south,
+        out float north)
+    {
+        south = IsLoop ? 6.2f : 14.2f;
+        north = IsLoop ? -6.2f : -24.2f;
+        int nearest = NearestStationIndex(s);
+        if (StationZoneFactor(s, Stations[nearest].S) <= 0f) return;
+        PlatformSpec[] specs = PlatformSpecsFor(nearest);
+        for (int i = 0; i < specs.Length; i++)
+        {
+            south = Math.Max(south, specs[i].Lateral +
+                specs[i].Width * 0.5f + 1.2f);
+            north = Math.Min(north, specs[i].Lateral -
+                specs[i].Width * 0.5f - 1.2f);
+        }
+        StationLayout l = LayoutFor(nearest);
+        if (l != null && l.ExtraTracks != null)
+            for (int i = 0; i < l.ExtraTracks.Length; i++)
+            {
+                south = Math.Max(south, l.ExtraTracks[i] + 3.2f);
+                north = Math.Min(north, l.ExtraTracks[i] - 3.2f);
+            }
+        float inner, outer;
+        SpreadFor(l != null ? l.Code : "", out inner, out outer);
+        south = Math.Max(south, (IsLoop ? inner : outer) + 3.2f);
+        north = Math.Min(north, -(IsLoop ? inner : outer) - 3.2f);
     }
 
     public static float TotalLength

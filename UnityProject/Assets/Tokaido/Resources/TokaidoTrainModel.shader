@@ -4,7 +4,7 @@ Shader "Tokaido/TrainModel"
     {
         [MainTexture] _MainTex ("Atlas", 2D) = "white" {}
         _SpecColor ("Specular", Color) = (0.5,0.54,0.6,1)
-        _Glossiness ("Smoothness", Range(0,1)) = 0.62
+        _Glossiness ("Smoothness", Range(0,1)) = 0.68
         _EmissionScale ("Emission Scale", Float) = 0.55
         _NightWindowScale ("Night Window Scale", Float) = 0
     }

@@ -771,7 +771,8 @@ public sealed class TokaidoGame : MonoBehaviour
         right.Add(menuSummary);
 
         Label credit = BveRuntimeUiToolkit.CreateLabel(
-            "建物・線形・土地利用・道路・交差: © OpenStreetMap contributors (ODbL)。" +
+            "建物・線形・土地利用・道路・交差・駅構内: © OpenStreetMap contributors (ODbL)、" +
+            "駅構造・番線: Wikipedia各駅記事 (CC BY-SA)・公開配線情報。" +
             "標高・構造形式: 出典：国土地理院（地理院タイル）。" +
             "標高: 国土地理院DEM5A。車両・橋梁: サハ209氏" +
             "ストラクチャパック（自由使用可）。駅座標・営業キロ: " +
@@ -1501,11 +1502,44 @@ public sealed class TokaidoGame : MonoBehaviour
         }
     }
 
+    // Track index (into AllTrackOffsets) of the player's line.
+    private int PlayerTrackIndex()
+    {
+        if (TokaidoRoute.IsLoop) return direction > 0 ? 0 : 1;
+        if (track == TrackChoice.Inner) return direction > 0 ? 1 : 2;
+        if (track == TrackChoice.Outer) return direction > 0 ? 0 : 3;
+        return direction > 0 ? 4 : 5;
+    }
+
+    // v1.9: at Takatsuki a stopping outer-line train uses the outer
+    // platform tracks (6/1番線, lateral +/-20), at Ashiya it diverges
+    // into the passing loop (待避線, +/-8.8); through trains stay on
+    // the outer through lines. Returns the target lateral or NaN.
+    private float StoppingTrackLateral(float s)
+    {
+        if (TokaidoRoute.IsLoop || track != TrackChoice.Outer)
+            return float.NaN;
+        int nearest = TokaidoRoute.NearestStationIndex(s);
+        var layout = TokaidoRoute.LayoutFor(nearest);
+        if (layout == null) return float.NaN;
+        float stationS = TokaidoRoute.Stations[nearest].S;
+        bool stopsHere = false;
+        for (int i = 0; i < targets.Count; i++)
+            if (Math.Abs(targets[i].S - stationS) < 1f &&
+                targets[i].PassengerStop)
+                stopsHere = true;
+        if (!stopsHere) return float.NaN;
+        float sign = direction > 0 ? 1f : -1f;
+        if (layout.Code == "TAKATSUKI") return sign * 20f;
+        if (layout.Code == "ASHIYA") return sign * 8.8f;
+        return float.NaN;
+    }
+
     // Lateral offset of the player's track on the main line.
     private float LateralAt(float s)
     {
         if (TokaidoRoute.IsLoop)
-            return direction > 0 ? 2.3f : -2.3f;
+            return TokaidoRoute.TrackLateralAt(PlayerTrackIndex(), s);
         if (service == Service.DepotIn)
         {
             if (s <= 37600f) return TokaidoRoute.DownInner;
@@ -1518,16 +1552,18 @@ public sealed class TokaidoGame : MonoBehaviour
             if (s >= 38980f) return TokaidoRoute.DownInner;
             return TokaidoWorld.DepotLeadLateral(s, false);
         }
-        float offset;
-        if (track == TrackChoice.Inner)
-            offset = direction > 0 ? TokaidoRoute.DownInner
-                : TokaidoRoute.UpInner;
-        else if (track == TrackChoice.Outer)
-            offset = direction > 0 ? TokaidoRoute.DownOuter
-                : TokaidoRoute.UpOuter;
-        else
-            offset = (direction > 0 ? TokaidoRoute.FreightDown
-                : TokaidoRoute.FreightUp) + TokaidoRoute.FreightBypass(s);
+        float offset = TokaidoRoute.TrackLateralAt(
+            PlayerTrackIndex(), s);
+        if (track == TrackChoice.Freight)
+            offset += TokaidoRoute.FreightBypass(s);
+        float stopLat = StoppingTrackLateral(s);
+        if (!float.IsNaN(stopLat))
+        {
+            int nearest = TokaidoRoute.NearestStationIndex(s);
+            float f = TokaidoRoute.StationZoneFactor(s,
+                TokaidoRoute.Stations[nearest].S);
+            offset = TokaidoRoute.Lerp(offset, stopLat, f);
+        }
         return offset;
     }
 
@@ -2145,24 +2181,26 @@ public sealed class TokaidoGame : MonoBehaviour
             // cab: Blender cab eye, pulled slightly back/up/inboard so
             // the desk, monitors and window pillars frame the view
             // instead of clipping through it (v1.3 screenshot issue)
-            cam.fieldOfView = 55f;
+            cam.fieldOfView = 52f;
             Vector3 eye = TokaidoTrainModel.CabEyeForKind(playerKind);
-            eye = new Vector3(eye.x * 0.78f, eye.y + 0.14f,
-                eye.z - 0.6f);
+            // driver eye: keep the modelled seat position, only a
+            // small pull-back so pillars frame rather than clip
+            eye = new Vector3(eye.x * 0.86f, eye.y + 0.08f,
+                eye.z - 0.42f);
             float centreS = frontS - direction *
                 (TokaidoWorld.CarLength * 0.5f);
             Quaternion rot = TrackOrientation(centreS);
             pos = PlayerPosAt(centreS) + rot * eye;
             pos.y += shakeY;
             pos += RightAt(centreS) * shakeLat;
-            look = pos + rot * new Vector3(0f, -0.5f, 30f);
+            look = pos + rot * new Vector3(0f, -0.85f, 30f);
             LookCam(pos, look, centreS);
         }
         else if (viewIndex == 1 &&
             TokaidoTrainModel.HasModelledCab(playerKind))
         {
             // passenger: eye from the Blender saloon camera, second car
-            cam.fieldOfView = 52f;
+            cam.fieldOfView = 50f;
             Vector3 eye =
                 TokaidoTrainModel.PassengerEyeForKind(playerKind);
             float centreS = frontS - direction *
@@ -2176,27 +2214,27 @@ public sealed class TokaidoGame : MonoBehaviour
         else if (viewIndex == 0)
         {
             // cab: driver eye behind the desk, clear of the pillars
-            cam.fieldOfView = 50f;
-            float eyeS = frontS - direction * 1.6f;
+            cam.fieldOfView = 52f;
+            float eyeS = frontS - direction * 1.9f;
             pos = PlayerPosAt(eyeS);
-            pos += RightAt(eyeS) * (-0.55f * direction);
-            pos.y += 2.8f + shakeY;
+            pos += RightAt(eyeS) * (-0.62f * direction);
+            pos.y += 2.68f + shakeY;
             float lookS = frontS + direction * 160f;
             look = PlayerPosAt(lookS);
-            look.y += 2.1f;
+            look.y += 1.95f;
             LookCam(pos, look, eyeS);
         }
         else if (viewIndex == 1)
         {
             // passenger: aisle-side seat in the second car, clear of
             // seats, luggage racks and standing passengers
-            cam.fieldOfView = 53f;
+            cam.fieldOfView = 50f;
             float eyeS = frontS - direction *
                 (TokaidoWorld.CarLength * 1.5f - 2f);
             float side = direction > 0 ? 0.55f : -0.55f;
             pos = PlayerPosAt(eyeS);
             pos += RightAt(eyeS) * side;
-            pos.y += 2.35f + shakeY * 0.6f;
+            pos.y += 2.28f + shakeY * 0.6f;
             float lookS = eyeS + direction * 60f;
             look = PlayerPosAt(lookS);
             look += RightAt(lookS) * side * 6f;
@@ -2208,16 +2246,16 @@ public sealed class TokaidoGame : MonoBehaviour
             // external chase: train centred, camera behind/above with
             // enough clearance that buildings (facades >=45 m) and
             // portals never fill the frame
-            cam.fieldOfView = 55f;
+            cam.fieldOfView = 50f;
             float trainLen = (playerCars != null ? playerCars.Count : 8) *
                 TokaidoWorld.CarLength;
             float centreS = frontS - direction * trainLen * 0.42f;
-            float backS = centreS - direction * 62f;
-            float sideOff = direction > 0 ? 20f : -20f;
+            float backS = centreS - direction * 54f;
+            float sideOff = direction > 0 ? 17f : -17f;
             if (!IsTorikai && LateralAt(centreS) < -30f) sideOff = 20f;
             pos = PlayerPosAt(backS);
             pos += RightAt(backS) * sideOff;
-            pos.y += 20f;
+            pos.y += 16f;
             if (!camSmoothInit)
             {
                 camPosSmooth = pos;
@@ -2286,7 +2324,23 @@ public sealed class TokaidoGame : MonoBehaviour
         else
         {
             int nearest = TokaidoRoute.NearestStationIndex(frontS);
-            placeText = "付近: " + TokaidoRoute.Stations[nearest].Name +
+            var nearLayout = TokaidoRoute.LayoutFor(nearest);
+            int trackNo = 0;
+            if (nearLayout != null)
+            {
+                if (TokaidoRoute.IsLoop)
+                    trackNo = direction > 0 ? nearLayout.DownNo
+                        : nearLayout.UpNo;
+                else if (track == TrackChoice.Outer)
+                    trackNo = direction > 0 ? nearLayout.DownOuterNo
+                        : nearLayout.UpOuterNo;
+                else
+                    trackNo = direction > 0 ? nearLayout.DownNo
+                        : nearLayout.UpNo;
+            }
+            placeText = "付近: " +
+                TokaidoRoute.LayoutSummary(nearest) +
+                (trackNo > 0 ? " " + trackNo + "番線" : "") +
                 "（" + TokaidoRoute.Stations[nearest].Landmark + "）";
             float grade = TokaidoRoute.GradePermille(frontS) * direction;
             float radius = TokaidoRoute.CurveRadius(frontS);
