@@ -138,14 +138,10 @@ public static class BveSound3DGain
 /// </summary>
 public static class BveFlangeNoiseGain
 {
-    public const double MaximumVolume = 0.75;
-    // Curvature [1/m] at/below which the squeal is silent (R1200).
-    public const double SilentCurvature = 1.0 / 1200.0;
-    // Curvature [1/m] at/above which the curvature factor is full.
-    public const double FullCurvature = 1.0 / 200.0;
-    // Speed [km/h] the [Flange] recording corresponds to.
-    public const double ReferenceSpeedKmh = 45.0;
-
+    // No authored volume/pitch curve exists for [Flange] loops, so
+    // the WAV plays at volume 1.0 / pitch 1.0 on curves and is
+    // silent on straight track / at standstill. The curvature gate
+    // itself is a retained interpretation (see audit report).
     public static double ComputeVolume(
         double curvaturePerMeter, double speedMps)
     {
@@ -153,26 +149,12 @@ public static class BveFlangeNoiseGain
             double.IsInfinity(curvaturePerMeter) ||
             double.IsNaN(speedMps) || double.IsInfinity(speedMps))
             return 0.0;
-        double curvature = Math.Abs(curvaturePerMeter);
-        if (curvature <= SilentCurvature || speedMps <= 0.0)
-            return 0.0;
-        double curvatureFactor = Math.Min(1.0,
-            (curvature - SilentCurvature) /
-            (FullCurvature - SilentCurvature));
-        double speedKmh = Math.Abs(speedMps) * 3.6;
-        // Audible from a crawl on tight curves, full by the
-        // reference speed; below ~3 km/h it fades out entirely.
-        double speedFactor = Math.Max(0.0, Math.Min(1.0,
-            (speedKmh - 3.0) / (ReferenceSpeedKmh - 3.0)));
-        return MaximumVolume * curvatureFactor * speedFactor;
+        return curvaturePerMeter != 0.0 && speedMps > 0.0 ? 1.0 : 0.0;
     }
 
     public static double ComputePitch(double speedMps)
     {
-        if (double.IsNaN(speedMps) || double.IsInfinity(speedMps))
-            return 1.0;
-        double pitch = Math.Abs(speedMps) * 3.6 / ReferenceSpeedKmh;
-        return Math.Max(0.5, Math.Min(2.0, pitch));
+        return 1.0;
     }
 }
 

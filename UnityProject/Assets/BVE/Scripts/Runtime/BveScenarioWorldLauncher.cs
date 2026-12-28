@@ -321,7 +321,34 @@ public static class BveScenarioWorldLauncher
                 result.VehiclePerformance = BveVehiclePerformanceLoader.Load(
                     scenarioTree, performanceReference.ResolvedPath);
                 if (result.VehiclePerformance != null)
+                {
                     result.Diagnostics.AddRange(result.VehiclePerformance.Diagnostics);
+                    // Plugin performance configuration (RC_*.csv/ini,
+                    // FWCHParam.txt) next to the Ats DLL: read the
+                    // authored current limits / RequiredNotch /
+                    // StepDelay instead of estimating them.
+                    string[] atsKeys = { "Ats", "Ats64", "Ats32" };
+                    for (int i = 0; i < atsKeys.Length; i++)
+                    {
+                        BveVehicleFileReference atsReference =
+                            result.Vehicle.Get(atsKeys[i]);
+                        if (atsReference == null ||
+                            string.IsNullOrEmpty(atsReference.OriginalPath))
+                            continue;
+                        BvePluginPerformanceConfig pluginConfig =
+                            BvePluginPerformanceConfigLoader.Load(
+                                scenarioTree, result.Plan.VehiclePath,
+                                atsReference.OriginalPath);
+                        if (pluginConfig != null)
+                        {
+                            result.VehiclePerformance.PluginConfig =
+                                pluginConfig;
+                            result.Diagnostics.AddRange(
+                                pluginConfig.Diagnostics);
+                            break;
+                        }
+                    }
+                }
             }
 
             progress("車両Parametersを読み込み", 66f);

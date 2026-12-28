@@ -158,6 +158,31 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         return verticalDelta > 0f ? 1 : (verticalDelta < 0f ? -1 : 0);
     }
 
+    /// <summary>
+    /// Drag distance [px] that advances one notch on the side strips:
+    /// a configurable percent of screen height (default 12%, see
+    /// BveCabDisplaySettingsRuntime). At the default, a swipe covering
+    /// about a third of the screen height moves about 3 notches
+    /// instead of running to full notch as the old fixed 4.5% did.
+    /// </summary>
+    internal static float ComputeSwipeNotchDragDistance(
+        float screenHeight, int swipeNotchDistancePercent)
+    {
+        int percent = BveCabDisplaySettingsRuntime
+            .ClampSwipeNotchDistancePercent(swipeNotchDistancePercent);
+        return Mathf.Max(24f, screenHeight * percent / 100f);
+    }
+
+    private static int CurrentSwipeNotchDistancePercent()
+    {
+        BveCabDisplaySettingsRuntime cabSettings =
+            BveCabDisplaySettingsRuntime.Active;
+        return cabSettings == null
+            ? BveCabDisplaySettingsRuntime
+                .DefaultSwipeNotchDistancePercent
+            : cabSettings.SwipeNotchDistancePercent;
+    }
+
     private void HandleSideSlideInput()
     {
         if (!UsesWideControlLayout)
@@ -185,7 +210,8 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         CalculateSideControlEdges(Screen.width, hasPanelRect, panelRect,
             fallbackLeftEdge, fallbackRightEdge,
             out leftEdge, out rightEdge);
-        float notchDragDistance = Mathf.Max(24f, Screen.height * 0.045f);
+        float notchDragDistance = ComputeSwipeNotchDragDistance(
+            Screen.height, CurrentSwipeNotchDistancePercent());
 
         for (int i = 0; i < Input.touchCount; i++)
         {
@@ -1705,14 +1731,16 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             return "ブレーキ: --\nドア: --";
         string brake = "ブレーキ: 段B" + brakeNotch + " 減速度" +
             controller.LastBrakeDecelerationKmhPerSecond
-                .ToString("0.00") + "km/h/s";
+                .ToString("0.00") + "km/h/s スワイプ1段=画面高さ" +
+            CurrentSwipeNotchDistancePercent() + "%";
         string door = controller.DoorRuntime == null
             ? "ドア: --" : controller.DoorRuntime.StatusText;
         string time = "時間: x1.0 実時間比1.00 FOV50 加速" +
             (controller.HasMotionTelemetry
                 ? (controller.LongitudinalAccelerationMps2 * 3.6)
                     .ToString("0.00") : "--") + "km/h/s";
-        return brake + "\n" + door + "\n" + time;
+        return brake + "\n" + door + "\n" + time + "\n" +
+            BveShadowRuntime.DiagnosticText;
     }
 
     // Unavailable Panel2 subjects (ATS plugin values) are compressed
@@ -2354,8 +2382,6 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 "ATS OFF", () => SetAtsMode(BveAtsMode.Disabled)));
             settingsScroll.Add(BveRuntimeUiToolkit.CreateSettingsButton(
                 "ATS入 (照査・確認)", () => SetAtsMode(BveAtsMode.AtsSx)));
-            settingsScroll.Add(BveRuntimeUiToolkit.CreateSettingsButton(
-                "ATS-P (パターン)", () => SetAtsMode(BveAtsMode.AtsP)));
             settingsScroll.Add(BveRuntimeUiToolkit.CreateSettingsButton(
                 "ATSリセット (停止・信号確認後)", () =>
                 {

@@ -643,9 +643,18 @@ public static class BveAirBrakeModel
         {
             // The AirSupplement ShoeFriction coefficient is the value BVE
             // uses to convert the measured electric-brake force into an
-            // equivalent cylinder-pressure contribution. The ordinary
-            // speed-dependent shoe-friction curve remains for actual wheel
-            // braking force below.
+            // equivalent cylinder-pressure contribution. The conversion
+            // is consist-wide: electricBrakeForceN is the whole-consist
+            // electric force (the consist runtime passes each car its
+            // equal share with carCount = 1), so dividing by
+            // piston area x shoe friction x carCount gives the pressure
+            // whose pneumatic force on every car equals the electric
+            // force. Converting the per-motorcar force instead removed
+            // roughly cars/motorcars times too much pneumatic force as
+            // the notch rose, which made total braking non-monotonic
+            // (9300 series B3 weaker than B2, 2026-12-28 report). The
+            // ordinary speed-dependent shoe-friction curve remains for
+            // actual wheel braking force below.
             double blendArea = config.BrakePistonAreaM2 *
                 config.AirSupplementShoeFriction * carCount;
             if (blendArea > 1e-9)
@@ -873,9 +882,8 @@ public static class BveAirBrakeModel
     /// <summary>
     /// Brake-handle command ratio for a notch: the authored
     /// PressureRates value normalized so the maximum service notch is
-    /// 1. Electric-brake current commands on chopper / single-curve
-    /// VVVF tables follow the same ratio as the pneumatic pressure
-    /// command, which is how the absent ATS plugin staged the brake.
+    /// 1. Diagnostic only; it no longer scales electric-brake force
+    /// (that proportional staging was an estimate).
     /// </summary>
     public static double BrakeCommandRatio(
         BveAirBrakeConfiguration config, int notch)
@@ -890,6 +898,40 @@ public static class BveAirBrakeModel
         return ratio < 0.0 ? 0.0 : (ratio > 1.0 ? 1.0 : ratio);
     }
 
+    /// <summary>
+    /// Whole-consist force [N] equivalent to the notch's authored
+    /// brake-cylinder pressure command: MaximumPressure x
+    /// PressureRates[notch] (emergency rate when emergency) x
+    /// PistonArea x blend shoe friction x car count. This is the
+    /// inverse of the electro-pneumatic blending conversion above and
+    /// introduces no new coefficient; the runtime caps electric-brake
+    /// force at this command equivalent so a single-curve brake table
+    /// stages by notch through the authored pressure command instead
+    /// of an estimated proportional scaling. Whether the BVE core caps
+    /// electric force exactly this way is not documented in the source
+    /// files, so it is reported as a retained interpretation.
+    /// Returns -1 when no blending is authored (no cap).
+    /// </summary>
+    public static double CommandEquivalentForceN(
+        BveAirBrakeConfiguration config, int notch, bool emergency,
+        double speedKph, int carCount)
+    {
+        if (config == null || carCount < 1 ||
+            config.BlendMode == BveAirBrakeBlendMode.None)
+            return -1.0;
+        double rate = emergency
+            ? GetEmergencyRate(config) : GetNotchRate(config, notch);
+        double friction = config.BlendMode ==
+                BveAirBrakeBlendMode.AirSupplement
+            ? config.AirSupplementShoeFriction
+            : CalculateShoeFriction(speedKph, config.BrakeShoeFrictionA,
+                config.BrakeShoeFrictionB, config.BrakeShoeFrictionC);
+        double force = config.MaximumPressurePa * rate *
+            config.BrakePistonAreaM2 * friction * carCount;
+        return BveAirBrakeConfiguration.IsFinite(force) && force >= 0.0
+            ? force : -1.0;
+    }
+
     private static double GetNotchRate(
         BveAirBrakeConfiguration config, int notch)
     {
@@ -898,8 +940,15 @@ public static class BveAirBrakeModel
         double[] rates = config.PressureRates;
         if (rates == null || rates.Length == 0)
             return (double)notch / maximum;
-        if (rates.Length == maximum + 1)
-            return rates[Clamp(notch, 0, rates.Length - 1)];
+        // Authored PressureRates list one rate per handle position
+        // (0 = neutral, 1..maximum = service notches) plus a trailing
+        // emergency rate, e.g. Hankyu packs author 8 values for a
+        // 6-notch handle. Index service notches directly; interpolating
+        // across the whole array (the previous behaviour for the
+        // trailing-emergency shape) inflated every demand pressure and
+        // made full service command the emergency rate.
+        if (rates.Length >= maximum + 1)
+            return rates[Clamp(notch, 0, maximum)];
 
         double position = (double)notch / maximum * (rates.Length - 1);
         int lower = (int)Math.Floor(position);

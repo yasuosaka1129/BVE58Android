@@ -35,6 +35,27 @@ public sealed class BveDistanceLodController : MonoBehaviour
     private const float StaleEntrySweepInterval = 5f;
 
     private static float drawDistanceMeters = DefaultFarDistance;
+    // Near level keeps shadow casting/receiving; middle disables both.
+    // BveShadowRuntime widens this to the shadow distance so casters
+    // exist across the whole shadow map, not just the historical 65 m.
+    private static float shadowNearDistance = DefaultNearDistance;
+
+    public static float ShadowNearDistance
+    {
+        get { return shadowNearDistance; }
+    }
+
+    public static void SetShadowNearDistance(float meters)
+    {
+        if (float.IsNaN(meters) || float.IsInfinity(meters) ||
+            meters < DefaultNearDistance)
+        {
+            shadowNearDistance = DefaultNearDistance;
+            return;
+        }
+        shadowNearDistance = meters > MaximumDrawDistance
+            ? MaximumDrawDistance : meters;
+    }
 
     /// <summary>
     /// Far cull distance in metres. Driven by the graphics draw-distance
@@ -767,18 +788,22 @@ public sealed class BveDistanceLodController : MonoBehaviour
         if (float.IsNaN(distance) || float.IsInfinity(distance) || distance < 0f)
             return LodLevel.Near;
         float far = float.IsNaN(farDistance) ||
-            float.IsInfinity(farDistance) || farDistance <= DefaultNearDistance
+            float.IsInfinity(farDistance) || farDistance <= shadowNearDistance
             ? DefaultFarDistance : farDistance;
         if (distance >= far) return LodLevel.Far;
-        if (distance >= DefaultNearDistance) return LodLevel.Middle;
+        if (distance >= shadowNearDistance) return LodLevel.Middle;
         return LodLevel.Near;
     }
 
     private static LodLevel EvaluateWithHysteresis(
         LodLevel current, float distanceSquared, float farDistance)
     {
-        float nearEnterSquared = NearEnterDistance * NearEnterDistance;
-        float nearExitSquared = NearExitDistance * NearExitDistance;
+        float nearEnter = shadowNearDistance -
+            (DefaultNearDistance - NearEnterDistance);
+        float nearExit = shadowNearDistance +
+            (NearExitDistance - DefaultNearDistance);
+        float nearEnterSquared = nearEnter * nearEnter;
+        float nearExitSquared = nearExit * nearExit;
         float farEnter = FarEnterDistanceFor(farDistance);
         float farExit = FarExitDistanceFor(farDistance);
         float farEnterSquared = farEnter * farEnter;

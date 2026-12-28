@@ -11,6 +11,8 @@ Shader "BVE/VertexColorStandard"
         [HideInInspector] _SrcBlend ("Source Blend", Float) = 1
         [HideInInspector] _DstBlend ("Destination Blend", Float) = 0
         [HideInInspector] _ZWrite ("Depth Write", Float) = 1
+        // 0 opts a material out of shadow receiving (background dome).
+        [HideInInspector] _ShadowReceive ("Shadow Receive", Float) = 1
     }
 
     SubShader
@@ -38,11 +40,20 @@ Shader "BVE/VertexColorStandard"
 
         Pass
         {
+            Tags { "LightMode"="ForwardBase" }
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
+            // Shadow receiving only: the lighting model stays removed
+            // (see above), the shadow attenuation merely darkens the
+            // authored texture colour. multi_compile_fwdbase provides
+            // the SHADOWS_SCREEN / SHADOWS_DEPTH variants; with shadows
+            // disabled in QualitySettings the attenuation is 1 and the
+            // result is byte-identical to the previous unlit output.
+            #pragma multi_compile_fwdbase
             #include "UnityCG.cginc"
+            #include "AutoLight.cginc"
 
             sampler2D _MainTex;
             float4 _MainTex_ST;
@@ -52,6 +63,11 @@ Shader "BVE/VertexColorStandard"
             // Declared only here (not in Properties) so the global value
             // is what every scenery material sees.
             half4 _BveLightColor;
+            // Global shadow gate set by BveShadowRuntime: 0 = off (or
+            // underground), 1 = on. Declared only here so the global
+            // value is what every scenery material sees.
+            half _BveShadowStrength;
+            half _ShadowReceive;
 
             struct appdata
             {
@@ -65,6 +81,8 @@ Shader "BVE/VertexColorStandard"
                 float4 pos : SV_POSITION;
                 float2 uv : TEXCOORD0;
                 half4 color : COLOR;
+                float3 worldPos : TEXCOORD1;
+                SHADOW_COORDS(2)
             };
 
             v2f vert(appdata v)
@@ -73,6 +91,8 @@ Shader "BVE/VertexColorStandard"
                 o.pos = UnityObjectToClipPos(v.vertex);
                 o.uv = TRANSFORM_TEX(v.uv, _MainTex);
                 o.color = v.color * _Color;
+                o.worldPos = mul(unity_ObjectToWorld, v.vertex).xyz;
+                TRANSFER_SHADOW(o);
                 return o;
             }
 
@@ -86,15 +106,24 @@ Shader "BVE/VertexColorStandard"
                 half3 light = _BveLightColor.rgb + unset;
                 half3 rgb = tex.rgb * i.color.rgb * light +
                     _EmissionColor.rgb;
+                // Darken by the shadow attenuation only; never brighten.
+                // The 0.5 floor keeps authored-dark interiors (tunnel
+                // walls already painted dark) from going double-dark
+                // when a tunnel roof shadows them.
+                half attenuation = UNITY_SHADOW_ATTENUATION(i, i.worldPos);
+                half shadowFactor = lerp(1.0,
+                    max(attenuation, 0.5),
+                    saturate(_BveShadowStrength) *
+                        saturate(_ShadowReceive));
+                rgb *= shadowFactor;
                 return half4(rgb, tex.a * i.color.a);
             }
             ENDCG
         }
 
-        // Scenery still casts shadows through the standard depth-only
-        // caster pass; receiving dynamic shadows is intentionally
-        // dropped with the lighting model (the original simulator has
-        // no dynamic shadow receiving either).
+        // Scenery casts through the standard depth-only caster pass
+        // and receives in the ForwardBase pass above by darkening the
+        // authored colour with the shadow attenuation only.
         Pass
         {
             Name "ShadowCaster"

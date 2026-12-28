@@ -52,8 +52,7 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
             "描画距離: " + DrawDistanceLevel + " / 10", 16));
         AddToolkitQualitySlider(parent, "描画距離", DrawDistanceLevel,
             SetDrawDistanceLevel);
-        AddToolkitQualitySlider(parent, "影の品質", ShadowQualityLevel,
-            SetShadowQualityLevel);
+        AddShadowModeControls(parent);
         AddToolkitQualitySlider(parent, "モデル品質", ModelQualityLevel,
             SetModelQualityLevel);
         AddToolkitQualitySlider(parent, "テクスチャ品質", TextureQualityLevel,
@@ -171,8 +170,7 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
 
             AddToolkitQualitySlider(toolkitSettingsPanel, "描画距離",
                 DrawDistanceLevel, SetDrawDistanceLevel);
-            AddToolkitQualitySlider(toolkitSettingsPanel, "影の品質",
-                ShadowQualityLevel, SetShadowQualityLevel);
+            AddShadowModeControls(toolkitSettingsPanel);
             AddToolkitQualitySlider(toolkitSettingsPanel, "モデル品質",
                 ModelQualityLevel, SetModelQualityLevel);
             AddToolkitQualitySlider(toolkitSettingsPanel, "テクスチャ品質",
@@ -188,6 +186,43 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
         {
             Debug.LogException(ex);
         }
+    }
+
+    // Shadow quality is a four-way choice (off/low/medium/high) with
+    // large tap targets instead of the old 1-10 slider: off must be
+    // reachable in one tap and the current choice must be readable.
+    private void AddShadowModeControls(VisualElement parent)
+    {
+        var label = BveRuntimeUiToolkit.CreateLabel(
+            "影: " + BveShadowRuntime.ModeLabel(
+                BveShadowRuntime.LoadSavedMode()), 16);
+        parent.Add(label);
+        var row = new VisualElement();
+        row.style.flexDirection = FlexDirection.Row;
+        BveShadowRuntime.ShadowMode[] modes =
+        {
+            BveShadowRuntime.ShadowMode.Off,
+            BveShadowRuntime.ShadowMode.Low,
+            BveShadowRuntime.ShadowMode.Medium,
+            BveShadowRuntime.ShadowMode.High
+        };
+        for (int i = 0; i < modes.Length; i++)
+        {
+            BveShadowRuntime.ShadowMode mode = modes[i];
+            Button button = BveRuntimeUiToolkit.CreateSettingsButton(
+                BveShadowRuntime.ModeLabel(mode), () =>
+                {
+                    BveShadowRuntime.SetMode(mode);
+                    label.text = "影: " +
+                        BveShadowRuntime.ModeLabel(mode);
+                });
+            button.style.flexGrow = 1;
+            row.Add(button);
+        }
+        parent.Add(row);
+        parent.Add(BveRuntimeUiToolkit.CreateLabel(
+            "影は景色の色を暗くするだけです。オフでは従来の描画に戻ります。",
+            14));
     }
 
     private static void AddToolkitQualitySlider(
@@ -295,7 +330,11 @@ public sealed class BveGraphicsSettingsRuntime : MonoBehaviour
         // the old fixed 190 m cull disappeared regardless of this setting.
         BveDistanceLodController.SetDrawDistanceMeters(drawDistance);
 
-        BveShadowRuntime.ConfigureShadowLevel(ShadowQualityLevel);
+        // Shadow mode (off/low/medium/high) is owned and persisted by
+        // BveShadowRuntime; re-applying here keeps QualitySettings in
+        // sync when other graphics settings change.
+        BveShadowRuntime.LoadSavedMode();
+        BveShadowRuntime.ApplyMode();
 
         // LOD bias scales the detail distance of authored LOD groups.
         QualitySettings.lodBias = 0.5f + (ModelQualityLevel - 1) * (2.5f / 9f);

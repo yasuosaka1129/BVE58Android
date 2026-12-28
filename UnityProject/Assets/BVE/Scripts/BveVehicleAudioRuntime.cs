@@ -129,12 +129,6 @@ namespace BVE.Unity
             new Dictionary<int, float>();
         private readonly Dictionary<int, float> motorBandLogPitches =
             new Dictionary<int, float>();
-        // Per-vehicle makeup gain (BveMotorAudioGain), smoothed
-        // toward its measured target as bands finish decoding.
-        private double motorMakeupDb =
-            BveMotorAudioGain.ProvisionalMakeupDb;
-        private double motorMakeupTargetDb =
-            BveMotorAudioGain.ProvisionalMakeupDb;
         private string motorDiagnostic = "モーター音: 未設定";
 
         public bool HasHornAudio
@@ -157,15 +151,15 @@ namespace BVE.Unity
             hornSource = CreateSource("Horn Audio", false);
             // CreateSource starts muted; motor/run volumes are driven by
             // UpdateTrainState but the horn needs a fixed audible level.
-            hornSource.volume = 0.9f;
+            hornSource.volume = 1f;
             motorSource = CreateSource("Motor Audio", true);
             runSource = CreateSource("Running Audio", true);
             brakeSource = CreateSource("Brake Audio", false);
-            brakeSource.volume = 0.85f;
+            brakeSource.volume = 1f;
             jointSource = CreateSource("Joint Audio", false);
-            jointSource.volume = 0.8f;
+            jointSource.volume = 1f;
             doorSource = CreateSource("Door Audio", false);
-            doorSource.volume = 0.9f;
+            doorSource.volume = 1f;
             flangeSource = CreateSource("Flange Audio", true);
         }
 
@@ -220,9 +214,6 @@ namespace BVE.Unity
             flangeVolume = 0f;
             motorBandVolumes.Clear();
             motorBandLogPitches.Clear();
-            motorMakeupDb = BveMotorAudioGain.ProvisionalMakeupDb;
-            motorMakeupTargetDb =
-                BveMotorAudioGain.ProvisionalMakeupDb;
             runEntries.Clear();
             jointEntries.Clear();
             flangeEntries.Clear();
@@ -571,14 +562,9 @@ namespace BVE.Unity
                 jointMissedCount++;
                 return;
             }
-            // A joint passed at a crawl is barely audible in BVE;
-            // volume and pitch rise with speed (approximation, the
-            // exact curve can only be judged on a real device).
-            if (currentSpeedMps < 0.3f) return;
-            jointSource.volume = Mathf.Clamp(
-                0.35f + currentSpeedMps / 25f, 0.35f, 0.95f);
-            jointSource.pitch = Mathf.Clamp(
-                0.9f + currentSpeedMps * 0.008f, 0.9f, 1.25f);
+            // No authored volume/pitch curve: play the WAV as-is.
+            jointSource.volume = 1f;
+            jointSource.pitch = 1f;
             jointSource.PlayOneShot(clip);
             jointPlayedCount++;
         }
@@ -729,14 +715,12 @@ namespace BVE.Unity
             }
             else
             {
-                // No MotorMaster table: fall back to a single loop. The
-                // [Motor] keys are still band indices, so pick by speed
-                // (lowest bands at departure) rather than by notch.
-                // The clip is peak-normalized at decode, so divide
-                // the clip gain back out and apply the provisional
-                // makeup, like the table path.
-                SoundSample selectedMotor = SelectMotorSampleForSpeed(
-                    speedMps * 3.6f);
+                // No MotorMaster table: no authored band selection or
+                // volume exists. Play the lowest defined [Motor] band
+                // at its WAV level (clip-gain compensated) under
+                // power; this fallback is reported as retained
+                // estimation in the audit.
+                SoundSample selectedMotor = SelectLowestMotorSample();
                 if (powerNotch > 0 && selectedMotor != null)
                     SetLoopClip(motorSource, selectedMotor.Clip);
                 else
@@ -744,18 +728,13 @@ namespace BVE.Unity
                 motorSource.volume = powerNotch > 0 &&
                     selectedMotor != null
                     ? Mathf.Clamp01((float)(
-                        BveMotorAudioGain.PowerNotchFactor(powerNotch) *
-                        BveMotorAudioGain.DbToLinear(
-                            BveMotorAudioGain.ProvisionalMakeupDb) /
-                        Math.Max(0.05, selectedMotor.ClipGain)))
+                        1.0 / Math.Max(0.05, selectedMotor.ClipGain)))
                     : 0f;
-                motorSource.pitch = Mathf.Clamp(
-                    0.55f + speedMps * 0.03f, 0.55f, 1.6f);
+                motorSource.pitch = 1f;
                 motorDiagnostic = "モーター音: テーブルなし" +
                     (powerNotch > 0 && selectedMotor != null
-                        ? " 帯域代替再生中 音量" +
-                          motorSource.volume.ToString("0.00") +
-                          " pitch" + motorSource.pitch.ToString("0.00")
+                        ? " 最低帯域再生中 音量" +
+                          motorSource.volume.ToString("0.00")
                         : " 停止中");
             }
 
@@ -765,7 +744,7 @@ namespace BVE.Unity
             if (currentRunIndex < 0 && lowestRunKey != null)
                 EnsureRunBandLoaded(lowestRunKey);
             AudioClip selectedRun = ResolveRunClip();
-            if (speedMps > 0.8f && selectedRun != null)
+            if (speedMps > 0f && selectedRun != null)
                 SetLoopClip(runSource, selectedRun);
             else
                 StopLoop(runSource);
@@ -773,10 +752,10 @@ namespace BVE.Unity
                 PlayBrakeSound(brakeNotch < previousBrakeNotch, brakeNotch == 0);
             previousBrakeNotch = brakeNotch;
 
-            // Rolling noise grows with speed; at departure it must not
-            // mask the motor bands.
-            runSource.volume = Mathf.Clamp01(speedMps / 14f) * 0.65f;
-            runSource.pitch = Mathf.Clamp(0.75f + speedMps * 0.018f, 0.75f, 1.5f);
+            // No authored volume/pitch curve: WAV level as-is while
+            // moving (band selection follows the map commands).
+            runSource.volume = speedMps > 0f ? 1f : 0f;
+            runSource.pitch = 1f;
 
             // Flange squeal: without map FlangeNoise commands (or
             // before the first Change) fall back to the lowest
@@ -792,10 +771,10 @@ namespace BVE.Unity
             if (flangeTarget <= 0f && flangeVolume < 0.005f)
                 flangeVolume = 0f;
             AudioClip selectedFlange = ResolveFlangeClip();
-            if (speedMps > 0.3f && selectedFlange != null &&
+            if (speedMps > 0f && selectedFlange != null &&
                 flangeVolume > 0f)
                 SetLoopClip(flangeSource, selectedFlange);
-            else if (speedMps <= 0.3f)
+            else if (speedMps <= 0f)
                 StopLoop(flangeSource);
             flangeSource.volume = flangeVolume;
             flangeSource.pitch =
@@ -844,34 +823,28 @@ namespace BVE.Unity
             }
         }
 
-        // Fallback band choice without a MotorMaster table: spread the
-        // defined band indices over 0-100 km/h so departure uses the
-        // lowest band instead of a high-speed one.
-        private SoundSample SelectMotorSampleForSpeed(float speedKmh)
+        // Lowest defined [Motor] band, for the no-table fallback.
+        private SoundSample SelectLowestMotorSample()
         {
-            var indexed = new List<KeyValuePair<int, SoundSample>>();
+            SoundSample best = null;
+            int bestIndex = int.MaxValue;
             for (int i = 0; i < motorSamples.Count; i++)
             {
                 int index;
                 if (motorSamples[i].Clip != null &&
-                    Int32.TryParse(motorSamples[i].Key, out index))
-                    indexed.Add(new KeyValuePair<int, SoundSample>(
-                        index, motorSamples[i]));
+                    Int32.TryParse(motorSamples[i].Key, out index) &&
+                    index < bestIndex)
+                {
+                    bestIndex = index;
+                    best = motorSamples[i];
+                }
             }
-            if (indexed.Count == 0)
-            {
-                for (int i = 0; i < motorSamples.Count; i++)
-                    if (motorSamples[i].Clip != null)
-                        return motorSamples[i];
-                return null;
-            }
-            indexed.Sort(delegate(KeyValuePair<int, SoundSample> a,
-                KeyValuePair<int, SoundSample> b)
-            { return a.Key.CompareTo(b.Key); });
-            float ratio = Mathf.Clamp01(speedKmh / 100f);
-            int pick = (int)Mathf.Min(indexed.Count - 1,
-                (int)(ratio * indexed.Count));
-            return indexed[pick].Value;
+            if (best != null)
+                return best;
+            for (int i = 0; i < motorSamples.Count; i++)
+                if (motorSamples[i].Clip != null)
+                    return motorSamples[i];
+            return null;
         }
 
         private SoundSample MotorSampleForIndex(int index)
@@ -900,25 +873,14 @@ namespace BVE.Unity
             int brakeNotch)
         {
             float dt = Mathf.Clamp(Time.deltaTime, 0f, 0.1f);
-            // Makeup follows its measured target slowly: bands decode
-            // lowest-index first, so early estimates rest on the
-            // low-speed bands alone.
-            double makeupBlend = dt > 0f
-                ? 1.0 - Math.Exp(-dt / 0.7) : 1.0;
-            motorMakeupDb += (motorMakeupTargetDb - motorMakeupDb) *
-                makeupBlend;
-
             BveMotorNoiseTable volumeTable = null;
             BveMotorNoiseTable frequencyTable = null;
-            double notchFactor = 0.0;
             string mode = "惰行";
             bool coasting = false;
             if (powerNotch > 0)
             {
                 volumeTable = motorTables.PowerVolume;
                 frequencyTable = motorTables.PowerFrequency;
-                notchFactor =
-                    BveMotorAudioGain.PowerNotchFactor(powerNotch);
                 mode = "力行";
             }
             else if (brakeNotch > 0)
@@ -927,54 +889,38 @@ namespace BVE.Unity
                     motorTables.PowerVolume;
                 frequencyTable = motorTables.BrakeFrequency ??
                     motorTables.PowerFrequency;
-                notchFactor = BveMotorAudioGain.BrakeNotchFactor(
-                    brakeNotch, speedKmh);
                 mode = "ブレーキ";
             }
             else
             {
                 // Coasting: excitation bands fall silent, gear mesh
-                // and cooling fans keep turning with the wheels.
+                // and cooling fans keep turning with the wheels, at
+                // their table volume exactly (no coasting factor).
                 volumeTable = motorTables.PowerVolume;
                 frequencyTable = motorTables.PowerFrequency;
-                notchFactor = 1.0;
                 coasting = true;
             }
-            // MasterVolume applies in full (including positive
-            // values); the measured makeup compensates per vehicle
-            // instead of the previous half-and-clamp approximation.
-            double masterDb = motorTables.HasMasterVolume
-                ? Math.Max(-30.0,
-                    Math.Min(12.0, motorTables.MasterVolumeDb))
-                : 0.0;
-            double masterGain = BveMotorAudioGain.DbToLinear(
-                masterDb + motorMakeupDb);
+            // Table volume x MasterVolume x WAV level. No makeup
+            // gain, notch factor or MasterVolume clamp.
+            double masterGain = motorTables.HasMasterVolume
+                ? BveMotorAudioGain.DbToLinear(motorTables.MasterVolumeDb)
+                : 1.0;
 
             // Target gain per band before smoothing.
             var targets = new Dictionary<int, double>();
             var pitches = new Dictionary<int, double>();
-            double maximumTableVolume = 0.0;
-            if (volumeTable != null && notchFactor > 0.0)
+            if (volumeTable != null)
             {
                 foreach (int index in volumeTable.Indices)
                 {
-                    double coastFactor = 1.0;
-                    if (coasting)
-                    {
-                        if (motorTables.GearIndices.Contains(index))
-                            coastFactor = 0.85;
-                        else if (motorTables.FanIndices.Contains(index))
-                            coastFactor = 0.75;
-                        else
-                            continue;
-                    }
+                    if (coasting &&
+                        !motorTables.GearIndices.Contains(index) &&
+                        !motorTables.FanIndices.Contains(index))
+                        continue;
                     double tableVolume;
                     if (!volumeTable.TryEvaluate(index, speedKmh,
                             false, out tableVolume))
                         continue;
-                    if (!coasting && tableVolume >
-                            maximumTableVolume)
-                        maximumTableVolume = tableVolume;
                     double pitch = 1.0;
                     if (frequencyTable != null)
                         frequencyTable.TryEvaluate(index, speedKmh,
@@ -983,93 +929,8 @@ namespace BVE.Unity
                     SoundSample sample = MotorSampleForIndex(index);
                     if (sample == null)
                         continue;
-                    targets[index] = tableVolume * notchFactor *
-                        coastFactor * masterGain /
+                    targets[index] = tableVolume * masterGain /
                         Math.Max(0.05, sample.ClipGain);
-                }
-            }
-
-            // Departure floor: some tables leave low speed
-            // essentially silent under power (5000系 band 1 is 0
-            // until 5 km/h, 6000系 peaks at 0.11 near 12 km/h,
-            // 3300系 0.08 at 5 km/h, 7000系 bands are authored
-            // full-volume but recorded near -50 dBFS), and the
-            // VVVF standstill excitation bands are recorded very
-            // quietly (9000系 -57 dBFS, 9300系 -61 dBFS summed at
-            // 0 km/h after makeup). That reads as a broken motor
-            // sound rather than a quiet one. When the predicted
-            // summed level below 15 km/h falls under an absolute
-            // floor, raise the band that is about to take over so
-            // its contribution reaches the floor; bands already
-            // above it (7300系 departure, 1000系 above 5 km/h) are
-            // untouched.
-            if (!coasting && notchFactor > 0.0 &&
-                speedKmh <= 15.0 && volumeTable != null)
-            {
-                double floorTargetDb = -42.0 +
-                    Math.Min(speedKmh, 15.0) * 0.4;
-                double predictedPower = 0.0;
-                bool anyMeasured = false;
-                foreach (KeyValuePair<int, double> pair in targets)
-                {
-                    SoundSample sample =
-                        MotorSampleForIndex(pair.Key);
-                    if (sample == null || !sample.Measured)
-                        continue;
-                    anyMeasured = true;
-                    double effectiveGain = Math.Min(1.0, pair.Value) *
-                        Math.Max(0.05, sample.ClipGain);
-                    predictedPower += Math.Pow(effectiveGain *
-                        BveMotorAudioGain.DbToLinear(sample.RmsDb),
-                        2.0);
-                }
-                double predictedDb = predictedPower > 0.0
-                    ? 10.0 * Math.Log10(predictedPower) : -120.0;
-                if ((anyMeasured || maximumTableVolume < 0.30) &&
-                    predictedDb < floorTargetDb - 1.0)
-                {
-                    int floorIndex = -1;
-                    double floorPeakSpeed = double.PositiveInfinity;
-                    foreach (int index in volumeTable.Indices)
-                    {
-                        double peakSpeed, peakValue;
-                        // Peak speed must be ahead of the train;
-                        // the 1.5 km/h lower bound excludes
-                        // notch-on shock one-shots authored as a
-                        // band peaking at a standstill (9000系
-                        // band 0, peak 0.3 km/h).
-                        if (!volumeTable.TryGetPeak(index,
-                                out peakSpeed, out peakValue) ||
-                            peakValue < 0.3 ||
-                            peakSpeed <= Math.Max(speedKmh, 1.5) ||
-                            peakSpeed > speedKmh + 30.0 ||
-                            peakSpeed >= floorPeakSpeed ||
-                            MotorSampleForIndex(index) == null)
-                            continue;
-                        floorIndex = index;
-                        floorPeakSpeed = peakSpeed;
-                    }
-                    if (floorIndex >= 0)
-                    {
-                        SoundSample sample =
-                            MotorSampleForIndex(floorIndex);
-                        double floorVolume = sample.Measured
-                            ? BveMotorAudioGain.DbToLinear(
-                                    floorTargetDb - sample.RmsDb) *
-                                notchFactor /
-                                Math.Max(0.05, sample.ClipGain)
-                            : 0.30 * notchFactor * masterGain /
-                                Math.Max(0.05, sample.ClipGain);
-                        double existing;
-                        if (!targets.TryGetValue(floorIndex,
-                                out existing) ||
-                            existing < floorVolume)
-                            targets[floorIndex] = floorVolume;
-                        double pitch;
-                        if (!pitches.TryGetValue(floorIndex,
-                                out pitch) || pitch < 0.35)
-                            pitches[floorIndex] = 0.35;
-                    }
                 }
             }
 
@@ -1157,15 +1018,12 @@ namespace BVE.Unity
                     source.volume = volume;
             }
             motorDiagnostic = "モーター音: " + mode +
-                " メイクアップ+" +
-                motorMakeupDb.ToString("0.0") + "dB " +
+                " 表×MasterVolume " +
                 (active.Count > 0
                     ? string.Join(", ", active.ToArray())
                     : (coasting
                         ? "ギア/ファン帯域なし"
-                        : (notchFactor <= 0.0
-                            ? "停止中(電気ブレーキ失効)"
-                            : "テーブル帯域なし/読込中")));
+                        : "テーブル帯域なし/読込中"));
         }
 
         private void SetLoopClip(AudioSource source, AudioClip clip)
@@ -1309,8 +1167,7 @@ namespace BVE.Unity
                     bandText += " 未読込";
             }
             double curvature = Math.Abs(currentCurvature);
-            string curveText = curvature <=
-                    BveFlangeNoiseGain.SilentCurvature
+            string curveText = curvature <= 0.0
                 ? "直線(無音)"
                 : "R約" + Math.Round(1.0 / curvature).ToString(
                     System.Globalization.CultureInfo.InvariantCulture) +
@@ -1443,37 +1300,11 @@ namespace BVE.Unity
                 sample.Key = key ?? String.Empty;
                 sample.Clip = clip;
                 motorSamples.Add(sample);
-                RefreshMotorMakeupTarget();
             }
             else if (target == "Brake" && key != null)
                 brakeClips[key] = clip;
             else if (target == "Door" && key != null)
                 doorClips[key] = clip;
-        }
-
-        // Recomputes the makeup target from every band measured so
-        // far. Non-WAV motor clips are not measured (no sample
-        // access on that path) and keep clip gain 1, so their
-        // source volume simply caps at 1.
-        private void RefreshMotorMakeupTarget()
-        {
-            if (motorTables == null || !motorTables.HasPowerTable)
-                return;
-            var rms = new Dictionary<int, double>();
-            var peak = new Dictionary<int, double>();
-            for (int i = 0; i < motorSamples.Count; i++)
-            {
-                int index;
-                if (!motorSamples[i].Measured ||
-                    !Int32.TryParse(motorSamples[i].Key, out index))
-                    continue;
-                rms[index] = motorSamples[i].RmsDb;
-                peak[index] = motorSamples[i].PeakDb;
-            }
-            if (rms.Count > 0)
-                motorMakeupTargetDb =
-                    BveMotorAudioGain.ComputeMakeupDb(
-                        motorTables, rms, peak);
         }
 
         private IEnumerator LoadClip(string path, string target, string key)

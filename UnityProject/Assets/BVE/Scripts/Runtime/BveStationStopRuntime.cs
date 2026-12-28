@@ -9,6 +9,7 @@ using System.Collections.Generic;
 public sealed class BveStationStopRuntime
 {
     private const double PositionToleranceMeters = 1e-6;
+    // Standstill state threshold (operational, not performance).
     private const double StoppedSpeedMetersPerSecond = 0.05;
     private const double DwellTimeToleranceSeconds = 1e-6;
 
@@ -68,6 +69,24 @@ public sealed class BveStationStopRuntime
         int travelDirection,
         double speedMetersPerSecond,
         double deltaTimeSeconds)
+    {
+        Update(trackPosition, travelDirection, speedMetersPerSecond,
+            deltaTimeSeconds, -1.0);
+    }
+
+    /// <summary>
+    /// As above, with the schedule clock [seconds of day; negative =
+    /// unknown]. Remaining dwell is then measured to the authored
+    /// departure time instead of elapsed stopped time, so an early
+    /// arrival waits until departure and a late arrival can depart
+    /// once the doors close.
+    /// </summary>
+    public void Update(
+        double trackPosition,
+        int travelDirection,
+        double speedMetersPerSecond,
+        double deltaTimeSeconds,
+        double currentTimeSecondsOfDay)
     {
         if (double.IsNaN(trackPosition) || double.IsInfinity(trackPosition) ||
             (travelDirection != -1 && travelDirection != 1) ||
@@ -133,8 +152,25 @@ public sealed class BveStationStopRuntime
         if (double.IsNaN(requiredDwell) || double.IsInfinity(requiredDwell) ||
             requiredDwell < 0.0)
             requiredDwell = 0.0;
-        RemainingDwellSeconds = selected == null
-            ? 0.0 : Math.Max(0.0, requiredDwell - DwellElapsedSeconds);
+        if (selected != null && IsStoppedAtStop &&
+            selected.HasDepartureTime && currentTimeSecondsOfDay >= 0.0 &&
+            !double.IsNaN(currentTimeSecondsOfDay) &&
+            !double.IsInfinity(currentTimeSecondsOfDay))
+        {
+            double departure = selected.HasPreciseDepartureTime
+                ? selected.DepartureTimeSecondsOfDay
+                : selected.DepartureTimeHours * 3600.0;
+            double remaining = departure - currentTimeSecondsOfDay;
+            // Midnight rollover: keep the difference within +/-12 h.
+            while (remaining < -43200.0) remaining += 86400.0;
+            while (remaining >= 43200.0) remaining -= 86400.0;
+            RemainingDwellSeconds = Math.Max(0.0, remaining);
+        }
+        else
+        {
+            RemainingDwellSeconds = selected == null
+                ? 0.0 : Math.Max(0.0, requiredDwell - DwellElapsedSeconds);
+        }
     }
 
     private void ResetState()

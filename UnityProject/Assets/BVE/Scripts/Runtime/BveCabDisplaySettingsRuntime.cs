@@ -21,11 +21,22 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
     public const int DefaultPanelScalePercent = 100;
     public const int DefaultPanelOffsetPercent = 0;
     public const int DefaultCameraShakePercent = 50;
+    /// <summary>
+    /// Side-strip swipe distance that advances one power/brake notch,
+    /// as a percent of screen height. The previous fixed 4.5% let one
+    /// ordinary thumb swipe (about a third of the screen height) run
+    /// straight to full notch; 12% makes that swipe about 3 notches
+    /// and full service brake (6 notches) needs about 72% of the
+    /// screen height in one drag.
+    /// </summary>
+    public const int DefaultSwipeNotchDistancePercent = 12;
 
     public int PanelScalePercent { get; private set; } = DefaultPanelScalePercent;
     public int PanelOffsetXPercent { get; private set; } = DefaultPanelOffsetPercent;
     public int PanelOffsetYPercent { get; private set; } = DefaultPanelOffsetPercent;
     public int CameraShakePercent { get; private set; } = DefaultCameraShakePercent;
+    public int SwipeNotchDistancePercent { get; private set; } =
+        DefaultSwipeNotchDistancePercent;
 
     private void Awake()
     {
@@ -53,6 +64,11 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
         return value < 0 ? 0 : (value > 100 ? 100 : value);
     }
 
+    internal static int ClampSwipeNotchDistancePercent(int value)
+    {
+        return value < 6 ? 6 : (value > 20 ? 20 : value);
+    }
+
     public void SetPanelScalePercent(int value)
     {
         PanelScalePercent = ClampPanelScalePercent(value);
@@ -77,12 +93,20 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
         SaveSettings();
     }
 
+    public void SetSwipeNotchDistancePercent(int value)
+    {
+        SwipeNotchDistancePercent =
+            ClampSwipeNotchDistancePercent(value);
+        SaveSettings();
+    }
+
     public void ResetToDefaults()
     {
         PanelScalePercent = DefaultPanelScalePercent;
         PanelOffsetXPercent = DefaultPanelOffsetPercent;
         PanelOffsetYPercent = DefaultPanelOffsetPercent;
         CameraShakePercent = DefaultCameraShakePercent;
+        SwipeNotchDistancePercent = DefaultSwipeNotchDistancePercent;
         SaveSettings();
     }
 
@@ -96,6 +120,9 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
             PlayerPrefs.GetInt("BveCab3.PanelOffsetYPercent", DefaultPanelOffsetPercent));
         CameraShakePercent = ClampCameraShakePercent(
             PlayerPrefs.GetInt("BveCab2.CameraShakePercent", DefaultCameraShakePercent));
+        SwipeNotchDistancePercent = ClampSwipeNotchDistancePercent(
+            PlayerPrefs.GetInt("BveCab3.SwipeNotchDistancePercent",
+                DefaultSwipeNotchDistancePercent));
     }
 
     private void SaveSettings()
@@ -104,6 +131,8 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
         PlayerPrefs.SetInt("BveCab3.PanelOffsetXPercent", PanelOffsetXPercent);
         PlayerPrefs.SetInt("BveCab3.PanelOffsetYPercent", PanelOffsetYPercent);
         PlayerPrefs.SetInt("BveCab2.CameraShakePercent", CameraShakePercent);
+        PlayerPrefs.SetInt("BveCab3.SwipeNotchDistancePercent",
+            SwipeNotchDistancePercent);
         PlayerPrefs.Save();
     }
 
@@ -121,6 +150,9 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
             SetPanelOffsetYPercent);
         AddSlider(parent, "走行時の揺れの強さ（0で揺れなし）",
             CameraShakePercent, 0f, 100f, "%", SetCameraShakePercent);
+        AddSlider(parent, "スワイプで1段進む距離（画面高さの%・小さいほど敏感）",
+            SwipeNotchDistancePercent, 6f, 20f, "%",
+            SetSwipeNotchDistancePercent);
         parent.Add(BveRuntimeUiToolkit.CreateSettingsButton(
             "運転台の設定を初期値に戻す", () =>
             {

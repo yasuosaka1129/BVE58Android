@@ -205,21 +205,18 @@ public sealed class BveVehiclePerformanceTable
             return true;
         }
         int last = Rows.Count - 1;
-        if (speedKph >= Rows[last].SpeedKph)
+        if (speedKph > Rows[last].SpeedKph)
         {
-            // Do not hold the final row forever: a table that ends at e.g.
-            // 110 km/h with residual force would otherwise keep
-            // accelerating without bound. Taper linearly to zero over the
-            // 6 km/h above the table's maximum speed. The previous
-            // 20 km/h taper let VVVF tables ending near 116-131 km/h
-            // reach 130-140 km/h on the flat; with Davis resistance the
-            // 6 km/h taper keeps measured Hankyu formations at roughly
-            // 120-135 km/h.
-            double lastValue = Rows[last].Values[curveIndex];
-            double overspeed = speedKph - Rows[last].SpeedKph;
-            double factor = overspeed >= 6.0
-                ? 0.0 : 1.0 - overspeed / 6.0;
-            value = lastValue * factor;
+            // Unified out-of-table rule (2026-12-28): a multi-row table
+            // contributes zero beyond its final speed row. Whether the
+            // BVE core holds the final row or zeroes it cannot be
+            // determined from the scenario files, so this is a stated
+            // interpretation, chosen because holding residual force
+            // with zero authored running resistance would accelerate
+            // without bound. The previous estimated +6 km/h taper is
+            // removed. Single-row tables stay constant (above), which
+            // NoLoadCurrent tables rely on.
+            value = 0.0;
             return true;
         }
 
@@ -430,11 +427,21 @@ public static class BveVehiclePerformanceLoader
         /// True when the Power tables are a plugin dummy (for example the
         /// Hankyu 3300-series tables with 1001 curves where
         /// Force = Current = curve index x 100 in a single row, meant for
-        /// an ATS plugin to drive the internal notch directly). Such data
-        /// cannot drive the step controller, so the runtime falls back to
-        /// the synthesized nominal-acceleration model.
+        /// an ATS plugin to drive the internal notch directly). The
+        /// power performance then exists only inside the plugin DLL and
+        /// cannot be reproduced from source files, so the runtime
+        /// applies zero tractive force (no synthesized nominal model)
+        /// while still using a real Brake table when present.
         /// </summary>
         public bool HasDummyPowerTable;
+        /// <summary>Same dummy shape on the Brake tables.</summary>
+        public bool HasDummyBrakeTable;
+        /// <summary>
+        /// Plugin performance configuration resolved from the vehicle
+        /// Ats reference (RC_*.csv/ini, FWCHParam.txt), or null when
+        /// the pack ships none that could be read.
+        /// </summary>
+        public BvePluginPerformanceConfig PluginConfig;
     }
 
     public static Result Load(IBveScenarioTree tree, string performanceFilePath)
@@ -548,11 +555,16 @@ public static class BveVehiclePerformanceLoader
 
         ValidateTableCompatibility(result, "Power");
         ValidateTableCompatibility(result, "Brake");
-        result.HasDummyPowerTable = IsDummyPowerTable(result);
+        result.HasDummyPowerTable = IsDummyTable(result, "Power");
+        result.HasDummyBrakeTable = IsDummyTable(result, "Brake");
         if (result.HasDummyPowerTable)
             result.Diagnostics.Add(
-                "Power 性能テーブルはプラグイン用ダミー表のため、" +
-                "公称加速度ベースの簡易モデルで運転します。");
+                "性能: 力行表なし（DLL内のみ）。推定で補わず" +
+                "引張力0として扱います。");
+        if (result.HasDummyBrakeTable)
+            result.Diagnostics.Add(
+                "性能: 電気ブレーキ表なし（DLL内のみ）。" +
+                "空気ブレーキのみで扱います。");
         return result;
     }
 
@@ -606,12 +618,12 @@ public static class BveVehiclePerformanceLoader
         return table;
     }
 
-    private static bool IsDummyPowerTable(Result result)
+    private static bool IsDummyTable(Result result, string section)
     {
         BveVehiclePerformanceTable force;
         BveVehiclePerformanceTable current;
-        if (!result.Tables.TryGetValue("Power.Force", out force) ||
-            !result.Tables.TryGetValue("Power.Current", out current))
+        if (!result.Tables.TryGetValue(section + ".Force", out force) ||
+            !result.Tables.TryGetValue(section + ".Current", out current))
             return false;
         // Column-count overflow or a missing/short table leaves no usable
         // curves (the 3300-series dummy has 1002 columns, over the parser

@@ -1,9 +1,10 @@
 using System;
 
 /// <summary>
-/// Small deterministic vehicle-motion core for the Unity driving prototype.
-/// This is a generic approximation, not the complete BVE vehicle physics model.
-/// Forces are evaluated from normalized controller notch ratios.
+/// Deterministic vehicle-motion core. Every force fed into it comes
+/// from the scenario source files (performance tables, air-brake
+/// pressures, authored resistance factors, track gradient); this class
+/// synthesizes no performance values of its own.
 /// </summary>
 [Serializable]
 public sealed class BveVehicleMotionState
@@ -15,51 +16,38 @@ public sealed class BveVehicleMotionState
 [Serializable]
 public sealed class BveVehicleMotionConfig
 {
-    public double MassKg = 30000.0;
-    public double MaximumTractiveEffortN = 90000.0;
-    public double MaximumBrakeDecelerationMps2 = 1.0;
-    public double RollingResistanceN = 1200.0;
-    public double AerodynamicDragNPerMpsSquared = 12.0;
-    public int PowerNotchCount = 5;
-    public int BrakeNotchCount = 8;
+    // Mass and notch counts come from the vehicle Parameters file (or
+    // the official BVE defaults when a key is absent). There are no
+    // synthesized tractive-effort / brake-deceleration / nominal
+    // acceleration defaults any more: without performance tables the
+    // corresponding force is zero, per the 2026-12-28 instruction to
+    // take every performance value from the scenario source files.
+    public double MassKg;
+    public int PowerNotchCount;
+    public int BrakeNotchCount;
     /// <summary>
     /// Number of motor cars in the consist. BVE performance tables give
     /// tractive / electric-braking force per motor car, so the runtime
     /// multiplies table forces by this count against the whole-consist
-    /// mass. Omitting the factor made acceleration collapse above
-    /// ~30 km/h on device (2026-12-27 report).
+    /// mass.
     /// </summary>
     public int MotorcarCount = 1;
-    /// <summary>
-    /// Total cars in the consist, for the Davis-style running resistance.
-    /// Zero derives an estimate from the consist mass.
-    /// </summary>
+    /// <summary>Total cars in the consist.</summary>
     public int TotalCarCount = 0;
     /// <summary>
-    /// Running resistance follows a Davis-style consist formula
-    /// (mass-proportional rolling term plus per-car linear and quadratic
-    /// terms) instead of the fixed RollingResistanceN /
-    /// AerodynamicDragNPerMpsSquared pair, which under-resisted long
-    /// consists and let table forces reach 130-140 km/h. Disable only
-    /// for legacy configurations that set the fixed pair explicitly.
+    /// [Dynamics] RunningResistanceFactor values from the Parameters
+    /// file, or null when the file does not author them. Vehicles
+    /// without the key get zero running resistance; no Davis-style
+    /// estimated coefficients are substituted.
     /// </summary>
-    public bool UseDavisResistance = true;
+    public double[] RunningResistanceFactors;
     /// <summary>
-    /// Nominal starting acceleration [km/h/s] for the simplified fallback
-    /// model used when no usable BVE performance table is loaded (for
-    /// example the Hankyu 3300-series dummy plugin tables). The fallback
-    /// synthesizes a force curve from this value and the consist mass
-    /// instead of applying a fixed tractive effort at every speed, which
-    /// gave roughly 1.17 km/h/s forever and unbounded speed. Zero or
-    /// negative restores the legacy fixed-effort behaviour.
+    /// [Dynamics] CurveResistanceFactor from the Parameters file.
+    /// HasCurveResistanceFactor is false when unauthored, in which case
+    /// curve resistance is zero (the old fixed 700/R estimate is gone).
     /// </summary>
-    public double NominalAccelerationKmhPerSecond = 2.6;
-    /// <summary>
-    /// Safety cap for the simplified fallback model. Zero/negative
-    /// disables the cap for legacy configurations; performance-table
-    /// forces are bounded by their own table taper instead.
-    /// </summary>
-    public double MaximumSpeedKph = 120.0;
+    public bool HasCurveResistanceFactor;
+    public double CurveResistanceFactor;
 }
 
 /// <summary>
@@ -144,56 +132,47 @@ public static class BveVehicleMotionModel
     }
 
     /// <summary>
-    /// Davis-style running resistance [N] for the consist: a
-    /// mass-proportional rolling term plus per-car speed-linear and
-    /// speed-quadratic terms. An 8-car 250 t consist sees roughly
-    /// 17 kN at 100 km/h (about 0.25 km/h/s of coasting deceleration).
+    /// Running resistance [N] from the authored
+    /// RunningResistanceFactor coefficients only. The BVE core formula
+    /// is not documented in the scenario files; the interpretation used
+    /// here is R = a*v^2 + b*v + c with v in m/s and the coefficients
+    /// in file order (for the Hankyu 1000 series 0.86, 40, 2950 this
+    /// gives about 3.9 kN at 60 km/h and 4.7 kN at 100 km/h for the
+    /// whole consist). This interpretation is reported as retained
+    /// estimation in the performance-source audit; vehicles without
+    /// the key get exactly zero.
     /// </summary>
     public static double RunningResistanceN(
         BveVehicleMotionConfig config, double speedMps)
     {
-        if (config == null || !(speedMps > 1e-9))
+        if (config == null || !(speedMps > 1e-9) ||
+            config.RunningResistanceFactors == null ||
+            config.RunningResistanceFactors.Length == 0)
             return 0.0;
-        if (!config.UseDavisResistance)
-            return config.RollingResistanceN +
-                config.AerodynamicDragNPerMpsSquared * speedMps * speedMps;
-        int cars = config.TotalCarCount > 0
-            ? config.TotalCarCount
-            : Math.Max(1, (int)Math.Round(config.MassKg / 30000.0));
-        double rolling = 0.0016 * config.MassKg * GravityMps2;
-        double linear = 25.0 * cars * speedMps;
-        double quadratic = 1.2 * cars * speedMps * speedMps;
-        return rolling + linear + quadratic;
+        double[] f = config.RunningResistanceFactors;
+        double a = f.Length > 0 ? f[0] : 0.0;
+        double b = f.Length > 1 ? f[1] : 0.0;
+        double c = f.Length > 2 ? f[2] : 0.0;
+        double resistance = a * speedMps * speedMps + b * speedMps + c;
+        return resistance > 0.0 && IsFinite(resistance) ? resistance : 0.0;
     }
 
     /// <summary>
-    /// Synthesized fallback tractive force [N] for the whole consist:
-    /// nominal starting acceleration scaled by notch, constant to
-    /// 35 km/h, then power-limited (proportional to 1/speed) with a
-    /// taper to zero at 130 km/h, so a typical consist reaches roughly
-    /// 115 km/h against Davis resistance instead of accelerating without
-    /// bound. Shared by the notch model and the air-brake-connected
-    /// fallback branch, which previously skipped the speed taper.
+    /// Curve resistance acceleration [m/s^2] from the authored
+    /// CurveResistanceFactor only, interpreted as the permille
+    /// equivalent gradient factor/R (so a factor of 700 reproduces the
+    /// classic 700/R value, but only when the vehicle file authors
+    /// it). Zero when unauthored or at standstill.
     /// </summary>
-    public static double FallbackTractiveForceN(
-        BveVehicleMotionConfig config, double powerRatio, double speedKph)
+    public static double CurveResistanceAccelerationMps2(
+        BveVehicleMotionConfig config, double speedMps,
+        double curvaturePerMeter)
     {
-        if (config == null || powerRatio <= 0.0)
+        if (config == null || !config.HasCurveResistanceFactor ||
+            !(speedMps > 1e-9) || !IsFinite(curvaturePerMeter))
             return 0.0;
-        double ratio = Math.Min(1.0, powerRatio);
-        if (!(config.NominalAccelerationKmhPerSecond > 0.0))
-            return config.MaximumTractiveEffortN * ratio;
-        double notchFactor = 0.45 + 0.55 * ratio;
-        double speedFactor = 1.0;
-        if (speedKph > 35.0)
-        {
-            double taper = (130.0 - speedKph) / 35.0;
-            taper = taper <= 0.0 ? 0.0 : (taper >= 1.0 ? 1.0 : taper);
-            speedFactor = 35.0 / speedKph * taper;
-        }
-        return config.MassKg *
-            (config.NominalAccelerationKmhPerSecond / 3.6) *
-            notchFactor * speedFactor;
+        return -GravityMps2 * config.CurveResistanceFactor *
+            Math.Abs(curvaturePerMeter) / 1000.0;
     }
 
     private static bool TryStepInternal(
@@ -222,14 +201,7 @@ public static class BveVehicleMotionModel
                 (!IsFinite(tractiveForceN) || tractiveForceN < 0.0 ||
                  !IsFinite(brakingForceN) || brakingForceN < 0.0)) ||
             !IsFinite(config.MassKg) || config.MassKg <= 0.0 ||
-            !IsFinite(config.MaximumTractiveEffortN) || config.MaximumTractiveEffortN < 0.0 ||
-            !IsFinite(config.MaximumBrakeDecelerationMps2) ||
-                config.MaximumBrakeDecelerationMps2 < 0.0 ||
-            !IsFinite(config.RollingResistanceN) || config.RollingResistanceN < 0.0 ||
-            !IsFinite(config.AerodynamicDragNPerMpsSquared) ||
-                config.AerodynamicDragNPerMpsSquared < 0.0 ||
-            !IsFinite(config.NominalAccelerationKmhPerSecond) ||
-            !IsFinite(config.MaximumSpeedKph) ||
+            !IsFinite(config.CurveResistanceFactor) ||
             !IsFinite(gradientRatio) || !IsFinite(curvaturePerMeter) ||
             config.PowerNotchCount < 0 || config.BrakeNotchCount < 0)
         {
@@ -246,29 +218,21 @@ public static class BveVehicleMotionModel
             return false;
         }
 
-        int power = Clamp(powerNotch, 0, config.PowerNotchCount);
-        int brake = Clamp(brakeNotch, 0, config.BrakeNotchCount);
-        double powerRatio = config.PowerNotchCount == 0 ? 0.0 :
-            (double)power / config.PowerNotchCount;
-        double brakeRatio = config.BrakeNotchCount == 0 ? 0.0 :
-            (double)brake / config.BrakeNotchCount;
-
-        double traction = direction == 0 ? 0.0 :
-            (usePerformanceForces ? tractiveForceN :
-                FallbackTractiveForceN(config, powerRatio,
-                    state.SpeedMps * 3.6));
+        // The notch-only entry point carries no authored force data,
+        // so it applies no traction or braking force at all; only
+        // gradient and authored resistance act. Real driving always
+        // goes through TryStepWithForces with table/air-brake forces.
+        double traction = direction == 0 || !usePerformanceForces
+            ? 0.0 : tractiveForceN;
         double braking = usePerformanceForces
-            ? brakingForceN / config.MassKg
-            : config.MaximumBrakeDecelerationMps2 * brakeRatio;
+            ? brakingForceN / config.MassKg : 0.0;
         double resistance = RunningResistanceN(config, state.SpeedMps);
-        // Gradient and curve resistance were missing entirely, so a
-        // 30.3 permille Hankyu grade (worth about 1.07 km/h/s) had no
-        // effect on acceleration. Curve resistance uses the standard
-        // 700/R metre-equivalent gradient approximation and only opposes
-        // motion, so it does not hold or start a stopped train.
+        // Gradient resistance is g times the authored gradient. Curve
+        // resistance exists only when the vehicle file authors a
+        // CurveResistanceFactor, and only opposes motion.
         double gradientAcceleration = -GravityMps2 * gradientRatio;
-        double curveAcceleration = state.SpeedMps <= 1e-9 ? 0.0 :
-            -GravityMps2 * 0.7 * Math.Abs(curvaturePerMeter);
+        double curveAcceleration = CurveResistanceAccelerationMps2(
+            config, state.SpeedMps, curvaturePerMeter);
         double acceleration = traction / config.MassKg -
             braking - resistance / config.MassKg +
             gradientAcceleration + curveAcceleration;
@@ -295,15 +259,6 @@ public static class BveVehicleMotionModel
         }
 
         double newSpeed = Math.Max(0.0, state.SpeedMps + acceleration * deltaTimeSeconds);
-        if (!usePerformanceForces && config.MaximumSpeedKph > 0.0)
-        {
-            // Hard cap as a backstop for large time steps; a state already
-            // above the cap (e.g. after a configuration change) is left to
-            // coast/brake down instead of snapping to the cap.
-            double capMps = config.MaximumSpeedKph / 3.6;
-            if (state.SpeedMps <= capMps && newSpeed > capMps)
-                newSpeed = capMps;
-        }
         // Trapezoidal integration reduces distance error during acceleration.
         double travelled = (state.SpeedMps + newSpeed) * 0.5 * deltaTimeSeconds;
         double newDistance = state.TrackDistanceM + travelled;

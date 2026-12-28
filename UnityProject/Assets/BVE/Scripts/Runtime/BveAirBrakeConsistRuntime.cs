@@ -309,25 +309,22 @@ public static class BveAirBrakeConsistModel
             }
         }
         // Electro-pneumatic blending (AirSupplement / LockoutValve) is a
-        // consist-wide BC-pressure command in BVE: the electric brake
-        // force per motor car is converted to an equivalent cylinder
+        // consist-wide BC-pressure command in BVE: the whole-consist
+        // electric brake force is converted to an equivalent cylinder
         // pressure and every car, trailers included, receives the same
-        // reduced BC target. Feeding each car only its own electric
-        // share left trailers at full BC pressure on top of the full
-        // electric brake, roughly doubling the deceleration on device
-        // (2026-12-27 report). The per-car electric force accounting
-        // below still assigns the force itself to motor cars only.
-        int blendMotorcarCount = 0;
-        if (consistLayout != null)
-        {
-            for (int i = 0; i < carCount; i++)
-                if (consistLayout.Cars[i] != null &&
-                    consistLayout.Cars[i].IsMotorcar)
-                    blendMotorcarCount++;
-        }
-        double blendElectricForcePerCarN = blendMotorcarCount > 0
-            ? electricBrakeForceN / blendMotorcarCount
-            : electricBrakeForceN / carCount;
+        // reduced BC target, so pneumatic force fills exactly the
+        // shortfall between the pressure demand and the electric brake.
+        // Each car therefore receives an equal share of the total
+        // electric force for the conversion (carCount = 1 in the per-car
+        // model). Feeding the per-motorcar force instead overstated the
+        // electric coverage by cars/motorcars: on the 7300 series
+        // (4M4T, lockout valve) the air never filled and full service
+        // braked at only 2.20 km/h/s, and on the 9300 series the
+        // over-subtraction made B3 weaker than B2 (2026-12-28 report).
+        // The per-car electric force accounting below still assigns the
+        // force itself to motor cars only.
+        double blendElectricForcePerCarN =
+            electricBrakeForceN / carCount;
 
         BveAirBrakePressureState frontPreview = null;
         BveAirBrakeStepResult frontPreviewResult = null;

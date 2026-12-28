@@ -126,6 +126,8 @@ internal static class Program
             TestHankyuIntrusionAndAccelerationFixes();
             TestBrakeCalibrationAndDoors();
             TestAccelLoadingAts28a();
+            TestBrakeStagingAndSwipe28b();
+            TestPerformanceSource28bRework();
             Console.WriteLine("Unity C# source validation passed.");
             return 0;
         }
@@ -192,71 +194,15 @@ internal static class Program
 
     private static void TestMotorAudioGain()
     {
-        // Quiet vehicle (1000系-like: MasterVolume -15 dB, band RMS
-        // near -50 dBFS) must receive far more makeup than a hot
-        // one (6000系-like: +5.5 dB), and neither may exceed the
-        // predicted RMS/peak ceilings.
-        var quietTables = new BVE.Unity.Import.BveMotorNoiseTables
-        {
-            PowerVolume = BVE.Unity.Import.BveMotorNoiseTable.Parse(
-                "bvets motor noise table 0.01,,,\n#,0,1,2\n" +
-                "0,1,0,0\n20,0,1,0\n60,0,0,1\n"),
-            MasterVolumeDb = -15.0,
-            HasMasterVolume = true
-        };
-        var quietRms = new Dictionary<int, double>
-            { { 0, -52.0 }, { 1, -50.0 }, { 2, -38.0 } };
-        var quietPeak = new Dictionary<int, double>
-            { { 0, -40.0 }, { 1, -38.0 }, { 2, -26.0 } };
-        double quietMakeup =
-            BVE.Unity.Import.BveMotorAudioGain.ComputeMakeupDb(
-                quietTables, quietRms, quietPeak);
-        Assert(quietMakeup > 15.0 && quietMakeup <= 24.0,
-            "quiet vehicle receives large makeup, got " +
-            quietMakeup);
-        var hotTables = new BVE.Unity.Import.BveMotorNoiseTables
-        {
-            PowerVolume = quietTables.PowerVolume,
-            MasterVolumeDb = 5.5,
-            HasMasterVolume = true
-        };
-        var hotRms = new Dictionary<int, double>
-            { { 0, -30.0 }, { 1, -28.0 }, { 2, -20.0 } };
-        var hotPeak = new Dictionary<int, double>
-            { { 0, -18.0 }, { 1, -16.0 }, { 2, -8.0 } };
-        double hotMakeup =
-            BVE.Unity.Import.BveMotorAudioGain.ComputeMakeupDb(
-                hotTables, hotRms, hotPeak);
-        Assert(hotMakeup >= 0.0 && hotMakeup < quietMakeup - 10.0,
-            "hot vehicle receives little makeup, got " + hotMakeup);
-        Assert(Math.Abs(
-                BVE.Unity.Import.BveMotorAudioGain.ComputeMakeupDb(
-                    quietTables, new Dictionary<int, double>(),
-                    quietPeak) -
-                BVE.Unity.Import.BveMotorAudioGain
-                    .ProvisionalMakeupDb) < 1e-9,
-            "unmeasured vehicle keeps provisional makeup");
-
-        // Notch factors: notch 1 already excites, full notch
-        // saturates, electric brake fades out at a standstill.
-        Assert(BVE.Unity.Import.BveMotorAudioGain
-                .PowerNotchFactor(0) == 0.0 &&
-            BVE.Unity.Import.BveMotorAudioGain
-                .PowerNotchFactor(1) > 0.5 &&
-            BVE.Unity.Import.BveMotorAudioGain
-                .PowerNotchFactor(9) == 1.0,
-            "power notch factor saturates");
-        Assert(BVE.Unity.Import.BveMotorAudioGain
-                .BrakeNotchFactor(7, 0.0) == 0.0 &&
-            BVE.Unity.Import.BveMotorAudioGain
-                .BrakeNotchFactor(7, 2.0) > 0.0 &&
-            BVE.Unity.Import.BveMotorAudioGain
-                .BrakeNotchFactor(7, 40.0) == 1.0,
-            "brake notch factor fades at standstill");
-
-        // Clip preparation: DC removed, quiet clip pre-amplified
-        // toward peak-normalized, loud peaks soft-limited below
-        // full scale instead of clipping.
+        // No makeup gain / notch factor: table volume x MasterVolume
+        // x WAV level only. Clip preparation removes DC and applies
+        // linear peak-normalizing pre-amplification (compensated on
+        // the volume side), without a limiter changing the waveform.
+        Assert(Math.Abs(BVE.Unity.Import.BveMotorAudioGain
+                .DbToLinear(-15.0) - 0.177827941) < 1e-6 &&
+            Math.Abs(BVE.Unity.Import.BveMotorAudioGain
+                .DbToLinear(5.5) - 1.883649089) < 1e-6,
+            "MasterVolume dB conversion is wrong");
         float[] quiet = new float[4410];
         for (int i = 0; i < quiet.Length; i++)
             quiet[i] = 0.02f + 0.01f *
@@ -274,21 +220,28 @@ internal static class Program
         }
         Assert(Math.Abs(mean / quiet.Length) < 0.01,
             "motor clip DC removed");
-        // The 0.01-amplitude clip hits the +18 dB (x8) pre-amp cap,
-        // so its peak lands near 0.08 rather than full scale; the
-        // makeup gain makes up the rest on the volume side.
+        // The 0.01-amplitude clip hits the x8 pre-amp cap, so its
+        // peak lands near 0.08; no makeup makes up the rest.
         Assert(clipGain > 4.0 && preparedPeak > 0.05 &&
             preparedPeak <= 1.0,
             "quiet motor clip peak-normalized, gain " + clipGain);
         Assert(rmsDb < -30.0 && peakDb < -25.0,
             "original motor levels measured");
-        Assert(BVE.Unity.Import.BveMotorAudioGain.SoftLimit(0.5) ==
-                0.5 &&
-            BVE.Unity.Import.BveMotorAudioGain.SoftLimit(4.0) < 1.0 &&
-            BVE.Unity.Import.BveMotorAudioGain.SoftLimit(-4.0) > -1.0,
-            "soft limiter is linear below knee, bounded above");
+        // Loud clip: linear scaling to 0.89 peak, shape preserved.
+        float[] loud = new float[4410];
+        for (int i = 0; i < loud.Length; i++)
+            loud[i] = 2.0f * (float)Math.Sin(i * 0.3);
+        double loudGain =
+            BVE.Unity.Import.BveMotorAudioGain.PrepareMotorSamples(
+                loud, 1, 44100, out rmsDb, out peakDb);
+        double loudPeak = 0.0;
+        for (int i = 0; i < loud.Length; i++)
+            loudPeak = Math.Max(loudPeak, Math.Abs(loud[i]));
+        Assert(Math.Abs(loudGain - 0.445) < 0.01 &&
+            Math.Abs(loudPeak - 0.89) < 0.02,
+            "loud motor clip linearly peak-normalized, gain " +
+            loudGain + " peak " + loudPeak);
 
-        // Departure-floor peak lookup (5000系 band 1 shape).
         BVE.Unity.Import.BveMotorNoiseTable floorTable =
             BVE.Unity.Import.BveMotorNoiseTable.Parse(
                 "bvets motor noise table 0.01,,\n#,1,2\n" +
@@ -619,8 +572,24 @@ internal static class Program
             "30.3 permille gradient did not change acceleration by " +
             "1.07 km/h/s: up " + upDifferenceKmh + " down " +
             downDifferenceKmh);
-        Assert(flatNext.SpeedMps > curveNext.SpeedMps,
-            "curve resistance did not oppose motion");
+        Assert(Math.Abs(flatNext.SpeedMps - curveNext.SpeedMps) < 1e-12,
+            "curve resistance acted without an authored factor");
+        var curveConfig = new BveVehicleMotionConfig
+        {
+            MassKg = 250000.0,
+            TotalCarCount = 8,
+            MotorcarCount = 4,
+            PowerNotchCount = 5,
+            BrakeNotchCount = 8,
+            HasCurveResistanceFactor = true,
+            CurveResistanceFactor = 700.0
+        };
+        BveVehicleMotionState authoredCurveNext;
+        Assert(BveVehicleMotionModel.TryStepWithForces(curveConfig,
+            atSixty, 60000.0, 0.0, 1, 1.0, 0.0, 1.0 / 300.0,
+            out authoredCurveNext, out motionDiagnostic) &&
+            flatNext.SpeedMps > authoredCurveNext.SpeedMps,
+            "authored curve resistance did not oppose motion");
         // Holding brake wins over a downhill grade at standstill; without
         // a brake the train rolls, and uphill without power it stays.
         var stoppedState = new BveVehicleMotionState();
@@ -642,45 +611,41 @@ internal static class Program
             uphillNext.SpeedMps == 0.0,
             "unpowered train moved uphill");
 
-        // Davis resistance magnitude and fallback synthesized curve.
-        double resistance100 = BveVehicleMotionModel.RunningResistanceN(
-            motionConfig, 100.0 / 3.6);
-        double coastDecelKmhPerSecond =
-            resistance100 / motionConfig.MassKg * 3.6;
-        Assert(resistance100 > 14000.0 && resistance100 < 22000.0 &&
-            coastDecelKmhPerSecond > 0.18 &&
-            coastDecelKmhPerSecond < 0.33,
-            "Davis resistance out of range at 100 km/h: " + resistance100);
-        var dummyConfig = new BveVehicleMotionConfig
+        // Running resistance exists only from authored
+        // RunningResistanceFactor coefficients; without them it is
+        // exactly zero and the notch-only model applies no force.
+        Assert(BveVehicleMotionModel.RunningResistanceN(
+                motionConfig, 100.0 / 3.6) == 0.0,
+            "running resistance acted without authored coefficients");
+        var resistanceConfig = new BveVehicleMotionConfig
         {
-            MassKg = 277412.0,
+            MassKg = 270970.0,
             TotalCarCount = 8,
-            MotorcarCount = 6,
+            MotorcarCount = 4,
             PowerNotchCount = 5,
-            BrakeNotchCount = 8
+            BrakeNotchCount = 6,
+            RunningResistanceFactors = new[] { 0.86, 40.0, 2950.0 }
         };
-        double fallbackStartAccel =
-            BveVehicleMotionModel.FallbackTractiveForceN(
-                dummyConfig, 1.0, 0.0) / dummyConfig.MassKg * 3.6;
-        Assert(Math.Abs(fallbackStartAccel - 2.6) < 0.01,
-            "fallback starting acceleration is not nominal: " +
-            fallbackStartAccel);
-        var fallbackState = new BveVehicleMotionState();
-        double fallbackTopKph = 0.0;
-        for (int i = 0; i < 3000; i++)
+        double resistance60 = BveVehicleMotionModel.RunningResistanceN(
+            resistanceConfig, 60.0 / 3.6);
+        double resistance100 = BveVehicleMotionModel.RunningResistanceN(
+            resistanceConfig, 100.0 / 3.6);
+        Assert(Math.Abs(resistance60 - 3856.0) < 5.0 &&
+            Math.Abs(resistance100 - 4725.0) < 5.0,
+            "authored running resistance off: " + resistance60 +
+            "/" + resistance100);
+        var dummyState = new BveVehicleMotionState();
+        for (int i = 0; i < 100; i++)
         {
-            BveVehicleMotionState fallbackNext;
-            Assert(BveVehicleMotionModel.TryStep(dummyConfig,
-                fallbackState, 5, 0, 1, 0.1,
-                out fallbackNext, out motionDiagnostic),
-                "dummy-table fallback step failed");
-            fallbackState = fallbackNext;
-            fallbackTopKph = Math.Max(fallbackTopKph,
-                fallbackState.SpeedMps * 3.6);
+            BveVehicleMotionState dummyNext;
+            Assert(BveVehicleMotionModel.TryStep(resistanceConfig,
+                dummyState, 5, 0, 1, 0.1,
+                out dummyNext, out motionDiagnostic),
+                "notch-only step failed");
+            dummyState = dummyNext;
         }
-        Assert(fallbackTopKph > 108.0 && fallbackTopKph < 123.0,
-            "dummy-table fallback top speed out of range: " +
-            fallbackTopKph);
+        Assert(dummyState.SpeedMps == 0.0,
+            "notch-only model synthesized tractive force");
 
         // Single-row (no-load current) table is constant at speed.
         BveVehiclePerformanceTable noLoadTable =
@@ -694,8 +659,8 @@ internal static class Program
             Math.Abs(noLoadValue - 320.0) < 1e-9,
             "single-row no-load current table tapered at speed");
 
-        // Many-step current-limit estimation on the effective-current
-        // force relation, and authored limits still win.
+        // Current limits are authored only: unauthored (0) means
+        // unlimited, never an estimated substitute.
         var manyParameters = new BveVehicleStepParameterTable
         {
             CurveCount = 20
@@ -707,63 +672,38 @@ internal static class Program
             {
                 Name = "RequiredNotch_Up", Values = requiredNotch
             });
-        var manyForce = new BveVehiclePerformanceTable { CurveCount = 20 };
-        var manyCurrent = new BveVehiclePerformanceTable { CurveCount = 20 };
-        var manyNoLoad = new BveVehiclePerformanceTable { CurveCount = 20 };
-        double[] forceValues = new double[20];
-        double[] currentValues = new double[20];
-        double[] noLoadValues = new double[20];
+        Assert(BveVehicleStepController.ResolveCurrentLimitA(
+                manyParameters, 0, 0.0) == 0.0,
+            "unauthored current limit was estimated");
+        double[] authoredLimit = new double[20];
+        double[] authoredFull = new double[20];
         for (int i = 0; i < 20; i++)
         {
-            forceValues[i] = i * 10000.0;
-            currentValues[i] = 100.0 + i * 40.0;
-            noLoadValues[i] = 100.0;
+            authoredLimit[i] = 390.0;
+            authoredFull[i] = 470.0;
         }
-        manyForce.Rows.Add(new BveVehiclePerformanceRow
-        {
-            SpeedKph = 0.0, Values = forceValues
-        });
-        manyForce.Rows.Add(new BveVehiclePerformanceRow
-        {
-            SpeedKph = 100.0, Values = forceValues
-        });
-        manyCurrent.Rows.Add(new BveVehiclePerformanceRow
-        {
-            SpeedKph = 0.0, Values = currentValues
-        });
-        manyCurrent.Rows.Add(new BveVehiclePerformanceRow
-        {
-            SpeedKph = 100.0, Values = currentValues
-        });
-        manyNoLoad.Rows.Add(new BveVehiclePerformanceRow
-        {
-            SpeedKph = 0.0, Values = noLoadValues
-        });
-        double estimatedLimit = BveVehicleStepController.ResolveCurrentLimitA(
-            manyParameters, manyCurrent, manyForce, manyNoLoad,
-            0, 5, 0.0, true, 250000.0, 4);
-        // Needed force per motor car for 2.55 km/h/s is about 44.3 kN,
-        // between curves 4 (260 A) and 5 (300 A): limit about 277 A, far
-        // below the old plateau estimate (860 x 0.70 = 602 A).
-        Assert(estimatedLimit > 260.0 && estimatedLimit < 295.0,
-            "many-step estimated current limit off the force relation: " +
-            estimatedLimit);
-        double[] authoredLimit = new double[20];
-        for (int i = 0; i < 20; i++) authoredLimit[i] = 350.0;
         manyParameters.Rows.Add("CurrentLimitingValue_Empty",
             new BveVehicleStepParameterRow
             {
                 Name = "CurrentLimitingValue_Empty", Values = authoredLimit
             });
-        double authoredResolved =
-            BveVehicleStepController.ResolveCurrentLimitA(
-                manyParameters, manyCurrent, manyForce, manyNoLoad,
-                0, 5, 0.0, true, 250000.0, 4);
-        Assert(Math.Abs(authoredResolved - 350.0) < 1e-9,
-            "authored current limit did not win over the estimate");
+        manyParameters.Rows.Add("CurrentLimitingValue_Full",
+            new BveVehicleStepParameterRow
+            {
+                Name = "CurrentLimitingValue_Full", Values = authoredFull
+            });
+        Assert(Math.Abs(BveVehicleStepController.ResolveCurrentLimitA(
+                manyParameters, 0, 0.0) - 390.0) < 1e-9 &&
+            Math.Abs(BveVehicleStepController.ResolveCurrentLimitA(
+                manyParameters, 0, 1.0) - 470.0) < 1e-9 &&
+            Math.Abs(BveVehicleStepController.ResolveCurrentLimitA(
+                manyParameters, 0, 0.5) - 430.0) < 1e-9,
+            "authored current limit empty/full interpolation wrong");
         Assert(BveVehicleStepController.ResolveInternalNotchCeiling(
-                manyParameters, 5, 5) == 19,
-            "many-step internal notch ceiling is not the top curve");
+                manyParameters, 19) == 19 &&
+            BveVehicleStepController.ResolveInternalNotchCeiling(
+                manyParameters, 5) == 6,
+            "internal notch ceiling semantics wrong");
         var offsetParameters = new BveVehicleStepParameterTable
         {
             CurveCount = 36
@@ -777,7 +717,7 @@ internal static class Program
                 Name = "RequiredNotch_Up", Values = offsetRequired
             });
         Assert(BveVehicleStepController.ResolveInternalNotchCeiling(
-                offsetParameters, 5, 5) == 35,
+                offsetParameters, 28) == 35,
             "internal notch ceiling treated the notch as a curve index");
 
         // Fixed-step accumulator planning.
@@ -954,9 +894,15 @@ internal static class Program
                 delegate(int i) { return i; },
                 50.0, 100.0),
             "VVVF");
-        Assert(vvvfRecovery < 1.0,
-            "VVVF re-application recovery too slow: " + vvvfRecovery + " s");
-        // Many-step: 20 internal curves behind a 5-notch handle.
+        // Authored only: ResetTime 0.5 s expired during the 3 s
+        // coast, BreakerDelay_On 0.1 s, then Jerk 100 A/s from
+        // no-load 50 A to 90% of 600 A takes about 5 s. No 85%
+        // boost estimate shortens it.
+        Assert(vvvfRecovery > 4.5 && vvvfRecovery < 5.5,
+            "VVVF re-application recovery not authored-only: " +
+            vvvfRecovery + " s");
+        // Many-step without plugin configuration: handle notch
+        // compares exactly as authored (curve 5 ceiling).
         double manyStepRecovery = MeasureReapplyRecoverySeconds(
             CreateStepTestPerformance(
                 20,
@@ -7267,9 +7213,10 @@ internal static class Program
         BveShadowRuntime.ConfigureLight(light);
         Assert(light.type == UnityEngine.LightType.Directional &&
             light.shadows == UnityEngine.LightShadows.Soft &&
-            light.shadowStrength > 0f &&
             UnityEngine.QualitySettings.shadowDistance ==
-                BveShadowRuntime.DefaultShadowDistance,
+                BveShadowRuntime.DefaultShadowDistance &&
+            BveShadowRuntime.CurrentMode ==
+                BveShadowRuntime.ShadowMode.Medium,
             "directional real-time shadow settings were not configured");
 
         var renderer = new UnityEngine.MeshRenderer();
@@ -7278,6 +7225,35 @@ internal static class Program
             UnityEngine.Rendering.ShadowCastingMode.On &&
             renderer.receiveShadows,
             "renderer did not cast and receive shadows");
+
+        // Off must disable the shadow map entirely; low/high must
+        // bound distance, resolution and cascades as documented.
+        BveShadowRuntime.SetMode(BveShadowRuntime.ShadowMode.Off);
+        Assert(UnityEngine.QualitySettings.shadows ==
+                UnityEngine.ShadowQuality.Disable &&
+            light.shadows == UnityEngine.LightShadows.None &&
+            BveShadowRuntime.DiagnosticText.Contains("影: オフ"),
+            "shadow off mode did not disable shadows");
+        BveShadowRuntime.SetMode(BveShadowRuntime.ShadowMode.Low);
+        Assert(UnityEngine.QualitySettings.shadowDistance == 60f &&
+            UnityEngine.QualitySettings.shadowCascades == 0 &&
+            light.shadows == UnityEngine.LightShadows.Hard,
+            "shadow low mode was not bounded");
+        BveShadowRuntime.SetMode(BveShadowRuntime.ShadowMode.High);
+        Assert(UnityEngine.QualitySettings.shadowDistance == 200f &&
+            UnityEngine.QualitySettings.shadowCascades == 4 &&
+            BveShadowRuntime.DiagnosticText.Contains("影: 高"),
+            "shadow high mode was not configured");
+        BveShadowRuntime.SetUnderground(true);
+        Assert(BveShadowRuntime.DiagnosticText.Contains("地下"),
+            "underground shadow gate was not reported");
+        BveShadowRuntime.SetUnderground(false);
+        Assert(BveDistanceLodController.ShadowNearDistance == 200f,
+            "shadow near band did not follow the shadow distance");
+        BveShadowRuntime.SetMode(BveShadowRuntime.ShadowMode.Off);
+        Assert(BveDistanceLodController.ShadowNearDistance ==
+            BveDistanceLodController.DefaultNearDistance,
+            "shadow off did not restore the near band");
     }
 
     private static void TestBveRouteTimetableParser()
@@ -8194,22 +8170,16 @@ internal static class Program
             noiseScheduler.Advance(100.0).Count == 1,
             "track noise teleport/backward jump handling is wrong");
 
-        // Flange gain: silent on straight track and at a stand,
-        // louder on tighter curves and at speed, capped at 75%;
-        // pitch is 1.0 at the 45 km/h reference speed.
+        // Flange: no authored curve, so volume 1 / pitch 1 on
+        // curves, silent on straight track and at a stand.
         Assert(BveFlangeNoiseGain.ComputeVolume(0.0, 12.5) == 0.0 &&
             BveFlangeNoiseGain.ComputeVolume(1.0 / 300.0, 0.0) == 0.0 &&
-            BveFlangeNoiseGain.ComputeVolume(1.0 / 1200.0, 12.5) == 0.0 &&
-            BveFlangeNoiseGain.ComputeVolume(1.0 / 200.0, 12.5) ==
-                BveFlangeNoiseGain.MaximumVolume &&
-            BveFlangeNoiseGain.ComputeVolume(1.0 / 300.0, 12.5) >
-                BveFlangeNoiseGain.ComputeVolume(1.0 / 600.0, 12.5) &&
-            BveFlangeNoiseGain.ComputeVolume(-1.0 / 300.0, 12.5) ==
-                BveFlangeNoiseGain.ComputeVolume(1.0 / 300.0, 12.5) &&
+            BveFlangeNoiseGain.ComputeVolume(1.0 / 300.0, 12.5) == 1.0 &&
+            BveFlangeNoiseGain.ComputeVolume(-1.0 / 300.0, 12.5) == 1.0 &&
             BveFlangeNoiseGain.ComputeVolume(double.NaN, 12.5) == 0.0 &&
-            Math.Abs(BveFlangeNoiseGain.ComputePitch(12.5) - 1.0) < 1e-9 &&
-            BveFlangeNoiseGain.ComputePitch(0.0) == 0.5,
-            "flange noise gain/pitch model is wrong");
+            BveFlangeNoiseGain.ComputePitch(12.5) == 1.0 &&
+            BveFlangeNoiseGain.ComputePitch(0.0) == 1.0,
+            "flange noise volume/pitch is not authored-only");
 
         // Vehicle runtime: bands decode lazily on selection, an
         // undefined band falls back to the lowest defined one, joint
@@ -10720,10 +10690,6 @@ internal static class Program
         var config = new BveVehicleMotionConfig
         {
             MassKg = 30000.0,
-            MaximumTractiveEffortN = 90000.0,
-            MaximumBrakeDecelerationMps2 = 1.0,
-            RollingResistanceN = 0.0,
-            AerodynamicDragNPerMpsSquared = 0.0,
             PowerNotchCount = 5,
             BrakeNotchCount = 8
         };
@@ -10854,6 +10820,9 @@ internal static class Program
         Assert(boundaryController.Initialize(
             boundaryVehicle, geometry, 199.9, config),
             "route-end controller initialization failed");
+        Assert(boundaryController.ConfigurePerformance(performance,
+                out diagnostic),
+            "route-end performance rejected: " + diagnostic);
         boundaryController.SetController(5, 0, 1);
         Assert(boundaryController.Step(1.0, out diagnostic) &&
             Math.Abs(boundaryController.CurrentPose.TrackPosition - 200.0) < 1e-6 &&
@@ -11740,29 +11709,37 @@ internal static class Program
             !atsSx.IsBrakeInterventionActive,
             "ATS-Sx reset did not require standstill and a clear signal");
 
-        var atsP = new BveAtsRuntime();
-        atsP.SetMode(BveAtsMode.AtsP);
-        Assert(atsP.SetSpeedPattern(0.0, 100.0),
-            "ATS-P rejected a valid stop pattern");
-        atsP.Update(10.0, 1.0);
-        Assert(atsP.PermittedSpeedKph > 50.0 &&
-            atsP.PermittedSpeedKph < 52.0 &&
-            !atsP.IsPatternBrakeActive,
-            "ATS-P permitted-speed pattern was calculated incorrectly");
-        atsP.Update(20.0, 1.0);
-        Assert(atsP.IsPatternBrakeActive &&
-            atsP.IsBrakeInterventionActive &&
-            atsP.IsPowerCutActive,
-            "ATS-P did not intervene when speed exceeded the braking pattern");
-        atsP.Update(10.0, 1.0);
-        Assert(!atsP.IsPatternBrakeActive,
-            "ATS-P did not release pattern intervention below permitted speed");
-        Assert(!atsP.SetSpeedPattern(-1.0, 20.0) &&
-            !atsP.SetSpeedPattern(40.0, double.NaN),
-            "ATS-P accepted an invalid speed pattern");
-        atsP.ClearSpeedPattern();
-        Assert(!atsP.HasSpeedPattern && !atsP.IsPatternBrakeActive,
-            "ATS-P did not clear an obsolete speed pattern");
+        // Type17 speed check judged exactly at the check speed;
+        // sendData 5/0 are not interpreted; no re-trigger in Update.
+        var atsCheck = new BveAtsRuntime();
+        atsCheck.Update(60.0 / 3.6);
+        Assert(atsCheck.NotifyRouteBeacon(17, 1, 3) &&
+            atsCheck.CheckSpeedKph == 50.0 &&
+            atsCheck.IsConfirmRequired,
+            "type17 50 km/h check did not require confirmation at 60");
+        Assert(atsCheck.Confirm() && !atsCheck.IsConfirmRequired,
+            "ATS confirmation did not clear the request");
+        atsCheck.Update(90.0 / 3.6);
+        Assert(!atsCheck.IsConfirmRequired,
+            "ATS confirmation re-triggered in Update");
+        Assert(atsCheck.NotifyRouteBeacon(17, 1, 5) &&
+            atsCheck.CheckSpeedKph == 50.0 &&
+            !atsCheck.IsConfirmRequired,
+            "type17 sendData 5 was interpreted as a check speed");
+        Assert(atsCheck.NotifyRouteBeacon(17, 1, 0) &&
+            atsCheck.CheckSpeedKph == 50.0,
+            "type17 sendData 0 was interpreted as a release");
+        var atsExact = new BveAtsRuntime();
+        atsExact.Update(50.0 / 3.6);
+        atsExact.NotifyRouteBeacon(17, 1, 3);
+        Assert(!atsExact.IsConfirmRequired,
+            "type17 check triggered at exactly the check speed");
+        // Route speed limit judged exactly, no +1 km/h tolerance.
+        var atsLimit = new BveAtsRuntime();
+        atsLimit.SetRouteSpeedLimit(45.0);
+        atsLimit.Update(45.5 / 3.6);
+        Assert(atsLimit.IsOverspeedWarning,
+            "overspeed warning kept a tolerance");
     }
 
     private static void TestScenarioVehicleRuntimeInitialization()
@@ -11826,9 +11803,7 @@ internal static class Program
             {
                 MassKg = parameters.TotalMassKg,
                 PowerNotchCount = 5,
-                BrakeNotchCount = 8,
-                MaximumTractiveEffortN = 90000.0,
-                MaximumBrakeDecelerationMps2 = 1.0
+                BrakeNotchCount = 8
             },
             VehiclePerformance = performance
         };
@@ -12367,10 +12342,6 @@ internal static class Program
         var config = new BveVehicleMotionConfig
         {
             MassKg = 30000.0,
-            MaximumTractiveEffortN = 90000.0,
-            MaximumBrakeDecelerationMps2 = 1.0,
-            RollingResistanceN = 0.0,
-            AerodynamicDragNPerMpsSquared = 0.0,
             PowerNotchCount = 5,
             BrakeNotchCount = 8
         };
@@ -12759,7 +12730,7 @@ internal static class Program
             // Performance-table force is per motor car; the count must
             // reach the motion config or acceleration collapses.
             config.MotorcarCount == 4 &&
-            diagnostic.Contains("仮設定"),
+            diagnostic.Contains("抵抗係数"),
             "motion config adapter did not use parsed mass and notches");
 
         BveVehicleParametersDocument invalid =
@@ -13716,10 +13687,6 @@ internal static class Program
         var motionConfig = new BveVehicleMotionConfig
         {
             MassKg = 30000.0,
-            MaximumTractiveEffortN = 90000.0,
-            MaximumBrakeDecelerationMps2 = 1.0,
-            RollingResistanceN = 0.0,
-            AerodynamicDragNPerMpsSquared = 0.0,
             PowerNotchCount = 5,
             BrakeNotchCount = 8
         };
@@ -13740,6 +13707,18 @@ internal static class Program
             BcReleaseStopPa = 0.0
         };
         string diagnostic;
+        var performance = new BveVehiclePerformanceLoader.Result();
+        performance.Tables.Add("Power.Force",
+            CreateRuntimeTestTable(60000.0, 60000.0));
+        performance.Tables.Add("Power.Current",
+            CreateRuntimeTestTable(300.0, 300.0));
+        performance.Tables.Add("Brake.Force",
+            CreateRuntimeTestTable(0.0, 0.0));
+        performance.Tables.Add("Brake.Current",
+            CreateRuntimeTestTable(0.0, 0.0));
+        Assert(controller.ConfigurePerformance(performance,
+                out diagnostic),
+            "air-brake test performance rejected: " + diagnostic);
         Assert(controller.ConfigureAirBrakeSystem(
             airBrake, 1, out diagnostic),
             "vehicle controller rejected a valid pneumatic brake system: " + diagnostic);
@@ -13895,9 +13874,11 @@ internal static class Program
         Assert(table.TrySample(100.0, 0, out value, out diagnostic) &&
             Math.Abs(value - 50000.0) < 1e-6,
             "performance table final-row sample failed");
+        // Beyond the final row a multi-row table contributes zero
+        // (unified rule; no estimated taper).
         Assert(table.TrySample(103.0, 0, out value, out diagnostic) &&
-            Math.Abs(value - 25000.0) < 1e-6,
-            "performance table did not taper above its maximum speed");
+            value == 0.0,
+            "performance table did not zero above its maximum speed");
         Assert(table.TrySample(106.0, 0, out value, out diagnostic) &&
             Math.Abs(value) < 1e-6,
             "performance table taper did not reach zero 6 km/h above its maximum speed");
@@ -14361,15 +14342,13 @@ internal static class Program
         var parameters = MakeStepParameters(
             new[] { 2.0, 3.0, 4.0, 6.0, 7.0 },
             new[] { 0.0, 0.0, 0.0, 3.0, 5.0 });
-        Assert(!BveVehicleStepController.IsManyStepTable(parameters, 5),
-            "VVVF table was misclassified as many-step");
         string diagnostic;
         var state = new BveVehicleStepControlState();
         for (int i = 0; i < 20; i++)
         {
             BveVehicleStepControlState next;
             Assert(BveVehicleStepController.TryAdvance(
-                    parameters, state, 5, 5, 0.1, out next, out diagnostic),
+                    parameters, state, 5, 0.1, out next, out diagnostic),
                 "VVVF P5 step failed: " + diagnostic);
             state = next;
         }
@@ -14381,7 +14360,7 @@ internal static class Program
         {
             BveVehicleStepControlState next;
             Assert(BveVehicleStepController.TryAdvance(
-                    parameters, state, 3, 5, 0.1, out next, out diagnostic),
+                    parameters, state, 3, 0.1, out next, out diagnostic),
                 "VVVF P3 step failed: " + diagnostic);
             state = next;
         }
@@ -14392,7 +14371,9 @@ internal static class Program
 
     private static void TestManyStepCurrentLimitGating()
     {
-        // 7300-series shape: 31 curves, RequiredNotch_Up up to 27.
+        // 7300-series shape with FWCH internal-notch ceiling: handle
+        // P5 maps through FWCHParam Step.FW_P5=18, step delay from
+        // TimeConstant.StepUp, current limit from FWCHParam.
         var requiredUp = new double[31];
         var requiredDown = new double[31];
         for (int i = 0; i < 31; i++)
@@ -14401,57 +14382,48 @@ internal static class Program
             requiredDown[i] = i == 6 ? -1.0 : Math.Max(0.0, i - 5.0);
         }
         var parameters = MakeStepParameters(requiredUp, requiredDown);
-        Assert(BveVehicleStepController.IsManyStepTable(parameters, 5),
-            "many-step table was not classified as many-step");
         string diagnostic;
         BveVehicleStepControlState next;
 
-        // Current above the limit: no step up even at full handle.
         var overLimit = new BveVehicleStepAdvanceContext
         {
-            CurrentA = 600.0, HasCurrent = true, CurrentLimitA = 364.0
+            CurrentA = 600.0, HasCurrent = true, CurrentLimitA = 390.0,
+            InternalNotchCeiling = 18, StepDelayOverrideSeconds = 0.33
         };
         Assert(BveVehicleStepController.TryAdvance(parameters,
                 new BveVehicleStepControlState { CurveIndex = 10 },
-                5, 5, 0.5, overLimit, out next, out diagnostic) &&
+                5, 0.5, overLimit, out next, out diagnostic) &&
             next.CurveIndex == 10,
-            "many-step advance ignored the current limit");
+            "step advance ignored the authored current limit");
 
-        // Current at/below the limit: step up, paced by the minimum
-        // step interval even though StepDelay_Up is zero.
+        // Under the limit, paced by the authored FWCH step delay.
         var underLimit = new BveVehicleStepAdvanceContext
         {
-            CurrentA = 300.0, HasCurrent = true, CurrentLimitA = 364.0
+            CurrentA = 300.0, HasCurrent = true, CurrentLimitA = 390.0,
+            InternalNotchCeiling = 18, StepDelayOverrideSeconds = 0.33
         };
         Assert(BveVehicleStepController.TryAdvance(parameters,
                 new BveVehicleStepControlState { CurveIndex = 10 },
-                5, 5, 0.1, underLimit, out next, out diagnostic) &&
+                5, 0.1, underLimit, out next, out diagnostic) &&
             next.CurveIndex == 10 && next.PendingDirection == 1,
-            "many-step advance was not paced by the minimum interval");
+            "step advance was not paced by the authored step delay");
         Assert(BveVehicleStepController.TryAdvance(parameters,
-                next, 5, 5, 0.3, underLimit, out next, out diagnostic) &&
+                next, 5, 0.3, underLimit, out next, out diagnostic) &&
             next.CurveIndex == 11,
-            "many-step advance did not proceed under the current limit");
+            "step advance did not proceed under the current limit");
 
-        // Estimated limit from the top curve's current plateau
-        // (520 A weak-field plateau -> 0.70 * 520 = 364 A empty).
-        var currentTable = new BveVehiclePerformanceTable { CurveCount = 31 };
-        var rowValues = new double[31];
-        rowValues[30] = 520.0;
-        currentTable.Rows.Add(new BveVehiclePerformanceRow
-        {
-            SpeedKph = 0.0, Values = rowValues
-        });
-        currentTable.Rows.Add(new BveVehiclePerformanceRow
-        {
-            SpeedKph = 120.0, Values = rowValues
-        });
-        double limit = BveVehicleStepController.ResolveCurrentLimitA(
-            parameters, currentTable, 10, 5, 0.0, true);
-        Assert(Math.Abs(limit - 364.0) < 1e-9,
-            "estimated current limit was not 0.70 of the plateau: " + limit);
+        // Without plugin configuration the handle notch is compared
+        // exactly as authored: P5 cannot pass RequiredNotch_Up > 5.
+        Assert(BveVehicleStepController.TryAdvance(parameters,
+                new BveVehicleStepControlState { CurveIndex = 9 },
+                5, 0.5, null, out next, out diagnostic) &&
+            next.CurveIndex == 9,
+            "handle notch was proportionally mapped without plugin data");
 
-        // Authored limits win over the estimate and interpolate by load.
+        // Authored limits interpolate by load; unauthored is 0.
+        Assert(BveVehicleStepController.ResolveCurrentLimitA(
+                parameters, 10, 0.5) == 0.0,
+            "unauthored current limit was estimated");
         parameters.Rows.Add("CurrentLimitingValue_Empty",
             new BveVehicleStepParameterRow
             {
@@ -14464,8 +14436,8 @@ internal static class Program
                 Name = "CurrentLimitingValue_Full",
                 Values = FilledValues(31, 470.0)
             });
-        limit = BveVehicleStepController.ResolveCurrentLimitA(
-            parameters, currentTable, 10, 5, 0.5, true);
+        double limit = BveVehicleStepController.ResolveCurrentLimitA(
+            parameters, 10, 0.5);
         Assert(Math.Abs(limit - 405.0) < 1e-9,
             "authored current limit was not interpolated: " + limit);
     }
@@ -14516,8 +14488,8 @@ internal static class Program
         Assert(Math.Abs(force - 49840.0) < 1e-9,
             "jerk regulation did not reach full force: " + force);
 
-        // Current limiting scales force by the limited current span, and
-        // the 1,000,000 N sentinel is replaced before scaling.
+        // The 1,000,000 N sentinel is replaced by the table force at
+        // the authored limit, never applied as a force itself.
         var limitedSample = new BveVehiclePerformanceSample
         {
             CurveIndex = 0,
@@ -14528,9 +14500,14 @@ internal static class Program
         };
         var limitedState = new BveVehicleStepControlState();
         force = BveVehicleCurrentRegulator.RegulateForceN(
-            limitedSample, limitedState, 500.0, 80000.0, 0.1);
-        Assert(Math.Abs(force - 80000.0 * 400.0 / 800.0) < 1e-9,
-            "sentinel/current-limit force was not scaled: " + force);
+            limitedSample, limitedState, 500.0, 40000.0, 0.1);
+        Assert(Math.Abs(force - 40000.0) < 1e-9,
+            "sentinel force was not replaced by force at limit: " + force);
+        force = BveVehicleCurrentRegulator.RegulateForceN(
+            limitedSample, new BveVehicleStepControlState(),
+            0.0, 0.0, 0.1);
+        Assert(force == 0.0,
+            "sentinel without authored limit produced force: " + force);
     }
 
     private static void TestVehicleMotionModel()
@@ -14538,11 +14515,6 @@ internal static class Program
         var config = new BveVehicleMotionConfig
         {
             MassKg = 30000.0,
-            MaximumTractiveEffortN = 90000.0,
-            MaximumBrakeDecelerationMps2 = 1.0,
-            RollingResistanceN = 0.0,
-            AerodynamicDragNPerMpsSquared = 0.0,
-            UseDavisResistance = false,
             PowerNotchCount = 5,
             BrakeNotchCount = 8
         };
@@ -14557,8 +14529,8 @@ internal static class Program
             config, stopped, 5, 0, 1, 1.0,
             out moving, out diagnostic),
             "vehicle acceleration step failed: " + diagnostic);
-        Assert(moving.SpeedMps > 0.0 && moving.TrackDistanceM > 0.0,
-            "power notch did not accelerate and advance the vehicle");
+        Assert(moving.SpeedMps == 0.0 && moving.TrackDistanceM == 0.0,
+            "notch-only model synthesized tractive force");
 
         BveVehicleMotionState forceDriven;
         Assert(BveVehicleMotionModel.TryStepWithForces(
@@ -14581,13 +14553,11 @@ internal static class Program
 
         BveVehicleMotionState braking;
         Assert(BveVehicleMotionModel.TryStep(
-            config, moving, 0, 8, 1, 1.0,
+            config, forceBraked, 0, 8, 1, 1.0,
             out braking, out diagnostic),
             "vehicle braking step failed: " + diagnostic);
-        Assert(braking.SpeedMps < moving.SpeedMps &&
-            braking.SpeedMps >= 0.0 &&
-            braking.TrackDistanceM >= moving.TrackDistanceM,
-            "brake notch did not reduce speed safely");
+        Assert(braking.SpeedMps == forceBraked.SpeedMps,
+            "notch-only model synthesized brake force");
 
         BveVehicleMotionState coasting;
         Assert(BveVehicleMotionModel.TryStep(
@@ -14606,27 +14576,23 @@ internal static class Program
             out moving, out diagnostic),
             "invalid direction value was accepted");
 
-        // Fallback (no performance table) full-power run must stay under
-        // the 120 km/h safety cap instead of balancing drag near 300 km/h.
-        var fallbackConfig = new BveVehicleMotionConfig();
+        // No performance table: no synthesized force, train stays put.
+        var fallbackConfig = new BveVehicleMotionConfig
+        {
+            MassKg = 250000.0, PowerNotchCount = 5, BrakeNotchCount = 6
+        };
         var fallbackState = new BveVehicleMotionState();
-        double fallbackMaxKph = 0.0;
-        for (int i = 0; i < 3000; i++)
+        for (int i = 0; i < 100; i++)
         {
             BveVehicleMotionState fallbackNext;
             Assert(BveVehicleMotionModel.TryStep(
                 fallbackConfig, fallbackState, 5, 0, 1, 0.1,
                 out fallbackNext, out diagnostic),
-                "fallback speed-cap simulation step failed: " + diagnostic);
+                "no-table simulation step failed: " + diagnostic);
             fallbackState = fallbackNext;
-            fallbackMaxKph = Math.Max(
-                fallbackMaxKph, fallbackState.SpeedMps * 3.6);
         }
-        Console.WriteLine("Fallback model P5 max speed: " +
-            fallbackMaxKph.ToString("0.0") + " km/h after 300 s");
-        Assert(fallbackMaxKph <= 120.001 && fallbackMaxKph > 110.0,
-            "fallback model exceeded or never approached its speed cap: " +
-            fallbackMaxKph);
+        Assert(fallbackState.SpeedMps == 0.0,
+            "no-table model synthesized force");
     }
 
     private sealed class FixedSampleRandom : Random
@@ -15064,31 +15030,41 @@ internal static class Program
                 Name = "StepDelay_Down", Values = stepDelay
             });
 
-        // Without mapping P5 cannot pass a curve requiring notch 12; with
-        // proportional mapping it can. P1 maps to notch 7 and stops at
-        // curve 6 (next step requires 8).
+        // Without plugin configuration P5 cannot pass a curve
+        // requiring notch 12 (no proportional mapping estimate).
+        // With FWCHParam ceilings it can; P1 (SeriesLast=16) stops
+        // at curve 15.
         string diagnostic;
         BveVehicleStepControlState nextStep;
         Assert(BveVehicleStepController.TryAdvance(powerParameters,
                 new BveVehicleStepControlState { CurveIndex = 10 },
                 5, 0.5, out nextStep, out diagnostic) &&
             nextStep.CurveIndex == 10,
-            "unmapped P5 unexpectedly passed a notch-12 step");
+            "unconfigured P5 unexpectedly passed a notch-12 step");
+        var fwContext = new BveVehicleStepAdvanceContext
+        {
+            InternalNotchCeiling = 36
+        };
         Assert(BveVehicleStepController.TryAdvance(powerParameters,
                 new BveVehicleStepControlState { CurveIndex = 10 },
-                5, 5, 0.5, out nextStep, out diagnostic) &&
+                5, 0.5, fwContext, out nextStep, out diagnostic) &&
             nextStep.CurveIndex == 11,
-            "mapped P5 did not advance past a notch-12 step");
+            "FWCH-ceiling P5 did not advance past a notch-12 step");
+        var p1Context = new BveVehicleStepAdvanceContext
+        {
+            InternalNotchCeiling = 16
+        };
         var p1State = new BveVehicleStepControlState();
         for (int i = 0; i < 100; i++)
         {
             Assert(BveVehicleStepController.TryAdvance(powerParameters,
-                    p1State, 1, 5, 0.1, out nextStep, out diagnostic),
-                "mapped P1 step failed: " + diagnostic);
+                    p1State, 1, 0.1, p1Context,
+                    out nextStep, out diagnostic),
+                "FWCH P1 step failed: " + diagnostic);
             p1State = nextStep;
         }
-        Assert(p1State.CurveIndex == 6,
-            "mapped P1 did not stop at the proportional curve: " +
+        Assert(p1State.CurveIndex == 15,
+            "FWCH P1 did not stop at the SeriesLast curve: " +
             p1State.CurveIndex);
 
         var performance = new BveVehiclePerformanceLoader.Result();
@@ -15097,6 +15073,23 @@ internal static class Program
         performance.Tables.Add("Brake.Force", brakeForce);
         performance.Tables.Add("Brake.Current", brakeCurrent);
         performance.StepParameters.Add("Power.Params", powerParameters);
+        var plugin = new BvePluginPerformanceConfig
+        {
+            SourceDescription = "FWCHParam.txt",
+            HasFwCh = true,
+            FwStepDelaySeconds = 0.33,
+            FwSeriesLastInternalNotch = 16,
+            FwParaLastInternalNotch = 16,
+            FwLowCurrentLimitA = 390.0,
+            FwMidCurrentLimitA = 465.0,
+            FwHighCurrentLimitA = 470.0
+        };
+        plugin.FwInternalNotchCeilingByHandle[1] = 16;
+        plugin.FwInternalNotchCeilingByHandle[2] = 16;
+        plugin.FwInternalNotchCeilingByHandle[3] = 16;
+        plugin.FwInternalNotchCeilingByHandle[4] = 17;
+        plugin.FwInternalNotchCeilingByHandle[5] = 36;
+        performance.PluginConfig = plugin;
 
         var states = new List<BveRailState>
         {
@@ -15110,8 +15103,15 @@ internal static class Program
         var vehicleObject = new UnityEngine.GameObject("Plugin Vehicle");
         var controller = new BveVehicleRuntimeController();
         Assert(controller.Initialize(vehicleObject, geometry, 0.0,
-            new BveVehicleMotionConfig()),
-            "plugin-mapping controller initialization failed");
+            new BveVehicleMotionConfig
+            {
+                MassKg = 250000.0,
+                PowerNotchCount = 5,
+                BrakeNotchCount = 6,
+                MotorcarCount = 4,
+                TotalCarCount = 7
+            }),
+            "plugin-config controller initialization failed");
         Assert(controller.ConfigurePerformance(performance, out diagnostic),
             "plugin-mapping ConfigurePerformance failed: " + diagnostic);
         controller.SetController(5, 0, 1);
@@ -15134,7 +15134,7 @@ internal static class Program
             " km/h, max=" + maxKph.ToString("0.0") + " km/h (180 s)");
         Assert(controller.PowerStepState.CurveIndex == curveCount - 1 &&
             timeTo100Kph > 0.0 && finalKph > 100.0 && maxKph <= 140.0,
-            "mapped P5 did not reach practical speed within the table cap");
+            "FWCH-configured P5 did not reach practical speed");
     }
 
     private static void TestRuntimeUiToolkitThemeFallback()
@@ -15274,8 +15274,9 @@ internal static class Program
                 notch);
         Assert(decelByNotch[1] < 1.0 && decelByNotch[2] < 1.3,
             "5300 low brake notches are still too strong");
-        Assert(decelByNotch[7] > 2.4 && decelByNotch[7] <= 4.0,
-            "5300 full service brake is outside the nominal range: " +
+        // No 3.7 km/h/s cap: authored data gives about 3.78.
+        Assert(decelByNotch[7] > 3.7 && decelByNotch[7] < 4.0,
+            "5300 full service brake not at authored value: " +
             decelByNotch[7]);
 
         // 9300-series single-curve brake (61.5 kN / 523 A per motor
@@ -15327,11 +15328,14 @@ internal static class Program
             singleDecel[1].ToString("0.00") + " B3=" +
             singleDecel[3].ToString("0.00") + " B6=" +
             singleDecel[6].ToString("0.00"));
-        Assert(singleDecel[1] < 1.8 &&
+        // Staged by the authored pressure-command equivalent; full
+        // service exceeds the old 3.7 cap (about 4.7 in this
+        // unpinned-speed harness) because no cap is applied.
+        Assert(singleDecel[1] < 2.0 &&
             singleDecel[1] < singleDecel[3] &&
             singleDecel[3] < singleDecel[6] &&
-            singleDecel[6] > 2.2 && singleDecel[6] <= 4.0,
-            "9300 single-curve brake did not stage within nominal rates");
+            singleDecel[6] > 4.0,
+            "9300 single-curve brake did not stage by authored command");
 
         // Door operation at a booked stop.
         var doors = new BveDoorRuntime();
@@ -15344,9 +15348,10 @@ internal static class Program
             StoppageTimeSeconds = 30.0
         };
         doors.Update(0.05, 0.0, stop, true, 30.0, 1);
-        Assert(doors.State == BveDoorState.Opening &&
+        // No authored opening time: doors open instantly.
+        Assert(doors.State == BveDoorState.Open &&
             doors.OpenSide == -1 && doors.IsNotFullyClosed,
-            "doors did not start opening on arrival at the stop");
+            "doors did not open on arrival at the stop");
         bool opening;
         int side;
         Assert(doors.TryConsumeSoundRequest(out opening, out side) &&
@@ -15356,9 +15361,14 @@ internal static class Program
             doors.Update(0.05, 0.0, stop, true, 26.0, 1);
         Assert(doors.State == BveDoorState.Open,
             "doors did not reach the open state");
+        // No auto-close margin: still open at 3.5 s remaining,
+        // closing starts at exactly CloseTime (3.0 s) remaining.
         doors.Update(0.05, 0.0, stop, true, 3.5, 1);
+        Assert(doors.State == BveDoorState.Open,
+            "doors started closing with an estimated margin");
+        doors.Update(0.05, 0.0, stop, true, 3.0, 1);
         Assert(doors.State == BveDoorState.Closing,
-            "doors did not start closing before departure");
+            "doors did not start closing at CloseTime before departure");
         Assert(doors.TryConsumeSoundRequest(out opening, out side) &&
             !opening,
             "door close sound was not requested");
@@ -15372,7 +15382,7 @@ internal static class Program
             "doors reopened automatically at the served stop");
         doors.RequestToggle();
         doors.Update(0.05, 0.0, stop, true, 0.0, 1);
-        Assert(doors.State == BveDoorState.Opening,
+        Assert(doors.State == BveDoorState.Open,
             "manual door button did not reopen the doors");
     }
 
@@ -15381,7 +15391,8 @@ internal static class Program
         double[] brakeForce, double[] brakeCurrent,
         double currentLimitA, int brakeNotchCount,
         string dynamics, BveAirBrakeConfiguration airBrake,
-        int carCount, out string diagnostic)
+        int carCount, out string diagnostic,
+        double[] requiredNotchUp = null)
     {
         diagnostic = string.Empty;
         int curves = brakeForce.Length;
@@ -15440,8 +15451,9 @@ internal static class Program
         var limitFull = new double[curves];
         for (int i = 0; i < curves; i++)
         {
-            requiredUp[i] = 2.0;
-            stepUp[i] = 0.33;
+            requiredUp[i] = requiredNotchUp != null &&
+                i < requiredNotchUp.Length ? requiredNotchUp[i] : 2.0;
+            stepUp[i] = requiredNotchUp != null ? 0.0 : 0.33;
             limitEmpty[i] = currentLimitA;
             limitFull[i] = currentLimitA * 1.3;
         }
@@ -15501,20 +15513,381 @@ internal static class Program
     }
 
 
+    // 2026-12-28 report (build 28a residuals): 9300-series B3 braked
+    // weaker than B2, 9000-series B4-B6 were identical, 7300-series
+    // full service reached only 2.20 km/h/s, and one swipe ran to
+    // full notch. Reproduces the 9000-series five-curve supplement
+    // table and the 7300-series single-curve lockout table with the
+    // authored PressureRates shape (service rates plus a trailing
+    // emergency rate) at a pinned 60 km/h, and checks strictly
+    // increasing deceleration capped at the 3.7 km/h/s nominal rate.
+    private static void TestBrakeStagingAndSwipe28b()
+    {
+        string diagnostic;
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 200000.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, states, 100.0, out geometry),
+            "brake staging rail was rejected");
+
+        // PressureRates indexing: 8 authored values for 6 notches
+        // (neutral, B1-B6, emergency) must index directly, not
+        // interpolate toward the emergency rate.
+        var ratesConfig = new BveAirBrakeConfiguration
+        {
+            BrakeNotchCount = 6,
+            PressureRates = new[]
+            {
+                0.0, 0.245, 0.39, 0.536, 0.681, 0.855, 1.0, 1.135
+            }
+        };
+        Assert(Math.Abs(BveAirBrakeModel.BrakeCommandRatio(
+                ratesConfig, 1) - 0.245) < 1e-9 &&
+            Math.Abs(BveAirBrakeModel.BrakeCommandRatio(
+                ratesConfig, 6) - 1.0) < 1e-9,
+            "PressureRates with trailing emergency rate mis-indexed");
+
+        // 9000 series: five brake curves at 0.25/0.5/0.75/1/1 of
+        // 61.9 kN per motor car, RequiredNotch_Up 2..6, air
+        // supplement. B4-B6 electric force is identical, so staging
+        // must come from the pneumatic supplement and command ratio.
+        var decel9000 = new double[7];
+        for (int notch = 1; notch <= 6; notch++)
+        {
+            BveVehicleRuntimeController controller =
+                BuildBrakeTestController(geometry,
+                    new[] { 15482.0, 30964.0, 46446.0, 61928.0, 61928.0 },
+                    new[] { 164.6, 283.1, 401.7, 520.3, 520.3 },
+                    0.0, 6,
+                    "MotorcarWeight = 34500\nTrailerWeight = 26620\n" +
+                    "MotorcarCount = 3\nTrailerCount = 5\n" +
+                    "MotorcarInertiaFactor = 0.1\n" +
+                    "TrailerInertiaFactor = 0.05\n",
+                    new BveAirBrakeConfiguration
+                    {
+                        Type = BveAirBrakeType.Ecb,
+                        BrakeNotchCount = 6,
+                        MaximumPressurePa = 270000.0,
+                        PressureRates = new[]
+                        {
+                            0.0, 0.245, 0.39, 0.536, 0.681, 0.855, 1.0,
+                            1.135
+                        },
+                        LeverDelaySeconds = 0.07,
+                        BlendMode = BveAirBrakeBlendMode.AirSupplement,
+                        BlendMaximumPressurePa = 310000.0,
+                        BlendInitialPressurePa = 20000.0,
+                        RegenerationLimitKph = 0.0,
+                        AirSupplementShoeFriction = 0.28,
+                        BrakePistonAreaM2 = 0.505,
+                        BrakeShoeFrictionA = 0.415,
+                        BrakeShoeFrictionB = 0.011,
+                        BrakeShoeFrictionC = 0.022,
+                        BcApplySpeed = 500.0,
+                        BcReleaseSpeed = 300.0
+                    }, 8, out diagnostic,
+                    new[] { 2.0, 3.0, 4.0, 5.0, 6.0 });
+            Assert(controller != null,
+                "9000 brake test controller failed: " + diagnostic);
+            controller.SetController(0, notch, 1);
+            for (int i = 0; i < 600; i++)
+            {
+                controller.MotionState.SpeedMps = 60.0 / 3.6;
+                Assert(controller.Step(1.0 / 60.0, out diagnostic),
+                    "9000 brake step failed: " + diagnostic);
+            }
+            decel9000[notch] =
+                controller.LastBrakeDecelerationKmhPerSecond;
+        }
+        Console.WriteLine("9000 brake decel by notch km/h/s: B1=" +
+            decel9000[1].ToString("0.00") + " B4=" +
+            decel9000[4].ToString("0.00") + " B5=" +
+            decel9000[5].ToString("0.00") + " B6=" +
+            decel9000[6].ToString("0.00"));
+        for (int notch = 2; notch <= 6; notch++)
+            Assert(decel9000[notch] > decel9000[notch - 1] + 0.05,
+                "9000 brake deceleration not strictly increasing at B" +
+                notch + ": " + decel9000[notch - 1] + " -> " +
+                decel9000[notch]);
+        // No 3.7 cap: authored staging gives about 4.44 at B6.
+        Assert(decel9000[6] > 4.0 && decel9000[6] < 4.8,
+            "9000 full service brake not at authored value: " +
+            decel9000[6]);
+
+        // 7300 series 4M4T: single brake curve 41.8 kN per motor car,
+        // no authored current limit, lockout valve. The pneumatic
+        // delayed fill must cover the electric shortfall so full
+        // service approaches the nominal rate instead of 2.20.
+        var decel7300 = new double[7];
+        for (int notch = 1; notch <= 6; notch++)
+        {
+            BveVehicleRuntimeController controller =
+                BuildBrakeTestController(geometry,
+                    new[] { 41753.0 }, new[] { 423.8 }, 0.0, 6,
+                    "MotorcarWeight = 36650\nTrailerWeight = 26600\n" +
+                    "MotorcarCount = 4\nTrailerCount = 4\n" +
+                    "MotorcarInertiaFactor = 0.1\n" +
+                    "TrailerInertiaFactor = 0.05\n",
+                    new BveAirBrakeConfiguration
+                    {
+                        Type = BveAirBrakeType.Ecb,
+                        BrakeNotchCount = 6,
+                        MaximumPressurePa = 300000.0,
+                        PressureRates = new[]
+                        {
+                            0.0, 0.285714, 0.428571, 0.571429, 0.714286,
+                            0.857143, 1.0, 1.133
+                        },
+                        LeverDelaySeconds = 0.0,
+                        BlendMode = BveAirBrakeBlendMode.LockoutValve,
+                        BlendMaximumPressurePa = 340000.0,
+                        BlendInitialPressurePa = 0.0,
+                        RegenerationLimitKph = 24.0,
+                        BrakePistonAreaM2 = 0.7,
+                        BcApplySpeed = 700.0,
+                        BcReleaseSpeed = 350.0,
+                        BcApplyStartPa = 20000.0,
+                        BcReleaseStartPa = 20000.0
+                    }, 8, out diagnostic, new[] { 0.0 });
+            Assert(controller != null,
+                "7300 brake test controller failed: " + diagnostic);
+            controller.SetController(0, notch, 1);
+            for (int i = 0; i < 600; i++)
+            {
+                controller.MotionState.SpeedMps = 60.0 / 3.6;
+                Assert(controller.Step(1.0 / 60.0, out diagnostic),
+                    "7300 brake step failed: " + diagnostic);
+            }
+            decel7300[notch] =
+                controller.LastBrakeDecelerationKmhPerSecond;
+        }
+        Console.WriteLine("7300 brake decel by notch km/h/s: B1=" +
+            decel7300[1].ToString("0.00") + " B3=" +
+            decel7300[3].ToString("0.00") + " B6=" +
+            decel7300[6].ToString("0.00"));
+        for (int notch = 2; notch <= 6; notch++)
+            Assert(decel7300[notch] > decel7300[notch - 1] + 0.05,
+                "7300 brake deceleration not strictly increasing at B" +
+                notch + ": " + decel7300[notch - 1] + " -> " +
+                decel7300[notch]);
+        Assert(decel7300[6] > 3.3,
+            "7300 full service brake still weak: " +
+            decel7300[6]);
+
+        // Swipe sensitivity: default 12% of screen height per notch,
+        // so a third-of-screen swipe moves about 3 notches, not full.
+        Assert(Math.Abs(BveDrivingInputRuntime
+                .ComputeSwipeNotchDragDistance(1000f,
+                    BveCabDisplaySettingsRuntime
+                        .DefaultSwipeNotchDistancePercent) - 120f) < 0.01f,
+            "default swipe notch distance is not 12% of screen height");
+        Assert(Math.Abs(BveDrivingInputRuntime
+                .ComputeSwipeNotchDragDistance(1000f, 6) - 60f) < 0.01f &&
+            Math.Abs(BveDrivingInputRuntime
+                .ComputeSwipeNotchDragDistance(1000f, 99) - 200f) < 0.01f,
+            "swipe notch distance setting range/clamp wrong");
+    }
+
+    // 2026-12-28 instruction: every performance value from the
+    // scenario source files, no estimation. Plugin configuration
+    // files (RC_*.csv/ini, FWCHParam.txt) are read; dummy power
+    // tables give zero traction while the real brake table works.
+    private static void TestPerformanceSource28bRework()
+    {
+        // RC plugin table + AdjustCurrentLimiting via detailmodules.
+        var rcTree = new SelectiveInMemoryScenarioTree();
+        rcTree.Add("Vehicle/ATS/5300_8/detailmodules.txt",
+            "MotorMaster.dll\nResistanceControllerPlugIn\\RC_8.dll\n");
+        rcTree.Add(
+            "Vehicle/ATS/5300_8/ResistanceControllerPlugIn/RC_8.csv",
+            "Resistance Controller Plugin Performance Table 1.00,,,,\n" +
+            "#,S1,S2,S3\n" +
+            "RequiredNotch_Up,1,2,5\n" +
+            "RequiredNotch_Down,0,-1,0\n" +
+            "Stepdelay_Up_On,0,0.33,0.99\n" +
+            "CurrentLimitingValue_Empty,1000,390,390\n" +
+            "CurrentLimitingValue_Full,1000,470,470\n");
+        rcTree.Add(
+            "Vehicle/ATS/5300_8/ResistanceControllerPlugIn/RC_8.ini",
+            "[AdjustCurrentLimiting]\nMaxNotch = 3\nRate = 0.8\n");
+        BvePluginPerformanceConfig rc =
+            BvePluginPerformanceConfigLoader.Load(rcTree,
+                "Vehicle/Vehicle.txt", "ATS\\5300_8\\DetailManager.dll");
+        Assert(rc != null && rc.PowerStepParameters != null &&
+            rc.PowerStepParameters.CurveCount == 3 &&
+            rc.HasAdjustCurrentLimiting &&
+            rc.AdjustCurrentLimitingMaxNotch == 3 &&
+            Math.Abs(rc.AdjustCurrentLimitingRate - 0.8) < 1e-9,
+            "RC plugin configuration was not loaded");
+        Assert(Math.Abs(BveVehicleStepController.ResolveCurrentLimitA(
+                rc.PowerStepParameters, 1, 0.0) - 390.0) < 1e-9 &&
+            Math.Abs(BveVehicleStepController.ResolveCurrentLimitA(
+                rc.PowerStepParameters, 1, 1.0) - 470.0) < 1e-9,
+            "RC current limits 390/470 A were not read");
+        double stepDelay;
+        Assert(BveVehicleStepController.TryGetStepParameterValue(
+                rc.PowerStepParameters, "StepDelay_Up", 2,
+                out stepDelay) && Math.Abs(stepDelay - 0.99) < 1e-9,
+            "RC Stepdelay_Up_On was not mapped to StepDelay_Up");
+        Assert(Math.Abs(rc.AdjustCurrentLimitFactor(1) - 0.8666667) < 1e-6 &&
+            Math.Abs(rc.AdjustCurrentLimitFactor(2) - 0.9333333) < 1e-6 &&
+            rc.AdjustCurrentLimitFactor(3) == 1.0,
+            "AdjustCurrentLimiting factor interpretation changed");
+
+        // FWCHParam via detailmodules (7300-series 1C4M values).
+        var fwTree = new SelectiveInMemoryScenarioTree();
+        fwTree.Add("Vehicle/ATS/1C4M/detailmodules.txt",
+            ";commented.dll\n..\\..\\Common\\FWCH.dll\n");
+        fwTree.Add("Vehicle/ATS/1C4M/FWCHParam.txt",
+            "TimeConstant.StepUp = 330;\n" +
+            "Step.SeriesLast = 16;\nStep.ParaLast = 16;\n" +
+            "Step.FW_P3 = 16;\nStep.FW_P4 = 17;\nStep.FW_P5 = 18;\n" +
+            "LowCurrentLimit = 390.0;\nMidCurrentLimit = 465.0;\n" +
+            "HighCurrentLimit = 470.0;\n");
+        BvePluginPerformanceConfig fw =
+            BvePluginPerformanceConfigLoader.Load(fwTree,
+                "Vehicle/Vehicle.txt", "ATS\\1C4M\\DetailManager.dll");
+        Assert(fw != null && fw.HasFwCh &&
+            Math.Abs(fw.FwStepDelaySeconds - 0.33) < 1e-9 &&
+            fw.FwInternalNotchCeilingByHandle[1] == 16 &&
+            fw.FwInternalNotchCeilingByHandle[5] == 18 &&
+            fw.FwCurrentLimitForInternalNotch(16) == 390.0 &&
+            fw.FwCurrentLimitForInternalNotch(18) == 470.0,
+            "FWCHParam configuration was not loaded");
+
+        // No plugin configuration: loader returns null, no estimate.
+        var emptyTree = new SelectiveInMemoryScenarioTree();
+        Assert(BvePluginPerformanceConfigLoader.Load(emptyTree,
+                "Vehicle/Vehicle.txt", "ATS\\DetailManager.dll") == null,
+            "missing plugin configuration was invented");
+
+        // Dummy power table: zero traction, real brake table used.
+        var states = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 200000.0 }
+        };
+        BveTrackRailGeometry geometry;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, states, 100.0, out geometry),
+            "dummy-power rail was rejected");
+        var performance = new BveVehiclePerformanceLoader.Result
+        {
+            HasDummyPowerTable = true
+        };
+        var brakeForce = new BveVehiclePerformanceTable { CurveCount = 1 };
+        brakeForce.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0, Values = new[] { 60000.0 }
+        });
+        brakeForce.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 120.0, Values = new[] { 60000.0 }
+        });
+        var brakeCurrent = new BveVehiclePerformanceTable { CurveCount = 1 };
+        brakeCurrent.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 0.0, Values = new[] { 500.0 }
+        });
+        brakeCurrent.Rows.Add(new BveVehiclePerformanceRow
+        {
+            SpeedKph = 120.0, Values = new[] { 500.0 }
+        });
+        performance.Tables.Add("Brake.Force", brakeForce);
+        performance.Tables.Add("Brake.Current", brakeCurrent);
+        var controller = new BveVehicleRuntimeController();
+        Assert(controller.Initialize(
+                new UnityEngine.GameObject("Dummy Power"), geometry, 0.0,
+                new BveVehicleMotionConfig
+                {
+                    MassKg = 250000.0, PowerNotchCount = 5,
+                    BrakeNotchCount = 6, MotorcarCount = 4,
+                    TotalCarCount = 8
+                }),
+            "dummy-power controller initialization failed");
+        string diagnostic;
+        Assert(controller.ConfigurePerformance(performance,
+                out diagnostic) &&
+            diagnostic.Contains("力行表なし（DLL内のみ）") &&
+            controller.PerformanceSourceDiagnosticText()
+                .Contains("公称フォールバックなし"),
+            "dummy power table was not accepted with provenance: " +
+            diagnostic);
+        controller.SetController(5, 0, 1);
+        for (int i = 0; i < 60; i++)
+            Assert(controller.Step(1.0 / 60.0, out diagnostic),
+                "dummy-power step failed: " + diagnostic);
+        Assert(controller.MotionState.SpeedMps == 0.0,
+            "dummy power table produced estimated traction");
+        controller.MotionState.SpeedMps = 60.0 / 3.6;
+        controller.SetController(0, 6, 1);
+        Assert(controller.Step(1.0 / 60.0, out diagnostic) &&
+            controller.LastBrakeDecelerationKmhPerSecond > 0.0,
+            "real brake table was not used with dummy power");
+
+        // Authored resistance factors parse from Parameters.
+        BveVehicleParametersDocument parameters =
+            BveVehicleParametersParser.Parse("Parameters.txt",
+                "BveTs Vehicle Parameters 2.01:utf-8\nFirstCar = M\n" +
+                "[OneLeverCab]\nPowerNotchCount = 5\n" +
+                "BrakeNotchCount = 6\n[Ecb]\nMaximumPressure = 280000\n" +
+                "[Dynamics]\nMotorcarWeight = 35000\n" +
+                "TrailerWeight = 27850\nMotorcarCount = 4\n" +
+                "TrailerCount = 4\n" +
+                "RunningResistanceFactor = 0.86, 40, 2950\n" +
+                "[ViewPoint]\nX = -0.87\nY = 2.41\nZ = -1.058\n");
+        Assert(parameters.RunningResistanceFactors != null &&
+            parameters.RunningResistanceFactors.Length == 3 &&
+            Math.Abs(parameters.RunningResistanceFactors[0] - 0.86) < 1e-9 &&
+            parameters.HasViewPoint &&
+            Math.Abs(parameters.ViewPointX + 0.87) < 1e-9,
+            "RunningResistanceFactor/ViewPoint were not parsed");
+
+        // Remaining dwell measured to the authored departure time.
+        var stopRuntime = new BveStationStopRuntime();
+        var stop = new BveRouteTimetableStop
+        {
+            StationName = "Test",
+            TrackPosition = 1000.0,
+            RearStopMarginM = -10.0,
+            ForwardStopMarginM = 10.0,
+            HasDepartureTime = true,
+            DepartureTimeHours = 12.0f + 1.0f / 60.0f,
+            HasStoppageTime = true,
+            StoppageTimeSeconds = 30.0
+        };
+        stopRuntime.Configure(new[] { stop });
+        stopRuntime.Update(1000.0, 1, 0.0, 0.1, 12.0 * 3600.0 + 30.0);
+        Assert(stopRuntime.IsStoppedAtStop &&
+            Math.Abs(stopRuntime.RemainingDwellSeconds - 30.0) < 1.0,
+            "remaining dwell not measured to departure: " +
+            stopRuntime.RemainingDwellSeconds);
+        stopRuntime.Update(1000.0, 1, 0.0, 0.1, 12.0 * 3600.0 + 120.0);
+        Assert(stopRuntime.RemainingDwellSeconds == 0.0 &&
+            stopRuntime.CanDepart,
+            "late arrival could not depart after departure time");
+    }
+
     private static void TestAccelLoadingAts28a()
     {
-        // Fallback notch factor: P1 (ratio 0.2) must be well below full.
+        // No nominal fallback force exists any more.
         var config = new BveVehicleMotionConfig
         {
             MassKg = 300000.0,
-            NominalAccelerationKmhPerSecond = 2.6,
             PowerNotchCount = 5,
             BrakeNotchCount = 7
         };
-        double p1 = BveVehicleMotionModel.FallbackTractiveForceN(config, 0.2, 0.0);
-        double p5 = BveVehicleMotionModel.FallbackTractiveForceN(config, 1.0, 0.0);
-        Assert(p1 > 0.0 && p1 < p5 * 0.65,
-            "fallback P1 force is too close to full notch");
+        BveVehicleMotionState notchNext;
+        string notchDiagnostic;
+        Assert(BveVehicleMotionModel.TryStep(config,
+                new BveVehicleMotionState(), 5, 0, 1, 1.0,
+                out notchNext, out notchDiagnostic) &&
+            notchNext.SpeedMps == 0.0,
+            "notch-only model synthesized fallback force");
         Assert(BveDistanceLodController.CappedBoundsRadius(450f) <= 100f,
             "LOD bounds contribution cap was not lowered");
 
@@ -15534,7 +15907,7 @@ internal static class Program
         Assert(ats.Mode != BveAtsMode.Disabled,
             "ATS must default to enabled");
         Assert(ats.SetRouteSpeedLimit(45.0), "route speed limit rejected");
-        ats.Update(20.0, 1.0); // 72 km/h
+        ats.Update(20.0); // 72 km/h
         Assert(ats.IsOverspeedWarning, "overspeed warning did not trigger");
         Assert(ats.NotifyRouteBeacon(17, 1, 3), "type17 beacon rejected");
         Assert(ats.CheckSpeedKph == 50.0 && ats.IsConfirmRequired &&

@@ -33,19 +33,6 @@ public sealed class BveVehicleStepControlState
     public double CoastStartForcePerMotorcarN;
     /// <summary>Remaining BreakerDelay_On after a re-application.</summary>
     public double BreakerDelayRemainingSeconds;
-    /// <summary>
-    /// A re-application at speed is pending its first powered step, on
-    /// which the applied current is re-established promptly instead of
-    /// ramping from no-load at the starting jerk rate.
-    /// </summary>
-    public bool ReapplyBoostPending;
-    /// <summary>
-    /// The many-step re-application jump to the highest in-limit step
-    /// still has to happen. Separate from the boost flag, which stays
-    /// set while the step climbs: jumping every step would pin the
-    /// curve at the jump target and block further step-up.
-    /// </summary>
-    public bool ReapplyJumpPending;
 
     public BveVehicleStepControlState Clone()
     {
@@ -63,17 +50,17 @@ public sealed class BveVehicleStepControlState
             LastRegulatedForcePerMotorcarN = LastRegulatedForcePerMotorcarN,
             CoastStartCurrentA = CoastStartCurrentA,
             CoastStartForcePerMotorcarN = CoastStartForcePerMotorcarN,
-            BreakerDelayRemainingSeconds = BreakerDelayRemainingSeconds,
-            ReapplyBoostPending = ReapplyBoostPending,
-            ReapplyJumpPending = ReapplyJumpPending
+            BreakerDelayRemainingSeconds = BreakerDelayRemainingSeconds
         };
     }
 }
 
 /// <summary>
-/// Extra conditions for one step-advance evaluation. A zero
-/// <see cref="CurrentLimitA"/> disables current-limit gating (the BVE core
-/// semantics for CurrentLimitingValue = 0 when no plugin estimate applies).
+/// Extra conditions for one step-advance evaluation, all sourced from
+/// the scenario files. A zero <see cref="CurrentLimitA"/> disables
+/// current-limit gating: CurrentLimitingValue = 0 in Params.csv means
+/// no authored limit, and no estimated limit is substituted
+/// (2026-12-28 instruction).
 /// </summary>
 public sealed class BveVehicleStepAdvanceContext
 {
@@ -82,87 +69,34 @@ public sealed class BveVehicleStepAdvanceContext
     public bool HasCurrent;
     /// <summary>Step up only while CurrentA is at or below this limit [A].</summary>
     public double CurrentLimitA;
+    /// <summary>
+    /// Internal-notch ceiling from FWCHParam.txt Step.* for the present
+    /// handle notch; -1 when no plugin configuration applies, in which
+    /// case RequiredNotch thresholds compare against the handle notch
+    /// exactly as authored (RC_*.csv authors them in handle units).
+    /// </summary>
+    public int InternalNotchCeiling = -1;
+    /// <summary>
+    /// Step-delay override [s] from FWCHParam.txt
+    /// TimeConstant.StepUp; negative uses the authored StepDelay row.
+    /// </summary>
+    public double StepDelayOverrideSeconds = -1.0;
 }
 
 /// <summary>
-/// Advances one performance curve when the requested handle notch satisfies
-/// RequiredNotch_Up/Down for the active curve for the configured StepDelay.
+/// Advances one performance curve when the requested notch satisfies
+/// RequiredNotch_Up/Down for the active curve for the authored
+/// StepDelay, gated by the authored current limit (限流進段).
 ///
-/// Two table shapes exist in real packs:
-///  - VVVF/inverter tables have roughly one curve per handle notch and
-///    RequiredNotch_Up values only slightly beyond the handle count (the
-///    extra values address plugin-only turbo/full-load curves). The handle
-///    notch is used raw, exactly as the BVE core does; proportionally
-///    mapping it (the previous behaviour) selected the turbo curve at full
-///    handle and made acceleration roughly 15% too strong.
-///  - Resistance / field-chopper tables have one curve per control step
-///    (dozens) and RequiredNotch_Up running far beyond the handle because
-///    an ATS plugin was expected to drive the internal notch. Without the
-///    plugin we approximate it: the handle notch maps proportionally to an
-///    internal-notch ceiling, but stepping up is additionally gated by the
-///    motor current falling to the current limit (限流進段) and paced by a
-///    minimum step interval, instead of racing to the top curve in ~3 s
-///    regardless of speed.
+/// The previous proportional handle-to-internal-notch mapping, minimum
+/// 0.33 s step interval, plugin-step brake ceiling and estimated
+/// current limits are removed: where a plugin owned those values, its
+/// configuration file (RC_*.csv/ini, FWCHParam.txt) is read instead,
+/// and where no configuration can be read the Params.csv values are
+/// used exactly as authored.
 /// </summary>
 public static class BveVehicleStepController
 {
-    /// <summary>
-    /// Minimum interval between resistance/chopper control steps when the
-    /// table's StepDelay_Up is smaller. Camshaft/chopper steppers advance
-    /// roughly every 0.3 s (the 7300-series plugin data uses a 330 ms
-    /// step-up time constant); StepDelay = 0 tables relied on the plugin
-    /// for pacing.
-    /// </summary>
-    public const double MinimumManyStepIntervalSeconds = 0.33;
-
-    /// <summary>
-    /// True when the table is a many-step resistance/chopper table whose
-    /// internal notch was plugin-driven, as opposed to a VVVF table with
-    /// about one curve per handle notch.
-    /// </summary>
-    public static bool IsManyStepTable(
-        BveVehicleStepParameterTable parameters, int handleNotchCount)
-    {
-        if (parameters == null || handleNotchCount <= 0) return false;
-        return parameters.CurveCount > handleNotchCount + 3 &&
-            MaximumRequiredNotchUp(parameters) > handleNotchCount + 2;
-    }
-
-    /// <summary>
-    /// True for a chopper / resistance brake table whose curves are
-    /// control steps driven by the absent ATS plugin. Unlike the power
-    /// tables, RequiredNotch_Up does not reveal them: the Hankyu
-    /// 5300-series authors 2 on every one of its 14 brake curves, so
-    /// the raw handle notch satisfied every step-up threshold and any
-    /// notch from B2 climbed to the top curve (about 7 km/h/s of
-    /// electric brake alone on device, 2026-12-27 report). The curve
-    /// count far beyond the handle notch count is the reliable sign.
-    /// </summary>
-    public static bool IsPluginStepBrakeTable(
-        BveVehicleStepParameterTable parameters, int handleNotchCount)
-    {
-        if (parameters == null || handleNotchCount <= 0) return false;
-        return parameters.CurveCount > handleNotchCount + 2;
-    }
-
-    /// <summary>
-    /// Highest curve a brake handle notch may reach on a plugin-step
-    /// brake table: the handle maps proportionally across the control
-    /// steps, so each notch stages the electric brake instead of every
-    /// notch reaching the top curve.
-    /// </summary>
-    public static int ResolvePluginStepBrakeCeilingCurve(
-        int curveCount, int requestedHandleNotch, int handleNotchCount)
-    {
-        if (curveCount < 1 || handleNotchCount <= 0 ||
-            requestedHandleNotch <= 0)
-            return 0;
-        int notch = Math.Min(requestedHandleNotch, handleNotchCount);
-        int ceiling = (int)Math.Round(
-            (double)notch / handleNotchCount * (curveCount - 1));
-        return Math.Max(0, Math.Min(curveCount - 1, ceiling));
-    }
-
     public static bool TryAdvance(
         BveVehicleStepParameterTable parameters,
         BveVehicleStepControlState state,
@@ -171,7 +105,7 @@ public static class BveVehicleStepController
         out BveVehicleStepControlState next,
         out string diagnostic)
     {
-        return TryAdvance(parameters, state, requestedHandleNotch, 0,
+        return TryAdvance(parameters, state, requestedHandleNotch,
             deltaTimeSeconds, null, out next, out diagnostic);
     }
 
@@ -179,50 +113,8 @@ public static class BveVehicleStepController
         BveVehicleStepParameterTable parameters,
         BveVehicleStepControlState state,
         int requestedHandleNotch,
-        int handleNotchCount,
-        double deltaTimeSeconds,
-        out BveVehicleStepControlState next,
-        out string diagnostic)
-    {
-        return TryAdvance(parameters, state, requestedHandleNotch,
-            handleNotchCount, deltaTimeSeconds, null,
-            out next, out diagnostic);
-    }
-
-    /// <summary>
-    /// Advances with knowledge of the driving handle's notch count and,
-    /// for many-step tables, the present motor current and current limit.
-    /// </summary>
-    public static bool TryAdvance(
-        BveVehicleStepParameterTable parameters,
-        BveVehicleStepControlState state,
-        int requestedHandleNotch,
-        int handleNotchCount,
         double deltaTimeSeconds,
         BveVehicleStepAdvanceContext context,
-        out BveVehicleStepControlState next,
-        out string diagnostic)
-    {
-        return TryAdvance(parameters, state, requestedHandleNotch,
-            handleNotchCount, deltaTimeSeconds, context, false,
-            out next, out diagnostic);
-    }
-
-    /// <summary>
-    /// Advances with the plugin-step brake mapping: RequiredNotch
-    /// thresholds are ignored (the plugin owned them) and the curve is
-    /// held at or below the handle notch's proportional ceiling,
-    /// stepping down toward it when the notch is reduced. Current-limit
-    /// gating still applies to step-up.
-    /// </summary>
-    public static bool TryAdvance(
-        BveVehicleStepParameterTable parameters,
-        BveVehicleStepControlState state,
-        int requestedHandleNotch,
-        int handleNotchCount,
-        double deltaTimeSeconds,
-        BveVehicleStepAdvanceContext context,
-        bool pluginStepBrakeMapping,
         out BveVehicleStepControlState next,
         out string diagnostic)
     {
@@ -239,52 +131,29 @@ public static class BveVehicleStepController
             (context != null &&
                 ((context.HasCurrent && !IsFinite(context.CurrentA)) ||
                  !IsFinite(context.CurrentLimitA) ||
-                 context.CurrentLimitA < 0.0)))
+                 context.CurrentLimitA < 0.0 ||
+                 !IsFinite(context.StepDelayOverrideSeconds))))
         {
             diagnostic = "進段制御の入力または状態が不正です。";
             return false;
         }
 
-        bool manyStep = IsManyStepTable(parameters, handleNotchCount);
-        int internalNotch = requestedHandleNotch;
-        if (manyStep)
-        {
-            double maximumRequiredNotch =
-                MaximumRequiredNotchUp(parameters);
-            internalNotch = (int)Math.Round(
-                requestedHandleNotch * maximumRequiredNotch /
-                handleNotchCount);
-        }
+        int effectiveNotch = context != null &&
+                context.InternalNotchCeiling >= 0
+            ? context.InternalNotchCeiling : requestedHandleNotch;
 
         int direction = 0;
         string delayName = null;
-        if (pluginStepBrakeMapping)
-        {
-            int ceiling = ResolvePluginStepBrakeCeilingCurve(
-                parameters.CurveCount, requestedHandleNotch,
-                handleNotchCount);
-            if (state.CurveIndex < ceiling &&
-                CurrentAllowsStepUp(context))
-            {
-                direction = 1;
-                delayName = "StepDelay_Up";
-            }
-            else if (state.CurveIndex > ceiling)
-            {
-                direction = -1;
-                delayName = "StepDelay_Down";
-            }
-        }
-        else if (state.CurveIndex < parameters.CurveCount - 1 &&
+        if (state.CurveIndex < parameters.CurveCount - 1 &&
             MeetsThreshold(parameters, "RequiredNotch_Up",
-                state.CurveIndex, internalNotch) &&
+                state.CurveIndex, effectiveNotch) &&
             CurrentAllowsStepUp(context))
         {
             direction = 1;
             delayName = "StepDelay_Up";
         }
         else if (state.CurveIndex > 0 &&
-            MeetsDownThreshold(parameters, state.CurveIndex, internalNotch))
+            MeetsDownThreshold(parameters, state.CurveIndex, effectiveNotch))
         {
             direction = -1;
             delayName = "StepDelay_Down";
@@ -297,15 +166,16 @@ public static class BveVehicleStepController
         }
 
         double delay;
-        if (!TryGetValue(parameters, delayName, state.CurveIndex, out delay))
+        if (context != null && context.StepDelayOverrideSeconds >= 0.0 &&
+            direction > 0)
         {
-            // Plugin-step brake packs may omit a StepDelay row entirely;
-            // the plugin paced the steps, so step without delay.
-            if (!pluginStepBrakeMapping)
-            {
-                diagnostic = delayName + " が現在の特性曲線に定義されていません。";
-                return false;
-            }
+            delay = context.StepDelayOverrideSeconds;
+        }
+        else if (!TryGetValue(parameters, delayName, state.CurveIndex,
+                out delay))
+        {
+            // A missing StepDelay row means the pack authors no delay;
+            // step without one instead of inventing a pacing value.
             delay = 0.0;
         }
         if (delay < 0.0)
@@ -314,9 +184,6 @@ public static class BveVehicleStepController
             return false;
         }
 
-        if (manyStep && direction > 0 &&
-            delay < MinimumManyStepIntervalSeconds)
-            delay = MinimumManyStepIntervalSeconds;
         double elapsed = state.PendingDirection == direction
             ? state.PendingTimeSeconds : 0.0;
         elapsed += deltaTimeSeconds;
@@ -333,61 +200,37 @@ public static class BveVehicleStepController
     }
 
     /// <summary>
-    /// Highest internal curve index a handle notch may reach, using the
-    /// same proportional mapping TryAdvance applies on many-step tables.
-    /// Used to re-apply at speed without overshooting the notch.
+    /// Highest curve reachable with the given effective notch: stepping
+    /// up from curve c requires RequiredNotch_Up[c] &lt;= notch, so the
+    /// ceiling is the first curve whose requirement exceeds it (or the
+    /// last curve).
     /// </summary>
     public static int ResolveInternalNotchCeiling(
-        BveVehicleStepParameterTable parameters,
-        int requestedHandleNotch,
-        int handleNotchCount)
+        BveVehicleStepParameterTable parameters, int effectiveNotch)
     {
         if (parameters == null || parameters.CurveCount < 1)
             return 0;
-        int internalNotch = requestedHandleNotch;
-        if (IsManyStepTable(parameters, handleNotchCount) &&
-            handleNotchCount > 0)
-        {
-            internalNotch = (int)Math.Round(
-                requestedHandleNotch * MaximumRequiredNotchUp(parameters) /
-                handleNotchCount);
-        }
-        // The internal notch is compared against RequiredNotch_Up, not
-        // used as a curve index: stepping up from curve c requires
-        // RequiredNotch_Up[c] <= internalNotch, so the reachable ceiling
-        // is the first curve whose requirement exceeds it (or the last
-        // curve). Treating the internal notch as a curve index capped
-        // re-application several steps low on tables whose requirements
-        // start above 1 (Hankyu 7000/8200 series).
         for (int curve = 0; curve < parameters.CurveCount; curve++)
         {
             double required;
             if (TryGetValue(parameters, "RequiredNotch_Up", curve,
-                    out required) && required > internalNotch)
+                    out required) && required > effectiveNotch)
                 return curve;
         }
         return parameters.CurveCount - 1;
     }
 
     /// <summary>
-    /// Resolves the current limit [A] for step-up gating and force
-    /// limiting. Authored CurrentLimitingValue_Empty/Full (alias
-    /// CutOffCurrent_Empty/Full) wins and is interpolated by load ratio.
-    /// When the table leaves it at zero on a many-step power table, the
-    /// plugin that owned the limit is absent, so estimate it from the
-    /// highest curve's current plateau (the weak-field chopper limit in
-    /// the 7300-series data): the plugin's own empty/load limits sit at
-    /// roughly 0.66/0.77 of that plateau, and 0.70 (empty) reproduces
-    /// the nominal 2.6 km/h/s starting acceleration in simulation.
-    /// Returns 0 when no limit applies.
+    /// Resolves the authored current limit [A] for a curve:
+    /// CurrentLimitingValue_Empty/Full (alias CutOffCurrent_*) from
+    /// Params.csv or the RC plugin table, interpolated by load ratio.
+    /// Returns 0 when the file authors no limit; 0 means unlimited and
+    /// is never replaced by an estimate.
     /// </summary>
     public static double ResolveCurrentLimitA(
         BveVehicleStepParameterTable parameters,
-        BveVehiclePerformanceTable currentTable,
         int curveIndex,
-        int handleNotchCount,
-        double loadCompensationRatio,
-        bool estimateWhenUnset)
+        double loadCompensationRatio)
     {
         if (parameters == null || curveIndex < 0 ||
             curveIndex >= parameters.CurveCount ||
@@ -395,7 +238,6 @@ public static class BveVehicleStepController
             return 0.0;
         double ratio = loadCompensationRatio < 0.0 ? 0.0 :
             (loadCompensationRatio > 1.0 ? 1.0 : loadCompensationRatio);
-
         double empty;
         double full;
         bool hasEmpty = TryGetLimitValue(parameters,
@@ -404,150 +246,67 @@ public static class BveVehicleStepController
         bool hasFull = TryGetLimitValue(parameters,
             "CurrentLimitingValue_Full", "CutOffCurrent_Full",
             curveIndex, out full);
-        if (hasEmpty || hasFull)
-        {
-            if (!hasEmpty) empty = full;
-            if (!hasFull) full = empty;
-            return empty + (full - empty) * ratio;
-        }
-
-        if (!estimateWhenUnset ||
-            !IsManyStepTable(parameters, handleNotchCount) ||
-            currentTable == null || currentTable.CurveCount < 1 ||
-            currentTable.Rows.Count == 0)
+        if (!hasEmpty && !hasFull)
             return 0.0;
-
-        int topCurve = currentTable.CurveCount - 1;
-        double plateau = 0.0;
-        for (int speed = 0; speed <= 90; speed += 5)
-        {
-            double value;
-            string ignored;
-            if (currentTable.TrySample(speed, topCurve,
-                    out value, out ignored) &&
-                IsFinite(value) && value > plateau && value < 900.0)
-                plateau = value;
-        }
-        if (plateau <= 0.0) return 0.0;
-        return plateau * (0.70 + 0.08 * ratio);
+        if (!hasEmpty) empty = full;
+        if (!hasFull) full = empty;
+        return empty + (full - empty) * ratio;
     }
 
     /// <summary>
-    /// Nominal starting acceleration [km/h/s] the estimated current
-    /// limit is calibrated to. Hankyu many-step stock is rated around
-    /// 2.5-2.8 km/h/s; calibrating the limit so the table force at the
-    /// limit produces this acceleration (instead of a fixed fraction of
-    /// the top curve's current plateau) lands every measured formation
-    /// within a few percent of its rating.
+    /// Force per motor car [N] at a given current, linearly
+    /// interpolated between the authored Force/Current curve points at
+    /// this speed. Used only when the selected curve authors the
+    /// sentinel force (see BveVehicleCurrentRegulator): the sentinel
+    /// itself is never applied as a force, and the value at the
+    /// authored current limit is taken from the table's own
+    /// force-current relation. Returns 0 when it cannot be bracketed.
     /// </summary>
-    public const double EstimatedLimitTargetAccelerationKmhPerSecond = 2.55;
-
-    /// <summary>
-    /// Resolves the current limit with the force table and consist mass
-    /// available. Authored limits still win. When the table leaves the
-    /// limit to the absent plugin, estimate it from the effective-current
-    /// force relation: sample every curve at a reference speed, subtract
-    /// the no-load current, and find the current at which the per-motorcar
-    /// force equals the force needed for the nominal starting
-    /// acceleration. The old plateau x 0.70 estimate was only right for
-    /// the 7300 series: it left 6000/5300/6300-series acceleration stuck
-    /// at the adhesion cap (~3.04 km/h/s) and 7000/8200-series roughly
-    /// 25% weak, because the plateau-to-limit ratio depends on the
-    /// motorcar ratio and on how each author scaled current against
-    /// force. Falls back to the plateau estimate when the force relation
-    /// cannot be sampled.
-    /// </summary>
-    public static double ResolveCurrentLimitA(
-        BveVehicleStepParameterTable parameters,
-        BveVehiclePerformanceTable currentTable,
+    public static double ForceAtCurrentA(
         BveVehiclePerformanceTable forceTable,
-        BveVehiclePerformanceTable noLoadCurrentTable,
-        int curveIndex,
-        int handleNotchCount,
-        double loadCompensationRatio,
-        bool estimateWhenUnset,
-        double consistMassKg,
-        int motorcarCount)
+        BveVehiclePerformanceTable currentTable,
+        double speedKph,
+        double currentA)
     {
-        double authored = ResolveCurrentLimitA(parameters, currentTable,
-            curveIndex, handleNotchCount, loadCompensationRatio, false);
-        if (authored > 0.0)
-            return authored;
-        if (!estimateWhenUnset ||
-            !IsManyStepTable(parameters, handleNotchCount) ||
-            currentTable == null || forceTable == null ||
-            currentTable.CurveCount < 1 ||
+        if (forceTable == null || currentTable == null ||
+            forceTable.CurveCount < 1 ||
             forceTable.CurveCount != currentTable.CurveCount ||
-            !(consistMassKg > 0.0) || motorcarCount < 1 ||
-            double.IsNaN(consistMassKg) || double.IsInfinity(consistMassKg))
-        {
-            return ResolveCurrentLimitA(parameters, currentTable,
-                curveIndex, handleNotchCount, loadCompensationRatio,
-                estimateWhenUnset);
-        }
-
-        double ratio = loadCompensationRatio < 0.0 ? 0.0 :
-            (loadCompensationRatio > 1.0 ? 1.0 : loadCompensationRatio);
-        // Full-load limit sits above the empty limit; the authored
-        // 7300-series plugin values scale by roughly 0.77/0.66.
-        double loadScale = 1.0 + 0.17 * ratio;
-        double neededForcePerMotorcarN =
-            EstimatedLimitTargetAccelerationKmhPerSecond / 3.6 *
-            consistMassKg / motorcarCount;
-
-        // Force as a function of effective current (current minus
-        // no-load) across all curves at a reference speed. Sentinel
-        // force/current values authored for plugin limiting are excluded.
-        const double referenceSpeedKph = 20.0;
-        var points = new System.Collections.Generic.List<double[]>();
+            !(currentA > 0.0) || !IsFinite(speedKph))
+            return 0.0;
+        double bestBelowCurrent = -1.0;
+        double bestBelowForce = 0.0;
+        double bestAboveCurrent = double.MaxValue;
+        double bestAboveForce = 0.0;
         for (int curve = 0; curve < forceTable.CurveCount; curve++)
         {
-            double force, current, noLoad = 0.0;
+            double force, current;
             string ignored;
-            if (!forceTable.TrySample(referenceSpeedKph, curve,
-                    out force, out ignored) ||
-                !currentTable.TrySample(referenceSpeedKph, curve,
-                    out current, out ignored))
+            if (!forceTable.TrySample(speedKph, curve, out force, out ignored) ||
+                !currentTable.TrySample(speedKph, curve, out current, out ignored))
                 continue;
-            if (noLoadCurrentTable != null &&
-                noLoadCurrentTable.CurveCount == forceTable.CurveCount)
-                noLoadCurrentTable.TrySample(referenceSpeedKph, curve,
-                    out noLoad, out ignored);
-            if (!IsFinite(force) || !IsFinite(current) || !IsFinite(noLoad) ||
-                force < 1000.0 || force >= 300000.0 ||
-                current <= 0.0 || current >= 900.0 ||
-                current - noLoad <= 0.0)
+            if (!IsFinite(force) || !IsFinite(current) ||
+                force < 0.0 || force >= BveVehicleCurrentRegulator.SentinelForceN ||
+                current <= 0.0)
                 continue;
-            points.Add(new[] { force, current - noLoad, noLoad });
+            if (current <= currentA && current > bestBelowCurrent)
+            {
+                bestBelowCurrent = current;
+                bestBelowForce = force;
+            }
+            if (current >= currentA && current < bestAboveCurrent)
+            {
+                bestAboveCurrent = current;
+                bestAboveForce = force;
+            }
         }
-        if (points.Count < 2)
-        {
-            return ResolveCurrentLimitA(parameters, currentTable,
-                curveIndex, handleNotchCount, loadCompensationRatio,
-                estimateWhenUnset) * loadScale;
-        }
-        points.Sort(delegate(double[] a, double[] b)
-        {
-            return a[0].CompareTo(b[0]);
-        });
-        for (int i = 1; i < points.Count; i++)
-        {
-            if (neededForcePerMotorcarN > points[i][0])
-                continue;
-            double[] a = points[i - 1];
-            double[] b = points[i];
-            double span = b[0] - a[0];
-            double t = span > 0.0
-                ? (neededForcePerMotorcarN - a[0]) / span : 0.0;
-            t = Math.Max(0.0, Math.Min(1.0, t));
-            double effectiveCurrent = a[1] + (b[1] - a[1]) * t;
-            double noLoad = a[2] + (b[2] - a[2]) * t;
-            return (effectiveCurrent + noLoad) * loadScale;
-        }
-        // Needed force beyond every sampled curve: use the highest
-        // sampled current rather than the plateau fraction.
-        double[] last = points[points.Count - 1];
-        return (last[1] + last[2]) * loadScale;
+        if (bestBelowCurrent < 0.0)
+            return 0.0;
+        if (bestAboveCurrent == double.MaxValue ||
+            bestAboveCurrent <= bestBelowCurrent)
+            return bestBelowForce;
+        double ratio = (currentA - bestBelowCurrent) /
+            (bestAboveCurrent - bestBelowCurrent);
+        return bestBelowForce + (bestAboveForce - bestBelowForce) * ratio;
     }
 
     private static bool TryGetLimitValue(
@@ -568,8 +327,8 @@ public static class BveVehicleStepController
         BveVehicleStepAdvanceContext context)
     {
         // 限流進段: advance only once the motor current on the present
-        // curve has fallen to the limit. Without current information
-        // (legacy callers) the notch condition alone decides.
+        // curve has fallen to the authored limit. No authored limit
+        // (0) means no gating.
         return context == null || !context.HasCurrent ||
             context.CurrentLimitA <= 0.0 ||
             context.CurrentA <= context.CurrentLimitA;
@@ -600,21 +359,6 @@ public static class BveVehicleStepController
         value = 0.0;
         return parameters != null &&
             TryGetValue(parameters, name, curveIndex, out value);
-    }
-
-    private static double MaximumRequiredNotchUp(
-        BveVehicleStepParameterTable table)
-    {
-        BveVehicleStepParameterRow row;
-        if (table == null ||
-            !table.Rows.TryGetValue("RequiredNotch_Up", out row) ||
-            row.Values == null)
-            return 0.0;
-        double maximum = 0.0;
-        for (int i = 0; i < row.Values.Length; i++)
-            if (IsFinite(row.Values[i]) && row.Values[i] > maximum)
-                maximum = row.Values[i];
-        return maximum;
     }
 
     private static bool MeetsThreshold(
@@ -657,11 +401,17 @@ public static class BveVehicleStepController
 /// performance-table force. BVE defines JerkRegulation_Up/Down as the
 /// motor-current rate limit [A/s] (0 = unregulated) and the force during
 /// jerk control as proportional to (current - no-load current); the same
-/// proportionality approximates a chopper/VVVF current limit capping the
-/// effective current. Table forces at or above
-/// <see cref="SentinelForceN"/> are an "unlimited" sentinel authored for
-/// plugin-side limiting, so they are first replaced by the caller's
-/// adhesion-cap force per motor car.
+/// proportionality applies an authored current limit capping the
+/// effective current.
+///
+/// Table forces at or above <see cref="SentinelForceN"/> are an
+/// "unlimited" sentinel authored for plugin-side limiting. The sentinel
+/// is never applied as a force (that would run away, and replacing it
+/// with an adhesion estimate is equally invented): the caller passes
+/// the force at the authored current limit interpolated from the
+/// table's own force-current relation
+/// (BveVehicleStepController.ForceAtCurrentA), or 0 when no authored
+/// limit exists, in which case the sentinel curve contributes no force.
 /// </summary>
 public static class BveVehicleCurrentRegulator
 {
@@ -679,14 +429,20 @@ public static class BveVehicleCurrentRegulator
         BveVehiclePerformanceSample sample,
         BveVehicleStepControlState state,
         double currentLimitA,
-        double sentinelReplacementForceN,
+        double sentinelForceAtLimitN,
         double deltaTimeSeconds)
     {
         if (sample == null || state == null) return 0.0;
         double force = sample.AppliedForceN;
         if (!IsFinite(force) || force < 0.0) return 0.0;
-        if (force >= SentinelForceN)
-            force = Math.Max(0.0, sentinelReplacementForceN);
+        bool sentinel = force >= SentinelForceN;
+        if (sentinel)
+        {
+            if (!(sentinelForceAtLimitN > 0.0) ||
+                !IsFinite(sentinelForceAtLimitN))
+                return 0.0;
+            force = sentinelForceAtLimitN;
+        }
 
         double targetCurrent = sample.AppliedCurrentA;
         double noLoadCurrent = sample.HasNoLoadCurrent
@@ -703,12 +459,18 @@ public static class BveVehicleCurrentRegulator
         }
 
         double effectiveTarget = targetCurrent;
-        if (currentLimitA > 0.0 && targetCurrent > currentLimitA)
+        if (!sentinel && currentLimitA > 0.0 && targetCurrent > currentLimitA)
         {
             double span = targetCurrent - noLoadCurrent;
             double limitedSpan = Math.Max(0.0, currentLimitA - noLoadCurrent);
             force *= limitedSpan / span;
             effectiveTarget = Math.Max(noLoadCurrent, currentLimitA);
+        }
+        else if (sentinel && currentLimitA > 0.0)
+        {
+            // Force is already the table value at the limit current.
+            effectiveTarget = Math.Max(noLoadCurrent,
+                Math.Min(targetCurrent, currentLimitA));
         }
 
         double jerkUp;

@@ -20,13 +20,13 @@ public enum BveDoorState
 /// </summary>
 public sealed class BveDoorRuntime
 {
-    /// <summary>Default leaf travel time when Parameters omits [Door].</summary>
-    public const double DefaultDoorTravelSeconds = 3.0;
-    /// <summary>Extra margin before departure at which closing starts.</summary>
-    public const double AutoCloseMarginSeconds = 1.0;
-
-    private double closeTravelSeconds = DefaultDoorTravelSeconds;
-    private double openTravelSeconds = DefaultDoorTravelSeconds;
+    // Only [Door] CloseTime is authored. Opening time and an
+    // auto-close margin are not in the source files, so opening is
+    // instant and closing starts exactly CloseTime before departure
+    // (shut at the departure time). A missing CloseTime means zero
+    // closing time, not an estimated default.
+    private double closeTravelSeconds;
+    private const double openTravelSeconds = 0.0;
     private double travelElapsedSeconds;
     private bool manualOpenRequested;
     private bool manualCloseRequested;
@@ -53,13 +53,10 @@ public sealed class BveDoorRuntime
 
     public void Configure(double doorCloseTimeSeconds)
     {
-        if (doorCloseTimeSeconds > 0.0 &&
-            !double.IsNaN(doorCloseTimeSeconds) &&
-            !double.IsInfinity(doorCloseTimeSeconds))
-        {
-            closeTravelSeconds = Math.Min(15.0, doorCloseTimeSeconds);
-            openTravelSeconds = closeTravelSeconds;
-        }
+        closeTravelSeconds = doorCloseTimeSeconds > 0.0 &&
+                !double.IsNaN(doorCloseTimeSeconds) &&
+                !double.IsInfinity(doorCloseTimeSeconds)
+            ? doorCloseTimeSeconds : 0.0;
         Reset();
     }
 
@@ -105,6 +102,7 @@ public sealed class BveDoorRuntime
             double.IsInfinity(deltaTimeSeconds) ||
             deltaTimeSeconds < 0.0 || deltaTimeSeconds > 1.0)
             return;
+        // Standstill state threshold (operational, not performance).
         bool stopped = Math.Abs(speedMetersPerSecond) <= 0.05;
 
         if (State == BveDoorState.Opening ||
@@ -178,8 +176,7 @@ public sealed class BveDoorRuntime
             // waits for the driver instead of closing immediately.
             if (isStoppedAtStop && stop != null && !stop.IsTerminal &&
                 stop.DwellSeconds > 0.0 &&
-                remainingDwellSeconds <=
-                    closeTravelSeconds + AutoCloseMarginSeconds)
+                remainingDwellSeconds <= closeTravelSeconds)
                 BeginClosing();
         }
     }
@@ -236,7 +233,8 @@ public sealed class BveDoorRuntime
 
     private void BeginOpening(int side, BveRouteTimetableStop stop)
     {
-        State = BveDoorState.Opening;
+        State = openTravelSeconds <= 0.0
+            ? BveDoorState.Open : BveDoorState.Opening;
         OpenSide = side == 0 ? -1 : side;
         StationName = stop == null ? null : stop.StationName;
         travelElapsedSeconds = 0.0;
@@ -245,9 +243,16 @@ public sealed class BveDoorRuntime
 
     private void BeginClosing()
     {
-        State = BveDoorState.Closing;
         travelElapsedSeconds = 0.0;
         closeSoundPending = true;
+        if (closeTravelSeconds <= 0.0)
+        {
+            State = BveDoorState.Closed;
+            OpenSide = 0;
+            StationName = null;
+        }
+        else
+            State = BveDoorState.Closing;
     }
 
     private static int ResolveSide(

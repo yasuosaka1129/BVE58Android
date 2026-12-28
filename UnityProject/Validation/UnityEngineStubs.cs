@@ -527,7 +527,9 @@ namespace UnityEngine
             return new Shader { name = name };
         }
 
-        // Real Unity API: Shader.SetGlobalColor / Shader.GetGlobalColor.
+        // Real Unity API: Shader.SetGlobalColor / Shader.GetGlobalColor
+        // and Shader.SetGlobalFloat.
+        public static void SetGlobalFloat(string name, float value) { }
         private static readonly Dictionary<string, Color> globalColors =
             new Dictionary<string, Color>();
         public static void SetGlobalColor(string name, Color value)

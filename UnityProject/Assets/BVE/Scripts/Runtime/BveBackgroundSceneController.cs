@@ -234,6 +234,12 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
                     pair.Key, selectedKey, StringComparison.OrdinalIgnoreCase));
 
         ActiveStructureKey = selectedKey;
+        // Authored dark backgrounds mark underground sections; gate
+        // sun shadows off there so the authored darkness is not
+        // darkened a second time by a shadow-shaped overlay.
+        BveShadowRuntime.SetUnderground(
+            selectedKey.IndexOf("dark",
+                StringComparison.OrdinalIgnoreCase) >= 0);
         return selected == null || HasActiveBackground;
     }
 
@@ -485,6 +491,9 @@ public sealed class BveBackgroundSceneController : MonoBehaviour
             material.renderQueue = 1000; // Background queue
             if (material.HasProperty("_ZWrite"))
                 material.SetFloat("_ZWrite", 0f);
+            // The dome must never receive shadows (see renderer flags).
+            if (material.HasProperty("_ShadowReceive"))
+                material.SetFloat("_ShadowReceive", 0f);
             if (material.HasProperty("_EmissionColor"))
                 material.SetColor("_EmissionColor",
                     new Color(0f, 0f, 0f, 1f));

@@ -12,7 +12,9 @@ public static class BveRuntimeUiToolkit
     // Shown on the scenario menu and as the first line of the driving
     // diagnostic so a screenshot immediately tells whether it came from
     // the current build. Bump the suffix on every shipped fix.
-    public const string BuildId = "build 2026-12-28a";
+    // 28c: shadow receiving + quality/off setting on top of 28b改
+    // (push/build pending user decision).
+    public const string BuildId = "build 2026-12-28c";
 
     // The single source of truth for overlay layering. Every UIDocument
     // is created through CreateDocument with one of these values (set on

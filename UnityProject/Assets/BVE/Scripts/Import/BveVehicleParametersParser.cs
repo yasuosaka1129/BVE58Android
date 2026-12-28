@@ -31,6 +31,25 @@ public sealed class BveVehicleParametersDocument
     public double CarLengthM = 20.0;
     /// <summary>[Door] CloseTime [s]; 0 when the pack omits it.</summary>
     public double DoorCloseTimeSeconds;
+    /// <summary>
+    /// [Dynamics] RunningResistanceFactor coefficients in file order;
+    /// null when unauthored (running resistance is then zero, never an
+    /// estimated substitute).
+    /// </summary>
+    public double[] RunningResistanceFactors;
+    /// <summary>[Dynamics] CurveResistanceFactor; see Has flag.</summary>
+    public bool HasCurveResistanceFactor;
+    public double CurveResistanceFactor;
+    /// <summary>
+    /// [ViewPoint] X/Y/Z as authored. Parsed for diagnostics; the cab
+    /// camera mapping of these coordinates is not yet determined, so
+    /// they are not applied to the camera (reported as unapplied
+    /// source data instead of guessing a transform).
+    /// </summary>
+    public bool HasViewPoint;
+    public double ViewPointX;
+    public double ViewPointY;
+    public double ViewPointZ;
 
     public readonly Dictionary<string, Dictionary<string, string>> Sections =
         new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
@@ -63,11 +82,14 @@ public sealed class BveVehicleParametersDocument
             PowerNotchCount = PowerNotchCount,
             BrakeNotchCount = BrakeNotchCount,
             MotorcarCount = Math.Max(1, MotorcarCount),
-            TotalCarCount = MotorcarCount + TrailerCount
+            TotalCarCount = MotorcarCount + TrailerCount,
+            RunningResistanceFactors = RunningResistanceFactors,
+            HasCurveResistanceFactor = HasCurveResistanceFactor,
+            CurveResistanceFactor = CurveResistanceFactor
         };
         diagnostic =
-            "Dynamics の編成総質量と Cab のノッチ数を走行設定に反映しました。" +
-            "引張力・制動力は性能テーブル未接続のため仮設定です。";
+            "Dynamics の編成総質量・抵抗係数と Cab のノッチ数を" +
+            "走行設定に反映しました。";
         return true;
     }
 
@@ -304,6 +326,36 @@ public static class BveVehicleParametersParser
             ref result.CarLengthM, 0.1, 100.0);
         ReadDouble(result, "Door", "CloseTime",
             ref result.DoorCloseTimeSeconds, 0.0, 60.0);
+        result.RunningResistanceFactors = ReadDoubleList(
+            result, "Dynamics", "RunningResistanceFactor");
+        double[] curveFactors = ReadDoubleList(
+            result, "Dynamics", "CurveResistanceFactor");
+        if (curveFactors != null && curveFactors.Length > 0)
+        {
+            result.HasCurveResistanceFactor = true;
+            result.CurveResistanceFactor = curveFactors[0];
+        }
+        string viewX = Get(result, "ViewPoint", "X");
+        string viewY = Get(result, "ViewPoint", "Y");
+        string viewZ = Get(result, "ViewPoint", "Z");
+        double parsedView;
+        if (viewX != null && viewY != null && viewZ != null &&
+            double.TryParse(viewX, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out parsedView))
+        {
+            result.ViewPointX = parsedView;
+            if (double.TryParse(viewY, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out parsedView))
+            {
+                result.ViewPointY = parsedView;
+                if (double.TryParse(viewZ, NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out parsedView))
+                {
+                    result.ViewPointZ = parsedView;
+                    result.HasViewPoint = true;
+                }
+            }
+        }
 
         if (result.MotorcarCount + result.TrailerCount <= 0)
             result.Diagnostics.Add("Dynamics の編成車両数が 0 です。");
@@ -548,6 +600,30 @@ public static class BveVehicleParametersParser
             document.Diagnostics.Add("[" + section + "] " + key +
                 " の整数値が範囲外、または不正です: " + value);
         else target = parsed;
+    }
+
+    private static double[] ReadDoubleList(
+        BveVehicleParametersDocument document, string section, string key)
+    {
+        string raw = Get(document, section, key);
+        if (raw == null)
+            return null;
+        string[] parts = raw.Split(',');
+        var values = new List<double>();
+        for (int i = 0; i < parts.Length; i++)
+        {
+            double value;
+            if (!double.TryParse(parts[i].Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out value) ||
+                double.IsNaN(value) || double.IsInfinity(value))
+            {
+                document.Diagnostics.Add(
+                    "[" + section + "] " + key + " の値が不正です: " + raw);
+                return null;
+            }
+            values.Add(value);
+        }
+        return values.Count == 0 ? null : values.ToArray();
     }
 
     private static void ReadDouble(BveVehicleParametersDocument document,

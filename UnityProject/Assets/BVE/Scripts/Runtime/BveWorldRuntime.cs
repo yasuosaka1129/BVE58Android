@@ -938,7 +938,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
             controller.CurrentGradientPermille.ToString("+0.0;-0.0;0.0") +
             "‰ " + radiusText + " 加速度 " +
             (controller.LongitudinalAccelerationMps2 * 3.6)
-                .ToString("+0.00;-0.00;0.00") + "km/h/s";
+                .ToString("+0.00;-0.00;0.00") + "km/h/s" +
+            "\n" + controller.PerformanceSourceDiagnosticText();
     }
 
     private string AudioDiagnosticText()
@@ -2314,12 +2315,18 @@ public sealed class BveWorldRuntime : MonoBehaviour
                 train.AddComponent<BveSound3DRuntime>();
             BveVehicleRuntimeController controller =
                 train.AddComponent<BveVehicleRuntimeController>();
-            // A route should remain drivable even when its vehicle data is
-            // incomplete. Prefer the scenario's Dynamics settings and BVE
-            // performance curves, but fall back to the documented generic
-            // motion model rather than blocking the playable preview.
+            // Incomplete vehicle data is not filled in with estimated
+            // performance: missing tables mean zero force for that
+            // section (see PerformanceSourceDiagnosticText).
             BveVehicleMotionConfig motionConfig =
-                loadResult.VehicleMotionConfig ?? new BveVehicleMotionConfig();
+                loadResult.VehicleMotionConfig;
+            if (motionConfig == null)
+            {
+                // No Parameters file: official BVE default values only.
+                string defaultDiagnostic;
+                new BveVehicleParametersDocument().TryCreateMotionConfig(
+                    out motionConfig, out defaultDiagnostic);
+            }
             if (!controller.Initialize(
                 train, drivingRail, trainStartTrackPosition, motionConfig))
             {
@@ -2337,6 +2344,8 @@ public sealed class BveWorldRuntime : MonoBehaviour
             controller.ConfigureRouteSignalRuntime(
                 loadResult.RouteSafetyEvents, loadResult.SignalAspects);
             controller.ConfigureStationStops(loadResult.StationStops);
+            controller.ConfigureDoors(loadResult.VehicleParameters == null
+                ? 0.0 : loadResult.VehicleParameters.DoorCloseTimeSeconds);
             ConfigureVehicleAudio(controller, loadResult, scenarioTree);
             // RollingNoise.Change / JointNoise.Play /
             // FlangeNoise.Change drive the vehicle [Run] bands,
@@ -2433,14 +2442,14 @@ public sealed class BveWorldRuntime : MonoBehaviour
                     out performanceDiagnostic))
                 {
                     loadResult.Diagnostics.Add(
-                        "車両性能データを適用できないため、簡易走行モデルを使用します: " +
+                        "車両性能データを適用できません（推定で補いません）: " +
                         performanceDiagnostic);
                 }
             }
             else
             {
                 loadResult.Diagnostics.Add(
-                    "PerformanceCurve がないため、簡易走行モデルで運転します。");
+                    "PerformanceCurve がないため、引張力・電気制動力0で運転します。");
             }
 
             if (loadResult.VehicleParameters != null)
