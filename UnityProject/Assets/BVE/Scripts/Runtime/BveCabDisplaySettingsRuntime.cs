@@ -30,6 +30,12 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
     /// screen height in one drag.
     /// </summary>
     public const int DefaultSwipeNotchDistancePercent = 12;
+    // Stop position bar: 0 = off, 1 = only while approaching the next
+    // stop (within 300 m), 2 = always while a next stop exists.
+    public const int StopPositionBarOff = 0;
+    public const int StopPositionBarApproachOnly = 1;
+    public const int StopPositionBarAlways = 2;
+    public const int DefaultStopPositionBarMode = StopPositionBarApproachOnly;
 
     public int PanelScalePercent { get; private set; } = DefaultPanelScalePercent;
     public int PanelOffsetXPercent { get; private set; } = DefaultPanelOffsetPercent;
@@ -37,6 +43,8 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
     public int CameraShakePercent { get; private set; } = DefaultCameraShakePercent;
     public int SwipeNotchDistancePercent { get; private set; } =
         DefaultSwipeNotchDistancePercent;
+    public int StopPositionBarMode { get; private set; } =
+        DefaultStopPositionBarMode;
 
     private void Awake()
     {
@@ -67,6 +75,22 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
     internal static int ClampSwipeNotchDistancePercent(int value)
     {
         return value < 6 ? 6 : (value > 20 ? 20 : value);
+    }
+
+    internal static int ClampStopPositionBarMode(int value)
+    {
+        return value < StopPositionBarOff ? StopPositionBarOff :
+            (value > StopPositionBarAlways ? StopPositionBarAlways : value);
+    }
+
+    public static string StopPositionBarModeLabel(int mode)
+    {
+        switch (ClampStopPositionBarMode(mode))
+        {
+            case StopPositionBarOff: return "オフ";
+            case StopPositionBarAlways: return "常時";
+            default: return "接近時のみ";
+        }
     }
 
     public void SetPanelScalePercent(int value)
@@ -100,6 +124,12 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
         SaveSettings();
     }
 
+    public void SetStopPositionBarMode(int value)
+    {
+        StopPositionBarMode = ClampStopPositionBarMode(value);
+        SaveSettings();
+    }
+
     public void ResetToDefaults()
     {
         PanelScalePercent = DefaultPanelScalePercent;
@@ -107,6 +137,7 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
         PanelOffsetYPercent = DefaultPanelOffsetPercent;
         CameraShakePercent = DefaultCameraShakePercent;
         SwipeNotchDistancePercent = DefaultSwipeNotchDistancePercent;
+        StopPositionBarMode = DefaultStopPositionBarMode;
         SaveSettings();
     }
 
@@ -123,6 +154,9 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
         SwipeNotchDistancePercent = ClampSwipeNotchDistancePercent(
             PlayerPrefs.GetInt("BveCab3.SwipeNotchDistancePercent",
                 DefaultSwipeNotchDistancePercent));
+        StopPositionBarMode = ClampStopPositionBarMode(
+            PlayerPrefs.GetInt("BveCab3.StopPositionBarMode",
+                DefaultStopPositionBarMode));
     }
 
     private void SaveSettings()
@@ -133,6 +167,8 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
         PlayerPrefs.SetInt("BveCab2.CameraShakePercent", CameraShakePercent);
         PlayerPrefs.SetInt("BveCab3.SwipeNotchDistancePercent",
             SwipeNotchDistancePercent);
+        PlayerPrefs.SetInt("BveCab3.StopPositionBarMode",
+            StopPositionBarMode);
         PlayerPrefs.Save();
     }
 
@@ -153,6 +189,7 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
         AddSlider(parent, "スワイプで1段進む距離（画面高さの%・小さいほど敏感）",
             SwipeNotchDistancePercent, 6f, 20f, "%",
             SetSwipeNotchDistancePercent);
+        AddStopPositionBarControls(parent);
         parent.Add(BveRuntimeUiToolkit.CreateSettingsButton(
             "運転台の設定を初期値に戻す", () =>
             {
@@ -160,6 +197,41 @@ public sealed class BveCabDisplaySettingsRuntime : MonoBehaviour
                 // Rebuild is left to the host panel; values apply live and
                 // the sliders refresh next time the panel is opened.
             }));
+    }
+
+    // Three large buttons, same shape as the shadow mode row: the
+    // current choice stays readable in the label above them.
+    private void AddStopPositionBarControls(VisualElement parent)
+    {
+        Label label = BveRuntimeUiToolkit.CreateLabel(
+            "停止位置バー: " + StopPositionBarModeLabel(StopPositionBarMode),
+            19, true);
+        parent.Add(label);
+        var row = new VisualElement();
+        row.style.flexDirection = FlexDirection.Row;
+        int[] modes =
+        {
+            StopPositionBarOff,
+            StopPositionBarApproachOnly,
+            StopPositionBarAlways
+        };
+        for (int i = 0; i < modes.Length; i++)
+        {
+            int mode = modes[i];
+            Button button = BveRuntimeUiToolkit.CreateSettingsButton(
+                StopPositionBarModeLabel(mode), () =>
+                {
+                    SetStopPositionBarMode(mode);
+                    label.text = "停止位置バー: " +
+                        StopPositionBarModeLabel(mode);
+                });
+            button.style.flexGrow = 1;
+            row.Add(button);
+        }
+        parent.Add(row);
+        parent.Add(BveRuntimeUiToolkit.CreateLabel(
+            "接近時のみは次の停車駅まで300m以内で表示します。緑がドアの開く停止範囲内、オレンジが範囲外です。",
+            14));
     }
 
     private static void AddSlider(VisualElement parent, string title,

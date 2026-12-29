@@ -51,6 +51,7 @@ internal static class Program
             TestBveRouteTimetableParser();
             TestBveStationListParser();
             TestBveStationStopRuntime();
+            TestStopPositionBarAndTrackFrameFixes();
             TestBveBackgroundChange();
             TestBveMapSound();
             TestStationListParser();
@@ -2371,11 +2372,15 @@ internal static class Program
         List<BveRailState> rail0 = interpreted.RailStates[0];
         List<BveRailState> rail1 = interpreted.RailStates[1];
         Assert(rail0.Count == 2, "rail 0 state transitions are incorrect");
+        // Expectation changed 2026-12-29: the player's Curve(0; 0) no
+        // longer overwrites rail 1's cant. Another track's cant comes
+        // only from its own timeline, so rail 1 keeps its authored
+        // -0.08 while still receiving the shared curve radius.
         Assert(rail1.Count == 2 &&
             Math.Abs(rail1[1].TrackPosition - 200.0) < 1e-9 &&
             Math.Abs(rail1[1].CurveRadius) < 1e-9 &&
-            Math.Abs(rail1[1].Cant) < 1e-9,
-            "rail 1 did not receive the player's later Curve.End update");
+            Math.Abs(rail1[1].Cant + 0.08) < 1e-9,
+            "rail 1 did not receive the player's curve radius or lost its own cant");
         Assert(Math.Abs(rail0[0].CurveRadius - 500.0) < 1e-9,
             "rail 0 curve radius was not interpreted");
         Assert(Math.Abs(rail0[0].Cant - 0.10) < 1e-9 &&
@@ -2568,10 +2573,13 @@ internal static class Program
         Assert(platformStates.Count >= 3 &&
             Math.Abs(platformStates[platformStates.Count - 2].TrackPosition - 100.0) < 1e-9 &&
             Math.Abs(platformStates[platformStates.Count - 2].CurveRadius - 500.0) < 1e-9 &&
-            Math.Abs(platformStates[platformStates.Count - 2].Cant - 0.10) < 1e-9 &&
+            // Changed 2026-12-29: player cant is not propagated to a
+            // named track; with no Track[platform].Cant command its
+            // cant stays at the default 0 (was 0.10 by overwrite).
+            Math.Abs(platformStates[platformStates.Count - 2].Cant) < 1e-9 &&
             Math.Abs(platformStates[platformStates.Count - 1].TrackPosition - 200.0) < 1e-9 &&
             Math.Abs(platformStates[platformStates.Count - 1].CurveRadius) < 1e-9,
-            "named track did not inherit player Curve and Curve.End updates after its initial Position command");
+            "named track did not inherit player curve radius updates (without cant) after its initial Position command");
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             platformRailIndex, platformStates, 25.0, out geometry) &&
             geometry.Samples[4].Position.X > 0.0,
@@ -3031,8 +3039,11 @@ internal static class Program
 
         Assert(namedTrackCantInterpolateStates[0].CantInterpolationFunction == 0,
             "named-track cant interpolation did not default to the half-sine function");
-        double halfSineCantAtMidpoint = 0.02 +
-            (0.06 - 0.02) * Math.Sin(Math.PI * 0.25);
+        // Changed 2026-12-29: function 0 is the half-sine
+        // (1-cos(pi*p))/2, which is 0.5 at the midpoint. The old
+        // expectation used sin(pi*p/2) (a quarter sine, 0.707 at the
+        // midpoint), which skewed every transition toward its start.
+        double halfSineCantAtMidpoint = 0.02 + (0.06 - 0.02) * 0.5;
         Assert(BveTrackGeometryBuilder.TryBuildRail(
             1, namedTrackCantInterpolateStates, 25.0, out geometry) &&
             Math.Abs(geometry.Samples[2].Binormal.Y +
@@ -7864,6 +7875,253 @@ internal static class Program
             "station runtime accepted a position outside Station.Put margins");
     }
 
+    // 2026-12-29a: stop position bar data (signed distance, direction
+    // dependent tolerance interval, marker mapping, setting clamp)
+    // and the other-track frame / cant / half-sine fixes.
+    private static void TestStopPositionBarAndTrackFrameFixes()
+    {
+        var central = new BveRouteTimetableStop
+        {
+            StationIndex = 3,
+            StationName = "",
+            TrackPosition = 100.0,
+            RearStopMarginM = -5.0,
+            ForwardStopMarginM = 10.0
+        };
+        var runtime = new BveStationStopRuntime();
+        runtime.Configure(new[] { central });
+
+        runtime.Update(0.0, 1, 5.0, 0.1);
+        Assert(runtime.NextStop == central &&
+            Math.Abs(runtime.SignedDistanceToNextStopMeters - 100.0) < 1e-9 &&
+            Math.Abs(runtime.NextStopToleranceMinSignedMeters + 10.0) < 1e-9 &&
+            Math.Abs(runtime.NextStopToleranceMaxSignedMeters - 5.0) < 1e-9 &&
+            !runtime.IsWithinStopTolerance,
+            "signed distance or forward tolerance interval is wrong");
+        runtime.Update(97.0, 1, 0.0, 0.1);
+        Assert(Math.Abs(runtime.SignedDistanceToNextStopMeters - 3.0) < 1e-9 &&
+            runtime.IsWithinStopTolerance && runtime.IsStoppedAtStop,
+            "signed distance inside the tolerance was clamped or not green");
+        runtime.Update(108.0, 1, 0.0, 0.1);
+        Assert(Math.Abs(runtime.SignedDistanceToNextStopMeters + 8.0) < 1e-9 &&
+            runtime.IsWithinStopTolerance,
+            "overshoot inside the forward margin was not reported signed");
+
+        // Reverse direction: s flips sign and the interval is
+        // [Rear, Forward] instead of [-Forward, -Rear].
+        runtime.Update(150.0, -1, 5.0, 0.1);
+        Assert(runtime.NextStop == central &&
+            Math.Abs(runtime.SignedDistanceToNextStopMeters - 50.0) < 1e-9 &&
+            Math.Abs(runtime.NextStopToleranceMinSignedMeters + 5.0) < 1e-9 &&
+            Math.Abs(runtime.NextStopToleranceMaxSignedMeters - 10.0) < 1e-9 &&
+            !runtime.IsWithinStopTolerance,
+            "reverse signed distance or tolerance interval is wrong");
+        runtime.Update(97.0, -1, 0.0, 0.1);
+        Assert(Math.Abs(runtime.SignedDistanceToNextStopMeters + 3.0) < 1e-9 &&
+            runtime.IsWithinStopTolerance,
+            "reverse in-tolerance position was not green");
+
+        // Marker mapping: centre = target, left = short, right = past,
+        // square root over +/-300 m.
+        Assert(Math.Abs(BveDrivingInputRuntime
+                .StopBarMarkerFraction(0.0) - 0.5) < 1e-9 &&
+            Math.Abs(BveDrivingInputRuntime
+                .StopBarMarkerFraction(300.0)) < 1e-9 &&
+            Math.Abs(BveDrivingInputRuntime
+                .StopBarMarkerFraction(-300.0) - 1.0) < 1e-9 &&
+            Math.Abs(BveDrivingInputRuntime
+                .StopBarMarkerFraction(75.0) - 0.25) < 1e-9 &&
+            Math.Abs(BveDrivingInputRuntime
+                .StopBarMarkerFraction(-75.0) - 0.75) < 1e-9 &&
+            Math.Abs(BveDrivingInputRuntime
+                .StopBarMarkerFraction(10000.0)) < 1e-9,
+            "stop bar marker fraction mapping is wrong");
+        Assert(BveDrivingInputRuntime.FormatStopBarDistanceMeters(123.4) == "123" &&
+            BveDrivingInputRuntime.FormatStopBarDistanceMeters(12.34) == "12.3" &&
+            BveDrivingInputRuntime.FormatStopBarDistanceMeters(-2.26) == "2.3" &&
+            BveDrivingInputRuntime.StopBarStationName(central) == "駅3",
+            "stop bar distance or empty station name formatting is wrong");
+        Assert(BveCabDisplaySettingsRuntime.ClampStopPositionBarMode(-1) == 0 &&
+            BveCabDisplaySettingsRuntime.ClampStopPositionBarMode(1) == 1 &&
+            BveCabDisplaySettingsRuntime.ClampStopPositionBarMode(5) == 2 &&
+            BveCabDisplaySettingsRuntime.DefaultStopPositionBarMode == 1,
+            "stop position bar mode clamp or default is wrong");
+
+        // Half-sine function 0: (1-cos(pi*p))/2, not sin(pi*p/2).
+        Assert(Math.Abs(BveTrackGeometryBuilder
+                .HalfSineInterpolation(0.0)) < 1e-12 &&
+            Math.Abs(BveTrackGeometryBuilder
+                .HalfSineInterpolation(0.5) - 0.5) < 1e-12 &&
+            Math.Abs(BveTrackGeometryBuilder
+                .HalfSineInterpolation(1.0) - 1.0) < 1e-12 &&
+            Math.Abs(BveTrackGeometryBuilder
+                .HalfSineInterpolation(0.25) -
+                (1.0 - Math.Cos(Math.PI * 0.25)) * 0.5) < 1e-12,
+            "half-sine interpolation is not (1-cos(pi*p))/2");
+
+        // Derived other track: tangent follows the centreline, so a
+        // RadiusH that never unwinds cannot skew a parallel track,
+        // and the frame returns to parallel after an authored slew.
+        var straightPlayerStates = new List<BveRailState>
+        {
+            new BveRailState { TrackPosition = 0.0 },
+            new BveRailState { TrackPosition = 1000.0 }
+        };
+        BveTrackRailGeometry straightPlayer;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, straightPlayerStates, 10.0, out straightPlayer),
+            "straight player rail for derived-frame test was rejected");
+        var slewStates = new List<BveRailState>
+        {
+            new BveRailState
+            {
+                TrackPosition = 0.0, LateralOffset = 4.0,
+                RelativeHorizontalRadius = 100.0,
+                ExplicitTrackPositionMask = 3
+            },
+            new BveRailState
+            {
+                TrackPosition = 400.0, LateralOffset = 4.0,
+                RelativeHorizontalRadius = 100.0,
+                ExplicitTrackPositionMask = 3
+            },
+            new BveRailState
+            {
+                TrackPosition = 600.0, LateralOffset = 8.0,
+                ExplicitTrackPositionMask = 3
+            },
+            new BveRailState
+            {
+                TrackPosition = 1000.0, LateralOffset = 8.0,
+                ExplicitTrackPositionMask = 3
+            }
+        };
+        BveTrackRailGeometry derived;
+        Assert(BveTrackGeometryBuilder.TryBuildDerivedRail(
+            1, slewStates, straightPlayer, 10.0, 1000.0, out derived),
+            "derived rail for frame test was rejected");
+        Func<double, BveRailSample> derivedAt = delegate(double probe)
+        {
+            foreach (BveRailSample sample in derived.Samples)
+                if (Math.Abs(sample.TrackPosition - probe) < 1e-9)
+                    return sample;
+            return null;
+        };
+        BveRailSample parallelBefore = derivedAt(200.0);
+        BveRailSample slewing = derivedAt(500.0);
+        BveRailSample parallelAfter = derivedAt(800.0);
+        Assert(parallelBefore != null && slewing != null &&
+            parallelAfter != null &&
+            Math.Abs(Math.Atan2(parallelBefore.Tangent.X,
+                parallelBefore.Tangent.Z)) < 1e-6 &&
+            Math.Abs(parallelBefore.Position.X - 4.0) < 1e-6 &&
+            Math.Abs(parallelBefore.Position.Y) < 1e-6 &&
+            Math.Abs(Math.Atan2(slewing.Tangent.X, slewing.Tangent.Z) -
+                Math.Atan2(4.0, 200.0)) < 1e-3 &&
+            Math.Abs(Math.Atan2(parallelAfter.Tangent.X,
+                parallelAfter.Tangent.Z)) < 1e-6 &&
+            Math.Abs(parallelAfter.Position.X - 8.0) < 1e-6,
+            "derived frame did not follow the centreline direction");
+
+        // Offset must not ride the player rail's cant: a parallel
+        // track authored at Y = 0 stays at the player's height even
+        // on a canted curve (previously lifted by ~1 m at X = 10).
+        var cantedPlayerStates = new List<BveRailState>
+        {
+            new BveRailState
+            {
+                TrackPosition = 0.0, CurveRadius = 500.0,
+                Cant = 0.15, Gauge = 1.435
+            },
+            new BveRailState
+            {
+                TrackPosition = 1000.0, CurveRadius = 500.0,
+                Cant = 0.15, Gauge = 1.435
+            }
+        };
+        BveTrackRailGeometry cantedPlayer;
+        Assert(BveTrackGeometryBuilder.TryBuildRail(
+            0, cantedPlayerStates, 10.0, out cantedPlayer),
+            "canted player rail for offset test was rejected");
+        var parallelStates = new List<BveRailState>
+        {
+            new BveRailState
+            {
+                TrackPosition = 0.0, LateralOffset = 10.0,
+                ExplicitTrackPositionMask = 3
+            },
+            new BveRailState
+            {
+                TrackPosition = 1000.0, LateralOffset = 10.0,
+                ExplicitTrackPositionMask = 3
+            }
+        };
+        BveTrackRailGeometry parallelDerived;
+        Assert(BveTrackGeometryBuilder.TryBuildDerivedRail(
+            1, parallelStates, cantedPlayer, 10.0, 1000.0,
+            out parallelDerived),
+            "derived rail for cant-offset test was rejected");
+        BveRailSample playerProbe = null, derivedProbe = null;
+        foreach (BveRailSample sample in cantedPlayer.Samples)
+            if (Math.Abs(sample.TrackPosition - 500.0) < 1e-9)
+                playerProbe = sample;
+        foreach (BveRailSample sample in parallelDerived.Samples)
+            if (Math.Abs(sample.TrackPosition - 500.0) < 1e-9)
+                derivedProbe = sample;
+        Assert(playerProbe != null && derivedProbe != null &&
+            Math.Abs(derivedProbe.Position.Y - playerProbe.Position.Y) < 0.01 &&
+            Math.Abs(Math.Atan2(derivedProbe.Tangent.X,
+                    derivedProbe.Tangent.Z) -
+                Math.Atan2(playerProbe.Tangent.X,
+                    playerProbe.Tangent.Z)) < 0.01,
+            "derived offset rode the player cant or frame skewed on a curve");
+
+        // Player Curve / Curve.End / Curve.SetFunction must not
+        // overwrite another track's authored cant or function.
+        BveRouteDocument cantDocument = BveRouteTextParser.Parse(
+            "cant-no-overwrite.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Track['Outer'].Position(4, 0); " +
+            ".Track['Outer'].Cant.Begin(0.12)\n" +
+            "100; .Curve.Begin(500, 0.08)\n" +
+            "200; .Curve.End()\n" +
+            "300; .Curve.SetFunction(1)\n");
+        BveRouteTrackStateResult cantResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(cantDocument));
+        List<BveRailState> outerStates =
+            cantResult.RailStates[cantResult.TrackKeyToRailIndex["Outer"]];
+        bool outerCantKept = outerStates.Count > 0;
+        foreach (BveRailState state in outerStates)
+            if (Math.Abs(state.Cant - 0.12) > 1e-9 ||
+                state.CurveInterpolationFunction != 0)
+                outerCantKept = false;
+        Assert(outerCantKept,
+            "player curve commands overwrote the named track's cant or function");
+        BveRouteDocument legacyCantDocument = BveRouteTextParser.Parse(
+            "legacy-cant-no-overwrite.map",
+            "BveTs Map 2.02:utf-8\n" +
+            "0; .Curve.Begin(500, 0.08)\n" +
+            "100; .Rail(1).Curve(-300, -0.05)\n" +
+            "200; .Rail(0).Curve.End()\n");
+        BveRouteTrackStateResult legacyCantResult =
+            BveRouteTrackStateInterpreter.Interpret(
+                BveRouteTimelineBuilder.Build(legacyCantDocument));
+        List<BveRailState> legacyRail1 = legacyCantResult.RailStates[1];
+        Assert(Math.Abs(legacyRail1[legacyRail1.Count - 1].Cant + 0.05) < 1e-9,
+            "player Curve.End overwrote a legacy rail's cant");
+
+        // Rear streaming window covers the full draw distance.
+        double loadMin, loadMax, evictMin, evictMax;
+        BveSceneryChunkPlanner.ComputeLoadWindow(
+            10000.0, 1499.0, 0.0, 1, out loadMin, out loadMax);
+        BveSceneryChunkPlanner.ComputeEvictWindow(
+            10000.0, 1499.0, 0.0, 1, out evictMin, out evictMax);
+        Assert(Math.Abs((10000.0 - loadMin) - 1499.0) < 1e-9 &&
+            10000.0 - evictMin > 1499.0,
+            "rear streaming window is shorter than the draw distance");
+    }
+
     private static void TestBveBackgroundChange()
     {
         BveRouteDocument route = BveRouteTextParser.Parse(
@@ -8659,8 +8917,11 @@ internal static class Program
         double min, max;
         BveSceneryChunkPlanner.ComputeLoadWindow(
             10000.0, 1500.0, 0.0, 1, out min, out max);
+        // Changed 2026-12-29: behind covers the full 1500 m draw
+        // distance (min 8500), not half of it (was 9250), so scenery
+        // still inside the draw distance behind the train is loaded.
         Assert(Math.Abs(max - 12250.0) < 1e-9 &&
-            Math.Abs(min - 9250.0) < 1e-9,
+            Math.Abs(min - 8500.0) < 1e-9,
             "streaming load window does not cover draw distance plus margin");
         double fastMin, fastMax;
         BveSceneryChunkPlanner.ComputeLoadWindow(

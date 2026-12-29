@@ -21,6 +21,50 @@ public sealed class BveStationStopRuntime
     public BveRouteTimetableStop NextStop { get; private set; }
     public bool HasNextStop { get { return NextStop != null; } }
     public double DistanceToNextStopMeters { get; private set; }
+    /// <summary>
+    /// Signed distance to the next stop target in the direction of
+    /// travel: s = (target - current) * direction. Positive means the
+    /// target is still ahead, negative means it has been passed.
+    /// Unlike DistanceToNextStopMeters this is not clamped to zero
+    /// inside the tolerance or after an overshoot, so the stop
+    /// position bar can show where in (or past) the range the train
+    /// is. Zero when there is no next stop.
+    /// </summary>
+    public double SignedDistanceToNextStopMeters { get; private set; }
+    /// <summary>
+    /// Stop tolerance interval expressed in the same signed s
+    /// coordinate as SignedDistanceToNextStopMeters, so
+    /// Min &lt;= s &lt;= Max is exactly IsWithinStopTolerance. The
+    /// authored range is [TrackPosition + RearStopMarginM,
+    /// TrackPosition + ForwardStopMarginM] (Station.Put margin1
+    /// &lt;= 0, margin2 &gt;= 0); converting to s flips it with the
+    /// travel direction: forward s in [-Forward, -Rear], reverse
+    /// s in [Rear, Forward].
+    /// </summary>
+    public double NextStopToleranceMinSignedMeters { get; private set; }
+    public double NextStopToleranceMaxSignedMeters { get; private set; }
+
+    internal static void SignedToleranceInterval(
+        BveRouteTimetableStop stop, int travelDirection,
+        out double minSignedMeters, out double maxSignedMeters)
+    {
+        if (stop == null)
+        {
+            minSignedMeters = 0.0;
+            maxSignedMeters = 0.0;
+            return;
+        }
+        if (travelDirection < 0)
+        {
+            minSignedMeters = stop.RearStopMarginM;
+            maxSignedMeters = stop.ForwardStopMarginM;
+        }
+        else
+        {
+            minSignedMeters = -stop.ForwardStopMarginM;
+            maxSignedMeters = -stop.RearStopMarginM;
+        }
+    }
     public bool IsWithinStopTolerance { get; private set; }
     public bool IsStoppedAtStop { get; private set; }
     public double DwellElapsedSeconds { get; private set; }
@@ -102,6 +146,7 @@ public sealed class BveStationStopRuntime
 
         BveRouteTimetableStop selected = null;
         double selectedDistance = double.PositiveInfinity;
+        double selectedSignedDistance = 0.0;
         bool selectedInsideTolerance = false;
         for (int i = 0; i < stops.Count; i++)
         {
@@ -116,8 +161,9 @@ public sealed class BveStationStopRuntime
                 trackPosition >= lowerBound - PositionToleranceMeters &&
                 trackPosition <= upperBound + PositionToleranceMeters;
 
-            double distance = (candidate.TrackPosition - trackPosition) *
-                travelDirection;
+            double signedDistance =
+                (candidate.TrackPosition - trackPosition) * travelDirection;
+            double distance = signedDistance;
             if (distance < -PositionToleranceMeters && !insideTolerance)
                 continue;
             if (insideTolerance || distance < 0.0)
@@ -127,12 +173,20 @@ public sealed class BveStationStopRuntime
             {
                 selected = candidate;
                 selectedDistance = distance;
+                selectedSignedDistance = signedDistance;
                 selectedInsideTolerance = insideTolerance;
             }
         }
 
         NextStop = selected;
         DistanceToNextStopMeters = selected == null ? 0.0 : selectedDistance;
+        SignedDistanceToNextStopMeters =
+            selected == null ? 0.0 : selectedSignedDistance;
+        double toleranceMin, toleranceMax;
+        SignedToleranceInterval(selected, travelDirection,
+            out toleranceMin, out toleranceMax);
+        NextStopToleranceMinSignedMeters = toleranceMin;
+        NextStopToleranceMaxSignedMeters = toleranceMax;
         IsWithinStopTolerance = selected != null && selectedInsideTolerance;
         IsStoppedAtStop = IsWithinStopTolerance &&
             Math.Abs(speedMetersPerSecond) <= StoppedSpeedMetersPerSecond;
@@ -178,6 +232,9 @@ public sealed class BveStationStopRuntime
         NextStop = null;
         dwellStop = null;
         DistanceToNextStopMeters = 0.0;
+        SignedDistanceToNextStopMeters = 0.0;
+        NextStopToleranceMinSignedMeters = 0.0;
+        NextStopToleranceMaxSignedMeters = 0.0;
         IsWithinStopTolerance = false;
         IsStoppedAtStop = false;
         DwellElapsedSeconds = 0.0;

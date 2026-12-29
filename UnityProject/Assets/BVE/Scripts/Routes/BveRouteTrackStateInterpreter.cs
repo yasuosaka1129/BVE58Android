@@ -143,8 +143,13 @@ public static class BveRouteTrackStateInterpreter
                     namedState.Gradient = playerState.Gradient;
                     namedState.CurveTransitionToNext = playerState.CurveTransitionToNext;
                     namedState.GradientTransitionToNext = playerState.GradientTransitionToNext;
-                    namedState.CurveInterpolationFunction =
-                        playerState.CurveInterpolationFunction;
+                    // Cant and the curve interpolation function are NOT
+                    // copied from the player rail: another track's cant
+                    // comes only from its own Track[key].Cant timeline
+                    // (default 0). Propagating the player's cant into
+                    // other tracks (Curve / Curve.End below) overwrote
+                    // authored cant on 361k sampled points in the
+                    // 40-route scan.
 
                     if (string.Equals(trackCommand, "SetFunction",
                         StringComparison.OrdinalIgnoreCase))
@@ -428,17 +433,17 @@ public static class BveRouteTrackStateInterpreter
                     if (selectedRail != 0)
                     {
                         // Newly selected rails inherit the player's shared
-                        // alignment and transition state at this route position.
+                        // alignment and transition state at this route
+                        // position, but not its cant or curve
+                        // interpolation function: those belong to the
+                        // other track's own timeline (default cant 0).
                         selectedState.CurveRadius = playerRailState.CurveRadius;
                         selectedState.Gradient = playerRailState.Gradient;
-                        selectedState.Cant = playerRailState.Cant;
                         selectedState.Gauge = playerRailState.Gauge;
                         selectedState.CurveTransitionToNext =
                             playerRailState.CurveTransitionToNext;
                         selectedState.GradientTransitionToNext =
                             playerRailState.GradientTransitionToNext;
-                        selectedState.CurveInterpolationFunction =
-                            playerRailState.CurveInterpolationFunction;
                     }
                     AppendState(result, selectedRail, command.TrackPosition, selectedState);
                     continue;
@@ -477,11 +482,11 @@ public static class BveRouteTrackStateInterpreter
                     BveRailState playerFunctionState = GetOrCreateActiveState(
                         activeStates, 0, command.TrackPosition);
                     playerFunctionState.CurveInterpolationFunction = function;
-                    foreach (KeyValuePair<int, BveRailState> pair in activeStates)
-                    {
-                        pair.Value.CurveInterpolationFunction = function;
-                        AppendState(result, pair.Key, command.TrackPosition, pair.Value);
-                    }
+                    // Player rail only: other tracks keep their own
+                    // interpolation function instead of being overwritten
+                    // by every Curve.SetFunction on the player rail.
+                    AppendState(result, 0, command.TrackPosition,
+                        playerFunctionState);
                     continue;
                 }
 
@@ -561,10 +566,9 @@ public static class BveRouteTrackStateInterpreter
                         {
                             if (pair.Key == 0) continue;
                             pair.Value.CurveRadius = radius;
-                            pair.Value.Cant = cant;
+                            // Cant / interpolation function stay on the
+                            // other track's own timeline (see above).
                             pair.Value.CurveTransitionToNext = false;
-                            pair.Value.CurveInterpolationFunction =
-                                curveInterpolationFunction;
                             AppendState(result, pair.Key, command.TrackPosition, pair.Value);
                         }
                     }
@@ -593,7 +597,9 @@ public static class BveRouteTrackStateInterpreter
                             if (pair.Key == 0) continue;
                             pair.Value.CurveTransitionToNext = false;
                             pair.Value.CurveRadius = 0.0;
-                            pair.Value.Cant = 0.0;
+                            // The other track's cant is not ended by the
+                            // player rail's Curve.End; only its own
+                            // Cant.End / Curve commands change it.
                             AppendState(result, pair.Key, command.TrackPosition, pair.Value);
                         }
                     }
@@ -1152,8 +1158,9 @@ public static class BveRouteTrackStateInterpreter
                 playerState.CurveTransitionToNext,
             GradientTransitionToNext = playerState != null &&
                 playerState.GradientTransitionToNext,
-            CurveInterpolationFunction = playerState != null
-                ? playerState.CurveInterpolationFunction : 0,
+            // Own timeline only (see the Curve propagation): the
+            // player rail's interpolation function is not inherited.
+            CurveInterpolationFunction = 0,
             Cant = 0.0,
             Gauge = 1.435,
             CantCenter = 0.0,

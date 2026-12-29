@@ -38,8 +38,15 @@ public static class BveSceneryChunkPlanner
     /// <summary>
     /// Load window around the train. Ahead covers the configured draw
     /// distance plus a fixed margin and a speed-based lookahead so scenery
-    /// is ready before it becomes visible; behind keeps a shorter tail for
-    /// looking back and for reversing.
+    /// is ready before it becomes visible. Behind covers the full draw
+    /// distance: the old half-draw tail (about 750 m at the default
+    /// 1499 m draw distance, 1250 m even with evict hysteresis) left
+    /// scenery that was still inside the draw distance unloaded behind
+    /// the train, so looking back showed track pieces ending or
+    /// missing in the wrong place. The extra retained chunks were
+    /// already loaded as the train passed them; queueing stays
+    /// nearest-first with an ahead bias, so the cost is memory for
+    /// the retained tail, not extra import work ahead.
     /// </summary>
     public static void ComputeLoadWindow(
         double center, double drawDistanceMeters, double speedMps,
@@ -52,7 +59,7 @@ public static class BveSceneryChunkPlanner
         if (double.IsNaN(speed) || double.IsInfinity(speed)) speed = 0.0;
         double ahead = draw + AheadMarginMeters +
             Math.Min(MaxSpeedLookaheadMeters, speed * SpeedLookaheadSeconds);
-        double behind = Math.Max(500.0, draw * 0.5);
+        double behind = Math.Max(500.0, draw);
         if (direction < 0)
         {
             double swap = ahead;

@@ -56,6 +56,20 @@ public sealed class BveVehicleRuntimeController : MonoBehaviour
     {
         get { return StationStopRuntime == null ? 0.0 : StationStopRuntime.DistanceToNextStopMeters; }
     }
+    /// <summary>Signed distance to the stop target (positive = ahead,
+    /// negative = passed); see BveStationStopRuntime. HUD stop bar.</summary>
+    public double SignedDistanceToNextStationStopMeters
+    {
+        get { return StationStopRuntime == null ? 0.0 : StationStopRuntime.SignedDistanceToNextStopMeters; }
+    }
+    public double NextStationStopToleranceMinSignedMeters
+    {
+        get { return StationStopRuntime == null ? 0.0 : StationStopRuntime.NextStopToleranceMinSignedMeters; }
+    }
+    public double NextStationStopToleranceMaxSignedMeters
+    {
+        get { return StationStopRuntime == null ? 0.0 : StationStopRuntime.NextStopToleranceMaxSignedMeters; }
+    }
     public bool IsWithinStationStopTolerance
     {
         get { return StationStopRuntime != null && StationStopRuntime.IsWithinStopTolerance; }

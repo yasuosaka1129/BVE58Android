@@ -335,7 +335,7 @@ public static class BveTrackGeometryBuilder
                             (next.TrackPosition - active.TrackPosition);
                         progress = Math.Max(0.0, Math.Min(1.0, progress));
                         if (active.CurveInterpolationFunction == 0)
-                            progress = Math.Sin(progress * Math.PI * 0.5);
+                            progress = HalfSineInterpolation(progress);
                         double startCurvature = active.CurveRadius == 0.0
                             ? 0.0 : 1.0 / active.CurveRadius;
                         double endCurvature = next.CurveRadius == 0.0
@@ -419,13 +419,13 @@ public static class BveTrackGeometryBuilder
                     linearProgress = Math.Max(0.0, Math.Min(1.0, linearProgress));
                     double trackPositionProgress = linearProgress;
                     if (active.TrackPositionInterpolationFunction == 0)
-                        trackPositionProgress = Math.Sin(trackPositionProgress * Math.PI * 0.5);
+                        trackPositionProgress = HalfSineInterpolation(trackPositionProgress);
                     double curveProgress = linearProgress;
                     if (active.CurveInterpolationFunction == 0)
-                        curveProgress = Math.Sin(curveProgress * Math.PI * 0.5);
+                        curveProgress = HalfSineInterpolation(curveProgress);
                     double cantProgress = linearProgress;
                     if (active.CantInterpolationFunction == 0)
-                        cantProgress = Math.Sin(cantProgress * Math.PI * 0.5);
+                        cantProgress = HalfSineInterpolation(cantProgress);
                     offsetState = new BveRailState
                     {
                         TrackPosition = distance,
@@ -479,11 +479,26 @@ public static class BveTrackGeometryBuilder
     /// route distance the centreline is the player's position plus the
     /// authored lateral/vertical offset (interpolated between explicit
     /// Track[key].Position / X.Interpolate / Y.Interpolate points, held
-    /// constant before the first and after the last), and the frame is
-    /// the player's frame rotated by the accumulated relative heading /
-    /// pitch from RadiusH / RadiusV and rolled by this track's cant.
+    /// constant before the first and after the last). The offset is
+    /// applied in the player's heading/gradient frame WITHOUT the
+    /// player's cant roll, and the frame tangent is the direction of
+    /// the resulting centreline itself, rolled only by this track's
+    /// own cant.
     ///
-    /// Integrating every named track independently (the previous
+    /// Two earlier choices put track pieces in visibly wrong places
+    /// (40-route scan, 2026-12-29): applying the offset along the
+    /// player rail's cant-tilted axes lifted/sank a parallel track by
+    /// up to 0.48 m even though the author wrote Y = 0, and rotating
+    /// the frame by the accumulated RadiusH/RadiusV relative heading
+    /// never unwound after the track came back parallel, leaving
+    /// pieces skewed by up to about 20 degrees. The centreline
+    /// direction cannot diverge that way: where the authored offset
+    /// is constant it is parallel to the player rail by construction,
+    /// and where the offset changes it follows the authored slew.
+    /// RadiusH/RadiusV therefore no longer rotate the frame; the
+    /// authored X/Y timeline already encodes where the track goes.
+    ///
+    /// Integrating every named track independently (an even earlier
     /// approach) let small heading differences accumulate until other
     /// tracks crossed the player's track kilometres from where the map
     /// author put them, which is how buildings ended up on the running
@@ -549,35 +564,24 @@ public static class BveTrackGeometryBuilder
         if (endDistance <= startDistance)
             endDistance = startDistance + sampleInterval;
 
-        double relativeHeading = 0.0;
-        double relativeGradient = 0.0;
-        double previousSampleDistance = startDistance;
+        // First pass: centreline positions. The authored offset is
+        // applied in the player's heading/gradient frame without the
+        // player's cant roll, so a track authored at Y = 0 stays at
+        // the player's height instead of riding up/down the cant.
+        var distances = new List<double>();
+        var positions = new List<BveRouteVector3>();
+        var cants = new List<double>();
+        var gauges = new List<double>();
+        var fallbackTangents = new List<BveRouteVector3>();
         int stateCursor = 0;
         for (double distance = startDistance;
             distance <= endDistance + 1e-9;
             distance += sampleInterval)
         {
             double sampleDistance = Math.Min(distance, endDistance);
-            // Advance the state cursor to the last state at or before the
-            // sample distance; relative curvature integrates over the
-            // interval since the previous sample using that state.
             while (stateCursor + 1 < states.Count &&
                 states[stateCursor + 1].TrackPosition <= sampleDistance + 1e-9)
                 stateCursor++;
-            if (sampleDistance > previousSampleDistance)
-            {
-                BveRailState integrationState = states[stateCursor];
-                double step = sampleDistance - previousSampleDistance;
-                if (integrationState.RelativeHorizontalRadius != 0.0)
-                    relativeHeading += step /
-                        integrationState.RelativeHorizontalRadius;
-                if (integrationState.RelativeVerticalRadius != 0.0)
-                    relativeGradient += step /
-                        integrationState.RelativeVerticalRadius;
-                previousSampleDistance = sampleDistance;
-            }
-            if (!IsFinite(relativeHeading) || !IsFinite(relativeGradient))
-                return Fail(geometry, "相対曲線の積分で不正な値が発生しました。");
 
             BveRailSample playerSample;
             if (!TrySamplePlayerRail(playerGeometry, sampleDistance,
@@ -593,52 +597,94 @@ public static class BveTrackGeometryBuilder
             double verticalOffset = authoredY.Count > 0
                 ? SampleAuthoredOffset(authoredY, sampleDistance, false)
                 : SampleStateOffset(active, next, sampleDistance, false);
-            double cant = SampleStateCant(active, next, sampleDistance);
-            double gauge = active.Gauge;
 
-            BveRouteVector3 position = playerSample.Position +
-                playerSample.Binormal * lateralOffset +
-                playerSample.Normal * verticalOffset;
-
+            // Cant-free player frame: heading from the tangent (the
+            // cant roll is around the tangent, so it does not change
+            // the heading), pitch from the authored gradient. The
+            // resulting binormal is the horizontal lateral axis and
+            // the normal is perpendicular to the track in the
+            // vertical plane.
             double playerHeading = Math.Atan2(
                 playerSample.Tangent.X, playerSample.Tangent.Z);
-            double frameHeading = playerHeading + relativeHeading;
-            double frameGradient = playerSample.Gradient + relativeGradient;
-            var tangent = new BveRouteVector3(
-                Math.Sin(frameHeading), frameGradient,
-                Math.Cos(frameHeading)).Normalized;
+            var playerTangent = new BveRouteVector3(
+                Math.Sin(playerHeading), playerSample.Gradient,
+                Math.Cos(playerHeading)).Normalized;
+            var playerLateral = new BveRouteVector3(
+                Math.Cos(playerHeading), 0.0, -Math.Sin(playerHeading));
+            BveRouteVector3 playerNormal = BveRouteVector3.Cross(
+                playerTangent, playerLateral).Normalized;
+            BveRouteVector3 playerBinormal = BveRouteVector3.Cross(
+                playerNormal, playerTangent).Normalized;
+
+            BveRouteVector3 position = playerSample.Position +
+                playerBinormal * lateralOffset +
+                playerNormal * verticalOffset;
+            if (!IsFiniteVector(position) ||
+                playerTangent.Magnitude < 0.5 ||
+                playerNormal.Magnitude < 0.5 ||
+                playerBinormal.Magnitude < 0.5)
+                return Fail(geometry,
+                    "他軌道の位置を計算できません（距離 " + sampleDistance + "）。");
+            if (positions.Count >= MaximumSampleCount)
+                return Fail(geometry, "Rail のサンプル数が上限を超えました。");
+
+            distances.Add(sampleDistance);
+            positions.Add(position);
+            cants.Add(SampleStateCant(active, next, sampleDistance));
+            gauges.Add(active.Gauge);
+            fallbackTangents.Add(playerTangent);
+            if (sampleDistance >= endDistance - 1e-9)
+                break;
+        }
+        if (positions.Count == 0)
+            return Fail(geometry, "他軌道のサンプルがありません。");
+
+        // Second pass: the frame tangent is the centreline direction
+        // (central difference of the position list), so it is parallel
+        // to the player rail wherever the authored offset is constant
+        // and follows the authored slew where the offset changes. The
+        // only roll is this track's own cant, around that tangent.
+        for (int i = 0; i < positions.Count; i++)
+        {
+            int before = i > 0 ? i - 1 : i;
+            int after = i + 1 < positions.Count ? i + 1 : i;
+            BveRouteVector3 chord = positions[after] - positions[before];
+            BveRouteVector3 tangent = chord.Normalized;
+            if (tangent.Magnitude < 0.5)
+                tangent = fallbackTangents[i];
+            double horizontal = Math.Sqrt(
+                chord.X * chord.X + chord.Z * chord.Z);
+            double frameGradient = horizontal > 1e-9
+                ? chord.Y / horizontal : 0.0;
+            double frameHeading = Math.Atan2(tangent.X, tangent.Z);
             var lateral = new BveRouteVector3(
                 Math.Cos(frameHeading), 0.0, -Math.Sin(frameHeading));
             BveRouteVector3 normal =
                 BveRouteVector3.Cross(tangent, lateral).Normalized;
-            double bankAngle = -Math.Atan(cant / gauge);
+            double bankAngle = -Math.Atan(cants[i] / gauges[i]);
             normal = RotateAroundAxis(normal, tangent, bankAngle).Normalized;
             BveRouteVector3 binormal =
                 BveRouteVector3.Cross(normal, tangent).Normalized;
             normal = BveRouteVector3.Cross(tangent, binormal).Normalized;
 
-            if (!IsFiniteVector(position) || !IsFiniteVector(tangent) ||
+            if (!IsFiniteVector(tangent) ||
                 !IsFiniteVector(normal) || !IsFiniteVector(binormal) ||
                 tangent.Magnitude < 0.5 || normal.Magnitude < 0.5 ||
                 binormal.Magnitude < 0.5)
                 return Fail(geometry,
-                    "他軌道の姿勢を計算できません（距離 " + sampleDistance + "）。");
-            if (geometry.Samples.Count >= MaximumSampleCount)
-                return Fail(geometry, "Rail のサンプル数が上限を超えました。");
+                    "他軌道の姿勢を計算できません（距離 " + distances[i] + "）。");
 
             geometry.Samples.Add(new BveRailSample
             {
-                TrackPosition = sampleDistance,
-                Gauge = gauge,
-                Position = position,
+                TrackPosition = distances[i],
+                Gauge = gauges[i],
+                Position = positions[i],
                 Tangent = tangent,
                 Normal = normal,
                 Binormal = binormal,
                 Gradient = frameGradient,
                 CantAngle = bankAngle
             });
-            if (sampleDistance >= endDistance - 1e-9)
-                break;
         }
         return geometry.Samples.Count > 0;
     }
@@ -740,7 +786,7 @@ public static class BveTrackGeometryBuilder
             double progress = span > 0.0
                 ? (distance - a.TrackPosition) / span : 1.0;
             if (a.TrackPositionInterpolationFunction == 0)
-                progress = Math.Sin(progress * Math.PI * 0.5);
+                progress = HalfSineInterpolation(progress);
             double start = lateral ? a.LateralOffset : a.VerticalOffset;
             double end = lateral ? b.LateralOffset : b.VerticalOffset;
             return start + (end - start) * progress;
@@ -762,7 +808,7 @@ public static class BveTrackGeometryBuilder
             (next.TrackPosition - active.TrackPosition);
         progress = Math.Max(0.0, Math.Min(1.0, progress));
         if (active.TrackPositionInterpolationFunction == 0)
-            progress = Math.Sin(progress * Math.PI * 0.5);
+            progress = HalfSineInterpolation(progress);
         double end = lateral ? next.LateralOffset : next.VerticalOffset;
         return start + (end - start) * progress;
     }
@@ -780,7 +826,7 @@ public static class BveTrackGeometryBuilder
             ? active.CantInterpolationFunction
             : active.CurveInterpolationFunction;
         if (function == 0)
-            progress = Math.Sin(progress * Math.PI * 0.5);
+            progress = HalfSineInterpolation(progress);
         return active.Cant + (next.Cant - active.Cant) * progress;
     }
 
@@ -857,6 +903,21 @@ public static class BveTrackGeometryBuilder
             CantAngle = bankAngle
         });
         return true;
+    }
+
+    /// <summary>
+    /// BVE interpolation function 0, the half-sine: (1 - cos(pi*p)) / 2.
+    /// It starts and ends with zero slope and passes 0.5 at p = 0.5.
+    /// The previous sin(pi*p/2) is a quarter sine: it reaches 0.707 at
+    /// the midpoint and ends at full slope, which skewed every curve,
+    /// cant and other-track offset transition toward its start
+    /// (heading error up to about 5 degrees on real routes).
+    /// </summary>
+    internal static double HalfSineInterpolation(double progress)
+    {
+        if (!(progress > 0.0)) return 0.0;
+        if (progress >= 1.0) return 1.0;
+        return (1.0 - Math.Cos(Math.PI * progress)) * 0.5;
     }
 
     private static BveRouteVector3 RotateAroundAxis(

@@ -27,6 +27,13 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private bool placeholderTrainVisible = true;
     private Renderer placeholderTrainRenderer;
     private bool simulationPaused;
+    // Stop position bar overshoot latch: the station that was being
+    // approached stays on the bar after the train passes its target
+    // (when the runtime's NextStop has already moved on), until it is
+    // 50 m behind or the train departs after actually stopping there.
+    // Display only; door judgement never reads this.
+    private BveRouteTimetableStop stopBarHeldStop;
+    private bool stopBarHeldWasStoppedAtStop;
     // Fixed-step accumulator: simulation advances in substeps of at most
     // 1/60 s, so frame rates below 20 fps no longer slow the train down
     // (the previous single clamped step capped simulated time at 0.05 s
@@ -82,6 +89,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     private Button toolkitAtsButton;
     private Button toolkitSettingsButton;
     private VisualElement toolkitSettingsPanel;
+    private VisualElement toolkitStopBarRoot;
+    private Label toolkitStopBarLabel;
+    private VisualElement toolkitStopBarToleranceBand;
+    private VisualElement toolkitStopBarMarker;
     private VisualElement toolkitLeftStrip;
     private VisualElement toolkitRightStrip;
     private bool settingsVisible;
@@ -181,6 +192,53 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
             ? BveCabDisplaySettingsRuntime
                 .DefaultSwipeNotchDistancePercent
             : cabSettings.SwipeNotchDistancePercent;
+    }
+
+    // ---- Stop position bar ----
+    // Approach display range and overshoot latch range [m].
+    internal const double StopBarApproachRangeMeters = 300.0;
+    internal const double StopBarOvershootLatchMeters = 50.0;
+
+    /// <summary>
+    /// Marker position on the stop bar as a 0..1 fraction: centre is
+    /// the stop target, left is still short of it, right is past it.
+    /// s is the signed distance (positive = target ahead). The square
+    /// root mapping over +/-300 m keeps the last metres readable
+    /// while the approach from 300 m still moves the marker.
+    /// </summary>
+    internal static double StopBarMarkerFraction(double signedMeters)
+    {
+        if (double.IsNaN(signedMeters) || double.IsInfinity(signedMeters))
+            return 0.5;
+        double clamped = Math.Min(Math.Abs(signedMeters),
+            StopBarApproachRangeMeters);
+        double offset = Math.Sqrt(clamped / StopBarApproachRangeMeters) * 0.5;
+        return signedMeters >= 0.0 ? 0.5 - offset : 0.5 + offset;
+    }
+
+    internal static string FormatStopBarDistanceMeters(double meters)
+    {
+        double value = Math.Abs(meters);
+        if (double.IsNaN(value) || double.IsInfinity(value))
+            return "--";
+        return value >= 100.0
+            ? value.ToString("0") : value.ToString("0.0");
+    }
+
+    internal static string StopBarStationName(BveRouteTimetableStop stop)
+    {
+        if (stop == null) return string.Empty;
+        string name = (stop.StationName ?? string.Empty).Trim();
+        return name.Length > 0 ? name : "駅" + stop.StationIndex;
+    }
+
+    private static int CurrentStopPositionBarMode()
+    {
+        BveCabDisplaySettingsRuntime cabSettings =
+            BveCabDisplaySettingsRuntime.Active;
+        return cabSettings == null
+            ? BveCabDisplaySettingsRuntime.DefaultStopPositionBarMode
+            : cabSettings.StopPositionBarMode;
     }
 
     private void HandleSideSlideInput()
@@ -1725,10 +1783,73 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
     // Brake/door diagnostic lines shown under the ATS status so a
     // single screenshot carries notch, applied deceleration and door
     // state for device verification.
+    // One short line for the stop bar so a screenshot shows the exact
+    // signed distance, the authored tolerance interval in the same
+    // coordinate, and whether the bar should be green or orange.
+    private string BuildStopPositionDiagnosticText()
+    {
+        string barMode = " バー:" +
+            BveCabDisplaySettingsRuntime.StopPositionBarModeLabel(
+                CurrentStopPositionBarMode());
+        BveStationStopRuntime runtime = controller == null
+            ? null : controller.StationStopRuntime;
+        if (runtime == null || runtime.NextStop == null)
+        {
+            if (stopBarHeldStop != null && controller != null &&
+                controller.CurrentPose != null)
+            {
+                int heldDirection = controller.LastTravelDirection < 0
+                    ? -1 : 1;
+                double heldSigned = (stopBarHeldStop.TrackPosition -
+                    controller.CurrentPose.TrackPosition) * heldDirection;
+                double heldMin, heldMax;
+                BveStationStopRuntime.SignedToleranceInterval(
+                    stopBarHeldStop, heldDirection,
+                    out heldMin, out heldMax);
+                return "停止位置: " + StopBarStationName(stopBarHeldStop) +
+                    " s=" + heldSigned.ToString("+0.0;-0.0;0.0") +
+                    "m 範囲[" + heldMin.ToString("+0.0;-0.0;0.0") + "," +
+                    heldMax.ToString("+0.0;-0.0;0.0") +
+                    "]m 範囲外(行き過ぎ保持)" + barMode;
+            }
+            return "停止位置: データなし" + barMode;
+        }
+        return "停止位置: " + StopBarStationName(runtime.NextStop) +
+            " s=" + runtime.SignedDistanceToNextStopMeters
+                .ToString("+0.0;-0.0;0.0") +
+            "m 範囲[" + runtime.NextStopToleranceMinSignedMeters
+                .ToString("+0.0;-0.0;0.0") + "," +
+            runtime.NextStopToleranceMaxSignedMeters
+                .ToString("+0.0;-0.0;0.0") + "]m " +
+            (runtime.IsWithinStopTolerance ? "範囲内" : "範囲外") +
+            (stopBarHeldStop != null &&
+                !object.ReferenceEquals(stopBarHeldStop, runtime.NextStop)
+                ? "(行き過ぎ保持)" : string.Empty) + barMode;
+    }
+
+    // Track-frame fixes in effect, with the live rear streaming
+    // window, so a screenshot can separate "old build" from "still
+    // wrong on the new build" when track pieces look misplaced.
+    private static string BuildTrackDiagnosticText()
+    {
+        double min, max;
+        BveSceneryChunkPlanner.ComputeLoadWindow(0.0,
+            BveDistanceLodController.DrawDistanceMeters, 0.0, 1,
+            out min, out max);
+        double behindLoad = -min;
+        double behindEvict = behindLoad +
+            BveSceneryChunkPlanner.EvictHysteresisMeters;
+        return "線路: 他軌道フレーム=中心線方向 カント=軌道別 後方窓 読込" +
+            behindLoad.ToString("0") + "m/破棄" +
+            behindEvict.ToString("0") + "m";
+    }
+
     private string BuildBrakeDoorDiagnosticText()
     {
         if (controller == null)
-            return "ブレーキ: --\nドア: --";
+            return "ブレーキ: --\nドア: --\n" +
+                BuildStopPositionDiagnosticText() + "\n" +
+                BuildTrackDiagnosticText();
         double bcPressureKPa;
         string bcText = controller.TryGetAirBrakePressureKPa(
                 "bc", out bcPressureKPa)
@@ -1749,7 +1870,9 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 ? (controller.LongitudinalAccelerationMps2 * 3.6)
                     .ToString("0.00") : "--") + "km/h/s";
         return brake + "\n" + door + "\n" + time + "\n" +
-            BveShadowRuntime.DiagnosticText;
+            BveShadowRuntime.DiagnosticText + "\n" +
+            BuildStopPositionDiagnosticText() + "\n" +
+            BuildTrackDiagnosticText();
     }
 
     // Unavailable Panel2 subjects (ATS plugin values) are compressed
@@ -2350,6 +2473,72 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
 
             toolkitHudRoot.Add(top);
 
+            // Stop position bar, top centre below the top bar. Added
+            // before the settings panel / pause label and never
+            // brought to front, so both stay above it. Everything is
+            // PickingMode.Ignore: it must not eat lever swipes.
+            toolkitStopBarRoot = new VisualElement();
+            toolkitStopBarRoot.pickingMode = PickingMode.Ignore;
+            toolkitStopBarRoot.style.position = Position.Absolute;
+            toolkitStopBarRoot.style.left = new Length(30, LengthUnit.Percent);
+            toolkitStopBarRoot.style.right = new Length(30, LengthUnit.Percent);
+            toolkitStopBarRoot.style.top = 118;
+            toolkitStopBarRoot.style.height = 54;
+            toolkitStopBarRoot.style.backgroundColor =
+                new Color(0.02f, 0.035f, 0.05f, 0.78f);
+            toolkitStopBarRoot.style.paddingLeft = 10;
+            toolkitStopBarRoot.style.paddingRight = 10;
+            toolkitStopBarRoot.style.paddingTop = 4;
+            toolkitStopBarRoot.style.paddingBottom = 6;
+            toolkitStopBarRoot.style.borderTopLeftRadius = 8;
+            toolkitStopBarRoot.style.borderTopRightRadius = 8;
+            toolkitStopBarRoot.style.borderBottomLeftRadius = 8;
+            toolkitStopBarRoot.style.borderBottomRightRadius = 8;
+            toolkitStopBarRoot.style.display = DisplayStyle.None;
+            toolkitStopBarLabel = BveRuntimeUiToolkit.CreateLabel(
+                string.Empty, 17, true);
+            toolkitStopBarLabel.pickingMode = PickingMode.Ignore;
+            toolkitStopBarLabel.style.unityTextAlign = TextAnchor.MiddleCenter;
+            toolkitStopBarRoot.Add(toolkitStopBarLabel);
+            var stopBarTrack = new VisualElement();
+            stopBarTrack.pickingMode = PickingMode.Ignore;
+            // Default (relative) positioning: the band/tick/marker are
+            // absolute children measured against this track.
+            stopBarTrack.style.height = 14;
+            stopBarTrack.style.marginTop = 2;
+            stopBarTrack.style.backgroundColor =
+                new Color(0.16f, 0.18f, 0.2f, 0.9f);
+            toolkitStopBarToleranceBand = new VisualElement();
+            toolkitStopBarToleranceBand.pickingMode = PickingMode.Ignore;
+            toolkitStopBarToleranceBand.style.position = Position.Absolute;
+            toolkitStopBarToleranceBand.style.top = 0;
+            toolkitStopBarToleranceBand.style.bottom = 0;
+            toolkitStopBarToleranceBand.style.backgroundColor =
+                new Color(0.2f, 0.85f, 0.3f, 0.35f);
+            stopBarTrack.Add(toolkitStopBarToleranceBand);
+            var stopBarCenterTick = new VisualElement();
+            stopBarCenterTick.pickingMode = PickingMode.Ignore;
+            stopBarCenterTick.style.position = Position.Absolute;
+            stopBarCenterTick.style.left = new Length(50, LengthUnit.Percent);
+            stopBarCenterTick.style.marginLeft = -1;
+            stopBarCenterTick.style.width = 2;
+            stopBarCenterTick.style.top = 0;
+            stopBarCenterTick.style.bottom = 0;
+            stopBarCenterTick.style.backgroundColor = Color.white;
+            stopBarTrack.Add(stopBarCenterTick);
+            toolkitStopBarMarker = new VisualElement();
+            toolkitStopBarMarker.pickingMode = PickingMode.Ignore;
+            toolkitStopBarMarker.style.position = Position.Absolute;
+            toolkitStopBarMarker.style.marginLeft = -7;
+            toolkitStopBarMarker.style.width = 14;
+            toolkitStopBarMarker.style.top = 0;
+            toolkitStopBarMarker.style.bottom = 0;
+            toolkitStopBarMarker.style.backgroundColor =
+                new Color(1f, 0.55f, 0.1f, 1f);
+            stopBarTrack.Add(toolkitStopBarMarker);
+            toolkitStopBarRoot.Add(stopBarTrack);
+            toolkitHudRoot.Add(toolkitStopBarRoot);
+
             toolkitSettingsButton = BveRuntimeUiToolkit.CreateButton(
                 "⚙ 設定", ToggleDrivingSettings);
             Button settingsButton = toolkitSettingsButton;
@@ -2594,6 +2783,7 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         if (toolkitPauseLabel != null)
             toolkitPauseLabel.style.display = simulationPaused
                 ? DisplayStyle.Flex : DisplayStyle.None;
+        UpdateStopPositionBar();
         if (renderDiagnosticsProvider != null &&
             ++renderDiagnosticsFrameCounter >= 30)
         {
@@ -2603,6 +2793,175 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
                 renderDiagnosticsSummary = liveSummary;
         }
         UpdateToolkitSideStripsAndDiagnostics();
+    }
+
+    // Stop position bar. Green is exactly the runtime's
+    // IsWithinStopTolerance (the same condition that lets the doors
+    // open automatically); orange is outside it. No data (no runtime
+    // or no next stop) hides the bar instead of inventing a range.
+    private void UpdateStopPositionBar()
+    {
+        if (toolkitStopBarRoot == null) return;
+        int mode = CurrentStopPositionBarMode();
+        BveStationStopRuntime runtime = controller == null
+            ? null : controller.StationStopRuntime;
+        BveRouteTimetableStop nextStop = runtime == null
+            ? null : runtime.NextStop;
+        if (mode == BveCabDisplaySettingsRuntime.StopPositionBarOff ||
+            runtime == null || controller.CurrentPose == null)
+        {
+            stopBarHeldStop = null;
+            stopBarHeldWasStoppedAtStop = false;
+            toolkitStopBarRoot.style.display = DisplayStyle.None;
+            return;
+        }
+        int travelDirection = controller.LastTravelDirection < 0 ? -1 : 1;
+        double currentPosition = controller.CurrentPose.TrackPosition;
+
+        // Latch bookkeeping: remember the station being approached,
+        // and whether the train actually stopped inside its range
+        // (a normal departure must release the latch at once instead
+        // of showing "overshoot" for the next 50 m). While an
+        // overshoot latch is active the next stop must not replace
+        // the held station, even if it is already within approach
+        // range (or the bar is set to always show).
+        double heldSigned = stopBarHeldStop == null ? 0.0
+            : (stopBarHeldStop.TrackPosition - currentPosition) *
+                travelDirection;
+        bool heldIsNext = stopBarHeldStop != null &&
+            object.ReferenceEquals(stopBarHeldStop, nextStop);
+        bool overshootLatchActive = stopBarHeldStop != null &&
+            !heldIsNext && !stopBarHeldWasStoppedAtStop &&
+            heldSigned <= 0.0 &&
+            heldSigned >= -StopBarOvershootLatchMeters;
+        if (nextStop != null && !overshootLatchActive &&
+            (mode == BveCabDisplaySettingsRuntime.StopPositionBarAlways ||
+             runtime.SignedDistanceToNextStopMeters <=
+                StopBarApproachRangeMeters))
+        {
+            if (!object.ReferenceEquals(stopBarHeldStop, nextStop))
+            {
+                stopBarHeldStop = nextStop;
+                stopBarHeldWasStoppedAtStop = false;
+                heldSigned = runtime.SignedDistanceToNextStopMeters;
+                heldIsNext = true;
+            }
+            if (runtime.IsStoppedAtStop)
+                stopBarHeldWasStoppedAtStop = true;
+        }
+        if (stopBarHeldStop != null && !heldIsNext &&
+            (stopBarHeldWasStoppedAtStop ||
+             heldSigned < -StopBarOvershootLatchMeters ||
+             heldSigned > 0.0))
+        {
+            // Departed after stopping, more than 50 m past the
+            // target, or the held station is ahead again behind a
+            // nearer stop: hand over to the next stop.
+            stopBarHeldStop = null;
+            stopBarHeldWasStoppedAtStop = false;
+            heldIsNext = false;
+        }
+
+        BveRouteTimetableStop displayStop;
+        double displaySigned;
+        double toleranceMin, toleranceMax;
+        bool withinTolerance;
+        bool stoppedAtStop;
+        bool overshootLatch = false;
+        if (stopBarHeldStop != null && !heldIsNext)
+        {
+            displayStop = stopBarHeldStop;
+            displaySigned = heldSigned;
+            BveStationStopRuntime.SignedToleranceInterval(
+                displayStop, travelDirection,
+                out toleranceMin, out toleranceMax);
+            withinTolerance = false;
+            stoppedAtStop = false;
+            overshootLatch = true;
+        }
+        else if (nextStop != null &&
+            (mode == BveCabDisplaySettingsRuntime.StopPositionBarAlways ||
+             runtime.SignedDistanceToNextStopMeters <=
+                StopBarApproachRangeMeters))
+        {
+            displayStop = nextStop;
+            displaySigned = runtime.SignedDistanceToNextStopMeters;
+            toleranceMin = runtime.NextStopToleranceMinSignedMeters;
+            toleranceMax = runtime.NextStopToleranceMaxSignedMeters;
+            withinTolerance = runtime.IsWithinStopTolerance;
+            stoppedAtStop = runtime.IsStoppedAtStop;
+        }
+        else
+        {
+            toolkitStopBarRoot.style.display = DisplayStyle.None;
+            return;
+        }
+
+        toolkitStopBarRoot.style.display = DisplayStyle.Flex;
+        Color stateColor = withinTolerance
+            ? new Color(0.2f, 0.85f, 0.3f, 1f)
+            : new Color(1f, 0.55f, 0.1f, 1f);
+        string stationName = StopBarStationName(displayStop);
+        string labelText;
+        if (overshootLatch)
+        {
+            labelText = stationName + " 行き過ぎ " +
+                FormatStopBarDistanceMeters(displaySigned) + "m";
+        }
+        else if (withinTolerance && stoppedAtStop)
+        {
+            labelText = "次停車 " + stationName + " 範囲内・停止中";
+        }
+        else if (withinTolerance)
+        {
+            labelText = "次停車 " + stationName + " 範囲内（" +
+                (displaySigned > 0.05
+                    ? "手前" + FormatStopBarDistanceMeters(displaySigned) + "m"
+                    : displaySigned < -0.05
+                        ? "行き過ぎ" +
+                            FormatStopBarDistanceMeters(displaySigned) + "m"
+                        : "目標位置") + "）";
+        }
+        else if (displaySigned >= 0.0)
+        {
+            labelText = "次停車 " + stationName + " 残り" +
+                FormatStopBarDistanceMeters(displaySigned) + "m";
+        }
+        else
+        {
+            labelText = "次停車 " + stationName + " 行き過ぎ " +
+                FormatStopBarDistanceMeters(displaySigned) + "m";
+        }
+        if (toolkitStopBarLabel != null)
+        {
+            toolkitStopBarLabel.text = labelText;
+            toolkitStopBarLabel.style.color = stateColor;
+        }
+        if (toolkitStopBarToleranceBand != null)
+        {
+            // Band edges are the tolerance interval in s: the most
+            // "still short" end (max s) is on the left, the most
+            // "past" end (min s) on the right. A minimum width keeps
+            // a zero-margin range visible; the marker colour stays
+            // the authoritative in/out signal.
+            double bandLeft = StopBarMarkerFraction(toleranceMax);
+            double bandRight = StopBarMarkerFraction(toleranceMin);
+            double bandWidth = Math.Max(bandRight - bandLeft, 0.015);
+            double bandCenter = (bandLeft + bandRight) * 0.5;
+            bandLeft = Math.Max(0.0, Math.Min(1.0 - bandWidth,
+                bandCenter - bandWidth * 0.5));
+            toolkitStopBarToleranceBand.style.left =
+                new Length((float)(bandLeft * 100.0), LengthUnit.Percent);
+            toolkitStopBarToleranceBand.style.width =
+                new Length((float)(bandWidth * 100.0), LengthUnit.Percent);
+        }
+        if (toolkitStopBarMarker != null)
+        {
+            toolkitStopBarMarker.style.left = new Length(
+                (float)(StopBarMarkerFraction(displaySigned) * 100.0),
+                LengthUnit.Percent);
+            toolkitStopBarMarker.style.backgroundColor = stateColor;
+        }
     }
 
     // Keeps the slide strips on the black bars beside the height-fitted
@@ -2710,6 +3069,10 @@ public sealed class BveDrivingInputRuntime : MonoBehaviour
         toolkitPanelSettings = null;
         toolkitDocument = null;
         toolkitHudRoot = null;
+        toolkitStopBarRoot = null;
+        toolkitStopBarLabel = null;
+        toolkitStopBarToleranceBand = null;
+        toolkitStopBarMarker = null;
         toolkitLeftStrip = null;
         toolkitRightStrip = null;
         toolkitStatusLabel = null;
