@@ -13831,7 +13831,45 @@ internal static class Program
             new UnityEngine.Vector3(0f, 0f, 20f), 3.9f, -0.2f,
             new UnityEngine.Color(1f, 1f, 1f), 0f, 0f, 30f);
         Assert(flat.VertexCount >= 20, "v1.6 primitives build");
-        Assert(TokaidoRoute.BuildId.Contains("v1.10"), "v1.10 build id");
+        Assert(TokaidoRoute.BuildId.Contains("v1.11"), "v1.11 build id");
+        // v1.11: every kind has a dedicated model spec (no recoloured
+        // stand-ins) and no kind saturates in daylight after the
+        // exposure / albedo cap / soft knee.
+        var signatures = new System.Collections.Generic.HashSet<string>();
+        for (int kind = 0; kind < TokaidoWorld.VehicleCount; kind++)
+        {
+            string sig = TokaidoWorld.ModelSignature(kind);
+            Assert(signatures.Add(sig),
+                "dedicated model spec kind " + kind + " " + sig);
+            float peak = TokaidoWorld.PeakDaylightLuminance(kind);
+            Assert(peak < 0.97f,
+                "no daylight blowout kind " + kind + " peak " + peak);
+            Assert(TokaidoWorld.BodyLuminance(kind) < 0.95f,
+                "body albedo cap kind " + kind);
+        }
+        // Procedural kinds build real geometry at v1.11 detail level.
+        int[] proceduralKinds = { 1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13,
+            14, 15, 16, 17, 18, 19, 20, 21, 31 };
+        foreach (int kind in proceduralKinds)
+        {
+            int before = UnityEngine.Mesh.CreatedInstances.Count;
+            var parent = new UnityEngine.GameObject("v111").transform;
+            var cars = TokaidoWorld.BuildTrain(parent, kind, 2, true);
+            Assert(cars.Count == 2, "v1.11 cars build kind " + kind);
+            long tris = 0;
+            for (int i = before;
+                i < UnityEngine.Mesh.CreatedInstances.Count; i++)
+                tris += UnityEngine.Mesh.CreatedInstances[i]
+                    .triangles.Length / 3;
+            Assert(tris > 3000,
+                "v1.11 detail triangles kind " + kind + " " + tris);
+            Console.WriteLine("Tokaido v1.11 kind " + kind + " " +
+                TokaidoWorld.VehicleNames[kind] + ": 2 cars " +
+                tris + " tris");
+        }
+        Console.WriteLine("Tokaido v1.11: 36 dedicated model specs, " +
+            "peak daylight luminance max " +
+            TokaidoWorld.PeakDaylightLuminance(4).ToString("0.000"));
         Assert(TokaidoWorld.VehicleCount == 36, "36 vehicle kinds");
         Assert(TokaidoWorld.VehicleNames.Length == 36, "36 vehicle names");
         Assert(TokaidoTrainModel.AssetIdForKind(32) == "223-2500",
@@ -14591,7 +14629,7 @@ internal static class Program
             TokaidoRoute.LayoutFor(9).PlatformTracks == 3,
             "Tennoji loop 2面3線");
         TokaidoRoute.SetLine(TokaidoRoute.Line.Tokaido);
-        Console.WriteLine("Tokaido v1.10 route/clearance/audio/pack/altitude/station-layout/other-lines/structure checks passed.");
+        Console.WriteLine("Tokaido v1.11 route/clearance/audio/pack/altitude/station-layout/other-lines/structure checks passed.");
     }
 
     private static void Assert(bool condition, string message)

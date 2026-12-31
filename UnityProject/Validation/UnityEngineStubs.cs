@@ -530,6 +530,8 @@ namespace UnityEngine
         {
             return new Shader { name = name };
         }
+        // Real Unity API: UnityEngine.Shader.SetGlobalFloat(string, float)
+        public static void SetGlobalFloat(string name, float value) { }
     }
 
     public sealed class Material : Object

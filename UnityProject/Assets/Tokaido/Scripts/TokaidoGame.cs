@@ -351,14 +351,15 @@ public sealed class TokaidoGame : MonoBehaviour
         {
             sun.transform.rotation = Quaternion.Euler(52f, -38f, 0f);
             sun.color = TokaidoRoute.C(1f, 0.97f, 0.9f);
-            sun.intensity = 1.12f; // v1.6 exposure
+            sun.intensity = 0.92f; // v1.11 anti-blowout (was 1.12)
             sun.shadowStrength = 0.82f;
             cam.backgroundColor = TokaidoRoute.C(0.52f, 0.71f, 0.9f);
             RenderSettings.fogColor = TokaidoRoute.C(0.68f, 0.79f, 0.9f);
             RenderSettings.fogStartDistance = 420f;
             RenderSettings.fogEndDistance = 1900f;
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = TokaidoRoute.C(0.42f, 0.46f, 0.52f);
+            RenderSettings.ambientLight = TokaidoRoute.C(0.33f, 0.37f, 0.43f);
+            Shader.SetGlobalFloat("_TokaidoExposure", 0.92f);
             TokaidoMaterials.SetEmissionScale(0.55f);
             TokaidoTrainModel.SetNightEmission(0.55f, 0f);
         }
@@ -366,14 +367,15 @@ public sealed class TokaidoGame : MonoBehaviour
         {
             sun.transform.rotation = Quaternion.Euler(13f, -74f, 0f);
             sun.color = TokaidoRoute.C(1f, 0.62f, 0.36f);
-            sun.intensity = 1.05f;
+            sun.intensity = 0.86f; // v1.11 anti-blowout
             sun.shadowStrength = 0.7f;
             cam.backgroundColor = TokaidoRoute.C(0.96f, 0.62f, 0.42f);
             RenderSettings.fogColor = TokaidoRoute.C(0.94f, 0.68f, 0.5f);
             RenderSettings.fogStartDistance = 320f;
             RenderSettings.fogEndDistance = 1500f;
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = TokaidoRoute.C(0.5f, 0.42f, 0.4f);
+            RenderSettings.ambientLight = TokaidoRoute.C(0.4f, 0.34f, 0.33f);
+            Shader.SetGlobalFloat("_TokaidoExposure", 0.95f);
             TokaidoMaterials.SetEmissionScale(1.25f);
             TokaidoTrainModel.SetNightEmission(0.9f, 0.35f);
         }
@@ -389,6 +391,7 @@ public sealed class TokaidoGame : MonoBehaviour
             RenderSettings.fogEndDistance = 1100f;
             RenderSettings.ambientMode = AmbientMode.Flat;
             RenderSettings.ambientLight = TokaidoRoute.C(0.16f, 0.19f, 0.26f);
+            Shader.SetGlobalFloat("_TokaidoExposure", 1.0f);
             TokaidoMaterials.SetEmissionScale(2.3f);
             TokaidoTrainModel.SetNightEmission(1.4f, 0.85f);
         }
@@ -674,6 +677,17 @@ public sealed class TokaidoGame : MonoBehaviour
         }
         else load = 0f; // coasting: carrier off
         DriveMotorLayers(absSpeed, load, regen, dt);
+    }
+
+    // v1.11: exposure + model resolution diagnostic for one-screenshot
+    // checks of the anti-blowout and per-kind model rebuild.
+    private string ExposureDiag()
+    {
+        float exposure = timeIndex == 0 ? 0.92f
+            : timeIndex == 1 ? 0.95f : 1.0f;
+        return "露出" + exposure.ToString("0.00") +
+            " 解像度" + Math.Round(resolutionScale * 100f) + "% " +
+            TokaidoWorld.ModelDiagnostic(playerKind);
     }
 
     private string AudioDiag()
@@ -2442,7 +2456,7 @@ public sealed class TokaidoGame : MonoBehaviour
             ViewNames[viewIndex] + "視点  " + placeText + gradeText +
             "  スコア " + score + "  FPS " + fpsEma.ToString("0") +
             "  " + (world != null ? world.PackDiagnostic : "") +
-            "  " + AudioDiag() +
+            "  " + ExposureDiag() + "  " + AudioDiag() +
             "  " + TokaidoRoute.BuildId;
         powerLabel.text = "マスコン P" + powerNotch +
             (reverseMode ? "（後退）" : "");

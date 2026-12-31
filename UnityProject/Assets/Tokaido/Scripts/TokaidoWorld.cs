@@ -3049,112 +3049,335 @@ public sealed class TokaidoWorld : MonoBehaviour
             kind == 16 || kind == 20;
     }
 
+    // v1.11: every kind carries its own researched exterior spec
+    // (photo / official-data survey in
+    // workspace/projects/tokaido-v111-train-research.md): body and
+    // stripe colours, dimensions, cab/front shape, window and door
+    // arrangement, roof equipment, pantograph type and light layout.
+    // Model kinds (Blender / structure pack) keep their real geometry;
+    // this spec drives their fallback, interior and diagnostic, and
+    // the procedural kinds are built entirely from it, so no kind is
+    // a recoloured copy of another.
     private struct VehicleSpec
     {
-        public Color Body, Stripe, Stripe2;
-        public int Doors;      // per side
-        public int CabStyle;   // 0 gangway flat, 1 streamlined, 2 limited flat
-        public int SeatStyle;  // 0 long, 1 cross, 2 reclining, 3 sleeper
+        public Color Body, Stripe, Stripe2, Front, Skirt, Roof, Seat;
+        public int Doors;       // per side
+        public int CabStyle;    // 0 gangway flat, 1 streamlined,
+                                // 2 limited flat, 3 commuter flat with
+                                // black window surround (207/321/323),
+                                // 4 panorama (283), 5 black-front
+                                // curved (HC85), 6 inverse nose
+                                // (281/271), 7 high-cab gangway
+                                // (287/289)
+        public int SeatStyle;   // 0 long, 1 cross, 2 reclining, 3 sleeper
         public bool Pantograph;
+        public float BodyW;     // design metres
+        public float BodyH;     // railhead to roof top
+        public float StripeY;   // main stripe centre height
+        public float StripeH;
+        public float WindowY;   // side window centre height
+        public float WindowH;
+        public float DoorW;     // clear door width
+        public int WindowStyle; // 0 band, 1 large individual,
+                                // 2 small square, 3 panoramic,
+                                // 4 sleeper small, 5 coach
+        public int RoofStyle;   // 0 single AC, 1 low twin AC,
+                                // 2 diesel exhaust, 3 sleeper/coach,
+                                // 4 loco
+        public int PantoStyle;  // 0 single-arm, 1 diamond, 2 none
+        public int LightStyle;  // 0 paired round, 1 vertical pair,
+                                // 2 slim LED bar, 3 upper+lower
+        public float NoseLen;   // streamlined nose length factor
     }
 
     private static VehicleSpec SpecFor(int kind)
     {
         var s = new VehicleSpec
         {
-            Body = C(0.9f, 0.91f, 0.93f), Stripe = C(0.08f, 0.32f, 0.72f),
-            Stripe2 = C(0.35f, 0.65f, 0.9f), Doors = 3, CabStyle = 0,
-            SeatStyle = 1, Pantograph = true
+            Body = C(0.88f, 0.89f, 0.91f), Stripe = C(0.08f, 0.3f, 0.68f),
+            Stripe2 = C(0.34f, 0.62f, 0.86f), Front = C(0.88f, 0.89f, 0.91f),
+            Skirt = C(0.3f, 0.31f, 0.33f), Roof = C(0.56f, 0.57f, 0.59f),
+            Seat = C(0.24f, 0.42f, 0.6f),
+            Doors = 3, CabStyle = 0, SeatStyle = 1, Pantograph = true,
+            BodyW = 2.9f, BodyH = 3.64f, StripeY = 1.3f, StripeH = 0.5f,
+            WindowY = 2.58f, WindowH = 0.92f, DoorW = 1.3f,
+            WindowStyle = 0, RoofStyle = 0, PantoStyle = 0,
+            LightStyle = 0, NoseLen = 1f
         };
         switch (kind)
         {
-            case 1: // 321: stainless, blue/orange, 4 doors, long seats
-                s.Body = C(0.82f, 0.84f, 0.86f); s.Doors = 4;
-                s.Stripe = C(0.1f, 0.35f, 0.75f);
-                s.Stripe2 = C(0.92f, 0.5f, 0.14f); s.SeatStyle = 0; break;
-            case 3: // 207: stainless, blue stripe, 4 doors
-                s.Body = C(0.84f, 0.85f, 0.87f); s.Doors = 4;
-                s.Stripe = C(0.12f, 0.3f, 0.68f);
-                s.Stripe2 = C(0.55f, 0.7f, 0.88f); s.SeatStyle = 0; break;
-            case 4: // 223: white, blue stripes, 3 doors
-                s.Body = C(0.93f, 0.94f, 0.95f); break;
-            case 5: // 221: white, blue/brown, 3 doors
-                s.Stripe = C(0.14f, 0.3f, 0.62f);
-                s.Stripe2 = C(0.55f, 0.38f, 0.24f); break;
-            case 6: // 281 Haruka: white/blue/grey, streamlined
-                s.Stripe = C(0.1f, 0.3f, 0.66f);
-                s.Stripe2 = C(0.45f, 0.5f, 0.56f);
-                s.Doors = 2; s.CabStyle = 1; s.SeatStyle = 2; break;
-            case 7: // 271 Haruka
-                s.Stripe = C(0.12f, 0.34f, 0.7f);
-                s.Stripe2 = C(0.6f, 0.66f, 0.72f);
-                s.Doors = 2; s.CabStyle = 1; s.SeatStyle = 2; break;
-            case 8: // 287 Kuroshio: white, blue wave stripe
-                s.Stripe = C(0.08f, 0.38f, 0.72f);
-                s.Stripe2 = C(0.3f, 0.62f, 0.86f);
-                s.Doors = 2; s.CabStyle = 2; s.SeatStyle = 2; break;
-            case 9: // 289: ex-683 body, blue
-                s.Stripe = C(0.1f, 0.32f, 0.68f);
-                s.Stripe2 = C(0.5f, 0.58f, 0.66f);
-                s.Doors = 2; s.CabStyle = 1; s.SeatStyle = 2; break;
-            case 10: // 681 Thunderbird
-                s.Stripe = C(0.12f, 0.3f, 0.62f);
-                s.Stripe2 = C(0.55f, 0.6f, 0.66f);
-                s.Doors = 2; s.CabStyle = 1; s.SeatStyle = 2; break;
-            case 11: // 683 Thunderbird
-                s.Stripe = C(0.1f, 0.32f, 0.66f);
-                s.Stripe2 = C(0.62f, 0.68f, 0.74f);
-                s.Doors = 2; s.CabStyle = 1; s.SeatStyle = 2; break;
+            case 0: // 225-0 Blender model; fallback spec
+                s.CabStyle = 3; s.StripeY = 1.24f; s.StripeH = 0.42f;
+                s.WindowStyle = 1; s.LightStyle = 2; break;
+            case 1: // 321: stainless, blue+orange, 4 doors, long seats
+                s.Body = C(0.8f, 0.82f, 0.84f); s.Front = s.Body;
+                s.Doors = 4; s.CabStyle = 3; s.SeatStyle = 0;
+                s.Stripe = C(0.1f, 0.33f, 0.72f);
+                s.Stripe2 = C(0.9f, 0.48f, 0.13f);
+                s.StripeY = 1.92f; s.StripeH = 0.34f; s.BodyW = 2.95f; s.BodyH = 3.63f;
+                s.WindowStyle = 1; s.LightStyle = 2;
+                s.Seat = C(0.2f, 0.36f, 0.58f); break;
+            case 2: // EF210 blue/white
+                s.Body = C(0.15f, 0.32f, 0.6f); s.Front = s.Body;
+                s.Stripe = C(0.9f, 0.9f, 0.92f); s.Doors = 0;
+                s.CabStyle = 2; s.RoofStyle = 4; s.WindowStyle = 2;
+                s.LightStyle = 1; break;
+            case 3: // 207: stainless, blue bands, 4 doors
+                s.Body = C(0.82f, 0.83f, 0.85f); s.Front = s.Body;
+                s.Doors = 4; s.CabStyle = 3; s.SeatStyle = 0;
+                s.Stripe = C(0.11f, 0.28f, 0.64f);
+                s.Stripe2 = C(0.52f, 0.68f, 0.86f);
+                s.StripeY = 1.95f; s.StripeH = 0.2f; s.BodyW = 2.95f;
+                s.WindowStyle = 1; s.LightStyle = 0;
+                s.BodyH = 3.6f; break;
+            case 4: // 223-2500 Blender model; fallback spec
+                s.StripeY = 1.28f; s.WindowStyle = 0; break;
+            case 5: // 221 pack model; fallback white/blue/brown
+                s.Stripe = C(0.13f, 0.28f, 0.6f);
+                s.Stripe2 = C(0.52f, 0.36f, 0.22f);
+                s.StripeY = 1.34f; s.PantoStyle = 1; break;
+            case 6: // 281 Haruka: white, dark grey roof band, blue skirt,
+                    // inverse nose, square-dot motif
+                s.Stripe = C(0.1f, 0.3f, 0.64f);
+                s.Stripe2 = C(0.3f, 0.34f, 0.4f);
+                s.Skirt = C(0.12f, 0.3f, 0.62f);
+                s.Roof = C(0.32f, 0.35f, 0.4f);
+                s.Doors = 1; s.DoorW = 1.0f; s.CabStyle = 6;
+                s.SeatStyle = 2; s.Seat = C(0.42f, 0.34f, 0.28f);
+                s.WindowStyle = 2; s.WindowY = 2.66f; s.WindowH = 0.78f;
+                s.StripeY = 1.06f; s.StripeH = 0.4f;
+                s.PantoStyle = 1; s.LightStyle = 3; s.NoseLen = 0.9f;
+                s.BodyH = 3.72f; break;
+            case 7: // 271 Haruka: 287-based body, 281 colours/inverse nose
+                s.Stripe = C(0.11f, 0.32f, 0.68f);
+                s.Stripe2 = C(0.34f, 0.38f, 0.44f);
+                s.Skirt = C(0.13f, 0.32f, 0.66f);
+                s.Roof = C(0.34f, 0.37f, 0.42f);
+                s.Doors = 1; s.DoorW = 1.0f; s.CabStyle = 7;
+                s.SeatStyle = 2; s.Seat = C(0.44f, 0.36f, 0.3f);
+                s.WindowStyle = 2; s.WindowY = 2.68f; s.WindowH = 0.8f;
+                s.StripeY = 1.08f; s.StripeH = 0.42f;
+                s.LightStyle = 3; s.NoseLen = 0.95f; s.BodyH = 3.76f;
+                break;
+            case 8: // 287 Kuroshio: white, ocean-green band under windows
+                s.Stripe = C(0.05f, 0.42f, 0.4f);
+                s.Stripe2 = C(0.3f, 0.34f, 0.4f);
+                s.Roof = C(0.36f, 0.39f, 0.44f);
+                s.Doors = 1; s.DoorW = 1.0f; s.CabStyle = 7;
+                s.SeatStyle = 2; s.Seat = C(0.3f, 0.4f, 0.58f);
+                s.WindowStyle = 2; s.WindowY = 2.68f; s.WindowH = 0.8f;
+                s.StripeY = 2.02f; s.StripeH = 0.34f;
+                s.LightStyle = 3; s.BodyH = 3.78f; break;
+            case 9: // 289: ex-683 body, ocean-green band, streamlined
+                s.Stripe = C(0.06f, 0.44f, 0.42f);
+                s.Stripe2 = C(0.42f, 0.5f, 0.6f);
+                s.Doors = 1; s.DoorW = 1.0f; s.CabStyle = 1;
+                s.SeatStyle = 2; s.Seat = C(0.32f, 0.42f, 0.6f);
+                s.WindowStyle = 2; s.WindowY = 2.66f; s.WindowH = 0.78f;
+                s.StripeY = 2.0f; s.StripeH = 0.34f;
+                s.PantoStyle = 1; s.LightStyle = 3; s.BodyH = 3.74f;
+                break;
+            case 10: // 681 Thunderbird: white, blue/grey bands
+                s.Stripe = C(0.11f, 0.28f, 0.6f);
+                s.Stripe2 = C(0.5f, 0.55f, 0.62f);
+                s.Doors = 1; s.DoorW = 1.0f; s.CabStyle = 1;
+                s.SeatStyle = 2; s.WindowStyle = 2;
+                s.WindowY = 2.64f; s.WindowH = 0.76f;
+                s.StripeY = 1.98f; s.StripeH = 0.32f;
+                s.PantoStyle = 1; s.LightStyle = 3; s.BodyH = 3.72f;
+                break;
+            case 11: // 683 Thunderbird: 681 successor, cleaner bands
+                s.Stripe = C(0.1f, 0.3f, 0.64f);
+                s.Stripe2 = C(0.56f, 0.62f, 0.7f);
+                s.Doors = 1; s.DoorW = 1.0f; s.CabStyle = 1;
+                s.SeatStyle = 2; s.WindowStyle = 2;
+                s.WindowY = 2.66f; s.WindowH = 0.78f;
+                s.StripeY = 2.0f; s.StripeH = 0.34f;
+                s.PantoStyle = 1; s.LightStyle = 3; s.BodyH = 3.74f;
+                s.NoseLen = 1.08f; break;
             case 12: // HOT7000 Super Hakuto: white/red/blue diesel
-                s.Stripe = C(0.78f, 0.16f, 0.16f);
-                s.Stripe2 = C(0.14f, 0.3f, 0.66f);
-                s.Doors = 2; s.CabStyle = 1; s.SeatStyle = 2;
-                s.Pantograph = false; break;
-            case 17: // 283 Kuroshio Ocean Arrow: white/blue streamlined
-                s.Stripe = C(0.1f, 0.42f, 0.74f);
-                s.Stripe2 = C(0.4f, 0.7f, 0.9f);
-                s.Doors = 2; s.CabStyle = 1; s.SeatStyle = 2; break;
-            case 18: // KiHa189 Hamakaze: white/green diesel
-                s.Stripe = C(0.16f, 0.5f, 0.34f);
-                s.Stripe2 = C(0.5f, 0.72f, 0.52f);
-                s.Doors = 2; s.CabStyle = 2; s.SeatStyle = 2;
-                s.Pantograph = false; break;
-            case 19: // 285 Sunrise sleeper: cream/blue
-                s.Body = C(0.92f, 0.88f, 0.8f);
-                s.Stripe = C(0.14f, 0.28f, 0.58f);
-                s.Stripe2 = C(0.72f, 0.3f, 0.24f);
-                s.Doors = 1; s.CabStyle = 1; s.SeatStyle = 3; break;
-            case 21: // HC85 Hida: silver/red hybrid diesel
-                s.Body = C(0.84f, 0.85f, 0.87f);
-                s.Stripe = C(0.72f, 0.18f, 0.18f);
-                s.Stripe2 = C(0.3f, 0.32f, 0.36f);
-                s.Doors = 2; s.CabStyle = 2; s.SeatStyle = 2;
-                s.Pantograph = false; break;
-            case 31: // 323 Osaka Loop: stainless, orange band, 3 doors
-                s.Body = C(0.83f, 0.85f, 0.87f); s.Doors = 3;
-                s.Stripe = C(0.93f, 0.45f, 0.08f);
-                s.Stripe2 = C(0.16f, 0.17f, 0.2f); s.SeatStyle = 0; break;
-            case 25: case 26: case 27: case 28: // 103 fallback liveries
-                s.Doors = 4; s.SeatStyle = 0;
-                s.Body = kind == 25 ? C(0.9f, 0.45f, 0.1f)
-                    : kind == 26 ? C(0.35f, 0.62f, 0.85f)
-                    : kind == 27 ? C(0.45f, 0.62f, 0.3f)
-                    : C(0.95f, 0.8f, 0.15f);
-                s.Stripe = C(0.92f, 0.92f, 0.92f);
-                s.Stripe2 = s.Stripe; break;
-            case 32: case 33: // 223-2500 / 6000 fallback livery
-                s.Body = C(0.93f, 0.94f, 0.95f);
-                s.Stripe = C(0.08f, 0.32f, 0.72f);
-                s.Stripe2 = C(0.35f, 0.65f, 0.9f); break;
-            case 29: case 30: case 34: case 35: // 14-series coaches
+                s.Stripe = C(0.74f, 0.15f, 0.15f);
+                s.Stripe2 = C(0.13f, 0.28f, 0.62f);
+                s.Doors = 1; s.DoorW = 1.0f; s.CabStyle = 1;
+                s.SeatStyle = 2; s.Pantograph = false; s.PantoStyle = 2;
+                s.RoofStyle = 2; s.WindowStyle = 2;
+                s.WindowY = 2.7f; s.WindowH = 0.82f;
+                s.StripeY = 1.9f; s.StripeH = 0.3f;
+                s.LightStyle = 0; s.BodyW = 2.82f; s.BodyH = 3.58f; s.NoseLen = 0.85f;
+                break;
+            case 13: // EF66-100 blue/white, diamond pantographs
+                s.Body = C(0.13f, 0.28f, 0.55f); s.Front = s.Body;
+                s.Stripe = C(0.86f, 0.87f, 0.89f); s.Doors = 0;
+                s.CabStyle = 2; s.RoofStyle = 4; s.WindowStyle = 2;
+                s.PantoStyle = 1; s.LightStyle = 1; break;
+            case 14: // EF510 red/silver
+                s.Body = C(0.72f, 0.17f, 0.15f); s.Front = s.Body;
+                s.Stripe = C(0.84f, 0.85f, 0.87f); s.Doors = 0;
+                s.CabStyle = 2; s.RoofStyle = 4; s.WindowStyle = 2;
+                s.LightStyle = 1; break;
+            case 15: // HD300 hybrid shunter, green/grey centre cab
+                s.Body = C(0.72f, 0.18f, 0.16f); s.Front = s.Body;
+                s.Stripe = C(0.78f, 0.8f, 0.82f); s.Doors = 0;
+                s.CabStyle = 2; s.RoofStyle = 4; s.WindowStyle = 1;
+                s.Pantograph = false; s.PantoStyle = 2;
+                s.LightStyle = 0; s.BodyH = 3.9f; break;
+            case 16: // DD200 diesel shunter, red/grey centre cab
+                s.Body = C(0.58f, 0.19f, 0.17f); s.Front = s.Body;
+                s.Stripe = C(0.8f, 0.81f, 0.83f); s.Doors = 0;
+                s.CabStyle = 2; s.RoofStyle = 4; s.WindowStyle = 1;
+                s.Pantograph = false; s.PantoStyle = 2;
+                s.LightStyle = 0; s.BodyH = 3.92f; break;
+            case 17: // 283 Ocean Arrow: panorama cab, dolphin motif,
+                     // ocean-green/blue wave
+                s.Stripe = C(0.06f, 0.44f, 0.48f);
+                s.Stripe2 = C(0.2f, 0.5f, 0.78f);
+                s.Doors = 1; s.DoorW = 1.0f; s.CabStyle = 4;
+                s.SeatStyle = 2; s.WindowStyle = 3;
+                s.WindowY = 2.72f; s.WindowH = 0.95f;
+                s.StripeY = 1.72f; s.StripeH = 0.44f;
+                s.PantoStyle = 1; s.LightStyle = 3;
+                s.BodyW = 2.85f; s.BodyH = 3.52f; s.NoseLen = 1.15f; break;
+            case 18: // KiHa189 Hamakaze: white/green, flat high cab
+                s.Stripe = C(0.14f, 0.46f, 0.3f);
+                s.Stripe2 = C(0.45f, 0.66f, 0.46f);
+                s.Doors = 1; s.DoorW = 1.0f; s.CabStyle = 2;
+                s.SeatStyle = 2; s.Pantograph = false; s.PantoStyle = 2;
+                s.RoofStyle = 2; s.WindowStyle = 2;
+                s.WindowY = 2.66f; s.WindowH = 0.8f;
+                s.StripeY = 1.86f; s.StripeH = 0.36f;
+                s.LightStyle = 3; s.BodyH = 3.78f; break;
+            case 19: // 285 Sunrise: cream/blue sleeper, small windows
+                s.Body = C(0.88f, 0.84f, 0.76f); s.Front = s.Body;
+                s.Stripe = C(0.13f, 0.26f, 0.54f);
+                s.Stripe2 = C(0.68f, 0.28f, 0.22f);
+                s.Doors = 1; s.DoorW = 0.9f; s.CabStyle = 1;
+                s.SeatStyle = 3; s.Seat = C(0.5f, 0.4f, 0.32f);
+                s.WindowStyle = 4; s.WindowY = 2.7f; s.WindowH = 0.62f;
+                s.StripeY = 1.7f; s.StripeH = 0.4f;
+                s.RoofStyle = 3; s.PantoStyle = 1;
+                s.LightStyle = 3; s.BodyW = 2.94f; s.BodyH = 3.98f; break;
+            case 20: // M250 Super Rail Cargo: white/red/blue freight EMU
+                s.Body = C(0.86f, 0.87f, 0.88f); s.Front = s.Body;
+                s.Stripe = C(0.72f, 0.18f, 0.16f);
+                s.Stripe2 = C(0.14f, 0.3f, 0.62f);
+                s.Doors = 0; s.CabStyle = 1; s.SeatStyle = 2;
+                s.WindowStyle = 2; s.StripeY = 1.36f; s.StripeH = 0.55f;
+                s.LightStyle = 2; s.BodyH = 3.9f; break;
+            case 21: // HC85 Hida: white, black front, orange curve band,
+                     // brown upper front
+                s.Body = C(0.87f, 0.87f, 0.86f);
+                s.Front = C(0.1f, 0.1f, 0.11f);
+                s.Stripe = C(0.9f, 0.45f, 0.1f);
+                s.Stripe2 = C(0.42f, 0.26f, 0.18f);
+                s.Doors = 1; s.DoorW = 1.0f; s.CabStyle = 5;
+                s.SeatStyle = 2; s.Seat = C(0.36f, 0.4f, 0.52f);
+                s.Pantograph = false; s.PantoStyle = 2;
+                s.RoofStyle = 2; s.WindowStyle = 1;
+                s.WindowY = 2.66f; s.WindowH = 0.88f;
+                s.StripeY = 3.06f; s.StripeH = 0.2f;
+                s.LightStyle = 2; s.BodyH = 3.76f; s.NoseLen = 0.95f;
+                break;
+            case 22: // 521 AK04 Blender model; fallback spec
+                s.Body = C(0.84f, 0.85f, 0.86f); s.Front = s.Body;
+                s.Stripe = C(0.12f, 0.42f, 0.62f);
+                s.Stripe2 = C(0.2f, 0.6f, 0.44f);
+                s.Doors = 3; s.CabStyle = 3; s.SeatStyle = 1; break;
+            case 23: // 521 G30 Blender model; fallback spec
+                s.Body = C(0.84f, 0.85f, 0.86f); s.Front = s.Body;
+                s.Stripe = C(0.14f, 0.34f, 0.66f);
+                s.Stripe2 = C(0.72f, 0.3f, 0.2f);
+                s.Doors = 3; s.CabStyle = 3; s.SeatStyle = 1; break;
+            case 24: // 223-2000 pack model; fallback spec
+                s.StripeY = 1.28f; break;
+            case 25: case 26: case 27: case 28: // 103 pack models;
+                // fallback liveries, 4 doors, long seats, diamond panto
+                s.Doors = 4; s.SeatStyle = 0; s.CabStyle = 0;
+                s.Body = kind == 25 ? C(0.86f, 0.42f, 0.1f)
+                    : kind == 26 ? C(0.34f, 0.58f, 0.8f)
+                    : kind == 27 ? C(0.42f, 0.58f, 0.28f)
+                    : C(0.9f, 0.74f, 0.14f);
+                s.Front = s.Body;
+                s.Stripe = C(0.88f, 0.88f, 0.88f);
+                s.Stripe2 = s.Stripe; s.StripeY = 1.2f; s.StripeH = 0.24f;
+                s.WindowStyle = 1; s.PantoStyle = 1;
+                s.BodyW = 2.8f; s.BodyH = 3.62f; s.LightStyle = 0;
+                break;
+            case 29: case 30: case 34: case 35: // 14-series pack coaches
                 s.Body = kind == 29 || kind == 34
-                    ? C(0.16f, 0.3f, 0.62f)
-                    : C(0.2f, 0.22f, 0.26f);
-                s.Stripe = C(0.92f, 0.92f, 0.9f);
-                s.Stripe2 = C(0.75f, 0.2f, 0.16f);
-                s.Doors = 1; s.SeatStyle = 1; s.Pantograph = false; break;
+                    ? C(0.15f, 0.28f, 0.58f)
+                    : kind == 30 ? C(0.18f, 0.2f, 0.24f)
+                    : C(0.22f, 0.24f, 0.3f);
+                s.Front = s.Body;
+                s.Stripe = C(0.88f, 0.88f, 0.86f);
+                s.Stripe2 = C(0.7f, 0.19f, 0.15f);
+                s.Doors = 1; s.DoorW = 0.85f; s.SeatStyle = 1;
+                s.Pantograph = false; s.PantoStyle = 2;
+                s.WindowStyle = 5; s.RoofStyle = 3;
+                s.WindowY = 2.62f; s.WindowH = 0.8f;
+                s.StripeY = 1.78f; s.StripeH = 0.2f; s.BodyH = 3.68f;
+                break;
+            case 31: // 323 Loop: stainless, orange + brown, 3 doors,
+                     // large windows, orange door surrounds
+                s.Body = C(0.81f, 0.83f, 0.85f); s.Front = s.Body;
+                s.Doors = 3; s.CabStyle = 3; s.SeatStyle = 0;
+                s.Stripe = C(0.9f, 0.42f, 0.08f);
+                s.Stripe2 = C(0.42f, 0.28f, 0.18f);
+                s.StripeY = 1.98f; s.StripeH = 0.3f; s.BodyW = 2.95f; s.BodyH = 3.65f;
+                s.WindowStyle = 1; s.WindowY = 2.62f; s.WindowH = 1.0f;
+                s.LightStyle = 2; s.Seat = C(0.3f, 0.36f, 0.3f);
+                break;
+            case 32: // 223-2500 pack model; fallback spec
+                s.StripeY = 1.28f; s.Stripe = C(0.08f, 0.3f, 0.66f);
+                break;
+            case 33: // 223-6000 pack model; fallback spec
+                s.StripeY = 1.28f; s.Stripe = C(0.08f, 0.3f, 0.66f);
+                s.Stripe2 = C(0.5f, 0.36f, 0.22f); break;
         }
         return s;
+    }
+
+    // v1.11 diagnostics / validation hooks.
+    public static string ModelDiagnostic(int kind)
+    {
+        VehicleSpec spec = SpecFor(kind);
+        string src = TokaidoTrainModel.IsModelKind(kind)
+            ? "実モデル" : "専用生成";
+        return "車両" + src + " 前面" + spec.CabStyle +
+            " 窓" + spec.WindowStyle + " 帯Y" +
+            spec.StripeY.ToString("0.0");
+    }
+
+    public static string ModelSignature(int kind)
+    {
+        VehicleSpec s = SpecFor(kind);
+        return kind + ":" +
+            s.Body.r.ToString("0.00") + "," + s.Body.g.ToString("0.00") +
+            "," + s.Body.b.ToString("0.00") + "/" +
+            s.Stripe.r.ToString("0.00") + "," +
+            s.Stripe.g.ToString("0.00") + "," +
+            s.Stripe.b.ToString("0.00") + "/" + s.Doors + "/" +
+            s.CabStyle + "/" + s.WindowStyle + "/" + s.RoofStyle +
+            "/" + s.PantoStyle + "/" + s.LightStyle + "/" +
+            s.BodyW.ToString("0.00") + "/" + s.BodyH.ToString("0.00") +
+            "/" + s.StripeY.ToString("0.00") + "/" +
+            (TokaidoTrainModel.AssetIdForKind(kind) ?? "proc");
+    }
+
+    public static float BodyLuminance(int kind)
+    {
+        Color b = SpecFor(kind).Body;
+        return 0.299f * b.r + 0.587f * b.g + 0.114f * b.b;
+    }
+
+    // Estimated peak daylight luminance after the v1.11 exposure,
+    // albedo cap and soft knee; validation asserts it stays below
+    // saturation for every kind.
+    public static float PeakDaylightLuminance(int kind)
+    {
+        float albedo = Math.Min(BodyLuminance(kind), 0.86f);
+        float lit = albedo * (0.92f + 0.37f) * 0.92f;
+        float over = Math.Max(lit - 0.72f, 0f);
+        return Math.Min(lit, 0.72f) + over / (1f + over * 2.6f) * 0.24f;
     }
 
     public static int SeatStyleFor(int kind)
@@ -3282,21 +3505,31 @@ public sealed class TokaidoWorld : MonoBehaviour
                 float wz = z + (w == 0 ? -0.92f : 0.92f);
                 // wheel + hub + brake disc
                 matte.Cylinder(new Vector3(side == 0 ? 0.72f : -0.72f, 0.42f, wz),
-                    0.42f, 0.14f, 0, 14, C(0.16f, 0.16f, 0.18f));
+                    0.42f, 0.14f, 0, 24, C(0.16f, 0.16f, 0.18f));
                 matte.Cylinder(new Vector3(side == 0 ? 0.8f : -0.8f, 0.42f, wz),
-                    0.17f, 0.2f, 0, 10, C(0.3f, 0.31f, 0.33f));
+                    0.17f, 0.2f, 0, 16, C(0.3f, 0.31f, 0.33f));
                 matte.Cylinder(new Vector3(side == 0 ? 0.58f : -0.58f, 0.42f, wz),
-                    0.3f, 0.07f, 0, 12, C(0.42f, 0.43f, 0.45f));
+                    0.3f, 0.07f, 0, 20, C(0.42f, 0.43f, 0.45f));
                 // axlebox + coil spring stack
                 matte.Box(new Vector3(x, 0.42f, wz),
                     new Vector3(0.3f, 0.44f, 0.5f), 0f, C(0.18f, 0.18f, 0.2f));
                 for (int coil = 0; coil < 3; coil++)
                     matte.Cylinder(new Vector3(x, 0.68f + coil * 0.11f, wz),
-                        0.17f, 0.07f, 1, 10, C(0.36f, 0.37f, 0.39f));
+                        0.17f, 0.07f, 1, 14, C(0.36f, 0.37f, 0.39f));
             }
+            // v1.11: yaw damper, brake cylinder, sand box, sensor
+            matte.Beam(new Vector3(x, 0.72f, z - 1.15f),
+                new Vector3(x * 0.8f, 0.95f, z + 0.4f), 0.09f,
+                C(0.38f, 0.39f, 0.41f));
+            matte.Cylinder(new Vector3(x * 0.86f, 0.58f, z + 1.05f),
+                0.16f, 0.62f, 2, 14, C(0.3f, 0.31f, 0.33f));
+            matte.Box(new Vector3(x, 0.78f, z - 1.32f),
+                new Vector3(0.26f, 0.4f, 0.34f), 0f, C(0.24f, 0.25f, 0.27f));
+            matte.Box(new Vector3(x, 0.42f, z + 0.92f),
+                new Vector3(0.34f, 0.2f, 0.2f), 0f, C(0.44f, 0.3f, 0.18f));
             // air spring bellows
             matte.Cylinder(new Vector3(side == 0 ? 0.82f : -0.82f, 0.86f, z),
-                0.34f, 0.34f, 1, 12, C(0.14f, 0.14f, 0.16f));
+                0.34f, 0.34f, 1, 18, C(0.14f, 0.14f, 0.16f));
         }
         // bolster + traction motor / gearbox on powered bogies
         matte.Box(new Vector3(0f, 0.78f, z), new Vector3(2.0f, 0.34f, 0.9f),
@@ -3304,14 +3537,14 @@ public sealed class TokaidoWorld : MonoBehaviour
         if (powered)
         {
             matte.Cylinder(new Vector3(0f, 0.48f, z - 0.45f), 0.34f, 1.5f,
-                0, 12, C(0.24f, 0.25f, 0.27f));
+                0, 18, C(0.24f, 0.25f, 0.27f));
             matte.Box(new Vector3(0.45f, 0.48f, z + 0.55f),
                 new Vector3(0.8f, 0.62f, 0.8f), 0f, C(0.26f, 0.27f, 0.29f));
         }
         // axles
         for (int w = 0; w < 2; w++)
             matte.Cylinder(new Vector3(0f, 0.42f, z + (w == 0 ? -0.92f : 0.92f)),
-                0.09f, 1.5f, 0, 8, C(0.34f, 0.35f, 0.37f));
+                0.09f, 1.5f, 0, 12, C(0.34f, 0.35f, 0.37f));
     }
 
     // Single-arm pantograph (225/223/321/207 and most modern stock) or
@@ -3326,7 +3559,7 @@ public sealed class TokaidoWorld : MonoBehaviour
             float ix = (i % 2 == 0) ? 0.62f : -0.62f;
             float iz = z + (i < 2 ? -0.85f : 0.85f);
             matte.Cylinder(new Vector3(ix, roofY + 0.12f, iz), 0.11f, 0.24f,
-                1, 8, C(0.5f, 0.36f, 0.3f));
+                1, 12, C(0.5f, 0.36f, 0.3f));
         }
         matte.Box(new Vector3(0f, roofY + 0.26f, z),
             new Vector3(1.5f, 0.1f, 2.0f), 0f, frame);
@@ -3363,6 +3596,20 @@ public sealed class TokaidoWorld : MonoBehaviour
                     new Vector3(x * 0.85f, topY - 0.1f, z + 0.55f), 0.08f, frame);
             }
         }
+        // v1.11: insulator sheds, air pipe, strip carbon segments
+        for (int i = 0; i < 4; i++)
+        {
+            float ix = (i % 2 == 0) ? 0.62f : -0.62f;
+            float iz = z + (i < 2 ? -0.85f : 0.85f);
+            matte.Cylinder(new Vector3(ix, roofY + 0.2f, iz), 0.16f,
+                0.06f, 1, 12, C(0.56f, 0.42f, 0.36f));
+        }
+        matte.Beam(new Vector3(0.3f, roofY + 0.3f, z + 0.9f),
+            new Vector3(0.3f, roofY + 0.62f, z + 0.2f), 0.05f,
+            C(0.36f, 0.37f, 0.39f));
+        for (int seg = 0; seg < 4; seg++)
+            matte.Box(new Vector3(-0.72f + seg * 0.48f, topY + 0.06f, z),
+                new Vector3(0.42f, 0.05f, 0.3f), 0f, C(0.24f, 0.24f, 0.26f));
         // contact strip with horns
         matte.Box(new Vector3(0f, topY, z), new Vector3(1.95f, 0.09f, 0.42f),
             0f, C(0.16f, 0.16f, 0.18f));
@@ -3382,82 +3629,169 @@ public sealed class TokaidoWorld : MonoBehaviour
         Color body = spec.Body;
         Color stripe = spec.Stripe;
         Color stripe2 = spec.Stripe2;
-        bool stainless = kind == 1 || kind == 3 || kind == 21 || kind == 31;
-        bool singleArm = kind == 0 || kind == 1 || kind == 3 || kind == 4 ||
-            kind == 5 || kind == 7 || kind == 8 || kind == 31 ||
-            kind == 32 || kind == 33;
+        bool stainless = kind == 1 || kind == 3 || kind == 22 ||
+            kind == 23 || kind == 31;
+        bool singleArm = spec.PantoStyle == 0;
         float len = CarLength - 0.5f;
         float hl = len * 0.5f;
+        float hw = spec.BodyW * 0.5f;
+        float shellTop = spec.BodyH - 0.36f;
+        float roofY = spec.BodyH - 0.09f;
 
-        // --- body shell with chamfered edges and a rounded roof ---
-        paint.Box(new Vector3(0f, 2.08f, 0f), new Vector3(2.88f, 2.42f, len),
+        // --- body shell (v1.11: per-kind width/height/roof colour) ---
+        paint.Box(new Vector3(0f, (0.87f + shellTop) * 0.5f, 0f),
+            new Vector3(spec.BodyW - 0.02f, shellTop - 0.87f, len),
             0f, body);
-        // lower bodyside taper + skirt
+        // lower bodyside taper + skirt in the kind's skirt colour
         paint.TaperBox(new Vector3(0f, 0.98f, 0f),
-            new Vector3(2.88f, 0.5f, len), 1f, 1f, 1f, 0f, body);
-        matte.Box(new Vector3(0f, 0.66f, 0f), new Vector3(2.62f, 0.42f, len * 0.98f),
+            new Vector3(spec.BodyW - 0.02f, 0.5f, len), 1f, 1f, 1f, 0f,
+            spec.Skirt);
+        matte.Box(new Vector3(0f, 0.66f, 0f),
+            new Vector3(spec.BodyW - 0.28f, 0.42f, len * 0.98f),
             0f, UnderGrey);
         for (int side = 0; side < 2; side++)
         {
-            float x = side == 0 ? 1.4f : -1.4f;
+            float x = side == 0 ? hw - 0.05f : -(hw - 0.05f);
             // chamfer strips along the cantrail and solebar
-            paint.Box(new Vector3(x, 3.24f, 0f), new Vector3(0.3f, 0.3f, len),
-                0f, 0f, 45f, body, true);
+            paint.Box(new Vector3(x, shellTop - 0.05f, 0f),
+                new Vector3(0.3f, 0.3f, len), 0f, 0f, 45f, body, true);
             paint.Box(new Vector3(x, 0.92f, 0f), new Vector3(0.26f, 0.26f, len),
                 0f, 0f, 45f, TokaidoRoute.Shade(body, 0.92f), true);
             // rain gutter
-            matte.Box(new Vector3(side == 0 ? 1.47f : -1.47f, 3.34f, 0f),
-                new Vector3(0.09f, 0.1f, len), 0f, RoofGrey);
+            matte.Box(new Vector3(side == 0 ? hw + 0.02f : -(hw + 0.02f),
+                shellTop + 0.05f, 0f), new Vector3(0.09f, 0.1f, len), 0f,
+                spec.Roof);
         }
-        matte.ArcRoof(new Vector3(0f, 3.3f, 0f), 2.62f, len, 0.34f, RoofGrey);
-        // roof walkway strips + AC unit with fan grilles
-        matte.Box(new Vector3(0f, 3.62f, 0f), new Vector3(1.85f, 0.3f, 4.9f),
-            0f, C(0.6f, 0.61f, 0.63f));
-        matte.Box(new Vector3(0f, 3.79f, 0f), new Vector3(1.7f, 0.06f, 4.6f),
-            0f, C(0.5f, 0.51f, 0.53f));
-        for (int f = 0; f < 3; f++)
-            matte.Cylinder(new Vector3(0f, 3.84f, -1.5f + f * 1.5f), 0.52f,
-                0.07f, 1, 14, C(0.34f, 0.35f, 0.37f));
+        matte.ArcRoof(new Vector3(0f, shellTop, 0f), spec.BodyW - 0.28f,
+            len, 0.36f, spec.Roof);
+        // roof equipment by kind: AC boxes with fan grilles, diesel
+        // exhausts, or low coach/sleeper units; plus antenna + beacon
+        if (spec.RoofStyle == 2)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                matte.Box(new Vector3(0f, roofY + 0.1f, -2.6f + i * 5.2f),
+                    new Vector3(1.7f, 0.34f, 3.4f), 0f,
+                    C(0.58f, 0.59f, 0.61f));
+                matte.Cylinder(new Vector3(0.45f, roofY + 0.38f,
+                    -2.6f + i * 5.2f), 0.22f, 0.34f, 1, 16,
+                    C(0.3f, 0.3f, 0.32f));
+                matte.Cylinder(new Vector3(-0.45f, roofY + 0.34f,
+                    -2.6f + i * 5.2f), 0.34f, 0.1f, 1, 18,
+                    C(0.36f, 0.37f, 0.39f));
+            }
+        }
+        else
+        {
+            int acCount = spec.RoofStyle == 1 ? 2 : 1;
+            for (int a = 0; a < acCount; a++)
+            {
+                float az = acCount == 1 ? 0f : -3.4f + a * 6.8f;
+                float acLen = spec.RoofStyle == 3 ? 6.2f : 4.9f;
+                matte.Box(new Vector3(0f, roofY + 0.08f, az),
+                    new Vector3(1.85f, 0.3f, acLen), 0f,
+                    C(0.6f, 0.61f, 0.63f));
+                matte.Box(new Vector3(0f, roofY + 0.25f, az),
+                    new Vector3(1.7f, 0.06f, acLen - 0.3f), 0f,
+                    C(0.5f, 0.51f, 0.53f));
+                for (int f = 0; f < 3; f++)
+                    matte.Cylinder(new Vector3(0f, roofY + 0.3f,
+                        az - 1.5f + f * 1.5f), 0.52f, 0.07f, 1, 20,
+                        C(0.34f, 0.35f, 0.37f));
+                for (int rib = 0; rib < 6; rib++)
+                    matte.Box(new Vector3(0f, roofY + 0.29f,
+                        az - acLen * 0.4f + rib * acLen * 0.16f),
+                        new Vector3(1.74f, 0.05f, 0.09f), 0f,
+                        C(0.44f, 0.45f, 0.47f));
+            }
+        }
         for (int side = 0; side < 2; side++)
-            matte.Box(new Vector3(side == 0 ? 0.95f : -0.95f, 3.5f, 0f),
+            matte.Box(new Vector3(side == 0 ? 0.95f : -0.95f, roofY - 0.04f, 0f),
                 new Vector3(0.07f, 0.16f, len * 0.9f), 0f,
-                C(0.56f, 0.57f, 0.59f));
+                TokaidoRoute.Shade(spec.Roof, 0.94f));
+        // radio antenna + GPS dome near the cab end
+        matte.Box(new Vector3(0.55f, roofY + 0.16f, hl * 0.78f),
+            new Vector3(0.1f, 0.34f, 0.5f), 0f, C(0.3f, 0.31f, 0.33f));
+        matte.Cylinder(new Vector3(-0.55f, roofY + 0.1f, hl * 0.72f),
+            0.24f, 0.18f, 1, 16, C(0.82f, 0.83f, 0.84f));
         if (!head && !tail && spec.Pantograph && carIndex % 2 == 1)
-            BuildPantograph(matte, hl * 0.52f, singleArm, 3.55f);
+            BuildPantograph(matte, hl * 0.52f, singleArm, roofY);
         if (spec.Pantograph && (head || tail) && carIndex == 1)
-            BuildPantograph(matte, 0f, singleArm, 3.55f);
+            BuildPantograph(matte, 0f, singleArm, roofY);
 
-        // --- underfloor equipment ---
+        // --- underfloor equipment (v1.11: kind-specific boxes,
+        // cooling fins, reservoirs, battery and brake units) ---
+        bool poweredCar = carIndex % 2 == 0;
         matte.Box(new Vector3(0f, 0.52f, -1.8f), new Vector3(2.1f, 0.62f, 3.4f),
             0f, UnderGrey);
         matte.Box(new Vector3(0.5f, 0.5f, 1.6f), new Vector3(1.2f, 0.58f, 2.6f),
             0f, C(0.26f, 0.27f, 0.29f));
-        matte.Cylinder(new Vector3(-0.72f, 0.52f, 2.4f), 0.3f, 2.4f, 2, 12,
+        matte.Cylinder(new Vector3(-0.72f, 0.52f, 2.4f), 0.3f, 2.4f, 2, 18,
             C(0.38f, 0.39f, 0.41f));
-        matte.Cylinder(new Vector3(0.78f, 0.52f, -3.6f), 0.26f, 1.8f, 2, 12,
+        matte.Cylinder(new Vector3(0.78f, 0.52f, -3.6f), 0.26f, 1.8f, 2, 18,
             C(0.34f, 0.35f, 0.37f));
-        for (int i = 0; i < 5; i++)
-            matte.Box(new Vector3(0f, 0.44f, -3.2f + i * 0.5f),
-                new Vector3(2.2f, 0.1f, 0.24f), 0f, C(0.3f, 0.31f, 0.33f));
+        for (int i = 0; i < 7; i++)
+            matte.Box(new Vector3(0f, 0.44f, -3.2f + i * 0.42f),
+                new Vector3(2.2f, 0.1f, 0.2f), 0f, C(0.3f, 0.31f, 0.33f));
+        if (poweredCar)
+        {
+            // VVVF inverter box with fin stack + transformer tank
+            matte.Box(new Vector3(-0.45f, 0.5f, 4.6f),
+                new Vector3(1.5f, 0.6f, 2.2f), 0f, C(0.3f, 0.32f, 0.36f));
+            for (int fin = 0; fin < 6; fin++)
+                matte.Box(new Vector3(-1.22f, 0.5f, 3.8f + fin * 0.32f),
+                    new Vector3(0.06f, 0.5f, 0.16f), 0f,
+                    C(0.42f, 0.44f, 0.47f));
+            matte.Cylinder(new Vector3(0.72f, 0.52f, 4.8f), 0.34f, 1.9f,
+                2, 18, C(0.28f, 0.3f, 0.34f));
+        }
+        else
+        {
+            matte.Box(new Vector3(0f, 0.5f, 4.7f),
+                new Vector3(1.9f, 0.58f, 2.4f), 0f, C(0.27f, 0.28f, 0.3f));
+            for (int cell = 0; cell < 4; cell++)
+                matte.Box(new Vector3(-0.72f + cell * 0.48f, 0.5f, 5.92f),
+                    new Vector3(0.36f, 0.44f, 0.08f), 0f,
+                    C(0.36f, 0.37f, 0.39f));
+        }
+        if (spec.RoofStyle == 2)
+            matte.Cylinder(new Vector3(0f, 0.48f, 0.2f), 0.4f, 3.2f, 2, 18,
+                C(0.24f, 0.25f, 0.27f)); // diesel fuel tank
 
         // --- sides: stripes, window band, doors, details ---
         for (int side = 0; side < 2; side++)
         {
-            float x = side == 0 ? 1.455f : -1.455f;
-            float xo = side == 0 ? 1.48f : -1.48f;
-            // main + secondary stripe, wrapping the lower bodyside
-            paint.Box(new Vector3(x, 1.3f, 0f), new Vector3(0.07f, 0.52f, len),
-                0f, stripe);
-            paint.Box(new Vector3(x, 1.66f, 0f), new Vector3(0.07f, 0.2f, len),
-                0f, stripe2);
-            paint.Box(new Vector3(x, 1.0f, 0f), new Vector3(0.07f, 0.1f, len),
-                0f, TokaidoRoute.Shade(stripe, 0.75f));
+            float x = side == 0 ? hw + 0.005f : -(hw + 0.005f);
+            float xo = side == 0 ? hw + 0.03f : -(hw + 0.03f);
+            // main + secondary stripe at the kind's researched height
+            paint.Box(new Vector3(x, spec.StripeY, 0f),
+                new Vector3(0.07f, spec.StripeH, len), 0f, stripe);
+            paint.Box(new Vector3(x, spec.StripeY + spec.StripeH * 0.5f + 0.13f, 0f),
+                new Vector3(0.07f, 0.18f, len), 0f, stripe2);
+            paint.Box(new Vector3(x, spec.StripeY - spec.StripeH * 0.5f - 0.08f, 0f),
+                new Vector3(0.07f, 0.09f, len), 0f,
+                TokaidoRoute.Shade(stripe, 0.75f));
+            // v1.11 panel seams + rivet rows so flat sides read at
+            // close range instead of as one smooth slab
+            for (float pz = -hl * 0.94f; pz <= hl * 0.94f; pz += 2.45f)
+                matte.Box(new Vector3(xo, 2.0f, pz),
+                    new Vector3(0.04f, 2.3f, 0.045f), 0f,
+                    TokaidoRoute.Shade(body, 0.8f));
+            for (float pz = -hl * 0.94f; pz <= hl * 0.94f; pz += 0.82f)
+            {
+                matte.Box(new Vector3(xo, 1.02f, pz),
+                    new Vector3(0.045f, 0.07f, 0.07f), 0f,
+                    C(0.44f, 0.45f, 0.47f));
+                matte.Box(new Vector3(xo, shellTop - 0.22f, pz),
+                    new Vector3(0.045f, 0.07f, 0.07f), 0f,
+                    C(0.44f, 0.45f, 0.47f));
+            }
             // v1.9: grime line along the solebar and a darker
             // cantrail shadow strip, so flat sides read as a vehicle
             matte.Box(new Vector3(x, 0.86f, 0f),
                 new Vector3(0.06f, 0.16f, len * 0.99f), 0f,
                 C(0.3f, 0.29f, 0.27f));
-            matte.Box(new Vector3(x, 3.16f, 0f),
+            matte.Box(new Vector3(x, shellTop - 0.14f, 0f),
                 new Vector3(0.06f, 0.12f, len * 0.99f), 0f,
                 TokaidoRoute.Shade(body, 0.78f));
             if (stainless)
@@ -3465,60 +3799,138 @@ public sealed class TokaidoWorld : MonoBehaviour
                     matte.Box(new Vector3(x, 1.92f + rib * 0.14f, 0f),
                         new Vector3(0.05f, 0.05f, len * 0.98f), 0f,
                         C(0.62f, 0.64f, 0.66f));
-            // continuous dark window band with framed individual windows
-            glass.Box(new Vector3(x, 2.58f, 0f),
-                new Vector3(0.07f, 0.92f, len * 0.95f), 0f, SideGlass);
-            matte.Box(new Vector3(xo, 3.07f, 0f),
+            // side windows in the kind's researched arrangement:
+            // band / large individual / small square / panoramic /
+            // sleeper small / coach, each with rubber seals and frames
+            float winTop = spec.WindowY + spec.WindowH * 0.5f;
+            float winBot = spec.WindowY - spec.WindowH * 0.5f;
+            glass.Box(new Vector3(x, spec.WindowY, 0f),
+                new Vector3(0.07f, spec.WindowH, len * 0.95f), 0f,
+                SideGlass);
+            matte.Box(new Vector3(xo, winTop + 0.05f, 0f),
                 new Vector3(0.05f, 0.09f, len * 0.95f), 0f,
-                C(0.28f, 0.29f, 0.31f));
-            matte.Box(new Vector3(xo, 2.09f, 0f),
+                C(0.26f, 0.27f, 0.29f));
+            matte.Box(new Vector3(xo, winBot - 0.05f, 0f),
                 new Vector3(0.05f, 0.09f, len * 0.95f), 0f,
-                C(0.28f, 0.29f, 0.31f));
-            for (float z = -hl * 0.92f; z <= hl * 0.92f; z += 1.32f)
-                paint.Box(new Vector3(xo, 2.58f, z),
-                    new Vector3(0.06f, 0.92f, 0.2f), 0f, body);
+                C(0.26f, 0.27f, 0.29f));
+            float pillarStep = spec.WindowStyle == 2 ? 1.05f
+                : spec.WindowStyle == 3 ? 2.1f
+                : spec.WindowStyle == 4 ? 1.45f
+                : spec.WindowStyle == 1 ? 1.55f : 1.32f;
+            float pillarW = spec.WindowStyle == 4 ? 0.85f
+                : spec.WindowStyle == 2 ? 0.34f
+                : spec.WindowStyle == 3 ? 0.16f : 0.22f;
+            for (float z = -hl * 0.92f; z <= hl * 0.92f; z += pillarStep)
+            {
+                paint.Box(new Vector3(xo, spec.WindowY, z),
+                    new Vector3(0.06f, spec.WindowH, pillarW), 0f, body);
+                matte.Box(new Vector3(xo, spec.WindowY, z + pillarW * 0.5f),
+                    new Vector3(0.065f, spec.WindowH, 0.05f), 0f,
+                    C(0.24f, 0.25f, 0.27f));
+            }
+            if (spec.WindowStyle == 2 || spec.WindowStyle == 4)
+                matte.Box(new Vector3(xo, spec.WindowY, 0f),
+                    new Vector3(0.05f, 0.07f, len * 0.95f), 0f,
+                    C(0.3f, 0.31f, 0.33f)); // centre sash bar
+            if (spec.WindowStyle == 4)
+            {
+                // 285 Sunrise: second row of small berth windows
+                glass.Box(new Vector3(x, spec.WindowY - 0.95f, 0f),
+                    new Vector3(0.07f, 0.5f, len * 0.9f), 0f, SideGlass);
+                for (float z = -hl * 0.88f; z <= hl * 0.88f; z += 1.45f)
+                    paint.Box(new Vector3(xo, spec.WindowY - 0.95f, z),
+                        new Vector3(0.06f, 0.5f, 0.8f), 0f, body);
+            }
             // doors: recessed pocket, twin leaves, windows, stripe through
             for (int d = 0; d < spec.Doors; d++)
             {
-                float frac = spec.Doors == 1 ? 0f
+                float frac = spec.Doors == 1 ? -0.38f
                     : -0.4f + 0.8f * d / (spec.Doors - 1);
                 float z = len * frac;
+                float doorW = spec.DoorW + 0.2f;
+                // 323: orange door surrounds are its signature
+                Color surround = kind == 31 ? stripe
+                    : C(0.3f, 0.31f, 0.33f);
                 matte.Box(new Vector3(x, 1.98f, z),
-                    new Vector3(0.06f, 2.24f, 1.5f), 0f, C(0.3f, 0.31f, 0.33f));
+                    new Vector3(0.06f, 2.24f, doorW), 0f, surround);
                 for (int leaf = 0; leaf < 2; leaf++)
                 {
-                    float lz = z + (leaf == 0 ? -0.35f : 0.35f);
+                    float lz = z + (leaf == 0 ? -spec.DoorW * 0.27f
+                        : spec.DoorW * 0.27f);
+                    float leafW = spec.DoorW * 0.52f;
                     paint.Box(new Vector3(xo, 1.98f, lz),
-                        new Vector3(0.07f, 2.16f, 0.68f), 0f,
+                        new Vector3(0.07f, 2.16f, leafW), 0f,
                         TokaidoRoute.Shade(body, 0.96f));
+                    // door window with rubber seal + lower kick plate
+                    matte.Box(new Vector3(xo, 2.56f, lz),
+                        new Vector3(0.085f, 0.9f, leafW * 0.78f), 0f,
+                        C(0.22f, 0.23f, 0.25f));
                     glass.Box(new Vector3(xo, 2.56f, lz),
-                        new Vector3(0.09f, 0.82f, 0.5f), 0f, SideGlass);
-                    paint.Box(new Vector3(xo, 1.3f, lz),
-                        new Vector3(0.09f, 0.52f, 0.68f), 0f, stripe);
-                    paint.Box(new Vector3(xo, 1.66f, lz),
-                        new Vector3(0.09f, 0.2f, 0.68f), 0f, stripe2);
+                        new Vector3(0.095f, 0.8f, leafW * 0.66f), 0f,
+                        SideGlass);
+                    paint.Box(new Vector3(xo, spec.StripeY, lz),
+                        new Vector3(0.09f, spec.StripeH, leafW), 0f, stripe);
+                    paint.Box(new Vector3(xo,
+                        spec.StripeY + spec.StripeH * 0.5f + 0.13f, lz),
+                        new Vector3(0.09f, 0.18f, leafW), 0f, stripe2);
+                    matte.Box(new Vector3(xo, 1.02f, lz),
+                        new Vector3(0.09f, 0.22f, leafW * 0.9f), 0f,
+                        C(0.52f, 0.53f, 0.55f));
                 }
+                // step, handrails and door-edge warning stripe
+                matte.Box(new Vector3(xo, 0.84f, z),
+                    new Vector3(0.34f, 0.09f, doorW * 0.92f), 0f,
+                    C(0.4f, 0.41f, 0.43f));
+                for (int hr = 0; hr < 2; hr++)
+                    matte.Beam(new Vector3(xo, 1.15f,
+                        z + (hr == 0 ? -doorW * 0.58f : doorW * 0.58f)),
+                        new Vector3(xo, 2.75f,
+                        z + (hr == 0 ? -doorW * 0.58f : doorW * 0.58f)),
+                        0.055f, C(0.62f, 0.63f, 0.65f));
+                matte.Box(new Vector3(xo, 1.98f, z - doorW * 0.52f),
+                    new Vector3(0.08f, 2.1f, 0.07f), 0f,
+                    C(0.92f, 0.72f, 0.14f));
                 matte.Box(new Vector3(xo, 1.98f, z),
                     new Vector3(0.1f, 2.16f, 0.06f), 0f, C(0.24f, 0.25f, 0.27f));
                 // door pocket rails + warning lamp
                 matte.Box(new Vector3(xo, 3.12f, z),
-                    new Vector3(0.06f, 0.08f, 1.9f), 0f, C(0.4f, 0.41f, 0.43f));
+                    new Vector3(0.06f, 0.08f, doorW + 0.5f), 0f,
+                    C(0.4f, 0.41f, 0.43f));
                 emissive.Box(new Vector3(xo, 3.2f, z),
                     new Vector3(0.07f, 0.12f, 0.3f), 0f, C(1f, 0.55f, 0.15f));
             }
             // destination LED (black housing, orange dots), car number,
             // JR-style logo plate, inspection marks
-            matte.Box(new Vector3(xo, 3.16f, hl * 0.62f),
-                new Vector3(0.07f, 0.36f, 1.6f), 0f, C(0.08f, 0.08f, 0.1f));
-            for (int dot = 0; dot < 6; dot++)
-                emissive.Box(new Vector3(xo, 3.16f, hl * 0.62f - 0.6f + dot * 0.24f),
-                    new Vector3(0.09f, 0.2f, 0.15f), 0f, C(1f, 0.62f, 0.14f));
+            float ledY = Math.Min(shellTop - 0.12f, winTop + 0.34f);
+            matte.Box(new Vector3(xo, ledY, hl * 0.62f),
+                new Vector3(0.07f, 0.36f, 1.7f), 0f, C(0.08f, 0.08f, 0.1f));
+            // finer LED dot matrix (3 rows) so displays do not read
+            // as six white blocks or blow out
+            for (int row = 0; row < 3; row++)
+                for (int dot = 0; dot < 10; dot++)
+                    if ((dot + row) % 3 != 2)
+                        emissive.Box(new Vector3(xo,
+                            ledY - 0.1f + row * 0.1f,
+                            hl * 0.62f - 0.72f + dot * 0.16f),
+                            new Vector3(0.085f, 0.07f, 0.1f), 0f,
+                            C(0.92f, 0.55f, 0.12f));
+            // car-number plate with digit bars, logo plate in stripe
+            // colour, small warning / inspection labels
             matte.Box(new Vector3(xo, 1.86f, -hl * 0.86f),
-                new Vector3(0.06f, 0.3f, 0.95f), 0f, C(0.16f, 0.17f, 0.2f));
+                new Vector3(0.06f, 0.3f, 1.05f), 0f, C(0.16f, 0.17f, 0.2f));
+            for (int digit = 0; digit < 5; digit++)
+                emissive.Box(new Vector3(xo, 1.86f,
+                    -hl * 0.86f - 0.36f + digit * 0.18f),
+                    new Vector3(0.075f, 0.18f, 0.1f), 0f,
+                    C(0.88f, 0.89f, 0.9f));
             paint.Box(new Vector3(xo, 2.02f, hl * 0.88f),
-                new Vector3(0.06f, 0.34f, 0.62f), 0f, C(0.1f, 0.34f, 0.72f));
+                new Vector3(0.06f, 0.36f, 0.68f), 0f, stripe);
             emissive.Box(new Vector3(xo, 2.02f, hl * 0.88f),
-                new Vector3(0.08f, 0.16f, 0.44f), 0f, C(0.95f, 0.96f, 0.98f));
+                new Vector3(0.08f, 0.18f, 0.48f), 0f, C(0.9f, 0.91f, 0.92f));
+            matte.Box(new Vector3(xo, 1.18f, hl * 0.9f),
+                new Vector3(0.06f, 0.24f, 0.34f), 0f, C(0.92f, 0.74f, 0.16f));
+            matte.Box(new Vector3(xo, 1.18f, -hl * 0.62f),
+                new Vector3(0.06f, 0.2f, 0.5f), 0f, C(0.85f, 0.86f, 0.87f));
         }
 
         // --- gangway bellows at inner ends, couplers ---
@@ -3547,114 +3959,217 @@ public sealed class TokaidoWorld : MonoBehaviour
                 C(0.14f, 0.14f, 0.16f));
         }
 
-        // --- cab ends ---
+        // --- cab ends (v1.11 per-kind front shapes) ---
         if (head || tail)
         {
             float zSign = head ? 1f : -1f;
             float z = zSign * hl;
-            if (spec.CabStyle == 1)
+            bool streamlined = spec.CabStyle == 1 || spec.CabStyle == 4 ||
+                spec.CabStyle == 5 || spec.CabStyle == 6;
+            float nose = spec.NoseLen;
+            if (streamlined)
             {
-                // streamlined nose in tapering layers
-                paint.TaperBox(new Vector3(0f, 1.72f, z + zSign * 0.95f),
-                    new Vector3(2.82f, 1.95f, 2.0f), zSign, 0.78f, 0.72f,
-                    -0.24f, body);
-                paint.TaperBox(new Vector3(0f, 2.78f, z + zSign * 0.55f),
-                    new Vector3(2.84f, 1.15f, 1.25f), zSign, 0.84f, 0.8f,
-                    -0.1f, body);
-                paint.TaperBox(new Vector3(0f, 1.08f, z + zSign * 1.5f),
-                    new Vector3(2.5f, 0.85f, 1.1f), zSign, 0.72f, 0.66f,
-                    -0.14f, stripe);
-                // sloped wraparound windshield
-                glass.Box(new Vector3(0f, 2.82f, z + zSign * 1.12f),
-                    new Vector3(2.3f, 1.02f, 0.1f), 0f,
+                // tapering nose layers; panorama (283) is rounder and
+                // lower, HC85 (5) wears a black front, Haruka (6) has
+                // the recessed inverse lower nose
+                Color noseCol = spec.CabStyle == 5 ? spec.Front : body;
+                paint.TaperBox(new Vector3(0f, 1.72f, z + zSign * 0.95f * nose),
+                    new Vector3(spec.BodyW - 0.08f, 1.95f, 2.0f * nose),
+                    zSign, 0.78f, 0.72f, -0.24f, noseCol);
+                paint.TaperBox(new Vector3(0f, 2.82f, z + zSign * 0.55f * nose),
+                    new Vector3(spec.BodyW - 0.06f, 1.2f, 1.25f * nose),
+                    zSign, 0.84f, 0.8f, -0.1f, noseCol);
+                if (spec.CabStyle == 6)
+                    paint.TaperBox(new Vector3(0f, 1.12f, z + zSign * 1.28f * nose),
+                        new Vector3(2.3f, 0.9f, 0.9f * nose), zSign, 0.66f,
+                        0.6f, -0.2f, spec.Skirt); // inverse recess
+                else
+                    paint.TaperBox(new Vector3(0f, 1.08f, z + zSign * 1.5f * nose),
+                        new Vector3(2.5f, 0.85f, 1.1f * nose), zSign, 0.72f,
+                        0.66f, -0.14f, stripe);
+                // sloped wraparound windshield with black surround
+                matte.Box(new Vector3(0f, 2.86f, z + zSign * 1.1f * nose),
+                    new Vector3(2.42f, 1.12f, 0.09f), 0f, zSign * 24f,
+                    C(0.12f, 0.13f, 0.15f), false);
+                glass.Box(new Vector3(0f, 2.86f, z + zSign * 1.14f * nose),
+                    new Vector3(spec.CabStyle == 4 ? 2.42f : 2.28f,
+                        spec.CabStyle == 4 ? 1.12f : 1.0f, 0.1f), 0f,
                     zSign * 24f, DarkGlass, false);
-                paint.Box(new Vector3(0f, 2.82f, z + zSign * 1.16f),
-                    new Vector3(0.14f, 1.05f, 0.12f), 0f, zSign * 24f, body, true);
+                if (spec.CabStyle != 4)
+                    paint.Box(new Vector3(0f, 2.86f, z + zSign * 1.18f * nose),
+                        new Vector3(0.14f, 1.05f, 0.12f), 0f, zSign * 24f,
+                        noseCol, true);
+                if (spec.CabStyle == 5)
+                    // brown upper front band (HC85)
+                    paint.Box(new Vector3(0f, 3.42f, z + zSign * 0.72f * nose),
+                        new Vector3(2.3f, 0.34f, 0.5f), 0f, zSign * 18f,
+                        stripe2, true);
             }
             else
             {
-                // flat cab front with a slight brow over the windshield
-                paint.Box(new Vector3(0f, 2.1f, z + zSign * 0.2f),
-                    new Vector3(2.86f, 2.5f, 0.44f), 0f, body);
-                paint.Box(new Vector3(0f, 3.3f, z + zSign * 0.34f),
-                    new Vector3(2.7f, 0.22f, 0.6f), 0f, body);
-                if (spec.CabStyle == 0)
+                // flat fronts: 0 gangway, 2 limited, 3 commuter with
+                // black window surround, 7 high-cab gangway (287/271)
+                float frontTop = spec.CabStyle == 7 ? shellTop + 0.18f
+                    : shellTop;
+                paint.Box(new Vector3(0f, (0.87f + frontTop) * 0.5f,
+                    z + zSign * 0.2f),
+                    new Vector3(spec.BodyW - 0.04f, frontTop - 0.87f, 0.44f),
+                    0f, spec.Front);
+                paint.Box(new Vector3(0f, frontTop + 0.02f, z + zSign * 0.34f),
+                    new Vector3(spec.BodyW - 0.2f, 0.22f, 0.6f), 0f,
+                    spec.Front);
+                if (spec.CabStyle == 3)
+                    // black window surround wrapping the cab windows
+                    matte.Box(new Vector3(0f, 2.82f, z + zSign * 0.43f),
+                        new Vector3(spec.BodyW - 0.14f, 1.24f, 0.08f), 0f,
+                        C(0.13f, 0.14f, 0.16f));
+                bool gangway = spec.CabStyle == 0 || spec.CabStyle == 3 ||
+                    spec.CabStyle == 7;
+                if (gangway)
                 {
-                    // through gangway door with window and frame
                     matte.Box(new Vector3(0f, 2.02f, z + zSign * 0.46f),
                         new Vector3(1.18f, 2.26f, 0.12f), 0f,
                         C(0.2f, 0.2f, 0.22f));
                     paint.Box(new Vector3(0f, 2.02f, z + zSign * 0.52f),
                         new Vector3(1.02f, 2.12f, 0.08f), 0f,
-                        TokaidoRoute.Shade(body, 0.94f));
+                        TokaidoRoute.Shade(spec.Front, 0.96f));
                     glass.Box(new Vector3(0f, 2.62f, z + zSign * 0.57f),
                         new Vector3(0.72f, 0.88f, 0.07f), 0f, DarkGlass);
                     matte.Box(new Vector3(0.42f, 1.95f, z + zSign * 0.58f),
                         new Vector3(0.07f, 0.5f, 0.07f), 0f,
                         C(0.55f, 0.56f, 0.58f));
+                    // gangway bellows frame + fall-prevention plate
+                    matte.Box(new Vector3(0f, 3.2f, z + zSign * 0.5f),
+                        new Vector3(1.3f, 0.14f, 0.14f), 0f,
+                        C(0.24f, 0.25f, 0.27f));
                 }
-                // two-pane windshield with centre pillar
+                float winY = spec.CabStyle == 7 ? 2.95f : 2.82f;
                 for (int side = 0; side < 2; side++)
                 {
-                    float x = side == 0 ? 0.78f : -0.78f;
-                    if (spec.CabStyle == 0 && Math.Abs(x) < 1f)
-                        x = side == 0 ? 0.95f : -0.95f;
-                    glass.Box(new Vector3(x, 2.78f, z + zSign * 0.44f),
-                        new Vector3(spec.CabStyle == 0 ? 0.82f : 1.32f, 1.0f, 0.09f),
+                    float x = gangway
+                        ? (side == 0 ? 0.98f : -0.98f)
+                        : (side == 0 ? 0.72f : -0.72f);
+                    glass.Box(new Vector3(x, winY, z + zSign * 0.47f),
+                        new Vector3(gangway ? 0.8f : 1.3f, 1.0f, 0.09f),
                         0f, DarkGlass);
+                    // cab side window
+                    glass.Box(new Vector3(side == 0 ? hw + 0.02f
+                        : -(hw + 0.02f), winY, z - zSign * 0.55f),
+                        new Vector3(0.07f, 0.85f, 0.9f), 0f, SideGlass);
                 }
-                paint.Box(new Vector3(0f, 2.78f, z + zSign * 0.45f),
-                    new Vector3(0.16f, 1.04f, 0.1f), 0f, body);
+                if (!gangway)
+                    paint.Box(new Vector3(0f, winY, z + zSign * 0.48f),
+                        new Vector3(0.16f, 1.04f, 0.1f), 0f, spec.Front);
             }
-            float faceZ = z + zSign * (spec.CabStyle == 1 ? 1.98f : 0.46f);
-            // stripe band across the front + skirt plough
-            paint.Box(new Vector3(0f, 1.3f, faceZ),
-                new Vector3(spec.CabStyle == 1 ? 1.95f : 2.86f, 0.52f, 0.1f),
-                0f, stripe);
-            paint.Box(new Vector3(0f, 1.66f, faceZ),
-                new Vector3(spec.CabStyle == 1 ? 2.05f : 2.86f, 0.2f, 0.1f),
-                0f, stripe2);
+            float faceZ = z + zSign * (streamlined ? 1.98f * nose : 0.46f);
+            float faceW = streamlined ? 1.95f : spec.BodyW - 0.04f;
+            // stripe band across the front at the side stripe height
+            paint.Box(new Vector3(0f, spec.StripeY, faceZ),
+                new Vector3(faceW, spec.StripeH, 0.1f), 0f, stripe);
+            paint.Box(new Vector3(0f,
+                spec.StripeY + spec.StripeH * 0.5f + 0.13f, faceZ),
+                new Vector3(faceW, 0.18f, 0.1f), 0f, stripe2);
+            // skirt plough in the kind's skirt colour + coupler cover
             matte.TaperBox(new Vector3(0f, 0.52f, z + zSign * 0.42f),
-                new Vector3(2.55f, 0.72f, 0.85f), zSign, 0.82f, 0.7f, -0.08f,
-                C(0.28f, 0.29f, 0.31f));
-            // destination LED above the windshield
-            float ledZ = z + zSign * (spec.CabStyle == 1 ? 1.24f : 0.48f);
-            matte.Box(new Vector3(0f, 3.34f, ledZ),
-                new Vector3(1.62f, 0.38f, 0.1f), 0f, C(0.08f, 0.08f, 0.1f));
-            for (int dot = 0; dot < 6; dot++)
-                emissive.Box(new Vector3(-0.62f + dot * 0.25f, 3.34f,
-                    ledZ + zSign * 0.04f), new Vector3(0.17f, 0.22f, 0.08f),
-                    0f, C(1f, 0.62f, 0.14f));
-            // head / tail light clusters with round lenses
+                new Vector3(2.55f, 0.72f, 0.85f), zSign, 0.82f, 0.7f,
+                -0.08f, spec.Skirt);
+            matte.Box(new Vector3(0f, 0.85f, faceZ),
+                new Vector3(0.62f, 0.42f, 0.12f), 0f, spec.Skirt);
+            // destination LED above the windshield, fine dot matrix
+            float ledZ = z + zSign * (streamlined ? 1.24f * nose : 0.48f);
+            float ledY = streamlined ? 3.42f : shellTop - 0.02f;
+            matte.Box(new Vector3(0f, ledY, ledZ),
+                new Vector3(1.7f, 0.38f, 0.1f), 0f, C(0.08f, 0.08f, 0.1f));
+            for (int row = 0; row < 3; row++)
+                for (int dot = 0; dot < 10; dot++)
+                    if ((dot + row) % 3 != 1)
+                        emissive.Box(new Vector3(-0.72f + dot * 0.16f,
+                            ledY - 0.1f + row * 0.1f,
+                            ledZ + zSign * 0.05f),
+                            new Vector3(0.1f, 0.07f, 0.07f), 0f,
+                            C(0.92f, 0.55f, 0.12f));
+            // head / tail lights by kind layout, with lens rings;
+            // emissive colours are capped below white so they do not
+            // blow out in daylight
+            Color headCol = C(0.94f, 0.88f, 0.72f);
+            Color tailCol = C(0.88f, 0.16f, 0.12f);
             for (int side = 0; side < 2; side++)
             {
-                float x = side == 0 ? 1.08f : -1.08f;
-                matte.Box(new Vector3(x, 1.98f, faceZ),
-                    new Vector3(0.62f, 0.42f, 0.12f), 0f, C(0.14f, 0.14f, 0.16f));
-                emissive.Cylinder(new Vector3(x - 0.16f, 1.98f,
-                    faceZ + zSign * 0.07f), 0.13f, 0.08f, 2, 12,
-                    head ? C(1f, 0.96f, 0.82f) : C(1f, 0.18f, 0.14f));
-                emissive.Cylinder(new Vector3(x + 0.16f, 1.98f,
-                    faceZ + zSign * 0.07f), 0.11f, 0.08f, 2, 12,
-                    head ? C(1f, 0.9f, 0.7f) : C(0.85f, 0.14f, 0.12f));
-                // handrail beside the cab door
-                matte.Beam(new Vector3(side == 0 ? 1.42f : -1.42f, 1.1f,
-                    z + zSign * 0.3f),
-                    new Vector3(side == 0 ? 1.42f : -1.42f, 2.9f,
-                    z + zSign * 0.3f), 0.06f, C(0.6f, 0.61f, 0.63f));
+                float x = side == 0 ? hw - 0.38f : -(hw - 0.38f);
+                if (spec.LightStyle == 2)
+                {
+                    // slim LED bar (225/321/323/HC85/M250)
+                    matte.Box(new Vector3(x, 2.02f, faceZ),
+                        new Vector3(0.66f, 0.3f, 0.12f), 0f,
+                        C(0.12f, 0.13f, 0.15f));
+                    emissive.Box(new Vector3(x, 2.02f,
+                        faceZ + zSign * 0.07f),
+                        new Vector3(0.54f, 0.16f, 0.07f), 0f,
+                        head ? headCol : tailCol);
+                }
+                else if (spec.LightStyle == 1 || spec.LightStyle == 3)
+                {
+                    // vertical pair / upper+lower (locos, limited)
+                    matte.Box(new Vector3(x, 2.12f, faceZ),
+                        new Vector3(0.44f, 0.86f, 0.12f), 0f,
+                        C(0.13f, 0.14f, 0.16f));
+                    emissive.Cylinder(new Vector3(x, 2.34f,
+                        faceZ + zSign * 0.07f), 0.14f, 0.08f, 2, 18,
+                        head ? headCol : tailCol);
+                    emissive.Cylinder(new Vector3(x, 1.9f,
+                        faceZ + zSign * 0.07f), 0.12f, 0.08f, 2, 18,
+                        head ? C(0.9f, 0.82f, 0.62f) : tailCol);
+                    if (spec.LightStyle == 3)
+                        emissive.Cylinder(new Vector3(x * 0.55f, 3.3f,
+                            ledZ + zSign * 0.02f), 0.1f, 0.08f, 2, 14,
+                            head ? headCol : tailCol);
+                }
+                else
+                {
+                    matte.Box(new Vector3(x, 1.98f, faceZ),
+                        new Vector3(0.62f, 0.42f, 0.12f), 0f,
+                        C(0.13f, 0.14f, 0.16f));
+                    emissive.Cylinder(new Vector3(x - 0.16f, 1.98f,
+                        faceZ + zSign * 0.07f), 0.13f, 0.08f, 2, 18,
+                        head ? headCol : tailCol);
+                    emissive.Cylinder(new Vector3(x + 0.16f, 1.98f,
+                        faceZ + zSign * 0.07f), 0.11f, 0.08f, 2, 18,
+                        head ? C(0.9f, 0.82f, 0.62f) : tailCol);
+                }
+                // handrail beside the cab door + step
+                matte.Beam(new Vector3(side == 0 ? hw - 0.04f : -(hw - 0.04f),
+                    1.1f, z + zSign * 0.3f),
+                    new Vector3(side == 0 ? hw - 0.04f : -(hw - 0.04f),
+                    2.9f, z + zSign * 0.3f), 0.06f, C(0.6f, 0.61f, 0.63f));
+                matte.Box(new Vector3(side == 0 ? hw - 0.1f : -(hw - 0.1f),
+                    0.72f, z + zSign * 0.2f), new Vector3(0.4f, 0.08f, 0.7f),
+                    0f, C(0.42f, 0.43f, 0.45f));
             }
-            // wipers resting on the windshield
+            // wipers (323 also has a gangway-door wiper)
             for (int side = 0; side < 2; side++)
             {
                 float x = side == 0 ? 0.72f : -0.72f;
-                float wz = z + zSign * (spec.CabStyle == 1 ? 1.22f : 0.52f);
-                matte.Beam(new Vector3(x, 2.34f, wz),
-                    new Vector3(x + (side == 0 ? -0.34f : 0.34f), 3.14f, wz),
+                float wz = z + zSign * (streamlined ? 1.22f * nose : 0.54f);
+                matte.Beam(new Vector3(x, 2.38f, wz),
+                    new Vector3(x + (side == 0 ? -0.34f : 0.34f), 3.18f, wz),
                     0.055f, C(0.12f, 0.12f, 0.14f));
+                matte.Beam(new Vector3(x, 2.38f, wz),
+                    new Vector3(x + (side == 0 ? 0.1f : -0.1f), 2.2f, wz),
+                    0.07f, C(0.2f, 0.2f, 0.22f));
             }
-            // number plate
+            if (kind == 31)
+                matte.Beam(new Vector3(0.18f, 2.3f, z + zSign * 0.62f),
+                    new Vector3(-0.16f, 3.05f, z + zSign * 0.62f), 0.05f,
+                    C(0.12f, 0.12f, 0.14f));
+            // number plate with digit bars + front logo plate
             matte.Box(new Vector3(0.95f, 0.98f, faceZ),
-                new Vector3(0.8f, 0.26f, 0.08f), 0f, C(0.16f, 0.17f, 0.2f));
+                new Vector3(0.85f, 0.27f, 0.08f), 0f, C(0.16f, 0.17f, 0.2f));
+            for (int digit = 0; digit < 4; digit++)
+                emissive.Box(new Vector3(0.68f + digit * 0.18f, 0.98f,
+                    faceZ + zSign * 0.045f), new Vector3(0.1f, 0.17f, 0.05f),
+                    0f, C(0.88f, 0.89f, 0.9f));
+            paint.Box(new Vector3(-0.95f, 0.98f, faceZ),
+                new Vector3(0.6f, 0.3f, 0.08f), 0f, stripe);
         }
 
         BuildBogie(matte, -len * 0.36f, carIndex % 2 == 0);
@@ -3676,13 +4191,36 @@ public sealed class TokaidoWorld : MonoBehaviour
             new Vector3(2.25f, 0.95f, 0.1f), 0f, zSign * 14f, DarkGlass, false);
         matte.Box(new Vector3(0f, 3.44f, z + zSign * 0.6f),
             new Vector3(1.5f, 0.34f, 0.1f), 0f, C(0.08f, 0.08f, 0.1f));
-        for (int dot = 0; dot < 5; dot++)
-            emissive.Box(new Vector3(-0.5f + dot * 0.25f, 3.44f,
-                z + zSign * 0.66f), new Vector3(0.17f, 0.2f, 0.08f), 0f,
-                C(1f, 0.62f, 0.14f));
+        for (int row = 0; row < 3; row++)
+            for (int dot = 0; dot < 8; dot++)
+                if ((dot + row) % 3 != 1)
+                    emissive.Box(new Vector3(-0.56f + dot * 0.16f,
+                        3.34f + row * 0.1f, z + zSign * 0.66f),
+                        new Vector3(0.1f, 0.07f, 0.07f), 0f,
+                        C(0.92f, 0.55f, 0.12f));
         for (int side = 0; side < 2; side++)
-            emissive.Cylinder(new Vector3(side == 0 ? 1.02f : -1.02f, 1.95f,
-                z + zSign * 0.8f), 0.15f, 0.09f, 2, 12, C(1f, 0.96f, 0.82f));
+        {
+            matte.Box(new Vector3(side == 0 ? 1.02f : -1.02f, 1.95f,
+                z + zSign * 0.78f), new Vector3(0.6f, 0.34f, 0.1f), 0f,
+                C(0.13f, 0.14f, 0.16f));
+            emissive.Box(new Vector3(side == 0 ? 1.02f : -1.02f, 1.95f,
+                z + zSign * 0.84f), new Vector3(0.48f, 0.18f, 0.07f), 0f,
+                C(0.94f, 0.88f, 0.72f));
+            // side cab window + blue lower band + wiper
+            glass.Box(new Vector3(side == 0 ? 1.44f : -1.44f, 2.9f,
+                z - zSign * 0.5f), new Vector3(0.07f, 0.8f, 0.85f), 0f,
+                SideGlass);
+            paint.Box(new Vector3(side == 0 ? 1.44f : -1.44f, 1.05f,
+                z - zSign * 0.3f), new Vector3(0.07f, 0.3f, 1.6f), 0f,
+                C(0.14f, 0.3f, 0.62f));
+            matte.Beam(new Vector3(side == 0 ? 0.6f : -0.6f, 2.55f,
+                z + zSign * 0.82f),
+                new Vector3(side == 0 ? 0.3f : -0.3f, 3.3f,
+                z + zSign * 0.82f), 0.055f, C(0.12f, 0.12f, 0.14f));
+        }
+        matte.TaperBox(new Vector3(0f, 0.52f, z + zSign * 0.55f),
+            new Vector3(2.55f, 0.72f, 0.85f), zSign, 0.82f, 0.7f, -0.08f,
+            C(0.3f, 0.31f, 0.33f));
         matte.ArcRoof(new Vector3(0f, 3.5f, z - zSign * 0.4f), 2.5f, 1.8f,
             0.3f, RoofGrey);
     }
@@ -3694,13 +4232,9 @@ public sealed class TokaidoWorld : MonoBehaviour
         bool shunter = kind == 15 || kind == 16; // HD300 / DD200
         float len = shunter ? CarLength * 0.72f : CarLength - 0.6f;
         float hl = len * 0.5f;
-        Color body = kind == 13 ? C(0.14f, 0.3f, 0.58f)      // EF66-100 blue
-            : kind == 14 ? C(0.72f, 0.16f, 0.14f)             // EF510 red
-            : kind == 15 ? C(0.3f, 0.55f, 0.42f)              // HD300 green
-            : kind == 16 ? C(0.62f, 0.2f, 0.18f)              // DD200 red
-            : C(0.16f, 0.34f, 0.62f);                         // EF210 blue
-        Color band = kind == 14 ? C(0.92f, 0.92f, 0.94f)
-            : kind == 13 ? C(0.85f, 0.86f, 0.88f) : C(0.92f, 0.92f, 0.94f);
+        VehicleSpec spec = SpecFor(kind);
+        Color body = spec.Body;
+        Color band = spec.Stripe;
 
         // main hood / body with chamfers and roof
         paint.Box(new Vector3(0f, 2.18f, 0f), new Vector3(2.88f, 2.62f, len),
@@ -3735,21 +4269,54 @@ public sealed class TokaidoWorld : MonoBehaviour
             matte.Beam(new Vector3(side == 0 ? 1.58f : -1.58f, 1.95f, -hl * 0.92f),
                 new Vector3(side == 0 ? 1.58f : -1.58f, 1.95f, hl * 0.92f),
                 0.05f, C(0.62f, 0.63f, 0.65f));
-            // number plate
+            // number plate with digit bars + logo panel + cab window
             matte.Box(new Vector3(xo, 2.2f, hl * 0.8f),
                 new Vector3(0.06f, 0.34f, 1.15f), 0f, C(0.14f, 0.15f, 0.18f));
+            for (int digit = 0; digit < 5; digit++)
+                emissive.Box(new Vector3(xo, 2.2f,
+                    hl * 0.8f - 0.4f + digit * 0.2f),
+                    new Vector3(0.075f, 0.2f, 0.11f), 0f,
+                    C(0.88f, 0.89f, 0.9f));
+            paint.Box(new Vector3(xo, 2.24f, -hl * 0.55f),
+                new Vector3(0.06f, 0.52f, 2.3f), 0f,
+                TokaidoRoute.Shade(band, 0.96f));
+            paint.Box(new Vector3(xo, 2.24f, -hl * 0.55f),
+                new Vector3(0.075f, 0.3f, 1.9f), 0f,
+                TokaidoRoute.Shade(body, 0.82f));
+            if (!shunter)
+                glass.Box(new Vector3(xo, 2.92f, hl * 0.86f),
+                    new Vector3(0.07f, 0.85f, 0.95f), 0f, SideGlass);
+            // bodyside panel seams
+            for (float pz = -hl * 0.9f; pz <= hl * 0.9f; pz += 2.2f)
+                matte.Box(new Vector3(xo, 2.2f, pz),
+                    new Vector3(0.04f, 2.2f, 0.045f), 0f,
+                    TokaidoRoute.Shade(body, 0.78f));
         }
         matte.ArcRoof(new Vector3(0f, 3.48f, 0f), 2.6f, len, 0.3f, RoofGrey);
         matte.Box(new Vector3(0f, 0.62f, 0f), new Vector3(2.66f, 0.52f, len),
             0f, UnderGrey);
-        // roof equipment: resistor grids / fans / exhaust
+        // roof equipment: resistor grids / fans / exhaust, plus
+        // EF510 high-voltage bushings and insulator stacks
         for (int i = 0; i < 3; i++)
         {
             matte.Box(new Vector3(0f, 3.78f, -3.2f + i * 3.2f),
                 new Vector3(1.8f, 0.26f, 2.4f), 0f, C(0.5f, 0.51f, 0.53f));
             matte.Cylinder(new Vector3(0f, 3.94f, -3.2f + i * 3.2f), 0.62f,
-                0.08f, 1, 14, C(0.32f, 0.33f, 0.35f));
+                0.08f, 1, 20, C(0.32f, 0.33f, 0.35f));
+            for (int rib = 0; rib < 5; rib++)
+                matte.Box(new Vector3(0f, 3.93f,
+                    -4.1f + i * 3.2f + rib * 0.45f),
+                    new Vector3(1.84f, 0.05f, 0.1f), 0f,
+                    C(0.42f, 0.43f, 0.45f));
         }
+        if (kind == 14)
+            for (int i = 0; i < 3; i++)
+            {
+                matte.Cylinder(new Vector3(-0.6f + i * 0.6f, 4.05f, 0f),
+                    0.14f, 0.5f, 1, 14, C(0.55f, 0.4f, 0.34f));
+                matte.Cylinder(new Vector3(-0.6f + i * 0.6f, 4.18f, 0f),
+                    0.2f, 0.08f, 1, 14, C(0.62f, 0.46f, 0.4f));
+            }
 
         // cab ends
         for (int end = 0; end < 2; end++)
@@ -3770,9 +4337,9 @@ public sealed class TokaidoWorld : MonoBehaviour
                 matte.Box(new Vector3(lx, 2.0f, z + zSign * 0.54f),
                     new Vector3(0.58f, 0.4f, 0.12f), 0f, C(0.14f, 0.14f, 0.16f));
                 emissive.Cylinder(new Vector3(lx, 2.0f, z + zSign * 0.62f),
-                    0.15f, 0.09f, 2, 12, C(1f, 0.96f, 0.82f));
+                    0.15f, 0.09f, 2, 18, C(0.94f, 0.88f, 0.72f));
                 emissive.Cylinder(new Vector3(lx, 1.58f, z + zSign * 0.6f),
-                    0.1f, 0.09f, 2, 10, C(1f, 0.2f, 0.16f));
+                    0.1f, 0.09f, 2, 14, C(0.88f, 0.18f, 0.14f));
             }
             paint.Box(new Vector3(0f, 1.52f, z + zSign * 0.54f),
                 new Vector3(2.7f, 0.46f, 0.1f), 0f, band);
@@ -3820,8 +4387,8 @@ public sealed class TokaidoWorld : MonoBehaviour
         }
         else
         {
-            BuildPantograph(matte, -3.5f, kind == 2 || kind == 14, 3.72f);
-            BuildPantograph(matte, 3.5f, kind == 2 || kind == 14, 3.72f);
+            BuildPantograph(matte, -3.5f, spec.PantoStyle == 0, 3.72f);
+            BuildPantograph(matte, 3.5f, spec.PantoStyle == 0, 3.72f);
         }
 
         // three powered bogies (EF class) / two for shunters
@@ -3863,15 +4430,20 @@ public sealed class TokaidoWorld : MonoBehaviour
             C(0.2f, 0.45f, 0.75f), C(0.75f, 0.4f, 0.18f), C(0.35f, 0.6f, 0.4f),
             C(0.7f, 0.7f, 0.72f), C(0.55f, 0.3f, 0.55f), C(0.78f, 0.68f, 0.28f)
         };
-        for (int i = 0; i < 2; i++)
+        // v1.11 loading patterns: 12ft x5 on alternate wagons,
+        // 31ft x2 otherwise, as on Koki 107 workings
+        int boxCount = index % 2 == 0 ? 5 : 2;
+        for (int i = 0; i < boxCount; i++)
         {
-            float z = i == 0 ? -len * 0.26f : len * 0.26f;
-            float clen = len * 0.46f;
+            float z = boxCount == 5
+                ? -len * 0.4f + i * len * 0.2f
+                : (i == 0 ? -len * 0.26f : len * 0.26f);
+            float clen = boxCount == 5 ? len * 0.185f : len * 0.46f;
             Color col = containerColors[(index + i) % containerColors.Length];
             paint.Box(new Vector3(0f, 2.18f, z),
                 new Vector3(2.52f, 2.18f, clen), 0f, col);
             // corrugated sides, corner posts, door end with locking rods
-            for (float rib = -clen * 0.44f; rib <= clen * 0.44f; rib += 0.62f)
+            for (float rib = -clen * 0.44f; rib <= clen * 0.44f; rib += 0.42f)
                 for (int side = 0; side < 2; side++)
                     paint.Box(new Vector3(side == 0 ? 1.28f : -1.28f, 2.18f,
                         z + rib), new Vector3(0.07f, 2.1f, 0.2f), 0f,
@@ -3884,10 +4456,15 @@ public sealed class TokaidoWorld : MonoBehaviour
                 paint.Box(new Vector3(side == 0 ? 1.28f : -1.28f, 1.16f, z),
                     new Vector3(0.08f, 0.16f, clen), 0f,
                     TokaidoRoute.Shade(col, 0.78f));
-                // white data panel
+                // white data panel + logo bars + top corner castings
                 matte.Box(new Vector3(side == 0 ? 1.3f : -1.3f, 2.5f,
                     z - clen * 0.3f), new Vector3(0.05f, 0.62f, 1.1f), 0f,
-                    C(0.92f, 0.93f, 0.94f));
+                    C(0.88f, 0.89f, 0.9f));
+                for (int bar = 0; bar < 3; bar++)
+                    paint.Box(new Vector3(side == 0 ? 1.31f : -1.31f,
+                        2.62f - bar * 0.22f, z + clen * 0.22f),
+                        new Vector3(0.05f, 0.12f, clen * 0.42f), 0f,
+                        TokaidoRoute.Shade(col, 0.72f));
             }
             for (int end = 0; end < 2; end++)
             {
@@ -4624,9 +5201,7 @@ public sealed class TokaidoWorld : MonoBehaviour
         float len = CarLength - 0.6f;
         Color wall = C(0.88f, 0.87f, 0.84f);
         Color floor = C(0.42f, 0.44f, 0.48f);
-        Color seatCol = spec.SeatStyle == 2 ? C(0.32f, 0.42f, 0.66f)
-            : spec.SeatStyle == 3 ? C(0.55f, 0.42f, 0.34f)
-            : C(0.24f, 0.44f, 0.62f);
+        Color seatCol = spec.Seat;
         // floor, ceiling, light strips, end walls with gangway
         matte.Box(new Vector3(0f, 0.92f, 0f), new Vector3(2.8f, 0.12f, len),
             0f, floor);
@@ -4637,7 +5212,12 @@ public sealed class TokaidoWorld : MonoBehaviour
             float x = side == 0 ? 0.62f : -0.62f;
             emissive.Box(new Vector3(x, 3.22f, 0f),
                 new Vector3(0.34f, 0.07f, len * 0.92f), 0f,
-                C(1f, 0.97f, 0.9f));
+                C(0.92f, 0.89f, 0.82f));
+            // ceiling air outlets + speaker grilles
+            for (float z = -len * 0.42f; z <= len * 0.42f; z += 1.9f)
+                matte.Box(new Vector3(x * 0.4f, 3.24f, z),
+                    new Vector3(0.5f, 0.05f, 0.7f), 0f,
+                    C(0.68f, 0.69f, 0.7f));
             // luggage rack + handrail + hanging straps
             float rx = side == 0 ? 1.18f : -1.18f;
             matte.Box(new Vector3(rx, 2.92f, 0f),

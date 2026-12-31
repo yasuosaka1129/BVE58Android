@@ -46,7 +46,7 @@ using UnityEngine.Rendering;
 // haisenryakuzu.net Tokaido Line diagrams. See README_TOKAIDO.md.
 public static class TokaidoRoute
 {
-    public const string BuildId = "TOKAIDO-UNITY v1.10 20261228";
+    public const string BuildId = "TOKAIDO-UNITY v1.11 20261229";
     // Design metres per operating kilometre (real metres).
     public const float MetresPerKm = 1000f;
     // Uniform render scale applied at the world root: 1/4.
@@ -3128,7 +3128,7 @@ public static class TokaidoMaterials
         get
         {
             if (matte == null)
-                matte = Make(0.18f, TokaidoRoute.C(0.22f, 0.22f, 0.22f),
+                matte = Make(0.16f, TokaidoRoute.C(0.18f, 0.18f, 0.18f),
                     TokaidoRoute.C(0f, 0f, 0f), false);
             return matte;
         }
@@ -3141,7 +3141,7 @@ public static class TokaidoMaterials
         get
         {
             if (paint == null)
-                paint = Make(0.62f, TokaidoRoute.C(0.62f, 0.66f, 0.72f),
+                paint = Make(0.52f, TokaidoRoute.C(0.36f, 0.39f, 0.44f), // v1.11 anti-blowout
                     TokaidoRoute.C(0f, 0f, 0f), false);
             return paint;
         }
@@ -3152,7 +3152,7 @@ public static class TokaidoMaterials
         get
         {
             if (shiny == null)
-                shiny = Make(0.92f, TokaidoRoute.C(0.85f, 0.87f, 0.9f),
+                shiny = Make(0.8f, TokaidoRoute.C(0.5f, 0.54f, 0.6f),
                     TokaidoRoute.C(0f, 0f, 0f), false);
             return shiny;
         }
@@ -3163,8 +3163,8 @@ public static class TokaidoMaterials
         get
         {
             if (emissive == null)
-                emissive = Make(0.3f, TokaidoRoute.C(0.3f, 0.3f, 0.3f),
-                    TokaidoRoute.C(0.55f, 0.5f, 0.42f), false);
+                emissive = Make(0.3f, TokaidoRoute.C(0.24f, 0.24f, 0.24f),
+                    TokaidoRoute.C(0.42f, 0.38f, 0.32f), false);
             return emissive;
         }
     }
@@ -3174,7 +3174,7 @@ public static class TokaidoMaterials
         get
         {
             if (glass == null)
-                glass = Make(0.85f, TokaidoRoute.C(0.7f, 0.8f, 0.9f),
+                glass = Make(0.74f, TokaidoRoute.C(0.42f, 0.5f, 0.58f),
                     TokaidoRoute.C(0.04f, 0.06f, 0.08f), true);
             return glass;
         }
@@ -3207,7 +3207,7 @@ public static class TokaidoMaterials
     {
         if (emissive != null && emissive.HasProperty("_EmissionColor"))
             emissive.SetColor("_EmissionColor",
-                TokaidoRoute.C(0.55f * scale, 0.5f * scale, 0.42f * scale));
+                TokaidoRoute.C(0.42f * scale, 0.38f * scale, 0.32f * scale));
     }
 
     public static GameObject MeshObject(string name, Transform parent,
@@ -3263,7 +3263,7 @@ public static class TokaidoTextures
         atlas.name = "TokaidoSceneryAtlas";
         atlas.wrapMode = TextureWrapMode.Clamp;
         atlas.filterMode = FilterMode.Trilinear;
-        atlas.anisoLevel = 8;
+        atlas.anisoLevel = 16; // v1.11 resolution
         atlas.SetPixels32(pixels);
         atlas.Apply(true, true);
         return atlas;

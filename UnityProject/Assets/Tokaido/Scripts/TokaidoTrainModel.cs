@@ -224,14 +224,15 @@ public static class TokaidoTrainModel
         // along the line without extra texture memory.
         formation.Atlas.filterMode = FilterMode.Trilinear;
         formation.Atlas.anisoLevel = 16;
-        // v1.9 vehicle realism: glossier paint, flatter underframe /
-        // roof matte, near-mirror cab and saloon glass
+        // v1.11 anti-blowout: paint gloss/specular lowered from the
+        // v1.9 values that clipped white carbodies in daylight; the
+        // shader soft knee and albedo cap do the rest.
         formation.Paint = MakeMaterial("Tokaido/TrainModel", formation.Atlas,
-            0.68f, new Color(0.56f, 0.6f, 0.66f));
+            0.52f, new Color(0.34f, 0.37f, 0.42f));
         formation.Matte = MakeMaterial("Tokaido/TrainModel", formation.Atlas,
-            0.2f, new Color(0.26f, 0.28f, 0.32f));
+            0.18f, new Color(0.2f, 0.22f, 0.25f));
         formation.Glass = MakeMaterial("Tokaido/TrainGlass", formation.Atlas,
-            0.95f, new Color(0.76f, 0.84f, 0.9f));
+            0.78f, new Color(0.42f, 0.48f, 0.55f));
         int carCount = (int)r.U32();
         for (int ci = 0; ci < carCount; ci++)
         {
