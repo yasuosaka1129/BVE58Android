@@ -46,7 +46,7 @@ using UnityEngine.Rendering;
 // haisenryakuzu.net Tokaido Line diagrams. See README_TOKAIDO.md.
 public static class TokaidoRoute
 {
-    public const string BuildId = "TOKAIDO-UNITY v1.11 20261229";
+    public const string BuildId = "TOKAIDO-UNITY v1.12 20270101";
     // Design metres per operating kilometre (real metres).
     public const float MetresPerKm = 1000f;
     // Uniform render scale applied at the world root: 1/4.

@@ -13831,7 +13831,7 @@ internal static class Program
             new UnityEngine.Vector3(0f, 0f, 20f), 3.9f, -0.2f,
             new UnityEngine.Color(1f, 1f, 1f), 0f, 0f, 30f);
         Assert(flat.VertexCount >= 20, "v1.6 primitives build");
-        Assert(TokaidoRoute.BuildId.Contains("v1.11"), "v1.11 build id");
+        Assert(TokaidoRoute.BuildId.Contains("v1.12"), "v1.12 build id");
         // v1.11: every kind has a dedicated model spec (no recoloured
         // stand-ins) and no kind saturates in daylight after the
         // exposure / albedo cap / soft knee.
@@ -13964,6 +13964,54 @@ internal static class Program
                 eye.x.ToString("0.00") + "," + eye.y.ToString("0.00") +
                 "," + eye.z.ToString("0.00") + ")");
         }
+        // v1.12 start-path check: every kind must build its full
+        // player formation plus interior and place without throwing,
+        // on both lines (the v1.11 device report was that driving
+        // could not be started at all). Model kinds fall back to the
+        // procedural body here because Resources assets are absent
+        // in the harness, which also covers the missing-asset path.
+        foreach (bool loopLine in new[] { false, true })
+        {
+            TokaidoRoute.SetLine(loopLine
+                ? TokaidoRoute.Line.OsakaLoop
+                : TokaidoRoute.Line.Tokaido);
+            for (int kind = 0; kind < TokaidoWorld.VehicleCount; kind++)
+            {
+                int setSize = TokaidoTrainModel.SetSizeForKind(kind);
+                int carCount = kind == 29 || kind == 30 ||
+                        kind == 34 || kind == 35 ? 7
+                    : kind >= 25 && kind <= 28 ? 8
+                    : TokaidoWorld.IsFreightKind(kind) ? 9
+                    : setSize > 0 ? (setSize == 2 ? 6 : 8) : 8;
+                var startParent =
+                    new UnityEngine.GameObject("v112start").transform;
+                var startCars = TokaidoWorld.BuildTrain(
+                    startParent, kind, carCount, true);
+                Assert(startCars.Count == carCount,
+                    "v1.12 start cars kind " + kind +
+                    " loop " + loopLine);
+                var startDoors =
+                    new System.Collections.Generic.List<
+                        UnityEngine.Transform>();
+                UnityEngine.Transform interior =
+                    TokaidoWorld.BuildInterior(
+                        startParent, kind, startDoors);
+                Assert(interior != null,
+                    "v1.12 start interior kind " + kind);
+                TokaidoWorld.PlaceCars(startCars, 40000f,
+                    delegate(float s2)
+                    {
+                        return TokaidoRoute.Pos(s2, 0f);
+                    },
+                    delegate(float s2) { return 0f; }, 1, 0f);
+                Assert(TokaidoWorld.ModelDiagnostic(kind).Length > 0,
+                    "v1.12 start diagnostic kind " + kind);
+            }
+        }
+        TokaidoRoute.SetLine(TokaidoRoute.Line.Tokaido);
+        Console.WriteLine(
+            "Tokaido v1.12 start path: 36 kinds x 2 lines build, " +
+            "interior and placement OK");
         Assert(TokaidoRoute.Stations.Length == 33, "33 stations");
         for (int i = 1; i < TokaidoRoute.Stations.Length; i++)
             Assert(TokaidoRoute.Stations[i].Km >

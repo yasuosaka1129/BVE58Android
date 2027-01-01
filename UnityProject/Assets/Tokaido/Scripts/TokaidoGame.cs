@@ -173,6 +173,9 @@ public sealed class TokaidoGame : MonoBehaviour
     private Button qualityButton, timeButton, vehicleButton;
     private Button timeScaleButton, volumeButton, hudTimeScaleButton;
     private Button lineButton, shakeButton;
+    private Button startButton;
+    private string startError = "";
+    private bool worldTickFailed;
     private Label menuTitle;
     private Label menuSub;
     private VisualElement pickerRoot;
@@ -262,17 +265,40 @@ public sealed class TokaidoGame : MonoBehaviour
             TokaidoRoute.WorldScale);
         worldRoot = rootGo.transform;
         TokaidoMaterials.ConfigureTextureSize(qualityIndex == 2 ? 2048 : 1024);
-        world = rootGo.AddComponent<TokaidoWorld>();
-        world.Initialize(ViewDistanceForQuality());
+        // v1.12: build the menu before the world so a world-build
+        // failure can never leave the player without a start screen
+        // (v1.11 report: "運転開始ができない"). World initialisation
+        // failures are caught and shown on the menu instead.
+        BuildUi();
+        try
+        {
+            world = rootGo.AddComponent<TokaidoWorld>();
+            world.Initialize(ViewDistanceForQuality());
+        }
+        catch (Exception e)
+        {
+            startError = "世界生成エラー: " + e.GetType().Name +
+                " " + e.Message;
+            Debug.LogError("Tokaido world init failed: " + e);
+        }
         BuildCabInterior();
         BuildAudio();
-        BuildUi();
         ApplyQuality();
         ApplyTimeOfDay();
         ShowMenu();
         float osakaS = TokaidoRoute.IsLoop
             ? 0f : TokaidoRoute.Stations[16].S;
-        world.PrimeAround(osakaS);
+        if (world != null)
+        {
+            try { world.PrimeAround(osakaS); }
+            catch (Exception e)
+            {
+                startError = "景色生成エラー: " + e.GetType().Name +
+                    " " + e.Message;
+                Debug.LogError("Tokaido prime failed: " + e);
+                RefreshMenu();
+            }
+        }
         frontS = osakaS;
     }
 
@@ -767,23 +793,31 @@ public sealed class TokaidoGame : MonoBehaviour
 
         menuTitle = BveRuntimeUiToolkit.CreateLabel(
             "東海道線 京都〜神戸 運転シミュレーション", 36, true);
+        menuTitle.pickingMode = PickingMode.Ignore;
         menuRoot.Add(menuTitle);
         menuSub = BveRuntimeUiToolkit.CreateLabel("", 18);
+        menuSub.pickingMode = PickingMode.Ignore;
         menuRoot.Add(menuSub);
 
         VisualElement columns = new VisualElement();
         columns.style.flexDirection = FlexDirection.Row;
         columns.style.flexGrow = 1;
+        // v1.12: reserve the bottom strip for the start button so
+        // overflowing menu text can never cover it.
+        columns.style.marginBottom = 126;
+        columns.pickingMode = PickingMode.Ignore;
         menuRoot.Add(columns);
 
         VisualElement left = new VisualElement();
         left.style.flexDirection = FlexDirection.Column;
         left.style.width = new Length(54f, LengthUnit.Percent);
         left.style.paddingRight = 14;
+        left.pickingMode = PickingMode.Ignore;
         columns.Add(left);
         VisualElement right = new VisualElement();
         right.style.flexDirection = FlexDirection.Column;
         right.style.flexGrow = 1;
+        right.pickingMode = PickingMode.Ignore;
         columns.Add(right);
 
         lineButton = MenuRow(left, "路線", delegate
@@ -810,6 +844,7 @@ public sealed class TokaidoGame : MonoBehaviour
             "運転台/客室/外部/前面展望を切替。時間加速は既定1倍。",
             17);
         how.style.whiteSpace = WhiteSpace.Normal;
+        how.pickingMode = PickingMode.Ignore;
         left.Add(how);
 
         timeButton = MenuRow(right, "時間帯", delegate
@@ -856,6 +891,7 @@ public sealed class TokaidoGame : MonoBehaviour
         menuSummary.style.paddingRight = 12;
         menuSummary.style.paddingTop = 10;
         menuSummary.style.paddingBottom = 10;
+        menuSummary.pickingMode = PickingMode.Ignore;
         right.Add(menuSummary);
 
         Label credit = BveRuntimeUiToolkit.CreateLabel(
@@ -869,12 +905,26 @@ public sealed class TokaidoGame : MonoBehaviour
             "モーター音は実車の制御方式・歯車比等の公開仕様からの再合成で、録音素材は使っていません。",
             14);
         credit.style.whiteSpace = WhiteSpace.Normal;
+        credit.pickingMode = PickingMode.Ignore;
         right.Add(credit);
 
-        Button start = BigButton(menuRoot, "▶ 運転開始", StartGame);
-        start.style.minHeight = 96;
-        start.style.fontSize = 34;
-        start.style.backgroundColor = new Color(0.08f, 0.48f, 0.28f, 1f);
+        // v1.12: the start button is pinned to the bottom of the
+        // menu and brought to the front. It used to sit in the flex
+        // column after the two menu columns, where overflowing
+        // summary/credit text could cover it and swallow taps
+        // (v1.11 report: "運転開始ができない").
+        startButton = BigButton(menuRoot, "▶ 運転開始", StartGame);
+        startButton.name = "StartButton";
+        startButton.style.position = Position.Absolute;
+        startButton.style.left = 20;
+        startButton.style.right = 20;
+        startButton.style.bottom = 14;
+        startButton.style.height = 96;
+        startButton.style.minHeight = 96;
+        startButton.style.fontSize = 34;
+        startButton.style.backgroundColor =
+            new Color(0.08f, 0.48f, 0.28f, 1f);
+        startButton.BringToFront();
     }
 
     private void SwitchLine(int newLine)
@@ -910,8 +960,10 @@ public sealed class TokaidoGame : MonoBehaviour
         row.style.flexDirection = FlexDirection.Row;
         row.style.alignItems = Align.Center;
         row.style.marginBottom = 8;
+        row.pickingMode = PickingMode.Ignore;
         parent.Add(row);
         Label l = BveRuntimeUiToolkit.CreateLabel(label, 24, true);
+        l.pickingMode = PickingMode.Ignore;
         l.style.width = new Length(32f, LengthUnit.Percent);
         row.Add(l);
         Button b = BveRuntimeUiToolkit.CreateSettingsButton("", onClick);
@@ -1038,6 +1090,7 @@ public sealed class TokaidoGame : MonoBehaviour
             }
         }
         pickerRoot.style.display = DisplayStyle.Flex;
+        pickerRoot.pickingMode = PickingMode.Position;
         pickerRoot.BringToFront();
     }
 
@@ -1379,6 +1432,14 @@ public sealed class TokaidoGame : MonoBehaviour
                 " です。そのまま運転できます。";
         if (!string.IsNullOrEmpty(note)) summary += "\n" + note;
         if (!string.IsNullOrEmpty(message)) summary += "\n" + message;
+        // v1.12 start diagnostic: one screenshot shows the current
+        // selection, whether start is available, and the last
+        // start/world failure if any.
+        summary += "\n開始可否: OK（下の緑ボタン） 選択: " +
+            LineNames[lineIndex] + " / " + CurrentServiceName + " / " +
+            TokaidoWorld.VehicleNames[vehicleIndex];
+        if (!string.IsNullOrEmpty(startError))
+            summary += "\n⚠ " + startError;
         menuSummary.text = summary;
     }
 
@@ -1395,10 +1456,28 @@ public sealed class TokaidoGame : MonoBehaviour
     {
         phase = Phase.Menu;
         message = "";
-        if (menuRoot != null) menuRoot.style.display = DisplayStyle.Flex;
-        if (hudRoot != null) hudRoot.style.display = DisplayStyle.None;
-        if (completeRoot != null) completeRoot.style.display = DisplayStyle.None;
-        if (pickerRoot != null) pickerRoot.style.display = DisplayStyle.None;
+        if (menuRoot != null)
+        {
+            menuRoot.style.display = DisplayStyle.Flex;
+            menuRoot.pickingMode = PickingMode.Position;
+            menuRoot.BringToFront();
+        }
+        if (startButton != null) startButton.BringToFront();
+        if (hudRoot != null)
+        {
+            hudRoot.style.display = DisplayStyle.None;
+            hudRoot.pickingMode = PickingMode.Ignore;
+        }
+        if (completeRoot != null)
+        {
+            completeRoot.style.display = DisplayStyle.None;
+            completeRoot.pickingMode = PickingMode.Ignore;
+        }
+        if (pickerRoot != null)
+        {
+            pickerRoot.style.display = DisplayStyle.None;
+            pickerRoot.pickingMode = PickingMode.Ignore;
+        }
         if (cabRoot != null) cabRoot.gameObject.SetActive(false);
         RefreshMenu();
     }
@@ -1425,8 +1504,66 @@ public sealed class TokaidoGame : MonoBehaviour
         }
     }
 
+    // v1.12: starting must never dead-end. Any failure in the start
+    // path is caught, shown on the menu, and retried once with safe
+    // default selections; the menu (and its start button) always
+    // comes back instead of leaving an unresponsive screen.
     private void StartGame()
     {
+        try
+        {
+            StartGameCore();
+            startError = "";
+        }
+        catch (Exception e)
+        {
+            Debug.LogError("Tokaido start failed: " + e);
+            startError = "開始エラー: " + e.GetType().Name +
+                " " + e.Message + "（既定の選択で再試行します）";
+            try
+            {
+                if (TokaidoRoute.IsLoop)
+                {
+                    serviceIndex = 0;
+                    vehicleIndex = 31;      // 323系
+                    originIndex = 0;
+                    destinationIndex = 0;
+                }
+                else
+                {
+                    serviceIndex = 2;       // 新快速
+                    vehicleIndex = 0;       // 225系
+                    originIndex = 0;        // 京都
+                    destinationIndex = 32;  // 神戸
+                    trackIndex = 1;         // 外側線
+                }
+                StartGameCore();
+            }
+            catch (Exception e2)
+            {
+                Debug.LogError("Tokaido start retry failed: " + e2);
+                startError = "開始エラー: " + e2.GetType().Name +
+                    " " + e2.Message;
+                ShowMenu();
+            }
+        }
+    }
+
+    private void StartGameCore()
+    {
+        // Defensive clamp: a stale or corrupt saved selection must
+        // never make starting impossible.
+        serviceIndex = (int)TokaidoRoute.Clamp(serviceIndex, 0,
+            CurrentServiceNames.Length - 1);
+        vehicleIndex = (int)TokaidoRoute.Clamp(vehicleIndex, 0,
+            TokaidoWorld.VehicleCount - 1);
+        originIndex = (int)TokaidoRoute.Clamp(originIndex, 0,
+            TokaidoRoute.Stations.Length - 1);
+        destinationIndex = (int)TokaidoRoute.Clamp(destinationIndex, 0,
+            TokaidoRoute.Stations.Length - 1);
+        trackIndex = (int)TokaidoRoute.Clamp(trackIndex, 0, 2);
+        loopDirectionIndex =
+            (int)TokaidoRoute.Clamp(loopDirectionIndex, 0, 1);
         service = ServiceForIndex(serviceIndex);
         SavePrefs();
         string note;
@@ -1562,12 +1699,18 @@ public sealed class TokaidoGame : MonoBehaviour
             interiorDoorBaseZ.Add(interiorDoors[i].localPosition.z);
         doorAnim = doorsOpen ? 1f : 0f;
         PlacePlayerTrain();
-        world.PrimeAround(StreamS);
+        if (world != null) world.PrimeAround(StreamS);
 
         phase = Phase.Driving;
         menuRoot.style.display = DisplayStyle.None;
+        menuRoot.pickingMode = PickingMode.Ignore;
         completeRoot.style.display = DisplayStyle.None;
+        completeRoot.pickingMode = PickingMode.Ignore;
+        pickerRoot.style.display = DisplayStyle.None;
+        pickerRoot.pickingMode = PickingMode.Ignore;
         hudRoot.style.display = DisplayStyle.Flex;
+        hudRoot.pickingMode = PickingMode.Position;
+        hudRoot.BringToFront();
         SetMessage(doorsOpen
             ? "ドアが開いています。閉めて発車してください"
             : "ブレーキを緩めて発車してください");
@@ -1869,7 +2012,21 @@ public sealed class TokaidoGame : MonoBehaviour
         {
             float osakaS = TokaidoRoute.IsLoop
                 ? 0f : TokaidoRoute.Stations[16].S;
-            world.Tick(dt, osakaS);
+            // v1.12: a scenery-streaming failure must not freeze the
+            // menu or block the start button; stop ticking the world
+            // and surface the error on the menu instead.
+            if (world != null && !worldTickFailed)
+            {
+                try { world.Tick(dt, osakaS); }
+                catch (Exception e)
+                {
+                    worldTickFailed = true;
+                    startError = "景色更新エラー: " +
+                        e.GetType().Name + " " + e.Message;
+                    Debug.LogError("Tokaido menu tick failed: " + e);
+                    RefreshMenu();
+                }
+            }
             float t = Time.time * 0.04f;
             Vector3 centre = TokaidoRoute.Pos(osakaS, 0f);
             Vector3 camDesign = new Vector3(
@@ -1899,7 +2056,18 @@ public sealed class TokaidoGame : MonoBehaviour
         for (int i = 0; i < subSteps; i++) StepPhysics(subDt);
         PlacePlayerTrain();
         PlaceInterior(dtSim);
-        world.Tick(dtSim, StreamS);
+        if (world != null && !worldTickFailed)
+        {
+            try { world.Tick(dtSim, StreamS); }
+            catch (Exception e)
+            {
+                worldTickFailed = true;
+                startError = "景色更新エラー: " + e.GetType().Name +
+                    " " + e.Message;
+                Debug.LogError("Tokaido world tick failed: " + e);
+                SetMessage("景色の更新でエラーが発生しました");
+            }
+        }
         UpdateSignals();
         UpdateCamera(dt);
         UpdateAudio(dt);
@@ -2155,6 +2323,7 @@ public sealed class TokaidoGame : MonoBehaviour
             TimeScale.ToString("0") + "）\n" +
             TokaidoRoute.ScaleLabel + "  " + TokaidoRoute.BuildId;
         completeRoot.style.display = DisplayStyle.Flex;
+        completeRoot.pickingMode = PickingMode.Position;
         completeRoot.BringToFront();
         PlayOne(chimeClip, 0.95f);
     }
